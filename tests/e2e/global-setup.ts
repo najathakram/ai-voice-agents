@@ -69,7 +69,15 @@ export default async function globalSetup() {
     if (r.claimed === 0) break;
   }
 
-  const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", [...aCalls, ...todayCalls, bookedConv, withheldConv, linkedConv]);
+  // The job route can answer before its last writes are visible: wait (up to 30 s) until every call we sent has a row.
+  const wanted = [...aCalls, ...todayCalls, bookedConv, withheldConv, linkedConv];
+  let rows: { id: string; provider_conversation_id: string }[] | null = null;
+  for (let i = 0; i < 60; i += 1) {
+    const found = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", wanted);
+    rows = found.data;
+    if (rows && rows.length === wanted.length) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
   const idFor = (conv: string) => rows!.find((r) => r.provider_conversation_id === conv)!.id as string;
   // Evidence state: one needs-follow-up call so the banner and list show it (not aCalls[0] or [1], used per project).
   const { error: flagError } = await db.from("calls").update({ follow_up_status: "needs_action" }).eq("id", idFor(aCalls[2]!));

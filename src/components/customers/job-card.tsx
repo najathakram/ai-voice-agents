@@ -197,9 +197,9 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
           <h4 id="stage-heading" className="text-sm font-medium">Stage</h4>
           {lost && <StageBadge stage="lost" />}
         </div>
-        {/* A container query, not a viewport one (L-014): three across, then two, until the card is wide enough for all five. */}
+        {/* A container query, not a viewport one (L-014): two across, then three, then the card is wide enough for all five. */}
         <div role="group" aria-label="Stage" className="@container min-w-0">
-          <div className="grid grid-cols-3 gap-1.5 @xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-1.5 @[22rem]:grid-cols-3 @xl:grid-cols-5">
           {MAIN_LINE.map((s, i) => {
             const isCurrent = !lost && s === job.stage;
             const past = !lost && i < currentIndex;
@@ -211,7 +211,7 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
                 aria-disabled={busy}
                 onClick={() => changeStage(s)}
                 className={cn(
-                  "inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-center text-sm leading-tight font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  "inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-md border px-1.5 text-center text-sm leading-tight font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   isCurrent ? "border-primary bg-primary text-primary-foreground" : past ? "bg-info-soft text-info" : "bg-card text-muted-foreground hover:bg-muted/40",
                 )}
               >
