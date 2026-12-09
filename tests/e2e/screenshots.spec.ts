@@ -16,7 +16,7 @@ test("capture overview, calls and call detail at target widths", async ({ page }
   await page.getByLabel("Email").fill(world.ownerA.email);
   await page.getByLabel("Password").fill(world.ownerA.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
 
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DispositionBadge, FollowUpBadge } from "@/components/calls/status-badges";
+import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import { getOverview } from "@/modules/calls/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 
-export const metadata = { title: "Overview" };
+export const metadata = { title: "Home" };
 
 async function OverviewContent() {
   const ctx = await requireMembership();
@@ -19,7 +19,7 @@ async function OverviewContent() {
       {stats.needsFollowUp > 0 && (
         <Link
           href="/calls?followUp=needs_action"
-          className="flex items-center justify-between gap-4 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex items-center justify-between gap-4 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <span>
             <span className="font-semibold text-warning">{stats.needsFollowUp} {stats.needsFollowUp === 1 ? "call needs" : "calls need"} follow-up.</span>{" "}
@@ -32,24 +32,29 @@ async function OverviewContent() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardDescription>Calls handled, last 7 days</CardDescription>
-            <CardTitle className="tabular text-3xl">{stats.handled7d}</CardTitle>
+            <CardTitle as="h2" className="text-sm leading-normal font-normal text-muted-foreground">Calls handled, last 7 days</CardTitle>
+            <p className="tabular text-3xl leading-none font-semibold">{stats.handled7d}</p>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Completed calls answered by the receptionist. Calls you answered yourself are not counted.</CardContent>
+          <CardContent className="text-xs text-muted-foreground">Completed calls answered by your virtual receptionist. Calls you answered yourself are not counted.</CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardDescription>Waiting for follow-up</CardDescription>
-            <CardTitle className="tabular text-3xl">{stats.needsFollowUp}</CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Calls marked as needing a callback or action.</CardContent>
-        </Card>
+        <Link
+          href="/calls?followUp=needs_action"
+          className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <Card className="h-full transition-colors hover:bg-muted/40">
+            <CardHeader>
+              <CardTitle as="h2" className="text-sm leading-normal font-normal text-muted-foreground">Waiting for follow-up</CardTitle>
+              <p className={`tabular text-3xl leading-none font-semibold ${stats.needsFollowUp > 0 ? "text-warning" : ""}`}>{stats.needsFollowUp}</p>
+            </CardHeader>
+            <CardContent className="text-xs text-muted-foreground">Calls marked as needing a callback or action.</CardContent>
+          </Card>
+        </Link>
       </div>
 
       <Card>
         <CardHeader className="flex flex-row items-baseline justify-between">
-          <CardTitle className="text-base">Recent calls</CardTitle>
-          <Link href="/calls" className="text-sm text-primary underline-offset-4 hover:underline">All calls</Link>
+          <CardTitle as="h2" className="text-base">Recent calls</CardTitle>
+          <Link href="/calls" className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">All calls</Link>
         </CardHeader>
         <CardContent>
           {stats.recent.length === 0 ? (
@@ -65,6 +70,7 @@ async function OverviewContent() {
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
                       <FollowUpBadge value={c.followUpStatus} />
+                      <StatusBadge value={c.status} />
                       <DispositionBadge value={c.disposition} />
                       <span className="tabular text-xs whitespace-nowrap text-muted-foreground">{formatDateTime(c.startedAt ?? c.sortAt, tz)}</span>
                     </span>
@@ -82,7 +88,7 @@ async function OverviewContent() {
 export default function OverviewPage() {
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
       <Suspense fallback={<div className="grid gap-4 sm:grid-cols-2" aria-busy="true" aria-label="Loading overview"><Skeleton className="h-32" /><Skeleton className="h-32" /><Skeleton className="h-48 sm:col-span-2" /></div>}>
         <OverviewContent />
       </Suspense>

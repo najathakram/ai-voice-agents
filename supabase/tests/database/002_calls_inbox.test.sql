@@ -88,8 +88,8 @@ select is((select count(*)::int from public.transcript_turns where tenant_id = '
 select throws_ok('select count(*) from public.webhook_inbox', '42501', null, 'clients cannot read the inbox');
 select throws_ok($$update public.calls set summary = 'tampered'$$, '42501', null,
   'clients cannot edit call content');
-select lives_ok($$update public.calls set follow_up_status = 'needs_action' where provider_conversation_id = 'conv_bbbbbbbb-1'$$,
-  'update on another tenant call is silently filtered');
+select throws_ok($$update public.calls set follow_up_status = 'needs_action' where provider_conversation_id = 'conv_bbbbbbbb-1'$$,
+  '42501', null, 'clients cannot update calls directly (follow-up goes through the audited RPC)');
 reset role;
 select is((select follow_up_status from public.calls where provider_conversation_id = 'conv_bbbbbbbb-1'), 'none',
   'tenant B call untouched by tenant A update');

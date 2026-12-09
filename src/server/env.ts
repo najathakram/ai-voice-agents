@@ -21,6 +21,8 @@ const ServerEnvSchema = z.object({
   GOOGLE_CLIENT_SECRET: optionalSecret,
   RESEND_API_KEY: optionalSecret,
   JOB_RUNNER_SECRET: optionalSecret,
+  /** Vercel Cron sends `Authorization: Bearer $CRON_SECRET` on GET. */
+  CRON_SECRET: optionalSecret,
 });
 
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;

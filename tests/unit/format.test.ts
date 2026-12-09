@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatDuration, formatPhone, offsetLabel } from "@/lib/format";
+import { formatDateTime, formatDuration, formatPhone, offsetLabel, timeZoneLabel } from "@/lib/format";
 
 describe("format", () => {
   it("renders UTC instants in the tenant time zone, across DST", () => {
     expect(formatDateTime("2026-03-08T06:30:00Z", "America/New_York")).toBe("Mar 8, 1:30 AM");
     expect(formatDateTime("2026-03-08T07:30:00Z", "America/New_York")).toBe("Mar 8, 3:30 AM");
     expect(formatDateTime(null, "America/New_York")).toBe("Time not recorded");
+  });
+  it("labels time zones for people, falling back to the IANA id", () => {
+    expect(timeZoneLabel("America/New_York")).toBe("Eastern Time");
+    expect(timeZoneLabel("America/Chicago")).toBe("Central Time");
+    expect(timeZoneLabel("Not/AZone")).toBe("Not/AZone");
   });
   it("formats durations", () => {
     expect(formatDuration(125)).toBe("2m 05s");

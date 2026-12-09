@@ -22,7 +22,7 @@ export function AppSidebar({ tenantName, footer }: { tenantName: string; footer:
       <SidebarHeader>
         <div className="flex min-w-0 flex-col px-2 py-1.5 group-data-[collapsible=icon]:hidden">
           <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Receptionist
+            Virtual receptionist
           </span>
           <span className="truncate text-sm font-semibold" title={tenantName}>
             {tenantName}

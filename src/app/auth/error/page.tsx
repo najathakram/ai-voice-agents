@@ -31,7 +31,7 @@ export default function Page({
       <div className="w-full max-w-sm">
         <Card>
           <CardHeader>
-            <CardTitle className="text-2xl">We couldn&apos;t sign you in</CardTitle>
+            <CardTitle as="h1" className="text-2xl">We couldn&apos;t sign you in</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <Suspense>

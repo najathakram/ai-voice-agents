@@ -29,17 +29,27 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
       <form role="search" className="flex flex-col gap-3 sm:flex-row sm:items-end" action="/calls">
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="q" className="text-sm font-medium">Search by caller number</label>
-          <Input id="q" name="q" defaultValue={q} inputMode="tel" placeholder="e.g. 555 0100" className="h-10 sm:max-w-xs" />
+          <Input id="q" name="q" defaultValue={q} inputMode="tel" placeholder="e.g. 555 0100" className="h-11 sm:max-w-xs" />
         </div>
-        <fieldset className="flex items-center gap-2">
-          <legend className="sr-only">Filter</legend>
-          <label className="flex min-h-10 items-center gap-2 text-sm">
-            <input type="checkbox" name="followUp" value="needs_action" defaultChecked={followUp === "needs_action"} className="size-4 accent-[var(--primary)]" />
-            Needs follow-up only
-          </label>
-        </fieldset>
-        <Button type="submit" variant="outline" className="h-10">Apply</Button>
+        {followUp && <input type="hidden" name="followUp" value={followUp} />}
+        <Button type="submit" variant="outline" className="min-h-11">Search</Button>
       </form>
+
+      <nav aria-label="Filter calls" className="inline-flex w-fit rounded-lg border bg-card p-1">
+        {[
+          { label: "All calls", href: `/calls${q ? `?${new URLSearchParams({ q })}` : ""}`, active: !followUp },
+          { label: "Needs follow-up", href: `/calls?${new URLSearchParams({ followUp: "needs_action", ...(q ? { q } : {}) })}`, active: Boolean(followUp) },
+        ].map((f) => (
+          <Link
+            key={f.label}
+            href={f.href}
+            aria-current={f.active ? "page" : undefined}
+            className={`inline-flex min-h-11 items-center rounded-md px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${f.active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {f.label}
+          </Link>
+        ))}
+      </nav>
 
       {page.items.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card px-6 py-14 text-center">
@@ -48,7 +58,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
           <p className="max-w-sm text-sm text-muted-foreground">
             {filtered
               ? "Try a different number or clear the filter."
-              : "Calls the receptionist answers will appear here a few seconds after each call ends."}
+              : "Calls your virtual receptionist answers will appear here a few seconds after each call ends."}
           </p>
           {filtered && (
             <Button asChild variant="link"><Link href="/calls">Clear filters</Link></Button>
@@ -56,7 +66,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
         </div>
       ) : (
         <>
-          <div className="hidden overflow-hidden rounded-lg border bg-card md:block">
+          <div className="hidden overflow-hidden rounded-lg border bg-card lg:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -80,9 +90,9 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">
+                        <FollowUpBadge value={c.followUpStatus} />
                         <StatusBadge value={c.status} />
                         <DispositionBadge value={c.disposition} />
-                        <FollowUpBadge value={c.followUpStatus} />
                       </div>
                     </TableCell>
                     <TableCell className="tabular text-right">{formatDuration(c.durationSeconds)}</TableCell>
@@ -93,19 +103,21 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
             </Table>
           </div>
 
-          <ul className="flex flex-col gap-2 md:hidden" aria-label="Calls">
+          <ul className="flex flex-col gap-2 lg:hidden" aria-label="Calls">
             {page.items.map((c) => (
               <li key={c.id}>
                 <Link href={`/calls/${c.id}`} className="flex flex-col gap-2 rounded-lg border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-medium">{formatPhone(c.callerE164, c.callerWithheld)}</span>
-                    <span className="tabular text-xs whitespace-nowrap text-muted-foreground">{formatDateTime(c.startedAt ?? c.sortAt, tz)}</span>
+                    <span className="tabular text-xs whitespace-nowrap text-muted-foreground">
+                      {formatDateTime(c.startedAt ?? c.sortAt, tz)} · {formatDuration(c.durationSeconds)}
+                    </span>
                   </div>
                   <p className="line-clamp-2 text-sm text-muted-foreground">{c.summary ?? "No summary yet"}</p>
                   <div className="flex flex-wrap gap-1.5">
+                    <FollowUpBadge value={c.followUpStatus} />
                     <StatusBadge value={c.status} />
                     <DispositionBadge value={c.disposition} />
-                    <FollowUpBadge value={c.followUpStatus} />
                   </div>
                 </Link>
               </li>
@@ -114,10 +126,10 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
 
           <nav aria-label="Pagination" className="flex justify-between gap-3">
             {sp.cursor ? (
-              <Button asChild variant="outline" className="min-h-10"><Link href={`/calls?${baseParams}`}>Back to newest</Link></Button>
+              <Button asChild variant="outline" className="min-h-11"><Link href={`/calls?${baseParams}`}>Back to newest</Link></Button>
             ) : <span />}
             {page.nextCursor && (
-              <Button asChild variant="outline" className="min-h-10">
+              <Button asChild variant="outline" className="min-h-11">
                 <Link href={`/calls?${new URLSearchParams({ ...Object.fromEntries(baseParams), cursor: page.nextCursor })}`}>Older calls</Link>
               </Button>
             )}

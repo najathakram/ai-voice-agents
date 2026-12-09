@@ -47,3 +47,20 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: count(*) under service/admin roles sees every row in the shared local DB.
 - Lesson: under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
 - Guard: 001/002 pgTAP scoped counts; verify chain runs pgTAP after integration/E2E.
+
+## L-009 security: validate a redirect target AFTER URL normalization
+- Symptom: `/.//evil.com` (and `..`, `%2e` variants) passed safeRedirectPath and became `Location: //evil.com`.
+- Root cause: checks ran on the raw string; WHATWG URL normalization then produced a protocol-relative path.
+- Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
+- Guard: tests/unit/safe-redirect.test.ts normalization cases.
+
+## L-010 security: an audit row must be in the same transaction as the change it records
+- Symptom: column UPDATE grant let members change follow-up via PostgREST with no audit; the app's separate audit insert was unchecked.
+- Lesson: audited writes go through one SECURITY DEFINER RPC (check membership, update, insert audit); clients get SELECT only. Dead-lettered payloads are scrubbed and redelivery requeues them.
+- Guard: supabase/tests/database/003_security_hardening.test.sql; integration RPC + audit assertions.
+
+## L-011 tooling: never use sed with a delimiter that appears in the replacement
+- Symptom: a README line lost its comment and a stray file named "rites .env.local ..." appeared in the repo root.
+- Root cause: `s#...#... # writes ...#`: the "#" in the text ended the command early and sed read "w" as its write-to-file flag.
+- Lesson: for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
+- Guard: `git status` before every commit; unexpected untracked files are investigated, never ignored.

@@ -17,8 +17,7 @@ function Pill({ t, children }: { t: keyof typeof tone; children: React.ReactNode
   );
 }
 
-const DISPOSITION: Record<CallDisposition, { label: string; t: keyof typeof tone }> = {
-  unknown: { label: "Not classified", t: "neutral" },
+const DISPOSITION: Record<Exclude<CallDisposition, "unknown">, { label: string; t: keyof typeof tone }> = {
   lead_captured: { label: "Lead captured", t: "info" },
   booked: { label: "Booked", t: "success" },
   callback_requested: { label: "Callback requested", t: "warning" },
@@ -29,6 +28,7 @@ const DISPOSITION: Record<CallDisposition, { label: string; t: keyof typeof tone
 };
 
 export function DispositionBadge({ value }: { value: CallDisposition }) {
+  if (value === "unknown") return null;
   const d = DISPOSITION[value];
   return <Pill t={d.t}>{d.label}</Pill>;
 }

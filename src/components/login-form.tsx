@@ -40,7 +40,13 @@ export function LoginForm({
       // Update this route to redirect to an authenticated route. The user already has an active session.
       router.push("/");
     } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : "An error occurred");
+      const code = (error as { code?: string } | null)?.code;
+      const message = error instanceof Error ? error.message : "";
+      setError(
+        code === "invalid_credentials" || /invalid login credentials/i.test(message)
+          ? "Email or password is incorrect."
+          : "Sign in failed. Try again.",
+      );
     } finally {
       setIsLoading(false);
     }
@@ -52,7 +58,7 @@ export function LoginForm({
         <CardHeader>
           <h1 className="text-2xl leading-none font-semibold">Sign in</h1>
           <CardDescription>
-            Use the email address your administrator invited.
+            Use the email your invitation was sent to.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -93,7 +99,7 @@ export function LoginForm({
                   {error}
                 </p>
               )}
-              <Button type="submit" className="w-full" disabled={isLoading}>
+              <Button type="submit" className="min-h-11 w-full" disabled={isLoading}>
                 {isLoading ? "Signing in…" : "Sign in"}
               </Button>
             </div>

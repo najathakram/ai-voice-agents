@@ -115,10 +115,12 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   html {
     -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 4rem;
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -126,5 +128,15 @@
   }
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

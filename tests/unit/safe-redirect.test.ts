@@ -34,3 +34,15 @@ describe("safeRedirectPath (fixes upstream open redirect, ADR-001)", () => {
     expect(safeRedirectPath(undefined, "/x")).toBe("/x");
   });
 });
+
+describe("safeRedirectPath after URL normalization (security review finding 1)", () => {
+  it.each(["/.//evil.com", "/..//evil.com", "/a/..//evil.com", "/%2e//evil.com", "/%2E%2E//evil.com", "/./\evil.com"])(
+    "rejects %s, which normalizes to a protocol-relative URL",
+    (candidate) => {
+      expect(safeRedirectPath(candidate)).toBe("/");
+    },
+  );
+  it("still allows ordinary nested paths and queries", () => {
+    expect(safeRedirectPath("/calls/abc?followUp=needs_action")).toBe("/calls/abc?followUp=needs_action");
+  });
+});

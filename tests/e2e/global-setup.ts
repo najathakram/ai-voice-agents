@@ -44,6 +44,9 @@ export default async function globalSetup() {
 
   const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", aCalls);
   const idFor = (conv: string) => rows!.find((r) => r.provider_conversation_id === conv)!.id as string;
+  // Evidence state: one needs-follow-up call so the banner and list show it (not aCalls[0] or [1], used per project).
+  const { error: flagError } = await db.from("calls").update({ follow_up_status: "needs_action" }).eq("id", idFor(aCalls[2]!));
+  if (flagError) throw new Error(`could not flag evidence call: ${flagError.message}`);
   mkdirSync("local-data", { recursive: true });
   writeFileSync(
     "local-data/e2e-world.json",

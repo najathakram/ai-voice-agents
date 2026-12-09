@@ -39,3 +39,15 @@ export function offsetLabel(turnIso: string | null, callStartIso: string | null)
   const diff = Math.max(0, Math.round((Date.parse(turnIso) - Date.parse(callStartIso)) / 1000));
   return `${Math.floor(diff / 60)}:${(diff % 60).toString().padStart(2, "0")}`;
 }
+
+/** Readable zone name for the header ("Eastern Time"); falls back to the IANA id. */
+export function timeZoneLabel(timeZone: string): string {
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName");
+    return part?.value ?? timeZone;
+  } catch {
+    return timeZone;
+  }
+}

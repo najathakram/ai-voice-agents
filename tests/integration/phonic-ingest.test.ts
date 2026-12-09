@@ -135,6 +135,8 @@ describe("Phonic webhook ingest", () => {
     const { data } = await db.from("webhook_inbox").select("state, last_error").eq("dedupe_key", `conversation.ended:${conv}`).single();
     expect(data).toEqual({ state: "dead", last_error: "unmapped_agent" });
     expect(await callFor(conv)).toBeNull();
+    const { data: dead } = await db.from("webhook_inbox").select("payload").eq("dedupe_key", `conversation.ended:${conv}`).single();
+    expect(dead?.payload).toEqual({ event_type: "conversation.ended", dedupe_key: `conversation.ended:${conv}`, scrubbed: true });
   });
 
   it("dead-letters a project mismatch instead of trusting the agent id alone", async () => {
@@ -143,6 +145,34 @@ describe("Phonic webhook ingest", () => {
     await drain();
     const { data } = await db.from("webhook_inbox").select("state, last_error").eq("dedupe_key", `conversation.ended:${conv}`).single();
     expect(data).toEqual({ state: "dead", last_error: "project_mismatch" });
+  });
+
+  it("requeues a dead-lettered event when it is delivered again after the mapping is fixed", async () => {
+    const conv = conversationId();
+    const payload = endedPayload({ conversationId: conv, agentId: "agent_fixed_later", projectId: alpha.providerProjectId });
+    await deliver(payload);
+    await drain();
+    await db.from("agents").update({ provider_agent_id: "agent_fixed_later" }).eq("id", alpha.agentId);
+    try {
+      expect(await deliver(payload)).toEqual({ status: 200, body: { received: true, duplicate: false, requeued: true } });
+      await drain();
+      expect(await callFor(conv)).toMatchObject({ tenant_id: alpha.tenantId, status: "completed" });
+    } finally {
+      await db.from("agents").update({ provider_agent_id: alpha.providerAgentId }).eq("id", alpha.agentId);
+    }
+  });
+
+  it("acknowledges a signed but unknown event type without storing it", async () => {
+    const conv = conversationId();
+    const res = await deliver({ event_type: "conversation.started", data: { conversation: { id: conv } } });
+    expect(res).toEqual({ status: 200, body: { received: true, ignored: true } });
+    const { count } = await db.from("webhook_inbox").select("id", { count: "exact", head: true }).like("dedupe_key", `%${conv}`);
+    expect(count).toBe(0);
+  });
+
+  it("rejects a signed payload whose conversation id is malformed", async () => {
+    const res = await deliver({ event_type: "conversation.ended", data: { conversation: { id: "x".repeat(250) } } });
+    expect(res.status).toBe(400);
   });
 
   it("concurrent workers apply each event exactly once", async () => {
@@ -197,7 +227,13 @@ describe("tenant isolation through real user sessions", () => {
     const forged = await ownerA.client.from("calls").update({ summary: "tampered" }).eq("id", callB!.id).select();
     expect(forged.error).not.toBeNull();
     const writeOther = await ownerA.client.from("calls").update({ follow_up_status: "done" }).eq("id", callB!.id).select();
-    expect(writeOther.data ?? []).toEqual([]);
+    expect(writeOther.error?.code).toBe("42501");
+    const rpcOther = await ownerA.client.rpc("set_follow_up_status", { p_tenant_id: bravo.tenantId, p_call_id: callB!.id, p_status: "done" });
+    expect(rpcOther.data).toBe(false);
+    const rpcOwn = await ownerA.client.rpc("set_follow_up_status", { p_tenant_id: alpha.tenantId, p_call_id: callA!.id, p_status: "needs_action" });
+    expect(rpcOwn.data).toBe(true);
+    const { data: audit } = await db.from("audit_log").select("actor_user_id, action").eq("resource_id", callA!.id);
+    expect(audit).toEqual([{ actor_user_id: ownerA.userId, action: "call.follow_up_status_set" }]);
     expect((await callFor(convB))?.follow_up_status).toBe("none");
 
     const inboxRead = await ownerA.client.from("webhook_inbox").select("id").limit(1);

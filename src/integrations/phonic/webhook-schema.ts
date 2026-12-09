@@ -76,8 +76,8 @@ export const PhonicWebhookPayload = z.discriminatedUnion("event_type", [
 ]);
 export type PhonicWebhookPayload = z.infer<typeof PhonicWebhookPayload>;
 
-/** Minimal envelope read at ingest time (before full validation) to build the dedupe key. */
+/** Minimal routing view of a verified body. Unknown event types are ACKed but never stored. */
 export const PhonicEnvelope = z.object({
   event_type: z.string().min(1).max(100),
-  data: z.object({ conversation: z.object({ id: z.string().min(1).max(200) }) }),
+  data: z.object({ conversation: z.object({ id: z.string().regex(/^conv_[0-9a-zA-Z-]{8,190}$/) }) }),
 });

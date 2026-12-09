@@ -31,7 +31,7 @@ Requires Node 24.14.0, Docker, and corepack (pnpm 10.34.9 is pinned in `packageM
 corepack enable
 pnpm install
 pnpm db:start                 # local Supabase (API 54321, DB 54322, Studio 54323, Mailpit 54324)
-pnpm env:local                
+pnpm env:local                # writes .env.local from supabase status plus random local secrets
 pnpm db:reset                 # applies migrations; refuses non-local targets
 pnpm db:seed-users            # synthetic tenant; credentials go to local-data/dev-users.json (ignored)
 pnpm dev

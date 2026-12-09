@@ -6,3 +6,6 @@
 - L-006 testing: parallel Playwright projects need separate mutable rows
 - L-007 tooling: Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
 - L-008 testing: privileged-role counts in tests filter by the test's own ids; RLS-role counts stay global
+- L-009 security: re-validate redirect targets after URL normalization; reject dot segments
+- L-010 security: audited writes = one SECURITY DEFINER RPC (check, write, audit); clients SELECT only; scrub dead-letter payloads
+- L-011 tooling: edit prose with the Edit tool; a sed delimiter inside the replacement turns text into flags (w = write file)

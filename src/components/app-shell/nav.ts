@@ -14,7 +14,7 @@ export interface NavItem {
  * Receptionist, Billing and Settings are added by their tasks (C01-C03).
  */
 export const NAV_ITEMS: readonly NavItem[] = [
-  { href: "/", label: "Overview", icon: House, mobile: true },
+  { href: "/", label: "Home", icon: House, mobile: true },
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
 ];
 

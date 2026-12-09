@@ -9,7 +9,7 @@ async function signIn(page: Page, creds: { email: string; password: string }) {
   await page.getByLabel("Email").fill(creds.email);
   await page.getByLabel("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
 }
 
 async function expectNoSeriousA11yViolations(page: Page) {
@@ -35,7 +35,15 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   const main = page.locator("main");
   await expect(main.getByRole("link", { name: /\(555\) 010-0100/ }).filter({ visible: true }).first()).toBeVisible();
   await expect(main.getByText("(555) 010-0777")).toHaveCount(0);
+  // The third alpha call is seeded as needing follow-up, so the list shows its badge.
+  await expect(main.getByText("Needs follow-up").filter({ visible: true }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: "Needs follow-up", exact: true })).toHaveAttribute("href", /followUp=needs_action/);
   await expectNoSeriousA11yViolations(page);
+
+  await page.goto("/");
+  await page.getByRole("link", { name: /needs? follow-up./ }).first().click();
+  await expect(page).toHaveURL(/\/calls\?followUp=needs_action$/);
+  await expect(page.getByRole("link", { name: "Needs follow-up", exact: true })).toHaveAttribute("aria-current", "page");
 
   await page.goto(`/calls/${callId}`);
   const transcript = page.getByRole("list", { name: "Transcript" });
@@ -44,7 +52,7 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   await expect(page.getByText("The recording has not been stored yet.", { exact: false })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 
-  await page.getByRole("button", { name: "Needs follow-up" }).click();
+  await page.getByRole("button", { name: "Flag for follow-up" }).click();
   await expect(page.getByRole("status")).toHaveText("Marked as needing follow-up.");
   await page.goto("/");
   await expect(page.getByText(/needs? follow-up\./)).toBeVisible();
@@ -64,4 +72,35 @@ test("another tenant's owner cannot see or open tenant A calls", async ({ page }
   await expect(page.getByRole("heading", { name: "Call not found" })).toBeVisible();
   await expect(page.getByText("Hi, my roof is leaking.")).toHaveCount(0);
   await expect(page.locator('meta[name="robots"][content*="noindex"]').first()).toHaveCount(1);
+});
+
+test("no Content-Security-Policy violations and keyboard focus is visible", async ({ page }, info) => {
+  const cspErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (/Content[- ]Security[- ]Policy|Refused to (load|execute|connect|apply)/i.test(msg.text())) cspErrors.push(msg.text());
+  });
+  await signIn(page, world.ownerA);
+  for (const path of ["/", "/calls", `/calls/${world.aCallIds[info.project.name as "desktop" | "mobile"]}`]) {
+    await page.goto(path);
+    await expect(page.locator("main h1")).toBeVisible();
+  }
+  expect(cspErrors).toEqual([]);
+
+  const res = await page.goto("/calls");
+  const policy = res?.headers()["content-security-policy"] ?? "";
+  expect(policy).toContain("frame-ancestors 'none'");
+  expect(policy).toContain("object-src 'none'");
+
+  // Tab through the first interactive elements: each focused element must show a non-zero
+  // outline or box-shadow ring (WCAG 2.4.7), not rely on the browser default being hidden.
+  for (let i = 0; i < 6; i += 1) {
+    await page.keyboard.press("Tab");
+    const style = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return null;
+      const cs = getComputedStyle(el);
+      return { tag: el.tagName, outline: cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0, ring: cs.boxShadow !== "none" };
+    });
+    if (style) expect(style.outline || style.ring, `focus not visible on ${style.tag} (tab ${i + 1})`).toBe(true);
+  }
 });
