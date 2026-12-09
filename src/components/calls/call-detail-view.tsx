@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CallActions } from "@/components/calls/call-actions";
+import { CallFeedback } from "@/components/calls/call-feedback";
 import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
 import { formatDateTime, formatDuration, formatPhone, offsetLabel } from "@/lib/format";
 import type { CallDetail } from "@/modules/calls/queries";
+import type { CallFeedbackView } from "@/modules/calls/feedback-queries";
+import { feedbackNeedLine } from "@/modules/calls/feedback";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
 
 const RECORDING_COPY: Record<CallDetail["recordingState"], string> = {
@@ -38,11 +41,13 @@ export function CallDetailView({
   timeZone,
   headingLevel,
   inToday = false,
+  feedback = { mine: null, latest: null },
 }: {
   call: CallDetail;
   timeZone: string;
   headingLevel: "h1" | "h2";
   inToday?: boolean;
+  feedback?: CallFeedbackView;
 }) {
   const Heading = headingLevel;
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
@@ -54,7 +59,7 @@ export function CallDetailView({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
-            <Heading className="text-2xl font-semibold tracking-tight break-words">{number}</Heading>
+            <Heading tabIndex={-1} data-call-heading className="text-2xl font-semibold tracking-tight break-words outline-none">{number}</Heading>
             <p className="tabular text-sm text-muted-foreground">
               {formatDateTime(call.startedAt ?? call.sortAt, timeZone)} · {formatDuration(call.durationSeconds)}
             </p>
@@ -86,7 +91,7 @@ export function CallDetailView({
         </div>
         {reason && (
           <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
-            Why it is here: {NEED_REASON_LABEL[reason]}
+            Why it is here: {reason === "flagged" && feedback.latest ? feedbackNeedLine(feedback.latest) : NEED_REASON_LABEL[reason]}
           </p>
         )}
         <CallActions
@@ -97,6 +102,7 @@ export function CallDetailView({
           withheld={call.callerWithheld}
           label={number}
         />
+        <CallFeedback callId={call.id} mine={feedback.mine} />
       </div>
 
       <div className={inToday ? "flex min-w-0 flex-col gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"}>

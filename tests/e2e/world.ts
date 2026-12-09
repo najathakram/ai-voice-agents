@@ -151,6 +151,16 @@ export interface World {
   bookedCallId: string;
   /** Read-only: caller ID withheld, no number. */
   withheldCallId: string;
+  /**
+   * Measurement (M1, M2, M4): a business of its own so the extra calls never change the other specs' lists.
+   * One member and one mutable call per project, and one read-only call per outcome (phones 555 010 21xx).
+   */
+  measure: {
+    tenantId: string;
+    users: Record<"desktop" | "mobile" | "shots", { email: string; password: string; userId: string }>;
+    feedbackCallIds: Record<"desktop" | "mobile" | "shots", string>;
+    outcomeCallIds: Record<"booked" | "lead_captured" | "callback_requested" | "transferred" | "info_only" | "abandoned" | "spam" | "unknown", string>;
+  };
 }
 
 export function loadWorld(): World {

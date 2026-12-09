@@ -5,6 +5,7 @@ import { parseTab } from "@/components/today/href";
 import type { QueueItem } from "@/components/today/queue-card";
 import { TodayQueue } from "@/components/today/today-queue";
 import { formatDateTime, formatPhone } from "@/lib/format";
+import { feedbackForCalls } from "@/modules/calls/feedback-queries";
 import { getCall, getToday } from "@/modules/calls/queries";
 import { needReason } from "@/modules/calls/triage";
 import { requireMembership } from "@/modules/tenancy/context";
@@ -23,7 +24,7 @@ async function TodayDetail({ callId }: { callId: string }) {
   const ctx = await requireMembership();
   const call = await getCall(ctx.active.tenantId, callId);
   if (!call) return <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This call could not be found.</p>;
-  return <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday />;
+  return <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday feedback={(await feedbackForCalls(ctx.active.tenantId, [call.id])).get(call.id)} />;
 }
 
 function DetailSkeleton() {
@@ -46,6 +47,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
 
   const data = await getToday(ctx.active.tenantId, { tab, q });
   const tz = ctx.active.tenant.timezone;
+  const feedback = await feedbackForCalls(ctx.active.tenantId, data.items.map((c) => c.id));
   const items: QueueItem[] = data.items.map((c) => ({
     id: c.id,
     number: formatPhone(c.callerE164, c.callerWithheld),
@@ -55,6 +57,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
     status: c.status,
     disposition: c.disposition,
     followUpStatus: c.followUpStatus,
+    feedbackReason: feedback.get(c.id)?.latest ?? null,
   }));
   const selectedId = explicitId ?? items[0]?.id ?? null;
   const shortQuery = q.trim() !== "" && !data.searching;

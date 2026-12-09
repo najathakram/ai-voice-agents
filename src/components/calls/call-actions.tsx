@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { useNotify } from "@/components/calls/notice-host";
 import { useTodayActions } from "@/components/today/today-queue";
+import { recordSignal } from "@/lib/signals";
 import { setFollowUp } from "@/modules/calls/actions";
 import type { FollowUpStatus } from "@/modules/calls/types";
 
@@ -27,7 +29,7 @@ export function CallActions({
 }) {
   const today = useTodayActions();
   const [pending, startTransition] = useTransition();
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const notify = useNotify();
   const [called, setCalled] = useState(false);
 
   const next: FollowUpStatus = followUpStatus === "done" || !needsYou ? "needs_action" : "done";
@@ -46,7 +48,8 @@ export function CallActions({
       } catch {
         r = { ok: false, message: "That change could not be saved. Try again." };
       }
-      setMessage({ ok: r.ok, text: r.message });
+      if (!r.ok) recordSignal("save_failed", "calls", "call.follow_up");
+      notify?.(r.message);
     });
   }
 
@@ -90,11 +93,6 @@ export function CallActions({
             </Button>
           </div>
         </div>
-      )}
-      {!today && (
-        <p role="status" aria-live="polite" className={message?.ok === false ? "text-sm text-danger" : "text-sm text-muted-foreground"}>
-          {message?.text}
-        </p>
       )}
     </div>
   );

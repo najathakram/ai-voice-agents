@@ -10,6 +10,7 @@ import { gsap, prefersReducedMotion, useGSAP } from "@/components/today/motion";
 import { QueueToast, type ToastState } from "@/components/today/queue-toast";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/modules/customers/result";
+import { recordSignal } from "@/lib/signals";
 import { failureMessage, undoFailure } from "./messages";
 import { CustomerActionsProvider, type CustomerActions, type PerformOptions } from "./context";
 import { CustomerRow, rowLinkId } from "./customer-row";
@@ -135,6 +136,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
         result = { ok: false, code: "failed" };
       }
       if (!result.ok) {
+        recordSignal("save_failed", "customers", "customer.change");
         if (!opts.quietFail) {
           undoRef.current = null;
           showToast(failureMessage(result.code), false);
@@ -178,9 +180,11 @@ export function CustomersScreen(props: CustomersScreenProps) {
         result = { ok: false, code: "failed" };
       }
       if (result.ok) {
+        recordSignal("undo_used", "customers", "customer.undo");
         showToast("Undone.", false, subject);
       } else {
         const failure = undoFailure(result.code, undoRefusedRef.current);
+        recordSignal(failure.retry ? "save_failed" : "undo_refused", "customers", "customer.undo");
         undoRef.current = failure.retry ? back : null;
         showToast(failure.message, failure.retry);
       }

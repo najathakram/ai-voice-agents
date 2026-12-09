@@ -1,3 +1,5 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js/min";
+
 /** Display formatting. Storage is UTC; display uses the tenant's IANA time zone (docs/03). */
 
 export function formatDateTime(iso: string | null, timeZone: string): string {
@@ -34,19 +36,24 @@ export function formatPhone(e164: string | null, withheld = false): string {
 }
 
 /**
- * Turns what a person types ("(512) 555-0142", "512 555 0142", "+1 512 555 0142") into E.164.
- * Ten digits (or eleven starting with 1) mean North America. Returns null when it cannot be a phone number.
+ * Fictional numbers that real people never have but our seeds, docs and tests use: NXX-555-0100 to 0199 (any area code)
+ * and the all-synthetic block +1 555 01xx xxxx. libphonenumber calls the second kind invalid (555 is no area code),
+ * so they are accepted here on purpose and tested in tests/unit/format.test.ts.
+ */
+const FICTIONAL_E164 = /^\+1(?:[2-9]\d{2}55501\d{2}|55501\d{5})$/;
+
+/**
+ * Turns what a person types ("(512) 555-0142", "512 555 0142", "+1 512 555 0142") into E.164, using libphonenumber-js
+ * (min metadata, default country US). Extensions and letters are refused. Returns null when it cannot be a phone number.
  */
 export function normalizePhone(input: string | null | undefined): string | null {
   const raw = (input ?? "").trim();
   if (!raw) return null;
   const compact = raw.replace(/[\s().-]/g, "");
   if (!/^\+?\d+$/.test(compact)) return null;
-  if (compact.startsWith("+")) {
-    return /^\+[1-9]\d{6,14}$/.test(compact) ? compact : null;
-  }
-  if (compact.length === 10 && /^[2-9]/.test(compact)) return `+1${compact}`;
-  if (compact.length === 11 && compact.startsWith("1") && /^[2-9]/.test(compact.slice(1))) return `+${compact}`;
+  const parsed = parsePhoneNumberFromString(raw, "US");
+  if (!parsed || parsed.ext) return null;
+  if (parsed.isValid() || FICTIONAL_E164.test(parsed.number)) return parsed.number;
   return null;
 }
 
