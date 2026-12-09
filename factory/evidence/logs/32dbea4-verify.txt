@@ -1,0 +1,25 @@
+### corepack pnpm lint
+EXIT=0
+### corepack pnpm typecheck
+EXIT=0
+### corepack pnpm test
+ Test Files  6 passed (6)
+      Tests  51 passed (51)
+EXIT=0
+### corepack pnpm build
+EXIT=0
+### corepack pnpm check:env-exposure
+env exposure check passed: 21 client files, 4 secret values checked
+EXIT=0
+### corepack pnpm test:integration
+ Test Files  1 passed (1)
+      Tests  15 passed (15)
+EXIT=0
+### corepack pnpm exec playwright test --trace off
+  1 skipped
+  9 passed (35.3s)
+EXIT=0
+### corepack pnpm test:rls
+Files=3, Tests=77,  1 wallclock secs ( 0.07 usr  0.05 sys +  0.05 cusr  0.03 csys =  0.20 CPU)
+Result: PASS
+EXIT=0

@@ -1,11 +1,11 @@
 # Current handoff
-Status: Gate A PASS (local evidence). B01 FIXTURE-VERIFIED; live-call proof BLOCKED (BLK-02).
-Current gate: B, live integration blocked on credentials. Independent work continues on fixtures.
-Last verified commit: 4f93d5d (code). Ledger commit follows it.
-Verified: lint, typecheck, unit 40/40, build, env exposure, pgTAP 55/55, integration 12/12, E2E 7/7 + axe, screenshots at 6 widths. See EVIDENCE.md.
-Hosted CI: run 48273654162 green on f8452d1.
-Not verified: any live Phonic/Twilio/Stripe/Google behaviour; human release review.
-Next (unblocked): apply UI review fixes; apply security review fixes; recording copy job + reconciliation poller (fixture); C01 PWA shell; independent review subagents.
-Owner decisions: 2026-12-09 develop in public (BLK-01 resolved); work only inside this folder.
-Needs owner: BLK-02 Phonic account + test DID + budget, BLK-04 customer facts.
+Status: Gate A PASS. B01 FIXTURE-VERIFIED and independently reviewed; live-call proof BLOCKED (BLK-02).
+Current gate: B. Per CLAUDE.md, booking, billing, mobile expansion and live forwarding wait for a real call result.
+Last verified commit: 32dbea4 (local chain all exit 0, factory/evidence/logs/32dbea4-verify.txt). Hosted CI: run 48275998899 green on 32dbea4.
+Verified on synthetic data: lint, typecheck, unit 51/51, build, env exposure, pgTAP PASS (77), integration 15/15, E2E 9 passed + axe + CSP + focus, screenshots at 6 widths.
+Reviews: independent security and UI reviews of f8452d1; all findings fixed in 32dbea4.
+Not verified: any live Phonic/Twilio/Stripe/Google behaviour; human release review; screen-reader session.
+Next (unblocked): recording copy job and reconciliation poller on fixtures (B01 remainder); first-real-webhook capture tooling to diff against fixtures (BLK-06).
+Owner decisions: 2026-12-09 develop in public (BLK-01 resolved); work only inside C:\ClaudeCode\ai-voice-agents.
+Needs owner: BLK-02 Phonic account, test DID and spending cap; BLK-04 customer facts.
 Local setup: README "Local development".
