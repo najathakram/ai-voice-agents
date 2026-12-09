@@ -5,6 +5,7 @@ A03,A,Verify provider contracts and commercial constraints,A01,voice,DONE_DOCS_O
 A04,A,Foundation auth and tenant isolation,A02,lead,DONE,SRS tenancy/auth/RLS,pgTAP 55/55; integration isolation tests; commit 4f93d5d
 A05,A,Dashboard design system and synthetic screen prototypes,A02,ui,DONE,docs/24 tokens,ADR-002; independent UI review fixed in 32dbea4; human review pending at gate E
 B01,B,Call to dashboard slice with verified integration,A03 A04,lead,FIXTURE_VERIFIED_LIVE_BLOCKED,SRS-09 SRS-10 SRS-16 SRS-17,integration 12/12; E2E 7/7 on synthetic fixtures; live call BLOCKED (BLK-02)
+B02,B,Today queue: Home becomes the list of calls that need the owner,B01,lead,FIXTURE_VERIFIED_NOT_MERGED,SRS-16 SRS-17 docs/24 ADR-003,commit 7220ee0 on feat/today-queue (local only); logs/7220ee0-verify.txt all exit 0; unit 70/70; integration 24/24; E2E 25 passed 1 skipped; pgTAP 77; screenshots/B02 at 6 widths; independent review 1 round 12 fixes; synthetic data only
 C01,C,Product UI PWA and operational workflows,B01 A05,ui,NOT_STARTED,,
 C02,C,Booking billing notifications and admin,A03 A04,platform,NOT_STARTED,,
 C03,C,Voice tools construction knowledge and evaluations,A03 A04,voice,NOT_STARTED,,
