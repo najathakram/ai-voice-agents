@@ -1,0 +1,9 @@
+component,source_url,commit_or_version,license,decision,evidence,adaptation_effort,owner,status
+App foundation,https://supabase.com/docs/guides/getting-started/quickstarts/nextjs,,,AUDIT,,,lead,NOT_STARTED
+SaaS alternative,https://github.com/JimmyBlanquet/saas-starter,,,AUDIT,,,lead,NOT_STARTED
+Billing patterns,https://github.com/nextjs/saas-starter,,,REFERENCE,,,platform,NOT_STARTED
+Receptionist UI,https://github.com/Sainigurnoor511/frontdesk-ai,,,REFERENCE,,,ui,NOT_STARTED
+Voice usage patterns,https://github.com/charannyk06/voice-agent-oss,,,REFERENCE,,,voice,NOT_STARTED
+UI,https://ui.shadcn.com/,,,INSTALL_SELECTED,,,ui,NOT_STARTED
+Calendar,https://github.com/fullcalendar/fullcalendar,,,INSTALL_STANDARD,,,platform,NOT_STARTED
+Voice,https://docs.phonic.ai/,,,VERIFY_SDK,,,voice,NOT_STARTED

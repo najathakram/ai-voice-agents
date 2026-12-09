@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tenant configuration (draft, synthetic only)",
+  "type": "object",
+  "required": [
+    "business_name",
+    "timezone",
+    "services",
+    "service_areas",
+    "greeting",
+    "escalation_numbers"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "business_name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "timezone": {
+      "type": "string"
+    },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "service_areas": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "greeting": {
+      "type": "string"
+    },
+    "escalation_numbers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\+[1-9][0-9]{7,14}$"
+      }
+    },
+    "pricing_rules": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "recording_notice": {
+      "type": "string"
+    }
+  }
+}

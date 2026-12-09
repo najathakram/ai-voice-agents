@@ -1,0 +1,2 @@
+# Factory state templates
+The lead owns these files. They are initialized for planning only. Update from actual evidence. Do not put secrets, client PII, recordings or production identifiers into them. Read the small state files on session resume instead of re-reading all source documents. The task ledger is canonical; native task UI is a working view. Record commit references and test evidence, not verbose conversations.

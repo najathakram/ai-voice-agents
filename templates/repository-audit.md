@@ -1,0 +1,2 @@
+# Repository audit (fill per candidate)
+Repository URL / exact SHA / license and notices / date reviewed / maintainer activity / dependency scan / clean install and build commands + result / tests + result / tenant isolation evidence / auth implementation / Stripe functionality / voice coupling / calendar behavior / files eligible for reuse / estimated adaptation effort / unresolved risks / score by 00-decisions / accept or reject. Attach logs; no unverified claims. Document final ADR and retained notices.

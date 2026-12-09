@@ -1,0 +1,8 @@
+{
+  "note": "Proposed internal tool contracts, not Phonic wire schema. Auth is separate; tenant resolved from verified call mapping.",
+  "availability_request": {"conversation_id":"test_call","appointment_type":"site_visit","postal_code":"77433","date_preference":"2026-12-15"},
+  "availability_response": {"status":"available","slots":[{"slot_token":"opaque-expiring-token","starts_at":"2026-12-15T16:00:00Z","timezone":"America/Chicago","duration_minutes":60}]},
+  "book_request": {"conversation_id":"test_call","slot_token":"opaque-expiring-token","caller_confirmed":true,"idempotency_key":"stable-per-booking-intent","contact":{"name":"Synthetic Caller","phone":"+15550100000"},"project_address":"Synthetic address"},
+  "book_response": {"status":"confirmed","appointment_id":"test_booking"},
+  "price_response": {"status":"requires_estimator","currency":"USD","reason":"No approved rate for this scope"}
+}

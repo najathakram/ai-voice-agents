@@ -1,0 +1,7 @@
+area,owner,write_scope,shared_boundary
+Git integration and dependency lock,lead,root config and factory ledger,review all merges
+UI,product-ui,app routes and UI components assigned by lead,typed contracts read only
+Platform,platform-engineer,core business modules and assigned migrations,one migration writer
+Voice,voice-engineer,voice adapters runtime and assigned webhook routes,tenant and billing contracts frozen
+QA,qa-engineer,test paths assigned by lead,no production source changes
+Security and visual review,reviewers,read only,lead records gate results

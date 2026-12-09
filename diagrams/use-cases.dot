@@ -1,0 +1,10 @@
+digraph G {
+graph [bgcolor="white", pad="0.18", nodesep="0.32", ranksep="0.48", fontname="Arial", fontsize=12]; node [shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#60758A", fontname="Arial", fontsize=11, margin="0.12,0.08"]; edge [color="#60758A", fontname="Arial", fontsize=9, arrowsize=.7];
+rankdir=LR; node[shape=ellipse,fillcolor="#F2F7FA"]; caller[shape=box,label="Caller",fillcolor="#D9F3EE"]; owner[shape=box,label="Owner / manager"]; staff[shape=box,label="Estimator / staff"]; admin[shape=box,label="Platform admin"]; voice[shape=box,label="Phonic / providers"]; subgraph cluster_system {label="AI receptionist SaaS boundary"; style=rounded; color="#60758A"; uc1[label="UC01-04
+Answer / FAQ / qualify / price"]; uc2[label="UC05-09
+Booking / transfer / support"]; uc3[label="UC10-12
+Review calls / leads / bookings"]; uc4[label="UC13-15,20,22
+Billing / settings / data / routing"]; uc5[label="UC16-18
+Provision / publish / recover"]; uc6[label="UC19,21
+Events / ERP export"]; } caller->uc1[dir=none]; caller->uc2[dir=none]; owner->uc3[dir=none]; staff->uc3[dir=none]; owner->uc4[dir=none]; admin->uc5[dir=none]; voice->uc1[dir=none]; voice->uc2[dir=none]; voice->uc6[dir=none]; uc2->uc1[label="includes qualification",style=dashed]; uc6->uc3[label="updates records",style=dashed];
+}

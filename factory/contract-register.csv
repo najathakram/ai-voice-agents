@@ -1,0 +1,6 @@
+provider,operation,official_source,version_or_date,auth,signature_or_idempotency,evidence,status,owner
+Phonic,conversation ended webhook,,,,,,UNVERIFIED,voice
+Phonic,recording access and deletion,,,,,,UNVERIFIED,voice
+Twilio,SIP and transfer,,,,,,UNVERIFIED,voice
+Google,free busy and event write,,,,,,UNVERIFIED,platform
+Stripe,checkout portal and billing webhook,,,,,,UNVERIFIED,platform

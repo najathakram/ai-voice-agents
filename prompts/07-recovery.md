@@ -1,0 +1,3 @@
+# 07 Recovery
+
+Stop parallel writes and inspect current branches/worktrees without destructive cleanup. Identify failing requirement, smallest reproduction, exact error and last known good commit. Preserve changes and evidence. Assign one owner, compare hypotheses, fix root cause with regression test. After two failed patches escalate reasoning or record blocker. Do not disable checks or hide failures. Reintegrate reviewed changes, rerun targeted checks then full gate. Update ledger and ADR if architecture changed. For production outage, operator follows approved runbook and restores prior carrier routing; agent must not alter real routing without permission.

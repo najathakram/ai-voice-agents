@@ -1,0 +1,12 @@
+id,gate,title,depends_on,owner,status,requirements,evidence
+A01,A,Inspect environment and index package,,lead,NOT_STARTED,,
+A02,A,Audit reuse candidates and select one base,A01,lead,NOT_STARTED,,
+A03,A,Verify provider contracts and commercial constraints,A01,voice,NOT_STARTED,,
+A04,A,Foundation auth and tenant isolation,A02,lead,NOT_STARTED,,
+A05,A,Dashboard design system and synthetic screen prototypes,A02,ui,NOT_STARTED,,
+B01,B,Call to dashboard slice with verified integration,A03 A04,lead,NOT_STARTED,,
+C01,C,Product UI PWA and operational workflows,B01 A05,ui,NOT_STARTED,,
+C02,C,Booking billing notifications and admin,A03 A04,platform,NOT_STARTED,,
+C03,C,Voice tools construction knowledge and evaluations,A03 A04,voice,NOT_STARTED,,
+D01,D,Integrate and independently verify release gates,C01 C02 C03 B01,lead,NOT_STARTED,,
+E01,E,Customer acceptance and authorization gate,D01,lead,NOT_STARTED,,

@@ -1,0 +1,2 @@
+# Factory rules
+Read the task packet before implementation. One canonical ledger, one lead integration writer. Reuse before building, verify current contracts. No secret values or real caller data in Git or agent context. Never bypass permissions. Do not treat mock evidence as live. Record test command, exit code, commit and blocker. Use ordinary subagents by default; validate worktree base before concurrent writes.

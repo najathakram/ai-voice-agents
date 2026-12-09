@@ -1,0 +1,9 @@
+digraph G {
+graph [bgcolor="white", pad="0.18", nodesep="0.32", ranksep="0.48", fontname="Arial", fontsize=12]; node [shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#60758A", fontname="Arial", fontsize=11, margin="0.12,0.08"]; edge [color="#60758A", fontname="Arial", fontsize=9, arrowsize=.7];
+rankdir=TB; caller[label="Caller / existing public number"]; carrier[label="Carrier: busy / no-answer forwarding"]; human[label="Human answers
+AI bypassed"]; did[label="Twilio dedicated DID / SIP"]; phonic[label="Phonic hosted voice
+Published tenant agent",fillcolor="#D9F3EE"]; caller->carrier; carrier->human[label="answered"]; carrier->did[label="forwarded"]; did->phonic;
+subgraph cluster_app {label="OUR SAAS: Next.js modular monolith"; color="#8BA8C0"; style=rounded; portal[label="Client portal / PWA"]; admin[label="Platform admin"]; api[label="Server routes / auth / tenant guard",fillcolor="#DDEAF7"]; services[label="Calls | Leads | Pricing | Scheduling | Billing"]; jobs[label="Durable inbox / outbox / worker"]; db[label="Supabase Postgres + RLS
+Private storage",shape=cylinder]; portal->api; admin->api; api->services; api->jobs; services->db; jobs->db; }
+phonic->api[label="tools / signed events"]; api->phonic[label="tool result",constraint=false]; calendar[label="Google Calendar"]; stripe[label="Stripe Checkout / Portal"]; notify[label="Email / SMS"]; services->calendar; services->stripe; jobs->notify;
+}

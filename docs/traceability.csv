@@ -1,0 +1,23 @@
+requirement,use_case,verification,status
+SRS-01,"UC01,UC22",telephony,Not executed
+SRS-02,"UC01,UC02",greeting consent,Not executed
+SRS-03,UC02,knowledge,Not executed
+SRS-04,"UC03,UC04",price-shopper,Not executed
+SRS-05,UC04,pricing guard,Not executed
+SRS-06,UC05,booking race,Not executed
+SRS-07,UC06,cancel/reschedule,Not executed
+SRS-08,"UC07,UC09",transfer fallback,Not executed
+SRS-09,"UC10,UC19",call-detail E2E,Not executed
+SRS-10,UC11,lead E2E,Not executed
+SRS-11,UC15,RLS and membership,Not executed
+SRS-12,UC13,Stripe test,Not executed
+SRS-13,"UC10,UC12",mobile E2E,Not executed
+SRS-14,"UC16,UC17",admin release,Not executed
+SRS-15,"UC05,UC07",outbox retry,Not executed
+SRS-16,"UC10,UC20","negative RLS, deletion",Not executed
+SRS-17,"UC18,UC19",reconciliation,Not executed
+SRS-18,UC14,approval publish,Not executed
+SRS-19,UC21,ERP retry,Not executed
+SRS-20,UC10,PWA,Not executed
+SRS-21,"UC13,UC19",usage reconciliation,Not executed
+SRS-22,"UC18,UC22",outage rollback,Not executed

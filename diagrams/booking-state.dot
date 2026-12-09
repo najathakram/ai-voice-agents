@@ -1,0 +1,8 @@
+digraph G {
+graph [bgcolor="white", pad="0.18", nodesep="0.32", ranksep="0.48", fontname="Arial", fontsize=12]; node [shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#60758A", fontname="Arial", fontsize=11, margin="0.12,0.08"]; edge [color="#60758A", fontname="Arial", fontsize=9, arrowsize=.7];
+rankdir=TB; offer[label="Offered slot
+expiring token"]; held[label="Held
+DB exclusion"]; pending[label="Pending external
+write / reconciliation"]; confirmed[label="Confirmed
+external event verified",fillcolor="#D9F3EE"]; expired[label="Expired / conflict"]; failed[label="Failed / callback",fillcolor="#FCEAD8"]; cancelled[label="Cancelled"]; offer->held[label="explicit confirmation"]; offer->expired[label="TTL"]; held->pending[label="create event"]; held->expired[label="unused hold"]; pending->confirmed[label="verified success"]; pending->failed[label="verified failure"]; pending->pending[label="timeout: query before retry"]; confirmed->cancelled[label="authorized cancel"]; confirmed->held[label="reserve replacement for reschedule",style=dashed];
+}

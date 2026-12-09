@@ -1,0 +1,5 @@
+digraph G {
+ graph [bgcolor="white", pad="0.2", rankdir=TB, nodesep="0.35", ranksep="0.45", fontname="Arial"];
+ node [shape=box,style="rounded,filled",fillcolor="#F1F5F9",color="#60758A",fontname="Arial",fontsize=11]; edge [color="#60758A",fontname="Arial",fontsize=9];
+ a[label="Phonic / Stripe event"]; b[label="Verify signature / source and tenant"]; c[shape=diamond,label="Authentic and mapped?"]; d[label="Reject / alert",fillcolor="#FCEAD8"]; e[label="Atomic inbox + queue insert\nunique provider event key"]; f[label="ACK only after commit"]; g[label="Worker claims durable job"]; h[label="Normalize + idempotent upsert\ncall / transcript / payment / usage"]; i[shape=diamond,label="Processing succeeded?"]; j[label="Retry with backoff / dead letter"]; k[label="Dashboard / notification outbox",fillcolor="#D9F3EE"]; l[label="Scheduled provider reconciliation"]; a->b->c; c->d[label="no"]; c->e[label="yes"]; e->f; e->g->h->i; i->j[label="no"]; j->g[label="retry"]; i->k[label="yes"]; l->e[label="recover missing events"];
+}

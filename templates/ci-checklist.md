@@ -1,0 +1,11 @@
+# CI implementation checklist
+- [ ] Node, pnpm, lockfile and action commit SHA pinned
+- [ ] Actual package scripts verified locally
+- [ ] PR checks no production secrets, permissions contents: read
+- [ ] Lint, typecheck, unit, build, dependency and secret scanning
+- [ ] Disposable Supabase migrations and RLS tests
+- [ ] Playwright and sanitized artifacts
+- [ ] Distinct staging provider tests, opt-in and approved spend
+- [ ] Protected branch status checks and reviewers approved by owner
+- [ ] Protected production environment and deployment approval
+- [ ] Document actual results and any blocked check; no fake green statuses

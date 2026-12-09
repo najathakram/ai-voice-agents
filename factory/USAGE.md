@@ -1,0 +1,2 @@
+# Usage and token accounting
+Use token-ledger.csv. Record measured token/cached values or available subscription usage, model, task and attempt. Unknown fields remain blank. Do not estimate API dollars from subscription % or switch to metered API without authorization. Compare verified features per usage unit and track repeated repairs. One lead and at most three active implementation workers, no idle teams. Budget approval required for paid integrations. Checkpoint on limits.

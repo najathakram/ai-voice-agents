@@ -1,0 +1,5 @@
+digraph G {
+ graph [bgcolor="white", pad="0.2",rankdir=TB,nodesep="0.35",ranksep="0.45",fontname="Arial"];
+ node [shape=box,style="rounded,filled",fillcolor="#F1F5F9",color="#60758A",fontname="Arial",fontsize=11]; edge [color="#60758A",fontname="Arial",fontsize=9];
+ owner[label="Owner selects approved plan"]; checkout[label="Stripe hosted Checkout / Portal"]; event[label="Verified Stripe webhook"]; sub[label="Subscription state + tenant entitlement"]; calls[label="Phonic completed calls"]; ledger[label="Deduplicated usage ledger\nreconcile seconds / costs"]; calc[label="Apply allowance, overage and period rules"]; meter[label="Report billable overage to Stripe"]; invoice[label="Stripe invoice / payment state"]; active[shape=diamond,label="Payment current?"]; grace[label="Grace period + notify\ncontrolled fallback if unresolved",fillcolor="#FCEAD8"]; ui[label="Customer billing and usage portal",fillcolor="#D9F3EE"]; owner->checkout->event->sub; calls->ledger->calc->meter->invoice; sub->calc; invoice->active; active->grace[label="no"]; active->ui[label="yes"]; sub->ui; ledger->ui; grace->ui;
+}

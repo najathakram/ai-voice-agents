@@ -1,0 +1,7 @@
+digraph G {
+graph [bgcolor="white", pad="0.18", nodesep="0.32", ranksep="0.48", fontname="Arial", fontsize=12]; node [shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#60758A", fontname="Arial", fontsize=11, margin="0.12,0.08"]; edge [color="#60758A", fontname="Arial", fontsize=9, arrowsize=.7];
+rankdir=TB; call[label="Call + transcript"]; contact[label="Contact"]; lead[label="Lead qualified"]; booking[label="Site visit"]; review[label="Owner review",fillcolor="#D9F3EE"]; outbox[label="Export outbox
+Idempotency + retry"]; crm[label="Existing CRM / ERP
+Opportunity / estimate / project"]; billing[label="Stripe SaaS subscription
+Separate from contractor revenue",fillcolor="#FCEAD8"]; call->contact->lead->booking->review->outbox->crm; crm->outbox[label="external ID / status",constraint=false]; billing->review[style=dashed,label="portal access only",constraint=false];
+}

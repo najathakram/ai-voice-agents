@@ -1,0 +1,6 @@
+digraph G {
+graph [bgcolor="white", pad="0.18", nodesep="0.32", ranksep="0.48", fontname="Arial", fontsize=12]; node [shape=box, style="rounded,filled", fillcolor="#F1F5F9", color="#60758A", fontname="Arial", fontsize=11, margin="0.12,0.08"]; edge [color="#60758A", fontname="Arial", fontsize=9, arrowsize=.7];
+rankdir=TB; git[label="Git + pinned dependencies"]; ci[label="CI: lint / types / unit / RLS / E2E"]; stage[label="Staging
+Synthetic data, test DID, Stripe test"]; gate[shape=diamond,label="P0 gates + owner approval?"]; prod[label="Production
+Vercel / Supabase / Phonic / Twilio / Stripe",fillcolor="#D9F3EE"]; monitor[label="Alerts / reconciliation / support"]; rollback[label="Restore previous release / carrier routing",fillcolor="#FCEAD8"]; git->ci->stage->gate; gate->stage[label="fail"]; gate->prod[label="pass"]; prod->monitor; monitor->rollback[label="incident"]; rollback->stage[label="retest"];
+}

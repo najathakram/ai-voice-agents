@@ -1,0 +1,357 @@
+openapi: 3.1.0
+info:
+  title: Receptionist internal API draft
+  version: 0.2.0
+  description: Our proposed endpoints only. Vendor webhook schemas and authentication
+    must be verified before implementation.
+paths:
+  /api/calls:
+    get:
+      summary: List tenant calls
+      security:
+      - PortalSession: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+  /api/calls/{id}:
+    get:
+      summary: Read authorized call
+      security:
+      - PortalSession: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /api/calls/{id}/audio:
+    get:
+      summary: Get authorized recording
+      security:
+      - PortalSession: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /api/appointments:
+    get:
+      summary: List appointments
+      security:
+      - PortalSession: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+  /api/billing/checkout:
+    post:
+      summary: Start hosted checkout
+      security:
+      - PortalSession: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/billing/portal:
+    post:
+      summary: Start hosted customer portal
+      security:
+      - PortalSession: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/tools/knowledge:
+    post:
+      summary: Retrieve approved facts
+      security:
+      - ToolCredential: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/tools/pricing:
+    post:
+      summary: Evaluate approved pricing
+      security:
+      - ToolCredential: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/tools/availability:
+    post:
+      summary: Offer eligible slots
+      security:
+      - ToolCredential: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/tools/book:
+    post:
+      summary: Confirm selected slot
+      security:
+      - ToolCredential: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/tools/lead:
+    post:
+      summary: Upsert lead
+      security:
+      - ToolCredential: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/tools/callback:
+    post:
+      summary: Request callback
+      security:
+      - ToolCredential: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/webhooks/phonic/events:
+    post:
+      summary: Durably ingest authenticated provider event
+      security:
+      - ProviderSignature: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+  /api/webhooks/stripe:
+    post:
+      summary: Ingest Stripe event
+      security:
+      - ProviderSignature: []
+      responses:
+        '200':
+          description: Success (normalized result)
+        '400':
+          description: Invalid request
+        '401':
+          description: Unauthenticated
+        '403':
+          description: Unauthorized
+        '409':
+          description: Conflict
+        '503':
+          description: Temporarily unavailable
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Draft; see tool-examples and verified provider fixtures
+components:
+  securitySchemes:
+    PortalSession:
+      type: apiKey
+      in: cookie
+      name: session
+    ToolCredential:
+      type: http
+      scheme: bearer
+    ProviderSignature:
+      type: apiKey
+      in: header
+      name: X-Provider-Signature
+      description: 'Placeholder: replace with verified vendor-specific mechanism'
