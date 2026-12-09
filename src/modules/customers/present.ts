@@ -103,5 +103,11 @@ export function eventSentence(kind: EventKind, meta: Record<string, unknown>, ct
       return "Call linked";
     case "job_created":
       return "New job started";
+    case "visit_booked":
+      return "Visit booked";
+    case "visit_moved":
+      return "Visit moved";
+    case "visit_cancelled":
+      return "Visit cancelled";
   }
 }

@@ -9,3 +9,4 @@ Calendar,https://github.com/fullcalendar/fullcalendar,,MIT (Standard only),INSTA
 Voice,https://docs.phonic.ai/,,,VERIFY_SDK,A03,,voice,IN_PROGRESS
 Motion (GSAP core),https://github.com/greensock/GSAP,gsap@3.15.1 (exact),GSAP Standard License (no charge),INSTALL,docs/adr/ADR-003-today-queue-and-motion.md; bundled with the app (no CDN); reduced motion honoured,low,ui,MERGED
 Motion (React bindings),https://github.com/greensock/react,@gsap/react@2.1.2 (exact),MIT,INSTALL,docs/adr/ADR-003-today-queue-and-motion.md; useGSAP hook with scope and cleanup,low,ui,MERGED
+Date/time (Temporal polyfill),https://github.com/fullcalendar/temporal-polyfill,1.0.9,MIT,INSTALL,docs/contracts/provider-contracts.md; slot generation and DST tests in tests/unit/scheduling-slots.test.ts,low,platform,MERGED

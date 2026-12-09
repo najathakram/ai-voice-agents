@@ -19,6 +19,8 @@ const ServerEnvSchema = z.object({
   STRIPE_WEBHOOK_SECRET: optionalSecret,
   GOOGLE_CLIENT_ID: optionalSecret,
   GOOGLE_CLIENT_SECRET: optionalSecret,
+  /** 32 random bytes, base64. Encrypts calendar OAuth tokens (AES-256-GCM) before they reach the database. */
+  TOKEN_ENCRYPTION_KEY: optionalSecret,
   RESEND_API_KEY: optionalSecret,
   JOB_RUNNER_SECRET: optionalSecret,
   /** Vercel Cron sends `Authorization: Bearer $CRON_SECRET` on GET. */

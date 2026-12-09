@@ -43,6 +43,7 @@
     "server-only": "0.0.1",
     "svix": "2.11.2",
     "tailwind-merge": "3.7.3",
+    "temporal-polyfill": "1.0.9",
     "zod": "4.6.7"
   },
   "devDependencies": {

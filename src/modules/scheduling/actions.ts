@@ -1,0 +1,215 @@
+"use server";
+
+import "server-only";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { googleConfigFrom } from "@/integrations/google/tokens";
+import { createClient } from "@/lib/supabase/server";
+import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
+import type { MemberRole } from "@/modules/tenancy/model";
+import { createServiceClient } from "@/server/supabase-admin";
+import { serverEnv } from "@/server/env";
+import { cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit } from "./book";
+import { googleResolver } from "./resolver";
+import { type SettingsActionResult, settingsResult, type VisitActionResult } from "./result";
+import { STAFF_COLORS } from "./types";
+
+/**
+ * Server actions for the calendar and settings screens. Same shape as the Customers actions: Zod first, then the
+ * role check (the active workspace comes from the verified session, never from the caller), then the database
+ * function. Booking actions are open to every member; settings actions to owners and managers.
+ */
+
+const ANY: readonly MemberRole[] = ["owner", "manager", "staff"];
+const MANAGE: readonly MemberRole[] = ["owner", "manager"];
+
+const id = z.uuid();
+const text = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .nullish()
+    .transform((v) => (v == null || v.trim() === "" ? null : v.trim()));
+const instant = z.iso.datetime({ offset: true }).transform((v) => new Date(v).toISOString());
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const HoldSchema = z.object({
+  staffId: id,
+  appointmentTypeId: id,
+  startsAt: instant,
+  contactId: id.nullish().transform((v) => v ?? null),
+  leadId: id.nullish().transform((v) => v ?? null),
+  siteAddress: text(300),
+  notes: text(1000),
+  holdMinutes: z.number().int().min(1).max(4320).optional(),
+  idempotencyKey: z.string().min(8).max(128).nullish().transform((v) => v ?? null),
+});
+const VisitIdSchema = z.object({ id });
+const MoveSchema = z.object({
+  id,
+  startsAt: instant,
+  staffId: id.nullish().transform((v) => v ?? null),
+  expectedStartsAt: instant.nullish().transform((v) => v ?? null),
+  expectedStaffId: id.nullish().transform((v) => v ?? null),
+});
+const CancelSchema = z.object({ id, reason: text(200) });
+const FinishSchema = z.object({ id, outcome: z.enum(["completed", "no_show", "confirmed"]) });
+
+async function tenantFor(roles: readonly MemberRole[]): Promise<{ tenantId: string } | { code: "forbidden" | "failed" }> {
+  try {
+    return { tenantId: (await requireRole(roles)).active.tenantId };
+  } catch (e) {
+    return { code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+  }
+}
+
+async function deps(): Promise<Deps> {
+  const service = createServiceClient();
+  return { user: await createClient(), service, resolve: googleResolver(service, googleConfigFrom(serverEnv())) };
+}
+
+async function visitAction<S extends z.ZodType>(
+  schema: S,
+  raw: unknown,
+  call: (d: Deps, tenantId: string, input: z.output<S>) => Promise<VisitActionResult>,
+): Promise<VisitActionResult> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "invalid" };
+  const t = await tenantFor(ANY);
+  if ("code" in t) return { ok: false, code: t.code };
+  try {
+    const result = await call(await deps(), t.tenantId, parsed.data);
+    revalidatePath("/calendar");
+    return result;
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+export async function holdSlot(input: {
+  staffId: string;
+  appointmentTypeId: string;
+  startsAt: string;
+  contactId?: string | null;
+  leadId?: string | null;
+  siteAddress?: string | null;
+  notes?: string | null;
+  holdMinutes?: number;
+  idempotencyKey?: string | null;
+}): Promise<VisitActionResult> {
+  return visitAction(HoldSchema, input, (d, tenantId, v) => holdVisit(d, { tenantId, ...v }));
+}
+
+/** Confirms a held visit. The answer's `status` is the truth: "confirmed" only after the calendar (if any) has it. */
+export async function confirmSlot(input: { id: string }): Promise<VisitActionResult> {
+  return visitAction(VisitIdSchema, input, (d, tenantId, v) => confirmVisit(d, tenantId, v.id));
+}
+
+export async function moveSlot(input: {
+  id: string;
+  startsAt: string;
+  staffId?: string | null;
+  expectedStartsAt?: string | null;
+  expectedStaffId?: string | null;
+}): Promise<VisitActionResult> {
+  return visitAction(MoveSchema, input, (d, tenantId, v) => moveVisit(d, { tenantId, ...v }));
+}
+
+export async function cancelSlot(input: { id: string; reason?: string | null }): Promise<VisitActionResult> {
+  return visitAction(CancelSchema, input, (d, tenantId, v) => cancelVisit(d, tenantId, v.id, v.reason));
+}
+
+export async function finishSlot(input: { id: string; outcome: "completed" | "no_show" | "confirmed" }): Promise<VisitActionResult> {
+  return visitAction(FinishSchema, input, (d, tenantId, v) => finishVisit(d, tenantId, v.id, v.outcome));
+}
+
+// ---------------------------------------------------------------- settings (owner and manager)
+
+async function settings<S extends z.ZodType>(
+  schema: S,
+  raw: unknown,
+  call: (rpc: Awaited<ReturnType<typeof createClient>>["rpc"], tenantId: string, input: z.output<S>) => PromiseLike<{ data: unknown; error: { code?: string | null } | null }>,
+): Promise<SettingsActionResult<{ data: Record<string, unknown> }>> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "invalid" };
+  const t = await tenantFor(MANAGE);
+  if ("code" in t) return { ok: false, code: t.code };
+  try {
+    const supabase = await createClient();
+    const result = settingsResult(await call(supabase.rpc.bind(supabase), t.tenantId, parsed.data));
+    if (result.ok) {
+      revalidatePath("/calendar");
+      revalidatePath("/settings");
+    }
+    return result;
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+const StaffSchema = z.object({
+  staffId: id.nullish().transform((v) => v ?? null),
+  name: z.string().trim().min(1).max(80),
+  roleLabel: text(80),
+  color: z.enum(STAFF_COLORS),
+  userId: id.nullish().transform((v) => v ?? null),
+});
+const TypeSchema = z.object({
+  typeId: id.nullish().transform((v) => v ?? null),
+  name: z.string().trim().min(1).max(80),
+  durationMinutes: z.number().int(),
+  bufferBeforeMinutes: z.number().int(),
+  bufferAfterMinutes: z.number().int(),
+  minLeadMinutes: z.number().int(),
+  horizonDays: z.number().int(),
+});
+const ActiveSchema = z.object({ id, active: z.boolean() });
+const StaffTypesSchema = z.object({ staffId: id, typeIds: z.array(id).max(50) });
+const HoursSchema = z.object({
+  hours: z
+    .array(z.object({ weekday: z.number().int().min(0).max(6), opens: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), closes: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/) }))
+    .max(50),
+});
+const ClosedAddSchema = z.object({ day, reason: text(200) });
+const ClosedRemoveSchema = z.object({ day });
+
+export async function saveStaff(input: { staffId?: string | null; name: string; roleLabel?: string | null; color: string; userId?: string | null }) {
+  return settings(StaffSchema, input, (rpc, tenantId, v) =>
+    rpc("staff_save", { p_tenant_id: tenantId, p_staff_id: v.staffId, p_name: v.name, p_role_label: v.roleLabel, p_color: v.color, p_user_id: v.userId }),
+  );
+}
+export async function setStaffActive(input: { id: string; active: boolean }) {
+  return settings(ActiveSchema, input, (rpc, tenantId, v) => rpc("staff_set_active", { p_tenant_id: tenantId, p_staff_id: v.id, p_active: v.active }));
+}
+export async function saveAppointmentType(input: z.input<typeof TypeSchema>) {
+  return settings(TypeSchema, input, (rpc, tenantId, v) =>
+    rpc("appointment_type_save", {
+      p_tenant_id: tenantId,
+      p_type_id: v.typeId,
+      p_name: v.name,
+      p_duration_minutes: v.durationMinutes,
+      p_buffer_before_minutes: v.bufferBeforeMinutes,
+      p_buffer_after_minutes: v.bufferAfterMinutes,
+      p_min_lead_minutes: v.minLeadMinutes,
+      p_horizon_days: v.horizonDays,
+    }),
+  );
+}
+export async function setAppointmentTypeActive(input: { id: string; active: boolean }) {
+  return settings(ActiveSchema, input, (rpc, tenantId, v) => rpc("appointment_type_set_active", { p_tenant_id: tenantId, p_type_id: v.id, p_active: v.active }));
+}
+/** The answer's `data.previous_type_ids` is what the screen passes back for Undo. */
+export async function setStaffTypes(input: { staffId: string; typeIds: string[] }) {
+  return settings(StaffTypesSchema, input, (rpc, tenantId, v) => rpc("staff_types_set", { p_tenant_id: tenantId, p_staff_id: v.staffId, p_type_ids: v.typeIds }));
+}
+/** The answer's `data.previous` is the old hours, for Undo. Weekday 0 = Sunday. */
+export async function setBusinessHours(input: { hours: Array<{ weekday: number; opens: string; closes: string }> }) {
+  return settings(HoursSchema, input, (rpc, tenantId, v) => rpc("business_hours_set", { p_tenant_id: tenantId, p_hours: v.hours }));
+}
+export async function addClosedDate(input: { day: string; reason?: string | null }) {
+  return settings(ClosedAddSchema, input, (rpc, tenantId, v) => rpc("closed_date_add", { p_tenant_id: tenantId, p_day: v.day, p_reason: v.reason }));
+}
+/** The answer's `data.reason` lets the screen put the date back on Undo. */
+export async function removeClosedDate(input: { day: string }) {
+  return settings(ClosedRemoveSchema, input, (rpc, tenantId, v) => rpc("closed_date_remove", { p_tenant_id: tenantId, p_day: v.day }));
+}
