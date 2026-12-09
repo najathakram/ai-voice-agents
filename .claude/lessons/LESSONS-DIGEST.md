@@ -5,3 +5,4 @@
 - L-005 testing: streamed (PPR) routes commit 200 before notFound(); assert content, not status
 - L-006 testing: parallel Playwright projects need separate mutable rows
 - L-007 tooling: Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
+- L-008 testing: privileged-role counts in tests filter by the test's own ids; RLS-role counts stay global

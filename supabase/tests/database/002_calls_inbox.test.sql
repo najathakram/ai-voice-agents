@@ -25,7 +25,7 @@ select lives_ok($$select public.apply_call_snapshot(
   '{"caller_e164":"+15550000001","dialed_e164":"+15550000002","started_at":"2026-12-01T15:00:00Z","ended_at":"2026-12-01T15:02:00Z","duration_seconds":120,"status":"completed","summary":"Synthetic roof leak inquiry","recording_state":"pending"}',
   '[{"seq":0,"speaker":"assistant","text":"Hi, this is the virtual receptionist."},{"seq":1,"speaker":"caller","text":"My roof is leaking."}]',
   true, '2026-12-01T15:02:01Z')$$, 'ended snapshot applies');
-select is((select count(*)::int from public.transcript_turns), 2, 'two turns stored');
+select is((select count(*)::int from public.transcript_turns where tenant_id = '11111111-1111-4111-8111-111111111111'), 2, 'two turns stored');
 
 select lives_ok($$select public.apply_call_snapshot(
   '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-00000000000a', 'conv_aaaaaaaa-1',
@@ -34,14 +34,14 @@ select lives_ok($$select public.apply_call_snapshot(
   true, '2026-12-01T15:02:01Z')$$, 'replayed snapshot is accepted');
 select is((select count(*)::int from public.calls where provider_conversation_id = 'conv_aaaaaaaa-1'), 1,
   'replay does not duplicate the call');
-select is((select count(*)::int from public.transcript_turns), 2, 'replay does not duplicate turns');
+select is((select count(*)::int from public.transcript_turns where tenant_id = '11111111-1111-4111-8111-111111111111'), 2, 'replay does not duplicate turns');
 
 select lives_ok($$select public.apply_call_snapshot(
   '11111111-1111-4111-8111-111111111111', null, 'conv_aaaaaaaa-1', '{"status":"in_progress"}', '[]', false,
   '2026-12-01T15:03:00Z')$$, 'late partial (analysis) event accepted');
 select is((select status from public.calls where provider_conversation_id = 'conv_aaaaaaaa-1'), 'completed',
   'late partial event does not regress status');
-select is((select count(*)::int from public.transcript_turns), 2, 'partial event keeps transcript');
+select is((select count(*)::int from public.transcript_turns where tenant_id = '11111111-1111-4111-8111-111111111111'), 2, 'partial event keeps transcript');
 
 select lives_ok($$select public.apply_call_snapshot(
   '11111111-1111-4111-8111-111111111111', null, 'conv_aaaaaaaa-2', '{"status":"in_progress","transferred_to_e164":"+15550000009"}',
@@ -84,7 +84,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 select results_eq('select provider_conversation_id from public.calls order by 1',
   array['conv_aaaaaaaa-1', 'conv_aaaaaaaa-2'], 'owner A sees only A calls');
-select is((select count(*)::int from public.transcript_turns), 2, 'owner A sees only A transcript turns');
+select is((select count(*)::int from public.transcript_turns where tenant_id = '11111111-1111-4111-8111-111111111111'), 2, 'owner A sees only A transcript turns');
 select throws_ok('select count(*) from public.webhook_inbox', '42501', null, 'clients cannot read the inbox');
 select throws_ok($$update public.calls set summary = 'tampered'$$, '42501', null,
   'clients cannot edit call content');

@@ -1,10 +1,10 @@
 id,gate,title,depends_on,owner,status,requirements,evidence
-A01,A,Inspect environment and index package,,lead,NOT_STARTED,,
-A02,A,Audit reuse candidates and select one base,A01,lead,NOT_STARTED,,
-A03,A,Verify provider contracts and commercial constraints,A01,voice,NOT_STARTED,,
-A04,A,Foundation auth and tenant isolation,A02,lead,NOT_STARTED,,
-A05,A,Dashboard design system and synthetic screen prototypes,A02,ui,NOT_STARTED,,
-B01,B,Call to dashboard slice with verified integration,A03 A04,lead,NOT_STARTED,,
+A01,A,Inspect environment and index package,,lead,DONE,A-setup,preflight exit 0; EVIDENCE A01
+A02,A,Audit reuse candidates and select one base,A01,lead,DONE,ADR-001,ADR-001; reuse-register
+A03,A,Verify provider contracts and commercial constraints,A01,voice,DONE_DOCS_ONLY,provider contracts,26 DOCS_VERIFIED / 5 UNVERIFIED; BLK-06
+A04,A,Foundation auth and tenant isolation,A02,lead,DONE,SRS tenancy/auth/RLS,pgTAP 55/55; integration isolation tests; commit 4f93d5d
+A05,A,Dashboard design system and synthetic screen prototypes,A02,ui,IN_PROGRESS,docs/24 tokens,tokens + shell + screenshots; ADR-002 and independent visual review pending
+B01,B,Call to dashboard slice with verified integration,A03 A04,lead,FIXTURE_VERIFIED_LIVE_BLOCKED,SRS-09 SRS-10 SRS-16 SRS-17,integration 12/12; E2E 7/7 on synthetic fixtures; live call BLOCKED (BLK-02)
 C01,C,Product UI PWA and operational workflows,B01 A05,ui,NOT_STARTED,,
 C02,C,Booking billing notifications and admin,A03 A04,platform,NOT_STARTED,,
 C03,C,Voice tools construction knowledge and evaluations,A03 A04,voice,NOT_STARTED,,

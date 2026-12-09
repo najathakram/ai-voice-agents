@@ -41,3 +41,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Vitest aliases on Windows need fileURLToPath, not URL.pathname ("/C:/...").
 - Playwright pinned Chromium may be missing or blocked from launching; PW_CHANNEL=msedge uses the installed browser locally. CI uses the pinned build.
 - Next 16 with cacheComponents rejects `export const runtime`; Node is already the default.
+
+## L-008 testing: privileged-role assertions must be scoped to the test's own rows
+- Symptom: pgTAP passed on a fresh DB, failed after E2E/seed data existed (admin saw 19 tenants, turns 82).
+- Root cause: count(*) under service/admin roles sees every row in the shared local DB.
+- Lesson: under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
+- Guard: 001/002 pgTAP scoped counts; verify chain runs pgTAP after integration/E2E.

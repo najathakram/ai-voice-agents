@@ -1,0 +1,30 @@
+### pnpm lint
+EXIT=0
+### pnpm typecheck
+EXIT=0
+### pnpm test
+ Test Files  5 passed (5)
+      Tests  40 passed (40)
+EXIT=0
+### pnpm build
+├ ◐ /auth/error
+EXIT=0
+### pnpm check:env-exposure
+env exposure check passed: 21 client files, 4 secret values checked
+EXIT=0
+### pnpm test:rls
+# Looks like you failed 1 test of 31
+# Looks like you failed 3 tests of 24
+Files=2, Tests=55,  1 wallclock secs ( 0.05 usr  0.03 sys +  0.06 cusr  0.05 csys =  0.19 CPU)
+Result: FAIL
+error running container: exit 1
+ ELIFECYCLE  Command failed with exit code 1.
+EXIT=1
+### pnpm test:integration
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+EXIT=0
+### pnpm exec playwright test --trace off
+  1 skipped
+  7 passed (32.2s)
+EXIT=0
