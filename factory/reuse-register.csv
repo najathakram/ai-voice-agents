@@ -7,3 +7,5 @@ Voice usage patterns,https://github.com/charannyk06/voice-agent-oss,d34a00a8138b
 UI primitives,https://ui.shadcn.com/,shadcn CLI (version recorded at install),MIT,INSTALL_SELECTED,components generated into src/components/ui,low,ui,IN_PROGRESS
 Calendar,https://github.com/fullcalendar/fullcalendar,,MIT (Standard only),INSTALL_STANDARD,,low,platform,NOT_STARTED
 Voice,https://docs.phonic.ai/,,,VERIFY_SDK,A03,,voice,IN_PROGRESS
+Motion (GSAP core),https://github.com/greensock/GSAP,gsap@3.15.1 (exact),GSAP Standard License (no charge),INSTALL,docs/adr/ADR-003-today-queue-and-motion.md; bundled with the app (no CDN); reduced motion honoured,low,ui,MERGED
+Motion (React bindings),https://github.com/greensock/react,@gsap/react@2.1.2 (exact),MIT,INSTALL,docs/adr/ADR-003-today-queue-and-motion.md; useGSAP hook with scope and cleanup,low,ui,MERGED

@@ -1,0 +1,46 @@
+"use client";
+
+import { useRef } from "react";
+import { gsap, prefersReducedMotion, useGSAP } from "./motion";
+
+/** The page heading. The count rises and fades in when it changes (never on first paint). */
+export function CountHeadline({
+  count,
+  answered7d,
+  headingRef,
+}: {
+  count: number;
+  answered7d: number;
+  headingRef: React.Ref<HTMLHeadingElement>;
+}) {
+  const numRef = useRef<HTMLSpanElement>(null);
+  const prev = useRef(count);
+
+  useGSAP(
+    () => {
+      if (prev.current === count) return;
+      prev.current = count;
+      const el = numRef.current;
+      if (!el || prefersReducedMotion()) return;
+      gsap.fromTo(el, { y: 6, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.25, ease: "power2.out", clearProps: "transform,opacity,visibility" });
+    },
+    { dependencies: [count] },
+  );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        {count === 0 ? (
+          <span ref={numRef} className="inline-block">You are all caught up</span>
+        ) : (
+          <>
+            <span ref={numRef} className="tabular inline-block">{count}</span> {count === 1 ? "caller needs you" : "callers need you"}
+          </>
+        )}
+      </h1>
+      <p className="text-sm text-muted-foreground">
+        {answered7d} {answered7d === 1 ? "call" : "calls"} answered in the last 7 days.
+      </p>
+    </div>
+  );
+}

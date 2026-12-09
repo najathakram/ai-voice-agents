@@ -64,3 +64,25 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: `s#...#... # writes ...#`: the "#" in the text ended the command early and sed read "w" as its write-to-file flag.
 - Lesson: for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
 - Guard: `git status` before every commit; unexpected untracked files are investigated, never ignored.
+
+## L-012 process: branch work lives in a git worktree, and its builders must be able to enter it
+- Symptom: the guard hook refused a branch switch in the shared checkout; then a builder agent stopped without building because it was boxed into its own empty worktree (no node_modules, no .env.local).
+- Root cause: the shared checkout stays on main by design, and this repo's agent definitions set `isolation: worktree`, which gives each agent a private tree it cannot leave.
+- Lesson: create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
+- Guard: the brief names the worktree path; the lead checks `git worktree list` and `git status --short` in it after every builder.
+
+## L-013 tooling: run the pinned pnpm through corepack
+- Symptom: `pnpm install` failed with "install the required pnpm version" (host has 9.x, the repo pins 10.34.9).
+- Lesson: every command in briefs, docs and gates is `corepack pnpm ...`; a bare `pnpm` in a brief is a defect.
+- Guard: brief template line; CI uses the packageManager pin.
+
+## L-014 testing: an overflow check is not a layout check; open the screenshots
+- Symptom: at 768 px the Today tabs wrapped onto two lines and the Search button sat on top of the input, while the "no horizontal overflow" test passed at all six widths.
+- Root cause: `sm:` and `md:` breakpoints follow the viewport, but the sidebar takes 240 px of it, so the content column at 768 px is narrower than a phone in landscape.
+- Lesson: choose breakpoints from the content width that is left after the shell; the lead opens the evidence screenshots at every width before sign-off; any layout defect found by eye gets its own geometric assertion.
+- Guard: tests/e2e/screenshots.spec.ts asserts tab height and input/button edges at 768 px.
+
+## L-015 testing: a live region must exist before its text does
+- Symptom: review found the toast's `role="status"` on an element that mounted already holding its text, so screen readers could miss "Marked done." and the failed-save message.
+- Lesson: one always-mounted `role="status"` wrapper per screen; messages are rendered into it. Never put the role on the element that appears and disappears.
+- Guard: tests/e2e/today.spec.ts finds the status region when empty and asserts focus never falls to `<body>` after Undo or Dismiss.

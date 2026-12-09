@@ -37,6 +37,12 @@ export interface World {
   ownerB: { email: string; password: string };
   /** One call per Playwright project so parallel projects never share mutable state. */
   aCallIds: Record<"desktop" | "mobile", string>;
+  /** Today queue: one mutable call per project (never shared with aCallIds). */
+  todayCallIds: Record<"desktop" | "mobile", string>;
+  /** Read-only: booked, from +15550100222. */
+  bookedCallId: string;
+  /** Read-only: caller ID withheld, no number. */
+  withheldCallId: string;
 }
 
 export function loadWorld(): World {

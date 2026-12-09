@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import type { FollowUpStatus } from "./types";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 
 const Input = z.object({
@@ -13,8 +14,8 @@ const Input = z.object({
 export type FollowUpActionState = { ok: boolean; message: string } | null;
 
 /** SRS-10: any member may set follow-up status on their tenant's calls. Audited. */
-export async function setFollowUpStatus(_prev: FollowUpActionState, form: FormData): Promise<FollowUpActionState> {
-  const parsed = Input.safeParse({ callId: form.get("callId"), status: form.get("status") });
+async function applyFollowUp(callId: unknown, status: unknown): Promise<{ ok: boolean; message: string }> {
+  const parsed = Input.safeParse({ callId, status });
   if (!parsed.success) return { ok: false, message: "That change could not be saved." };
 
   let ctx;
@@ -38,4 +39,13 @@ export async function setFollowUpStatus(_prev: FollowUpActionState, form: FormDa
   revalidatePath("/calls");
   revalidatePath("/");
   return { ok: true, message: parsed.data.status === "done" ? "Marked as done." : parsed.data.status === "needs_action" ? "Marked as needing follow-up." : "Follow-up cleared." };
+}
+
+export async function setFollowUpStatus(_prev: FollowUpActionState, form: FormData): Promise<FollowUpActionState> {
+  return applyFollowUp(form.get("callId"), form.get("status"));
+}
+
+/** Programmatic entry for client components (Today queue). Same validation, role check and RPC. */
+export async function setFollowUp(callId: string, status: FollowUpStatus): Promise<{ ok: boolean; message: string }> {
+  return applyFollowUp(callId, status);
 }

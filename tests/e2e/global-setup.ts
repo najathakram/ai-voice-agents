@@ -25,6 +25,19 @@ export default async function globalSetup() {
     aCalls.push(conv);
     events.push(endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: `+1555010010${i}` }));
   }
+  // Today queue rows: one mutable call per Playwright project (never shared with aCalls), plus two
+  // read-only calls: a booked one (handled, found by number) and one with a withheld caller.
+  const todayCalls: string[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const conv = conversationId();
+    todayCalls.push(conv);
+    events.push(endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: `+1555010030${i + 1}` }));
+  }
+  const bookedConv = conversationId();
+  events.push(endedPayload({ conversationId: bookedConv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550100222" }));
+  const withheldConv = conversationId();
+  events.push(endedPayload({ conversationId: withheldConv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550100223" }));
+
   const transferred = conversationId();
   events.push(transferredPayload({ conversationId: transferred, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId }));
   events.push(endedPayload({ conversationId: transferred, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550100199" }));
@@ -42,14 +55,25 @@ export default async function globalSetup() {
     if (r.claimed === 0) break;
   }
 
-  const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", aCalls);
+  const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", [...aCalls, ...todayCalls, bookedConv, withheldConv]);
   const idFor = (conv: string) => rows!.find((r) => r.provider_conversation_id === conv)!.id as string;
   // Evidence state: one needs-follow-up call so the banner and list show it (not aCalls[0] or [1], used per project).
   const { error: flagError } = await db.from("calls").update({ follow_up_status: "needs_action" }).eq("id", idFor(aCalls[2]!));
   if (flagError) throw new Error(`could not flag evidence call: ${flagError.message}`);
+  const { error: bookedError } = await db.from("calls").update({ disposition: "booked" }).eq("id", idFor(bookedConv));
+  if (bookedError) throw new Error(`could not set booked call: ${bookedError.message}`);
+  const { error: withheldError } = await db
+    .from("calls")
+    .update({ caller_withheld: true, caller_e164: null, disposition: "info_only" })
+    .eq("id", idFor(withheldConv));
+  if (withheldError) throw new Error(`could not set withheld call: ${withheldError.message}`);
   mkdirSync("local-data", { recursive: true });
   writeFileSync(
     "local-data/e2e-world.json",
-    JSON.stringify({ alpha, bravo, ownerA, ownerB, aCallIds: { desktop: idFor(aCalls[0]!), mobile: idFor(aCalls[1]!) } }, null, 2),
+    JSON.stringify({ alpha, bravo, ownerA, ownerB, aCallIds: { desktop: idFor(aCalls[0]!), mobile: idFor(aCalls[1]!) },
+        todayCallIds: { desktop: idFor(todayCalls[0]!), mobile: idFor(todayCalls[1]!) },
+        bookedCallId: idFor(bookedConv),
+        withheldCallId: idFor(withheldConv),
+      }, null, 2),
   );
 }

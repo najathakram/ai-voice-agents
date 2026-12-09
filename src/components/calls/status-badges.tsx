@@ -39,6 +39,11 @@ export function StatusBadge({ value }: { value: CallStatus }) {
   return null;
 }
 
+/** Shown on a call that needs the owner (see needReason in modules/calls/triage). */
+export function NeedBadge() {
+  return <Pill t="warning">Needs you</Pill>;
+}
+
 export function FollowUpBadge({ value }: { value: FollowUpStatus }) {
   if (value === "needs_action") return <Pill t="warning">Needs follow-up</Pill>;
   if (value === "done") return <Pill t="success">Followed up</Pill>;

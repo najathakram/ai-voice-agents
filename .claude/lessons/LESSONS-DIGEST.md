@@ -9,3 +9,7 @@
 - L-009 security: re-validate redirect targets after URL normalization; reject dot segments
 - L-010 security: audited writes = one SECURITY DEFINER RPC (check, write, audit); clients SELECT only; scrub dead-letter payloads
 - L-011 tooling: edit prose with the Edit tool; a sed delimiter inside the replacement turns text into flags (w = write file)
+- L-012 process: one git worktree per feature branch; builders that share it run without worktree isolation; never override the guard hook
+- L-013 tooling: always `corepack pnpm` (host pnpm is 9.x, repo pins 10.34.9)
+- L-014 testing: overflow check is not a layout check; breakpoints follow content width after the sidebar; lead opens every evidence screenshot
+- L-015 testing: one always-mounted `role="status"` wrapper per screen; never on the element that mounts with its text

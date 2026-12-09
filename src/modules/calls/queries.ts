@@ -1,5 +1,7 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
 import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
 
 export interface CallListItem {
@@ -43,8 +45,38 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
   }
 }
 
+const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary";
+
+interface ListRow {
+  id: string;
+  caller_e164: string | null;
+  caller_withheld: boolean;
+  started_at: string | null;
+  sort_at: string;
+  duration_seconds: number | null;
+  status: string;
+  disposition: string;
+  follow_up_status: string;
+  summary: string | null;
+}
+
+function toListItem(r: ListRow): CallListItem {
+  return {
+    id: r.id,
+    callerE164: r.caller_e164,
+    callerWithheld: r.caller_withheld,
+    startedAt: r.started_at,
+    sortAt: r.sort_at,
+    durationSeconds: r.duration_seconds,
+    status: r.status as CallStatus,
+    disposition: r.disposition as CallDisposition,
+    followUpStatus: r.follow_up_status as FollowUpStatus,
+    summary: r.summary,
+  };
+}
+
 export interface CallFilters {
-  followUp?: "needs_action";
+  needs?: boolean;
   q?: string;
   cursor?: string | null;
 }
@@ -54,13 +86,13 @@ export async function listCalls(tenantId: string, filters: CallFilters): Promise
   const supabase = await createClient();
   let query = supabase
     .from("calls")
-    .select("id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary")
+    .select(LIST_COLUMNS)
     .eq("tenant_id", tenantId)
     .order("sort_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(CALL_PAGE_SIZE + 1);
 
-  if (filters.followUp === "needs_action") query = query.eq("follow_up_status", "needs_action");
+  if (filters.needs) query = query.or(NEEDS_OWNER_FILTER);
   const digits = (filters.q ?? "").replace(/\D/g, "").slice(0, 15);
   if (digits.length >= 3) query = query.like("caller_e164", `%${digits}%`);
   const cursor = decodeCursor(filters.cursor);
@@ -72,18 +104,7 @@ export async function listCalls(tenantId: string, filters: CallFilters): Promise
   const page = rows.slice(0, CALL_PAGE_SIZE);
   const last = page.at(-1);
   return {
-    items: page.map((r) => ({
-      id: r.id,
-      callerE164: r.caller_e164,
-      callerWithheld: r.caller_withheld,
-      startedAt: r.started_at,
-      sortAt: r.sort_at,
-      durationSeconds: r.duration_seconds,
-      status: r.status as CallStatus,
-      disposition: r.disposition as CallDisposition,
-      followUpStatus: r.follow_up_status as FollowUpStatus,
-      summary: r.summary,
-    })),
+    items: page.map(toListItem),
     nextCursor: rows.length > CALL_PAGE_SIZE && last ? encodeCursor({ s: last.sort_at, i: last.id }) : null,
   };
 }
@@ -157,21 +178,59 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
   };
 }
 
-export interface OverviewStats {
-  handled7d: number;
-  needsFollowUp: number;
-  recent: CallListItem[];
+export type TodayTab = "needs" | "handled" | "all";
+export const TODAY_LIMIT = 50;
+
+export interface TodayData {
+  needsCount: number;
+  answered7d: number;
+  items: CallListItem[];
+  truncated: boolean;
+  searching: boolean;
 }
 
-/** "Calls handled" = completed AI conversation records in the last 7 days (docs/24 metric). */
-export async function getOverview(tenantId: string): Promise<OverviewStats> {
-  const supabase = await createClient();
-  const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
-  const [handled, followUp, recent] = await Promise.all([
+/** The Today queue. A number search (3+ digits) ignores the tab and spans all calls. */
+export async function getToday(tenantId: string, opts: { tab: TodayTab; q?: string }): Promise<TodayData> {
+  return queryToday(await createClient(), tenantId, opts);
+}
+
+/** getToday with the client and the clock injected, so it can be tested under a member session. */
+export async function queryToday(
+  supabase: SupabaseClient,
+  tenantId: string,
+  opts: { tab: TodayTab; q?: string; now?: number },
+): Promise<TodayData> {
+  const since = new Date((opts.now ?? Date.now()) - 7 * 24 * 3600 * 1000).toISOString();
+  const digits = (opts.q ?? "").replace(/\D/g, "").slice(0, 15);
+  const searching = digits.length >= 3;
+
+  let list = supabase
+    .from("calls")
+    .select(LIST_COLUMNS)
+    .eq("tenant_id", tenantId)
+    .order("sort_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(TODAY_LIMIT + 1);
+  if (searching) {
+    list = list.like("caller_e164", `%${digits}%`);
+  } else if (opts.tab === "needs") {
+    list = list.or(NEEDS_OWNER_FILTER);
+  } else if (opts.tab === "handled") {
+    list = list.or(HANDLED_FILTER).gte("sort_at", since);
+  }
+
+  const [needs, answered, rows] = await Promise.all([
+    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).or(NEEDS_OWNER_FILTER),
     supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "completed").gte("sort_at", since),
-    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("follow_up_status", "needs_action"),
-    listCalls(tenantId, {}),
+    list,
   ]);
-  if (handled.error || followUp.error) throw new Error("overview_failed");
-  return { handled7d: handled.count ?? 0, needsFollowUp: followUp.count ?? 0, recent: recent.items.slice(0, 5) };
+  if (needs.error || answered.error || rows.error) throw new Error("today_failed");
+  const data = rows.data ?? [];
+  return {
+    needsCount: needs.count ?? 0,
+    answered7d: answered.count ?? 0,
+    items: data.slice(0, TODAY_LIMIT).map(toListItem),
+    truncated: data.length > TODAY_LIMIT,
+    searching,
+  };
 }

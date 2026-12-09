@@ -1,0 +1,98 @@
+"use client";
+
+import Link from "next/link";
+import { CircleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
+import { cn } from "@/lib/utils";
+import { NEED_REASON_LABEL, type NeedReason } from "@/modules/calls/triage";
+import type { CallDisposition, CallStatus, FollowUpStatus } from "@/modules/calls/types";
+
+/** Everything a card shows, already formatted on the server (no Intl or Date on the client). */
+export interface QueueItem {
+  id: string;
+  number: string;
+  time: string;
+  reason: NeedReason | null;
+  summary: string | null;
+  status: CallStatus;
+  disposition: CallDisposition;
+  followUpStatus: FollowUpStatus;
+}
+
+export function queueLinkId(id: string): string {
+  return `queue-link-${id}`;
+}
+
+export function QueueCard({
+  item,
+  href,
+  selected,
+  leaving,
+  onSelect,
+  onDone,
+}: {
+  item: QueueItem;
+  href: string;
+  selected: boolean;
+  leaving: boolean;
+  onSelect: (e: React.MouseEvent<HTMLAnchorElement>, item: QueueItem, href: string) => void;
+  onDone: (item: QueueItem) => void;
+}) {
+  return (
+    <li
+      data-queue-card={item.id}
+      className="relative"
+      inert={leaving}
+      aria-hidden={leaving ? true : undefined}
+    >
+      <div className="pb-2">
+        <div
+          className={cn(
+            "relative flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3 transition-transform duration-100 active:scale-[0.98] motion-reduce:transform-none",
+            selected ? "lg:border-primary lg:bg-accent" : "hover:bg-muted/40",
+          )}
+        >
+          <div className="flex min-w-0 items-baseline justify-between gap-3">
+            <Link
+              id={queueLinkId(item.id)}
+              href={href}
+              prefetch={false}
+              scroll={false}
+              aria-current={selected ? "true" : undefined}
+              onClick={(e) => onSelect(e, item, href)}
+              className="inline-flex min-h-11 min-w-0 items-center truncate font-medium after:absolute after:inset-0 after:rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <span className="truncate">{item.number}</span>
+            </Link>
+            <span className="tabular shrink-0 text-xs whitespace-nowrap text-muted-foreground">{item.time}</span>
+          </div>
+          {item.reason && (
+            <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-warning">
+              <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0">{NEED_REASON_LABEL[item.reason]}</span>
+            </p>
+          )}
+          <p className="line-clamp-2 min-w-0 text-sm break-words text-muted-foreground">{item.summary ?? "No summary yet"}</p>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap gap-1.5">
+              <DispositionBadge value={item.disposition} />
+              <StatusBadge value={item.status} />
+            </div>
+            {item.reason && (
+              <Button
+                type="button"
+                variant="outline"
+                className="relative z-10 min-h-11"
+                aria-label={`Mark call from ${item.number} done`}
+                onClick={() => onDone(item)}
+              >
+                Done
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}

@@ -1,0 +1,425 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createContext, useContext, useOptimistic, useRef, useState, useTransition } from "react";
+import { ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { setFollowUp } from "@/modules/calls/actions";
+import type { TodayTab } from "@/modules/calls/queries";
+import type { FollowUpStatus } from "@/modules/calls/types";
+import { CountHeadline } from "./count-headline";
+import { todayHref } from "./href";
+import { gsap, prefersReducedMotion, useGSAP } from "./motion";
+import { QueueCard, queueLinkId, type QueueItem } from "./queue-card";
+import { QueueToast, type ToastState } from "./queue-toast";
+
+export interface TodayActions {
+  /** Change a call's follow-up status with the queue's optimistic removal, toast and undo. */
+  change: (callId: string, next: FollowUpStatus, previous: FollowUpStatus, label: string) => void;
+  /** Ids of the calls whose change is being saved. */
+  changingIds: string[];
+}
+
+const TodayActionsContext = createContext<TodayActions | null>(null);
+
+/** Null outside Today (the standalone call page), where the caller handles its own save. */
+export function useTodayActions(): TodayActions | null {
+  return useContext(TodayActionsContext);
+}
+
+const FAILED = "That change could not be saved. Try again.";
+
+const TABS: { tab: TodayTab; label: string }[] = [
+  { tab: "needs", label: "Needs you" },
+  { tab: "handled", label: "Handled" },
+  { tab: "all", label: "All" },
+];
+
+export interface TodayQueueProps {
+  tab: TodayTab;
+  q: string;
+  searching: boolean;
+  /** q is non-empty but has fewer than 3 digits. */
+  shortQuery: boolean;
+  needsCount: number;
+  answered7d: number;
+  items: QueueItem[];
+  truncated: boolean;
+  selectedId: string | null;
+  /** The URL names a call (as opposed to defaulting to the first card). */
+  explicit: boolean;
+  /** The detail pane content, rendered on the server. */
+  children: React.ReactNode;
+}
+
+function CheckDraw() {
+  const ref = useRef<SVGPathElement>(null);
+  useGSAP(
+    () => {
+      if (prefersReducedMotion() || !ref.current) return;
+      gsap.from(ref.current, { strokeDashoffset: 1, duration: 0.5, ease: "power2.out" });
+    },
+    { dependencies: [] },
+  );
+  return (
+    <svg viewBox="0 0 24 24" className="size-8 text-success" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path ref={ref} d="M5 13l4 4L19 7" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
+    </svg>
+  );
+}
+
+export function TodayQueue(props: TodayQueueProps) {
+  const { tab, q, searching, shortQuery, needsCount, answered7d, items, truncated, selectedId, explicit, children } = props;
+  const router = useRouter();
+  const [, startTransition] = useTransition();
+  const [optimisticSelected, setOptimisticSelected] = useOptimistic(selectedId);
+  const [leaving, markLeaving] = useOptimistic<string[], string>([], (state, id) => [...state, id]);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [changingIds, setChangingIds] = useState<string[]>([]);
+
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const toastWrapRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef<HTMLElement>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const toastKey = useRef(0);
+  const undoRef = useRef<{ callId: string; previous: FollowUpStatus } | null>(null);
+  const placedOnce = useRef(false);
+  const listKey = useRef(`${tab}|${q}`);
+  const paneKey = useRef(selectedId);
+  const prevLeaving = useRef<Set<string>>(new Set());
+
+  const willLeave = (next: FollowUpStatus) =>
+    !searching && ((tab === "needs" && next === "done") || (tab === "handled" && next === "needs_action"));
+
+  // 1. Tab indicator pill. Set without animation on mount, slides afterwards, follows resizes.
+  useGSAP(
+    () => {
+      const nav = tabsRef.current;
+      const pill = pillRef.current;
+      if (!nav || !pill) return;
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      nav.dataset.ready = "true";
+      if (!active) {
+        gsap.set(pill, { autoAlpha: 0 });
+        return;
+      }
+      const to = { x: active.offsetLeft, width: active.offsetWidth, autoAlpha: 1 };
+      const visible = Number(gsap.getProperty(pill, "opacity")) > 0;
+      if (placedOnce.current && visible && !prefersReducedMotion()) {
+        gsap.to(pill, { ...to, duration: 0.35, ease: "power3.out", overwrite: true });
+      } else {
+        gsap.set(pill, to);
+      }
+      placedOnce.current = true;
+    },
+    { scope: tabsRef, dependencies: [tab, searching] },
+  );
+
+  useGSAP((_, contextSafe) => {
+    const nav = tabsRef.current;
+    const pill = pillRef.current;
+    if (!nav || !pill || !contextSafe) return;
+    let lastWidth = nav.offsetWidth;
+    const onResize = contextSafe(() => {
+      const width = nav.offsetWidth;
+      if (width === lastWidth) return;
+      lastWidth = width;
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (active) gsap.set(pill, { x: active.offsetLeft, width: active.offsetWidth });
+    });
+    const ro = new ResizeObserver(onResize);
+    ro.observe(nav);
+    return () => ro.disconnect();
+  }, { scope: tabsRef, dependencies: [] });
+
+  // 2. List rises in when the tab or the search changes (never on first paint).
+  useGSAP(
+    () => {
+      const key = `${tab}|${q}`;
+      if (listKey.current === key) return;
+      listKey.current = key;
+      if (prefersReducedMotion()) return;
+      const cards = gsap.utils.toArray<HTMLElement>("[data-queue-card]", listRef.current).slice(0, 12);
+      if (cards.length === 0) return;
+      gsap.fromTo(
+        cards,
+        { y: 8, autoAlpha: 0 },
+        { y: 0, autoAlpha: 1, duration: 0.3, stagger: 0.03, ease: "power2.out", clearProps: "transform,opacity,visibility" },
+      );
+    },
+    { scope: listRef, dependencies: [tab, q] },
+  );
+
+  // 3. A leaving card collapses; when it stops leaving its inline styles are cleared.
+  const leavingKey = leaving.join(",");
+  useGSAP(
+    () => {
+      const now = new Set(leaving);
+      const card = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-queue-card="${id}"]`) ?? null;
+      for (const id of prevLeaving.current) {
+        if (now.has(id)) continue;
+        const el = card(id);
+        if (el) {
+          gsap.killTweensOf(el);
+          gsap.set(el, { clearProps: "height,opacity,visibility,overflow" });
+        }
+      }
+      for (const id of now) {
+        if (prevLeaving.current.has(id)) continue;
+        const el = card(id);
+        if (!el) continue;
+        if (prefersReducedMotion()) gsap.set(el, { height: 0, autoAlpha: 0, overflow: "hidden" });
+        else gsap.to(el, { height: 0, autoAlpha: 0, overflow: "hidden", duration: 0.28, ease: "power2.inOut" });
+      }
+      prevLeaving.current = now;
+    },
+    { scope: listRef, dependencies: [leavingKey] },
+  );
+
+  // 4. Detail swap.
+  useGSAP(
+    () => {
+      if (paneKey.current === selectedId) return;
+      paneKey.current = selectedId;
+      if (!selectedId || prefersReducedMotion() || !paneRef.current) return;
+      gsap.fromTo(
+        paneRef.current,
+        { autoAlpha: 0, y: 6 },
+        { autoAlpha: 1, y: 0, duration: 0.22, ease: "power2.out", clearProps: "transform,opacity,visibility" },
+      );
+    },
+    { dependencies: [selectedId] },
+  );
+
+  function showToast(message: string, undo: boolean) {
+    toastKey.current += 1;
+    setToast({ key: toastKey.current, message, undo });
+  }
+
+  function focusAfter(id: string) {
+    const index = items.findIndex((i) => i.id === id);
+    const staying = items.filter((i) => i.id !== id && !leaving.includes(i.id));
+    const next = staying.find((i) => items.indexOf(i) > index) ?? staying[staying.length - 1];
+    const target = next ? document.getElementById(queueLinkId(next.id)) : headingRef.current;
+    target?.focus();
+  }
+
+  function change(callId: string, next: FollowUpStatus, previous: FollowUpStatus, label: string) {
+    void label;
+    const leave = willLeave(next);
+    const fromDetail = Boolean(paneRef.current?.contains(document.activeElement));
+    setChangingIds((ids) => [...ids, callId]);
+    startTransition(async () => {
+      if (leave) markLeaving(callId);
+      let ok = false;
+      try {
+        ok = (await setFollowUp(callId, next)).ok;
+      } catch {
+        ok = false;
+      }
+      setChangingIds((ids) => ids.filter((id) => id !== callId));
+      if (!ok) {
+        undoRef.current = null;
+        showToast(FAILED, false);
+        return;
+      }
+      undoRef.current = { callId, previous };
+      showToast(next === "done" ? "Marked done." : "Moved to Needs you.", true);
+      if (fromDetail && leave) headingRef.current?.focus();
+      if (explicit && selectedId === callId) router.replace(todayHref({ tab, q }), { scroll: false });
+    });
+  }
+
+  function onCardDone(item: QueueItem) {
+    if (willLeave("done")) focusAfter(item.id);
+    else document.getElementById(queueLinkId(item.id))?.focus();
+    change(item.id, "done", item.followUpStatus, item.number);
+  }
+
+  function onUndo() {
+    const u = undoRef.current;
+    if (!u) return;
+    undoRef.current = null;
+    headingRef.current?.focus();
+    setToast(null);
+    startTransition(async () => {
+      let ok = false;
+      try {
+        ok = (await setFollowUp(u.callId, u.previous)).ok;
+      } catch {
+        ok = false;
+      }
+      if (ok) {
+        showToast("Put back.", false);
+      } else {
+        undoRef.current = u;
+        showToast(FAILED, true);
+      }
+    });
+  }
+
+  function dismissToast() {
+    if (toastWrapRef.current?.contains(document.activeElement)) headingRef.current?.focus();
+    setToast(null);
+  }
+
+  function onSelect(e: React.MouseEvent<HTMLAnchorElement>, item: QueueItem, href: string) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const desktop = window.matchMedia("(min-width: 1024px)").matches;
+    startTransition(() => {
+      setOptimisticSelected(item.id);
+      router.push(href, { scroll: !desktop });
+    });
+  }
+
+  const hasDetail = selectedId !== null;
+  const searchCount = items.length;
+
+  return (
+    <TodayActionsContext.Provider value={{ change, changingIds }}>
+      <div className="flex flex-col gap-6">
+        <CountHeadline count={needsCount} answered7d={answered7d} headingRef={headingRef} />
+
+        <div className={cn("flex-col gap-3", explicit ? "hidden lg:flex" : "flex")}>
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <nav
+              ref={tabsRef}
+              aria-label="Show calls"
+              className="group relative inline-flex w-fit max-w-full rounded-lg border bg-card p-1"
+            >
+              <span ref={pillRef} aria-hidden="true" className="absolute top-1 bottom-1 left-0 rounded-md bg-primary opacity-0" />
+              {TABS.map((t) => {
+                const active = !searching && tab === t.tab;
+                return (
+                  <Link
+                    key={t.tab}
+                    href={todayHref({ tab: t.tab })}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "relative z-10 inline-flex min-h-11 whitespace-nowrap items-center gap-2 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      active
+                        ? "bg-primary text-primary-foreground group-data-[ready=true]:bg-transparent"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {t.label}
+                    {t.tab === "needs" && <span className="tabular">{needsCount}</span>}
+                  </Link>
+                );
+              })}
+            </nav>
+
+            <form role="search" action="/" method="get" className="flex min-w-0 items-end gap-2">
+              {tab !== "needs" && <input type="hidden" name="tab" value={tab} />}
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <label htmlFor="today-q" className="text-sm font-medium">Search by caller number</label>
+                <Input key={q} id="today-q" name="q" defaultValue={q} inputMode="tel" placeholder="e.g. 555 0100" className="h-11 lg:w-56" />
+              </div>
+              <Button type="submit" variant="outline" className="min-h-11">Search</Button>
+            </form>
+          </div>
+
+          {searching && searchCount > 0 && (
+            <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+              <span>
+                {truncated
+                  ? "More than 50 matches in all calls"
+                  : `${searchCount} ${searchCount === 1 ? "match" : "matches"} in all calls`}
+              </span>
+              <Link href={todayHref({ tab })} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                Clear search
+              </Link>
+            </p>
+          )}
+          {shortQuery && <p className="text-sm text-muted-foreground">Enter at least 3 digits of the number.</p>}
+        </div>
+
+        <div className={cn("grid gap-6", hasDetail && "lg:grid-cols-[22rem_minmax(0,1fr)]")}>
+          <section aria-label="Calls" className={cn("min-w-0", explicit && "hidden lg:block")}>
+            {items.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card px-6 py-12 text-center">
+                {searching ? (
+                  <>
+                    <p className="font-medium">No calls match that number.</p>
+                    <Link href={todayHref({ tab })} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                      Clear search
+                    </Link>
+                  </>
+                ) : tab === "needs" ? (
+                  <>
+                    <CheckDraw />
+                    <p className="font-medium">Nobody is waiting on you.</p>
+                    <p className="text-sm text-muted-foreground">New calls that need you will show up here.</p>
+                    <Link href={todayHref({ tab: "handled" })} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                      See handled calls
+                    </Link>
+                  </>
+                ) : tab === "handled" ? (
+                  <p className="font-medium">No handled calls in the last 7 days.</p>
+                ) : (
+                  <>
+                    <p className="font-medium">No calls yet.</p>
+                    <p className="text-sm text-muted-foreground">They appear here a few seconds after each call ends.</p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <ul ref={listRef} className="flex flex-col" aria-label="Calls">
+                {items.map((item) => (
+                  <QueueCard
+                    key={item.id}
+                    item={item}
+                    href={todayHref({ tab, q, call: item.id })}
+                    selected={item.id === optimisticSelected}
+                    leaving={leaving.includes(item.id)}
+                    onSelect={onSelect}
+                    onDone={onCardDone}
+                  />
+                ))}
+              </ul>
+            )}
+            {truncated && (
+              <p className="flex flex-wrap items-center gap-x-3 pt-2 text-sm text-muted-foreground">
+                <span>Showing the 50 most recent.</span>
+                <Link href="/calls" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                  See all calls
+                </Link>
+              </p>
+            )}
+          </section>
+
+          {hasDetail && (
+            <section className={cn("min-w-0 flex-col gap-2 lg:sticky lg:top-20 lg:self-start", explicit ? "flex" : "hidden lg:flex")}>
+              <Link
+                href={todayHref({ tab, q })}
+                className="inline-flex min-h-11 w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" /> Back to Today
+              </Link>
+              <div
+                ref={paneRef}
+                tabIndex={0}
+                role="region"
+                aria-label="Call details"
+                aria-busy={optimisticSelected !== selectedId}
+                className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:max-h-[calc(100svh-6.5rem)] lg:overflow-y-auto"
+              >
+                {children}
+              </div>
+            </section>
+          )}
+        </div>
+      </div>
+
+      <div ref={toastWrapRef} role="status" className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 md:bottom-6">
+        {toast && <QueueToast key={toast.key} toast={toast} onUndo={onUndo} onDismiss={dismissToast} />}
+      </div>
+    </TodayActionsContext.Provider>
+  );
+}

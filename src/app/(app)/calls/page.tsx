@@ -5,24 +5,33 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
+import { DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
 import { formatDateTime, formatDuration, formatPhone } from "@/lib/format";
 import { listCalls } from "@/modules/calls/queries";
+import { needReason } from "@/modules/calls/triage";
+import type { CallListItem } from "@/modules/calls/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 
 export const metadata = { title: "Calls" };
 
-type Search = Promise<{ followUp?: string; q?: string; cursor?: string }>;
+type Search = Promise<{ needs?: string; followUp?: string; q?: string; cursor?: string }>;
+
+function RowFlag({ call }: { call: CallListItem }) {
+  if (needReason(call) !== null) return <NeedBadge />;
+  if (call.followUpStatus === "done") return <FollowUpBadge value="done" />;
+  return null;
+}
 
 async function CallsContent({ searchParams }: { searchParams: Search }) {
   const ctx = await requireMembership();
   const sp = await searchParams;
-  const followUp = sp.followUp === "needs_action" ? "needs_action" : undefined;
+  // followUp=needs_action is the old URL for the same filter.
+  const needs = sp.needs === "1" || sp.followUp === "needs_action";
   const q = (sp.q ?? "").slice(0, 30);
-  const page = await listCalls(ctx.active.tenantId, { followUp, q, cursor: sp.cursor });
+  const page = await listCalls(ctx.active.tenantId, { needs, q, cursor: sp.cursor });
   const tz = ctx.active.tenant.timezone;
-  const filtered = Boolean(followUp || q || sp.cursor);
-  const baseParams = new URLSearchParams({ ...(followUp ? { followUp } : {}), ...(q ? { q } : {}) });
+  const filtered = Boolean(needs || q || sp.cursor);
+  const baseParams = new URLSearchParams({ ...(needs ? { needs: "1" } : {}), ...(q ? { q } : {}) });
 
   return (
     <div className="flex flex-col gap-4">
@@ -31,14 +40,14 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
           <label htmlFor="q" className="text-sm font-medium">Search by caller number</label>
           <Input id="q" name="q" defaultValue={q} inputMode="tel" placeholder="e.g. 555 0100" className="h-11 sm:max-w-xs" />
         </div>
-        {followUp && <input type="hidden" name="followUp" value={followUp} />}
+        {needs && <input type="hidden" name="needs" value="1" />}
         <Button type="submit" variant="outline" className="min-h-11">Search</Button>
       </form>
 
       <nav aria-label="Filter calls" className="inline-flex w-fit rounded-lg border bg-card p-1">
         {[
-          { label: "All calls", href: `/calls${q ? `?${new URLSearchParams({ q })}` : ""}`, active: !followUp },
-          { label: "Needs follow-up", href: `/calls?${new URLSearchParams({ followUp: "needs_action", ...(q ? { q } : {}) })}`, active: Boolean(followUp) },
+          { label: "All calls", href: `/calls${q ? `?${new URLSearchParams({ q })}` : ""}`, active: !needs },
+          { label: "Needs you", href: `/calls?${new URLSearchParams({ needs: "1", ...(q ? { q } : {}) })}`, active: needs },
         ].map((f) => (
           <Link
             key={f.label}
@@ -90,7 +99,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">
-                        <FollowUpBadge value={c.followUpStatus} />
+                        <RowFlag call={c} />
                         <StatusBadge value={c.status} />
                         <DispositionBadge value={c.disposition} />
                       </div>
@@ -115,7 +124,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                   </div>
                   <p className="line-clamp-2 text-sm text-muted-foreground">{c.summary ?? "No summary yet"}</p>
                   <div className="flex flex-wrap gap-1.5">
-                    <FollowUpBadge value={c.followUpStatus} />
+                    <RowFlag call={c} />
                     <StatusBadge value={c.status} />
                     <DispositionBadge value={c.disposition} />
                   </div>

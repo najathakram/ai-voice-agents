@@ -1,97 +1,105 @@
-import Link from "next/link";
 import { Suspense } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
+import { CallDetailView } from "@/components/calls/call-detail-view";
+import { parseTab } from "@/components/today/href";
+import type { QueueItem } from "@/components/today/queue-card";
+import { TodayQueue } from "@/components/today/today-queue";
 import { formatDateTime, formatPhone } from "@/lib/format";
-import { getOverview } from "@/modules/calls/queries";
+import { getCall, getToday } from "@/modules/calls/queries";
+import { needReason } from "@/modules/calls/triage";
 import { requireMembership } from "@/modules/tenancy/context";
 
-export const metadata = { title: "Home" };
+export const metadata = { title: "Today" };
 
-async function OverviewContent() {
+type Search = Promise<{ tab?: string | string[]; q?: string | string[]; call?: string | string[] }>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function first(v: string | string[] | undefined): string {
+  return (Array.isArray(v) ? v[0] : v) ?? "";
+}
+
+async function TodayDetail({ callId }: { callId: string }) {
   const ctx = await requireMembership();
-  const stats = await getOverview(ctx.active.tenantId);
-  const tz = ctx.active.tenant.timezone;
+  const call = await getCall(ctx.active.tenantId, callId);
+  if (!call) return <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This call could not be found.</p>;
+  return <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday />;
+}
 
+function DetailSkeleton() {
   return (
-    <div className="flex flex-col gap-6">
-      {stats.needsFollowUp > 0 && (
-        <Link
-          href="/calls?followUp=needs_action"
-          className="flex items-center justify-between gap-4 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <span>
-            <span className="font-semibold text-warning">{stats.needsFollowUp} {stats.needsFollowUp === 1 ? "call needs" : "calls need"} follow-up.</span>{" "}
-            Review and call back.
-          </span>
-          <span aria-hidden="true" className="font-medium">View</span>
-        </Link>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle as="h2" className="text-sm leading-normal font-normal text-muted-foreground">Calls handled, last 7 days</CardTitle>
-            <p className="tabular text-3xl leading-none font-semibold">{stats.handled7d}</p>
-          </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">Completed calls answered by your virtual receptionist. Calls you answered yourself are not counted.</CardContent>
-        </Card>
-        <Link
-          href="/calls?followUp=needs_action"
-          className="rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <Card className="h-full transition-colors hover:bg-muted/40">
-            <CardHeader>
-              <CardTitle as="h2" className="text-sm leading-normal font-normal text-muted-foreground">Waiting for follow-up</CardTitle>
-              <p className={`tabular text-3xl leading-none font-semibold ${stats.needsFollowUp > 0 ? "text-warning" : ""}`}>{stats.needsFollowUp}</p>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">Calls marked as needing a callback or action.</CardContent>
-          </Card>
-        </Link>
-      </div>
-
-      <Card>
-        <CardHeader className="flex flex-row items-baseline justify-between">
-          <CardTitle as="h2" className="text-base">Recent calls</CardTitle>
-          <Link href="/calls" className="inline-flex min-h-11 items-center text-sm text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">All calls</Link>
-        </CardHeader>
-        <CardContent>
-          {stats.recent.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No calls yet. They appear here a few seconds after each call ends.</p>
-          ) : (
-            <ul className="divide-y">
-              {stats.recent.map((c) => (
-                <li key={c.id}>
-                  <Link href={`/calls/${c.id}`} className="flex flex-col gap-1 py-3 focus-visible:outline-2 focus-visible:outline-ring sm:flex-row sm:items-center sm:justify-between">
-                    <span className="min-w-0">
-                      <span className="block font-medium">{formatPhone(c.callerE164, c.callerWithheld)}</span>
-                      <span className="block truncate text-sm text-muted-foreground">{c.summary ?? "No summary yet"}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <FollowUpBadge value={c.followUpStatus} />
-                      <StatusBadge value={c.status} />
-                      <DispositionBadge value={c.disposition} />
-                      <span className="tabular text-xs whitespace-nowrap text-muted-foreground">{formatDateTime(c.startedAt ?? c.sortAt, tz)}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
+    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading call">
+      <Skeleton className="h-10 w-64 max-w-full" />
+      <Skeleton className="h-40 w-full" />
+      <Skeleton className="h-64 w-full" />
     </div>
   );
 }
 
-export default function OverviewPage() {
+async function TodayContent({ searchParams }: { searchParams: Search }) {
+  const ctx = await requireMembership();
+  const sp = await searchParams;
+  const tab = parseTab(sp.tab);
+  const q = first(sp.q).slice(0, 30);
+  const callParam = first(sp.call);
+  const explicitId = UUID.test(callParam) ? callParam.toLowerCase() : null;
+
+  const data = await getToday(ctx.active.tenantId, { tab, q });
+  const tz = ctx.active.tenant.timezone;
+  const items: QueueItem[] = data.items.map((c) => ({
+    id: c.id,
+    number: formatPhone(c.callerE164, c.callerWithheld),
+    time: formatDateTime(c.startedAt ?? c.sortAt, tz),
+    reason: needReason(c),
+    summary: c.summary,
+    status: c.status,
+    disposition: c.disposition,
+    followUpStatus: c.followUpStatus,
+  }));
+  const selectedId = explicitId ?? items[0]?.id ?? null;
+  const shortQuery = q.trim() !== "" && !data.searching;
+
   return (
-    <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Home</h1>
-      <Suspense fallback={<div className="grid gap-4 sm:grid-cols-2" aria-busy="true" aria-label="Loading overview"><Skeleton className="h-32" /><Skeleton className="h-32" /><Skeleton className="h-48 sm:col-span-2" /></div>}>
-        <OverviewContent />
-      </Suspense>
+    <TodayQueue
+      tab={tab}
+      q={q}
+      searching={data.searching}
+      shortQuery={shortQuery}
+      needsCount={data.needsCount}
+      answered7d={data.answered7d}
+      items={items}
+      truncated={data.truncated}
+      selectedId={selectedId}
+      explicit={explicitId !== null}
+    >
+      {selectedId && (
+        <Suspense key={selectedId} fallback={<DetailSkeleton />}>
+          <TodayDetail callId={selectedId} />
+        </Suspense>
+      )}
+    </TodayQueue>
+  );
+}
+
+function TodaySkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading calls">
+      <Skeleton className="h-8 w-56" />
+      <Skeleton className="h-11 w-72" />
+      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-28 w-full" />)}
+        </div>
+        <Skeleton className="hidden h-96 w-full lg:block" />
+      </div>
     </div>
+  );
+}
+
+export default function TodayPage({ searchParams }: { searchParams: Search }) {
+  return (
+    <Suspense fallback={<TodaySkeleton />}>
+      <TodayContent searchParams={searchParams} />
+    </Suspense>
   );
 }
