@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatDuration, formatPhone, offsetLabel, timeZoneLabel } from "@/lib/format";
+import { formatDateTime, formatDuration, formatPhone, normalizePhone, offsetLabel, timeZoneLabel } from "@/lib/format";
 
 describe("format", () => {
   it("renders UTC instants in the tenant time zone, across DST", () => {
@@ -26,5 +26,29 @@ describe("format", () => {
   it("labels transcript offsets", () => {
     expect(offsetLabel("2026-12-01T15:01:05Z", "2026-12-01T15:00:00Z")).toBe("1:05");
     expect(offsetLabel(null, "2026-12-01T15:00:00Z")).toBeNull();
+  });
+});
+
+describe("normalizePhone", () => {
+  it.each([
+    ["(512) 555-0142", "+15125550142"],
+    ["512 555 0142", "+15125550142"],
+    ["512.555.0142", "+15125550142"],
+    ["1 512 555 0142", "+15125550142"],
+    ["+1 512 555 0142", "+15125550142"],
+    ["+15125550142", "+15125550142"],
+    ["+44 20 7946 0958", "+442079460958"],
+  ])("accepts %s", (input, expected) => {
+    expect(normalizePhone(input)).toBe(expected);
+  });
+  it.each([["555-0142"], ["12345"], ["+1 23"], ["0125550142"], ["call me"], ["512 555 CALL"], ["512 555 0142 ext 4"], [""], ["   "]])(
+    "rejects %j",
+    (input) => {
+      expect(normalizePhone(input)).toBeNull();
+    },
+  );
+  it("treats null and undefined as empty", () => {
+    expect(normalizePhone(null)).toBeNull();
+    expect(normalizePhone(undefined)).toBeNull();
   });
 });

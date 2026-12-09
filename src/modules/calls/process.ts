@@ -45,7 +45,7 @@ async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string> {
   const ev = normalizePhonicEvent(parsed.data);
   const { agentId, tenantId } = await resolveAgent(db, ev);
 
-  const { error } = await db.rpc("apply_call_snapshot", {
+  const { data: callId, error } = await db.rpc("apply_call_snapshot", {
     p_tenant_id: tenantId,
     p_agent_id: agentId,
     p_provider_conversation_id: ev.providerConversationId,
@@ -78,6 +78,23 @@ async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string> {
     }
     throw new Error("snapshot_failed");
   }
+
+  // Link the call to a customer (and open a job for a lead or callback). A failure here is transient:
+  // the inbox row is retried, and the snapshot above is idempotent, so no call is lost.
+  let linkedCallId: string | null = typeof callId === "string" ? callId : null;
+  if (!linkedCallId) {
+    const { data: found, error: findError } = await db
+      .from("calls")
+      .select("id")
+      .eq("provider", "phonic")
+      .eq("provider_conversation_id", ev.providerConversationId)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    if (findError || !found) throw new Error("link_lookup_failed");
+    linkedCallId = found.id as string;
+  }
+  const { error: linkError } = await db.rpc("link_call_contact", { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (linkError) throw new Error("link_failed");
   return tenantId;
 }
 

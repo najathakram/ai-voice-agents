@@ -126,6 +126,8 @@ export interface CallDetail extends CallListItem {
   hasFullSnapshot: boolean;
   turns: TranscriptTurn[];
   audioUrl: string | null;
+  /** The customer this call is linked to, if any. The name is null when it is not known yet. */
+  customer: { id: string; name: string | null; phoneE164: string | null } | null;
 }
 
 export async function getCall(tenantId: string, callId: string): Promise<CallDetail | null> {
@@ -155,6 +157,18 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     audioUrl = signed?.signedUrl ?? null;
   }
 
+  let customer: CallDetail["customer"] = null;
+  if (r.contact_id) {
+    const { data: c, error: contactError } = await supabase
+      .from("contacts")
+      .select("id, name, phone_e164")
+      .eq("tenant_id", tenantId)
+      .eq("id", r.contact_id)
+      .maybeSingle();
+    if (contactError) throw new Error("call_customer_lookup_failed");
+    if (c) customer = { id: c.id, name: c.name, phoneE164: c.phone_e164 };
+  }
+
   return {
     id: r.id,
     callerE164: r.caller_e164,
@@ -175,6 +189,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     hasFullSnapshot: r.has_full_snapshot,
     turns: (turns ?? []).map((t) => ({ seq: t.seq, speaker: t.speaker, startedAt: t.started_at, text: t.text })),
     audioUrl,
+    customer,
   };
 }
 

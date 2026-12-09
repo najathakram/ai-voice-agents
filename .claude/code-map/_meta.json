@@ -1,1 +1,1 @@
-{"mappedSha":"7220ee0","updatedAt":"2026-12-09","note":"Routes, Calls module and UI rows updated for the Today queue (branch feat/today-queue); other rows verified against 139f40e"}
+{"mappedSha":"S1-customers (see git log)","updatedAt":"2026-12-09","note":"Customers module, routes, UI and DB rows added (branch feat/product-build); other rows as of 7220ee0"}

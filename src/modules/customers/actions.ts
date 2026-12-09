@@ -1,0 +1,266 @@
+"use server";
+
+import "server-only";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { formatPhone, normalizePhone } from "@/lib/format";
+import { createClient } from "@/lib/supabase/server";
+import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
+import type { MemberRole } from "@/modules/tenancy/model";
+import { tenantToday } from "./present";
+import { listCustomers } from "./queries";
+import { type ActionResult, resultFromRpc } from "./result";
+import { STAGES } from "./types";
+
+const ANY: readonly MemberRole[] = ["owner", "manager", "staff"];
+const LEAD_ROLES: readonly MemberRole[] = ["owner", "manager"];
+
+const id = z.uuid();
+const optionalText = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .nullish()
+    .transform((v) => (v == null || v.trim() === "" ? null : v.trim()));
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => !Number.isNaN(Date.parse(v)));
+
+const Phone = z
+  .string()
+  .nullish()
+  .transform((v, ctx) => {
+    if (v == null || v.trim() === "") return null;
+    const e164 = normalizePhone(v);
+    if (!e164) ctx.addIssue({ code: "custom", message: "invalid_phone" });
+    return e164;
+  });
+
+const ContactInput = z.object({
+  contactId: id.nullish(),
+  name: optionalText(120),
+  phone: Phone,
+  email: optionalText(254),
+  address: optionalText(300),
+});
+const JobInput = z.object({ contactId: id, scope: optionalText(2000) });
+const StageInput = z.object({ leadId: id, stage: z.enum(STAGES) });
+const NextStepInput = z.object({ leadId: id, text: optionalText(200), due: isoDate.nullish().transform((v) => v ?? null) });
+const LeadOnly = z.object({ leadId: id });
+const AssignInput = z.object({ leadId: id, userId: id.nullish().transform((v) => v ?? null) });
+const DetailsInput = z.object({
+  leadId: id,
+  scope: optionalText(2000),
+  siteAddress: optionalText(300),
+  timeline: optionalText(200),
+  budgetNote: optionalText(200),
+});
+const NoteAddInput = z.object({ contactId: id, leadId: id.nullish().transform((v) => v ?? null), body: z.string().trim().min(1).max(2000) });
+const NoteEditInput = z.object({ eventId: id, body: z.string().trim().min(1).max(2000) });
+const EventOnly = z.object({ eventId: id });
+const MergeInput = z.object({ fromId: id, intoId: id });
+const ContactOnly = z.object({ contactId: id });
+
+/**
+ * One shape for every action: Zod first, then the role check, then the audited RPC.
+ * The active tenant comes from the verified session, never from the caller.
+ */
+async function run<S extends z.ZodType, T extends object>(
+  schema: S,
+  raw: unknown,
+  roles: readonly MemberRole[],
+  call: (
+    rpc: Awaited<ReturnType<typeof createClient>>["rpc"],
+    tenantId: string,
+    input: z.output<S>,
+  ) => PromiseLike<{ data: unknown; error: { code?: string | null; message?: string | null } | null }>,
+  onOk: (data: unknown) => T,
+): Promise<ActionResult<T>> {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "invalid" };
+
+  let tenantId: string;
+  try {
+    tenantId = (await requireRole(roles)).active.tenantId;
+  } catch (e) {
+    if (e instanceof AuthorizationError) return { ok: false, code: "forbidden" };
+    return { ok: false, code: "failed" };
+  }
+
+  try {
+    const supabase = await createClient();
+    const answer = await call(supabase.rpc.bind(supabase), tenantId, parsed.data);
+    const result = resultFromRpc(answer, onOk);
+    if (result.ok) revalidatePath("/customers");
+    return result;
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+const done = () => ({});
+
+export async function saveContact(input: {
+  contactId?: string | null;
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+}): Promise<ActionResult<{ contactId: string }>> {
+  return run(
+    ContactInput,
+    input,
+    ANY,
+    (rpc, tenantId, v) =>
+      rpc("contact_save", {
+        p_tenant_id: tenantId,
+        p_contact_id: v.contactId ?? null,
+        p_name: v.name,
+        p_phone_e164: v.phone,
+        p_email: v.email,
+        p_address: v.address,
+      }),
+    (data) => ({ contactId: String(data) }),
+  );
+}
+
+export async function createJob(input: { contactId: string; scope?: string | null }): Promise<ActionResult<{ leadId: string }>> {
+  return run(
+    JobInput,
+    input,
+    ANY,
+    (rpc, tenantId, v) => rpc("lead_create", { p_tenant_id: tenantId, p_contact_id: v.contactId, p_scope: v.scope }),
+    (data) => ({ leadId: String(data) }),
+  );
+}
+
+/** The Undo of "New job": the database removes the job only while it is exactly as created, else not_found. */
+export async function undoCreateJob(input: { leadId: string }): Promise<ActionResult> {
+  return run(LeadOnly, input, ANY, (rpc, tenantId, v) => rpc("lead_undo_create", { p_tenant_id: tenantId, p_lead_id: v.leadId }), done);
+}
+
+export async function setStage(input: { leadId: string; stage: string }): Promise<ActionResult> {
+  return run(StageInput, input, ANY, (rpc, tenantId, v) => rpc("lead_set_stage", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_stage: v.stage }), done);
+}
+
+export async function setNextStep(input: { leadId: string; text: string | null; due: string | null }): Promise<ActionResult> {
+  return run(
+    NextStepInput,
+    input,
+    ANY,
+    (rpc, tenantId, v) => rpc("lead_set_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_text: v.text, p_due: v.due }),
+    done,
+  );
+}
+
+/** Returns the completed step so the screen can offer Undo by setting it again. */
+export async function completeNextStep(input: {
+  leadId: string;
+}): Promise<ActionResult<{ text: string | null; due: string | null }>> {
+  return run(
+    LeadOnly,
+    input,
+    ANY,
+    (rpc, tenantId, v) => rpc("lead_complete_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId }),
+    (data) => {
+      const d = data as { text?: string | null; due?: string | null };
+      return { text: d.text ?? null, due: d.due ?? null };
+    },
+  );
+}
+
+export async function assignLead(input: { leadId: string; userId: string | null }): Promise<ActionResult> {
+  return run(AssignInput, input, ANY, (rpc, tenantId, v) => rpc("lead_assign", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_user_id: v.userId }), done);
+}
+
+export async function saveJobDetails(input: {
+  leadId: string;
+  scope?: string | null;
+  siteAddress?: string | null;
+  timeline?: string | null;
+  budgetNote?: string | null;
+}): Promise<ActionResult> {
+  return run(
+    DetailsInput,
+    input,
+    ANY,
+    (rpc, tenantId, v) =>
+      rpc("lead_save_details", {
+        p_tenant_id: tenantId,
+        p_lead_id: v.leadId,
+        p_scope: v.scope,
+        p_site_address: v.siteAddress,
+        p_timeline: v.timeline,
+        p_budget_note: v.budgetNote,
+      }),
+    done,
+  );
+}
+
+export async function addNote(input: { contactId: string; leadId?: string | null; body: string }): Promise<ActionResult<{ eventId: string }>> {
+  return run(
+    NoteAddInput,
+    input,
+    ANY,
+    (rpc, tenantId, v) => rpc("contact_note_add", { p_tenant_id: tenantId, p_contact_id: v.contactId, p_lead_id: v.leadId, p_body: v.body }),
+    (data) => ({ eventId: String(data) }),
+  );
+}
+
+export async function editNote(input: { eventId: string; body: string }): Promise<ActionResult> {
+  return run(NoteEditInput, input, ANY, (rpc, tenantId, v) => rpc("contact_note_edit", { p_tenant_id: tenantId, p_event_id: v.eventId, p_body: v.body }), done);
+}
+
+export async function deleteNote(input: { eventId: string }): Promise<ActionResult> {
+  return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_delete", { p_tenant_id: tenantId, p_event_id: v.eventId }), done);
+}
+
+export async function restoreNote(input: { eventId: string }): Promise<ActionResult> {
+  return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_restore", { p_tenant_id: tenantId, p_event_id: v.eventId }), done);
+}
+
+/** Owner and manager only (checked here and again inside the database function). */
+export async function mergeContacts(input: { fromId: string; intoId: string }): Promise<ActionResult> {
+  return run(MergeInput, input, LEAD_ROLES, (rpc, tenantId, v) => rpc("contact_merge", { p_tenant_id: tenantId, p_from_id: v.fromId, p_into_id: v.intoId }), done);
+}
+
+export async function unmergeContact(input: { contactId: string }): Promise<ActionResult> {
+  return run(ContactOnly, input, LEAD_ROLES, (rpc, tenantId, v) => rpc("contact_unmerge", { p_tenant_id: tenantId, p_from_id: v.contactId }), done);
+}
+
+export interface PickerItem {
+  id: string;
+  title: string;
+  phone: string | null;
+}
+
+const FindInput = z.object({ q: z.string().max(60), excludeId: id.nullish() });
+
+/**
+ * Search for the merge picker: all customers whatever their stage, newest activity first, at most 8.
+ * Read only; RLS scopes it to the signed-in member's tenant.
+ */
+export async function findCustomers(input: { q: string; excludeId?: string | null }): Promise<ActionResult<{ items: PickerItem[] }>> {
+  const parsed = FindInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid" };
+  let tenant: { tenantId: string; timeZone: string };
+  try {
+    const ctx = await requireRole(ANY);
+    tenant = { tenantId: ctx.active.tenantId, timeZone: ctx.active.tenant.timezone };
+  } catch (e) {
+    return { ok: false, code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+  }
+  try {
+    const data = await listCustomers(await createClient(), tenant.tenantId, {
+      filter: "all",
+      q: parsed.data.q,
+      today: tenantToday(tenant.timeZone),
+      limit: 9,
+    });
+    const items = data.items
+      .filter((c) => c.id !== parsed.data.excludeId)
+      .slice(0, 8)
+      .map((c) => ({ id: c.id, title: c.name ?? formatPhone(c.phoneE164), phone: c.name && c.phoneE164 ? formatPhone(c.phoneE164) : null }));
+    return { ok: true, items };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}

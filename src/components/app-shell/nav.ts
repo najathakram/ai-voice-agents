@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { House, PhoneIncoming } from "lucide-react";
+import { House, PhoneIncoming, Users } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -16,6 +16,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Today", icon: House, mobile: true },
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
+  { href: "/customers", label: "Customers", icon: Users, mobile: true },
 ];
 
 export function isActive(pathname: string, href: string): boolean {

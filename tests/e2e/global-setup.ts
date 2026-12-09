@@ -5,7 +5,8 @@
  * ignored local-data/ directory.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createMemberSessionCreds, createTenant, serviceClient } from "./world";
+import { randomUUID } from "node:crypto";
+import { CUSTOMER_KEYS, createMemberSessionCreds, createTenant, seedCustomers, serviceClient, type CustomerIds, type Project } from "./world";
 import { conversationId, endedPayload, signedHeaders, transferredPayload } from "../support/phonic-fixtures";
 
 export default async function globalSetup() {
@@ -14,8 +15,17 @@ export default async function globalSetup() {
   const db = serviceClient();
   const alpha = await createTenant(db, "alpha");
   const bravo = await createTenant(db, "bravo");
-  const ownerA = await createMemberSessionCreds(db, alpha.tenantId, "owner");
+  const charlie = await createTenant(db, "charlie");
+  const ownerA = await createMemberSessionCreds(db, alpha.tenantId, "owner", "Olive Owner");
+  const staffA = await createMemberSessionCreds(db, alpha.tenantId, "staff", "Sam Staff");
   const ownerB = await createMemberSessionCreds(db, bravo.tenantId, "owner");
+  const ownerC = await createMemberSessionCreds(db, charlie.tenantId, "owner");
+  // A business whose saved time zone name the app cannot read ("Factory" is valid in Postgres but not in Intl).
+  // Customers throws while reading it, which is how the error boundary is reached on purpose.
+  const clockless = await createTenant(db, "delta");
+  const { error: tzError } = await db.from("tenants").update({ timezone: "Factory" }).eq("id", clockless.tenantId);
+  if (tzError) throw new Error(`could not set the odd time zone: ${tzError.message}`);
+  const ownerBrokenClock = await createMemberSessionCreds(db, clockless.tenantId, "owner");
   const secret = process.env.PHONIC_WEBHOOK_SECRET!;
 
   const events: unknown[] = [];
@@ -38,6 +48,10 @@ export default async function globalSetup() {
   const withheldConv = conversationId();
   events.push(endedPayload({ conversationId: withheldConv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550100223" }));
 
+  // Customers: one call whose caller becomes a customer (read-only in tests).
+  const linkedConv = conversationId();
+  events.push(endedPayload({ conversationId: linkedConv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550101901" }));
+
   const transferred = conversationId();
   events.push(transferredPayload({ conversationId: transferred, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId }));
   events.push(endedPayload({ conversationId: transferred, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550100199" }));
@@ -55,7 +69,7 @@ export default async function globalSetup() {
     if (r.claimed === 0) break;
   }
 
-  const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", [...aCalls, ...todayCalls, bookedConv, withheldConv]);
+  const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", [...aCalls, ...todayCalls, bookedConv, withheldConv, linkedConv]);
   const idFor = (conv: string) => rows!.find((r) => r.provider_conversation_id === conv)!.id as string;
   // Evidence state: one needs-follow-up call so the banner and list show it (not aCalls[0] or [1], used per project).
   const { error: flagError } = await db.from("calls").update({ follow_up_status: "needs_action" }).eq("id", idFor(aCalls[2]!));
@@ -67,10 +81,25 @@ export default async function globalSetup() {
     .update({ caller_withheld: true, caller_e164: null, disposition: "info_only" })
     .eq("id", idFor(withheldConv));
   if (withheldError) throw new Error(`could not set withheld call: ${withheldError.message}`);
+
+  // Customers: own rows per project (never shared), seeded with fixed ids so they can be reset.
+  const customers = {} as Record<Project, CustomerIds>;
+  for (const project of ["desktop", "mobile", "shots"] as const) {
+    customers[project] = Object.fromEntries(CUSTOMER_KEYS.map((k) => [k, randomUUID()])) as CustomerIds;
+    await seedCustomers(db, alpha.tenantId, project, customers[project]);
+  }
+  const { data: linked, error: linkedError } = await db.from("calls").select("contact_id").eq("id", idFor(linkedConv)).single();
+  if (linkedError || !linked?.contact_id) throw new Error("the linked call did not create a customer");
+  const linkedContactId = linked.contact_id as string;
+  const named = await db.from("contacts").update({ name: "Lena Linked" }).eq("id", linkedContactId);
+  if (named.error) throw new Error(`could not name the linked customer: ${named.error.message}`);
+  const bravoCustomerId = randomUUID();
+  const bravoInsert = await db.from("contacts").insert({ id: bravoCustomerId, tenant_id: bravo.tenantId, name: "Bruno Bravo", phone_e164: "+15550101999" });
+  if (bravoInsert.error) throw new Error(`could not seed business B customer: ${bravoInsert.error.message}`);
   mkdirSync("local-data", { recursive: true });
   writeFileSync(
     "local-data/e2e-world.json",
-    JSON.stringify({ alpha, bravo, ownerA, ownerB, aCallIds: { desktop: idFor(aCalls[0]!), mobile: idFor(aCalls[1]!) },
+    JSON.stringify({ alpha, bravo, ownerA, ownerB, staffA, ownerC, ownerBrokenClock, customers, linkedCallId: idFor(linkedConv), linkedContactId, bravoCustomerId, aCallIds: { desktop: idFor(aCalls[0]!), mobile: idFor(aCalls[1]!) },
         todayCallIds: { desktop: idFor(todayCalls[0]!), mobile: idFor(todayCalls[1]!) },
         bookedCallId: idFor(bookedConv),
         withheldCallId: idFor(withheldConv),

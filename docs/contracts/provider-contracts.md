@@ -441,3 +441,132 @@ Google Calendar,freeBusy.query,https://developers.google.com/workspace/calendar/
 Google Calendar,events.insert with client id,https://developers.google.com/workspace/calendar/api/v3/reference/events/insert,seen 2026-12-09,OAuth2 scope calendar.events.owned (or calendar.events),client id a-v 0-9 length 5-1024; 409 duplicate (errors guide),insert page + errors guide,DOCS_VERIFIED,calendar
 Google Calendar,OAuth scope sensitivity classification,https://developers.google.com/identity/protocols/oauth2/scopes,not fetched,OAuth2,n/a,scope list page not fetched; auth page does not classify,UNVERIFIED,calendar
 ```
+
+---------------------------------------------------------------------------------------------------
+
+## 6. GOOGLE CALENDAR (pass 2): events.get, patch, update, delete
+
+Task research:provider-contracts-2. Seen 2026-12-09. Sources (all fetched, summarised by the fetch tool):
+- https://developers.google.com/workspace/calendar/api/v3/reference/events/get ; .../patch ; .../update ; .../delete
+- https://developers.google.com/workspace/calendar/api/guides/errors
+- https://developers.google.com/workspace/calendar/api/guides/version-resources
+
+### 6.1 events.get
+- `GET https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}` (`primary` keyword allowed). No body. Optional query: `maxAttendees`, `timeZone` (default calendar zone), `alwaysIncludeEmail` (deprecated, ignored).
+- Scopes (any one; page says auth is optional): `calendar.readonly`, `calendar`, `calendar.events.readonly`, `calendar.events`, `calendar.app.created`, `calendar.events.freebusy`, `calendar.events.owned`, `calendar.events.owned.readonly`, `calendar.events.public.readonly` (all under `https://www.googleapis.com/auth/`).
+- Success: an Events resource (includes `etag`). The reference page lists no error codes; use the errors guide (404 `notFound`: never existed or no access). Whether a deleted event is still returned with `status: "cancelled"` is not stated on this page, UNVERIFIED.
+- By iCalUID instead of id: `events.list` with `iCalUID`.
+
+### 6.2 events.patch vs events.update
+- `PATCH .../calendars/{calendarId}/events/{eventId}` and `PUT` (update) on the same path. Query on both: `sendUpdates` (`all | externalOnly` default | `none`), `conferenceDataVersion` (0 default | 1), `supportsAttachments` (default false), `maxAttendees`, `eventLabelVersion` (0|1), `sendNotifications` (deprecated, use `sendUpdates`), `alwaysIncludeEmail` (ignored).
+- Scopes for both (any one): `calendar`, `calendar.events`, `calendar.app.created`, `calendar.events.owned`.
+- Patch: body holds only the fields to change; omitted fields stay; **array fields you send replace the whole array** (for example `attendees`, `reminders.overrides`, `recurrence`). Page: each patch costs 3 quota units and recommends get-then-update instead.
+- Update: "does not support patch semantics and always updates the entire event resource"; for a partial change do `get`, modify, `update`, "using etags to ensure atomicity" (the only etag mention on these pages).
+- Conditional writes: the versioning guide documents `If-Match: <etag from previous retrieval>` on update or delete; mismatch returns `412` reason `conditionNotMet` (errors guide: re-fetch and reapply). `If-None-Match` is for reads (304). Inserts are not conditional, but a supplied id fails if it already exists. The patch and update reference pages themselves do not list `If-Match`; the support comes from the guide. Whether `If-Match` is honoured on PATCH specifically is UNVERIFIED (guide says "updates or deletes").
+- Design implication: for booking reschedule use `patch` with only `start`/`end` (never send partial `attendees`), pass `sendUpdates` explicitly, and send `If-Match` when the etag is known.
+```json
+PATCH /calendar/v3/calendars/primary/events/0123456789abcdefghijklmnopqrstuv?sendUpdates=none
+If-Match: "etag-from-get"
+{ "start": { "dateTime": "2026-01-02T10:00:00-05:00", "timeZone": "America/New_York" },
+  "end":   { "dateTime": "2026-01-02T10:30:00-05:00", "timeZone": "America/New_York" } }
+```
+
+### 6.3 events.delete
+- `DELETE .../calendars/{calendarId}/events/{eventId}`. Query: `sendUpdates` (`all | externalOnly` default | `none`), `sendNotifications` (deprecated). Scopes (any one): `calendar`, `calendar.events`, `calendar.app.created`, `calendar.events.owned`. No body; success returns an empty body (the page does not print the status; 204 is the conventional value, UNVERIFIED on this page).
+- Already deleted: reference page silent. Errors guide: `410 Gone` reason `deleted` ("Resource has been deleted"), and its note says a 410 "can occur" when deleting an already-deleted event and "no further action is necessary". `404 notFound` means never existed or caller cannot access the calendar. So treat both 404 and 410 on delete as idempotent success only after checking the 404 is not an access problem; 410 `deleted` is safe to treat as done.
+- `If-Match` on delete is supported per the versioning guide; mismatch is `412 conditionNotMet`.
+- Other errors/limits: see 4.2 (403/429 rate reasons, 500 `backendError`, exponential backoff).
+
+---------------------------------------------------------------------------------------------------
+
+## 7. GOOGLE OAUTH 2.0 for web server applications
+
+Sources: https://developers.google.com/identity/protocols/oauth2/web-server ; https://developers.google.com/identity/protocols/oauth2 (refresh token expiration section) ; https://support.google.com/cloud/answer/15549945 (publishing status) ; https://developers.google.com/identity/protocols/oauth2/native-app (PKCE only). Seen 2026-12-09.
+
+- Authorization endpoint `GET https://accounts.google.com/o/oauth2/v2/auth` (HTTPS only). Params: `client_id`, `redirect_uri` (exact match with registered URI, else `redirect_uri_mismatch`), `response_type=code`, `scope` (space separated) are required. `access_type` recommended: `online` default | `offline` (needed to receive a refresh token). `state` recommended (CSRF; echoed back; verify). `include_granted_scopes=true` optional (incremental authorization). `enable_granular_consent` default true (only matters for pre-2019 clients). `login_hint` optional. `prompt` optional space-delimited: `none` (alone), `consent`, `select_account`; omitted means the user is prompted only the first time.
+- PKCE: the web-server page does NOT mention PKCE (UNVERIFIED for this flow). The installed/native-app page documents `code_challenge` and `code_challenge_method` (`S256` recommended or `plain`) on the auth request and `code_verifier` on the token request. Sending PKCE on a web flow is plausible but not documented here; keep `client_secret` and `state` as the documented protections.
+- Code exchange `POST https://oauth2.googleapis.com/token`, form body: `client_id`, `client_secret` (the page's table marks it optional; confidential web clients send it), `code`, `grant_type=authorization_code`, `redirect_uri` (must match). Optional `DPoP` header (proof JWT) exists.
+- Refresh: same endpoint with `client_id`, `client_secret` (optional per page), `grant_type=refresh_token`, `refresh_token`. Response 200 with a new access token (the page does not say a new refresh token is returned; keep the stored one).
+- Token response fields: `access_token`, `expires_in` (seconds), `token_type` (`Bearer`), `scope` (space-delimited granted scopes; check it, users can untick scopes under granular consent), `refresh_token` (only if `access_type=offline`), `refresh_token_expires_in` (only for time-based grants). Ignore unknown fields.
+- Refresh token issuance: returned on the first authorization with `access_type=offline`. To get a new one when the user already granted, the user must revoke the grant or you must send `prompt=consent` (page wording is in the DPoP paragraph; the oauth2 overview treats it generally).
+- Revocation: `POST https://oauth2.googleapis.com/revoke` with `token` param (access or refresh token, form body or query). 200 success; errors 400. Revoking a refresh token also kills its access tokens; it revokes the project-level grant for all clients in the project; full effect "may take some time".
+- Refresh token stops working when (overview page): user revoked access; unused for 6 months; user changed password and the token holds Gmail scopes; account exceeded the live-token cap (100 per Google Account per client id; the oldest is silently invalidated); time-based access expired; admin set a requested service to Restricted (`admin_policy_enforced`); GCP session-length control exceeded.
+- Testing status: for external user type with publishing status Testing, the authorization (and its refresh token) expires 7 days after consent, unless only `openid`/`userinfo.email`/`userinfo.profile` are requested. Any Calendar scope removes the exemption. Production status removes the 7-day rule (Google's page states the Testing rule; "Production has no 7-day expiry" is an inference, the other expiry reasons still apply).
+- `invalid_grant`: on code exchange = code invalid, malformed, or already used (restart flow); on refresh = token expired or invalidated (re-consent needed); can also mean account deleted or disabled; DPoP failures too. Design: on `invalid_grant` mark the calendar connection `needs_reauth`, stop booking attempts, notify the tenant.
+```json
+{ "access_token": "ya29.SYNTH", "expires_in": 3599, "token_type": "Bearer",
+  "scope": "https://www.googleapis.com/auth/calendar.events.owned https://www.googleapis.com/auth/calendar.freebusy",
+  "refresh_token": "1//SYNTH" }
+```
+
+---------------------------------------------------------------------------------------------------
+
+## 8. RESEND (email)
+
+Sources: https://resend.com/docs/api-reference/emails/send-email ; .../api-reference/rate-limit ; .../api-reference/errors ; https://resend.com/docs/webhooks/event-types ; .../webhooks/verify-webhooks-requests ; .../webhooks/retries-and-replays ; npm registry `resend`. Seen 2026-12-09.
+
+- `POST https://api.resend.com/emails`; headers `Authorization: Bearer re_...`, `Content-Type: application/json`, optional `Idempotency-Key`.
+- Body: required `from` (may be `Name <addr>`), `to` (string or array, max 50), `subject`. Optional `cc`, `bcc`, `reply_to`, `html`, `text` (auto-generated from html if omitted; empty string opts out), `react` (Node SDK only), `headers` (object), `attachments[]` (`content` buffer/base64, `filename`, `path` URL, `content_type`, content id for `cid:` images; 40 MB max after base64), `tags[]` (`name`, `value`: ASCII letters, digits, `_`, `-`, max 256 chars each), `template` (`id`, `variables`; cannot be combined with `html`/`text`/`react`), a scheduling field and a topic id field (the page does not name them; field names UNVERIFIED, check the OpenAPI before use).
+- Idempotency: header `Idempotency-Key`, unique per request, keys expire after 24 h, max 256 chars. Errors: 400 `invalid_idempotency_key`, 409 `concurrent_idempotent_requests`, 409 `invalid_idempotent_request` (same key, different payload).
+- Success: `{ "id": "<uuid>" }` (status code not printed on the page; 200 is the usual value, UNVERIFIED).
+- Rate limit: 10 requests/second per team across all keys (raisable on request). Headers `ratelimit-limit`, `ratelimit-remaining`, `ratelimit-reset`, `retry-after`; quota headers `x-resend-daily-quota` (Free plan), `x-resend-monthly-quota`. Over limit: 429. Quota errors 429 `daily_quota_exceeded`, `monthly_quota_exceeded`; 403 `email_above_quota`.
+- Errors page lists names per status: 400 `validation_error`; 401 `missing_api_key`, `restricted_api_key`; 403 `invalid_permission`, `suspended_api_key`; 404 `not_found`; 422 `invalid_parameter`, `missing_required_field`, `invalid_attachment`; 429 `rate_limit_exceeded`; 500 `application_error`; 503 `service_unavailable`. The JSON error body shape is NOT shown on the fetched pages (UNVERIFIED; do not hard-code `{name,message,statusCode}`).
+- SDK: npm `resend@6.43.0` latest, license MIT, dependencies `postal-mime`, `standardwebhooks`; optional peer `@react-email/render`.
+- Webhooks: yes. Email events: `email.sent`, `email.scheduled`, `email.delivered`, `email.delivery_delayed`, `email.bounced` (permanent), `email.complained`, `email.failed`, `email.suppressed`, `email.opened`, `email.clicked`, `email.received` (inbound). Signed with Svix headers `svix-id`, `svix-timestamp`, `svix-signature`; verify on the RAW body with `resend.webhooks.verify({ payload, headers: { id, timestamp, signature }, webhookSecret })` (throws if invalid, returns parsed payload) or the `svix` package `new Webhook(secret).verify(raw, headers)`. Timestamp tolerance and the secret format are not stated (UNVERIFIED). Retries: exponential, about 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h; endpoints that keep failing are auto-disabled and the team is emailed; manual replay in the dashboard. Which HTTP codes count as success is not stated (UNVERIFIED; return 2xx).
+```json
+POST /emails  { "from": "Reception <booking@example.test>", "to": ["caller@example.test"], "subject": "Booking confirmed", "text": "See you Jan 2 at 10:00." }
+```
+
+---------------------------------------------------------------------------------------------------
+
+## 9. STRIPE (pass 2): metered price, invoices.list, subscription status, events
+
+Api version shown on pages: `2026-11-18.endive`. Sources: https://docs.stripe.com/billing/subscriptions/usage-based/implementation-guide ; https://docs.stripe.com/api/invoices/list ; https://docs.stripe.com/api/subscriptions/object ; https://docs.stripe.com/billing/subscriptions/webhooks. Seen 2026-12-09.
+
+- **Important caveat on the guide**: the page is labelled "Not Recommended" for new work: "Unless you maintain an existing Billing Meters integration, use Metronome ... instead", and says adding metering to regular subscriptions should start with Metronome. Billing Meters still work and "you don't need to migrate" if already integrated. Product decision needed before building (see 3.4). Contract below is the Billing Meters path.
+- Wiring (guide curl examples): (1) `POST /v1/billing/meters` with `display_name`, `event_name`, `default_aggregation[formula]` (`sum`, `count`, `last` per Dashboard choices), `customer_mapping[type]=by_id`, `customer_mapping[event_payload_key]=stripe_customer_id`, `value_settings[event_payload_key]=value`. (2) `POST /v1/prices` with `currency`, `unit_amount`, `billing_scheme=per_unit`, optional `transform_quantity[divide_by]` and `[round]`, `recurring[usage_type]=metered`, `recurring[interval]=month`, `recurring[meter]=<meter id>`, and `product_data[name]` (or `product`). (3) `POST /v1/subscriptions` with `customer` (or `customer_account`) and `items[0][price]=<price id>`; a metered price needs no quantity. One metered price can attach to many subscriptions. (4) report `POST /v1/billing/meter_events` (see 3.4). Billing: usage is invoiced in arrears at period end; `billing_mode=flexible` omits metered lines from the first invoice, `classic` adds a zero line. Upcoming invoice preview: `POST /v1/invoices/create_preview` with `subscription`. Usage readback: `GET /v1/billing/meters/{id}/event_summaries?customer=&start_time=&end_time=` (async, may lag).
+- Mixing a flat plan fee and metered usage in one Checkout subscription (two `line_items`, one licensed price and one metered price): not on the fetched guide, UNVERIFIED here (Checkout page lists metered prices in subscription mode only generally).
+- `GET /v1/invoices`: params `customer`, `customer_account`, `subscription`, `status` (`draft|open|paid|uncollectible|void`), `collection_method`, `created` (integer or `{gt,gte,lt,lte}` object), `limit` 1 to 100 default 10, cursors `starting_after` / `ending_before` (object ids). Newest first. Response `{ "object":"list", "url":"/v1/invoices", "has_more":bool, "data":[invoice...] }`; loop while `has_more`, passing the last id as `starting_after`. Invoice fields seen: `id`, `customer`, `status`, `amount_due`, `amount_paid`, `currency`, `created`, `period_start/end`, `hosted_invoice_url`, `invoice_pdf`, `billing_reason`, `parent` (see 3.1).
+- Subscription `status` values and access meaning (from the object and webhooks pages): `trialing` provision access; `active` good standing, provision; `incomplete` first payment pending (customer has 23 h), do not provision; `incomplete_expired` terminal, never billed; `past_due` latest invoice failed or unattempted, invoices continue, notify customer (Stripe may retry; settings decide next state); `canceled` terminal, revoke; `unpaid` only if Dashboard settings choose it, invoices generated but no payment attempted, revoke; `paused` trial ended with no payment method and `end_behavior.missing_payment_method=pause`, no invoices until resumed. `pause_collection` does NOT change status to `paused`. Page rule: revoke on `canceled` or `unpaid`; `past_due` is notify-only (grace is our product choice).
+- Events Stripe lists for subscriptions: `customer.subscription.created|updated|deleted|paused|resumed|trial_will_end`; `invoice.created|finalized|finalization_failed|paid|payment_failed|payment_action_required|upcoming|updated`; `payment_intent.succeeded`; plus `customer.created`, `entitlements.active_entitlement_summary.updated`, and risk events `charge.refunded`, `charge.dispute.created`, `radar.early_fraud_warning.created`, `customer.updated`. Guidance: after `invoice.paid` fetch the subscription and confirm `active` before extending access; on `invoice.payment_failed` notify and let Smart Retries run; failing to answer `invoice.created` delays automatic finalization up to 72 h (an hour wait after a 2xx, then payment is attempted). `checkout.session.completed` is not in the subscription events table (payload still UNVERIFIED, see 3.6); minimal recommended set for our Checkout flow: `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `invoice.finalization_failed`, plus `customer.subscription.trial_will_end` if trials are offered (selection is ours; the page recommends handling "the most common" and subscribing only to what is needed).
+
+---------------------------------------------------------------------------------------------------
+
+## 10. FULLCALENDAR (React 19)
+
+Sources: https://fullcalendar.io/docs/upgrading-from-v6 ; https://fullcalendar.io/docs/react ; https://fullcalendar.io/docs/timegrid-view ; npm registry JSON and `package.json` `exports` of `@fullcalendar/react@7.1.5`. Seen 2026-12-09. The interaction plugin doc URL guessed (`/docs/interaction-plugin`) returned 404; interaction evidence is the package exports only.
+
+- Current major is 7 (`latest` tag `7.1.5` on `@fullcalendar/react`, `@fullcalendar/core`, `fullcalendar`; dist-tag `legacy` = `6.1.22`). v7 restructures packaging: the framework package now carries the Standard views as sub-path entrypoints. React: keep `@fullcalendar/react`; standard features import from `@fullcalendar/react/*` (docs: `import dayGridPlugin from "@fullcalendar/react/daygrid"`; skeleton CSS `@fullcalendar/react/skeleton.css` is mandatory; themes under `@fullcalendar/react/themes/<name>/theme.css` plus palette CSS). Premium moves to the new `@fullcalendar/react-scheduler` (needs `schedulerLicenseKey`).
+- `@fullcalendar/react@7.1.5` `exports` (read from the registry manifest) include `./daygrid`, `./timegrid`, `./list`, `./interaction`, `./multimonth`, `./all`, `./locales/*`, `./themes/*`. So in v7 day grid, time grid, list and interaction all live INSIDE `@fullcalendar/react`; the separate `@fullcalendar/daygrid|timegrid|list|interaction` packages are not used (their `latest` is the 6.1.22 line, peer `@fullcalendar/core ~6.1.22`, and must not be mixed with a v7 core). The upgrade page itself names only the daygrid entrypoint explicitly and does not name `interaction`; timegrid page shows the vanilla form `fullcalendar/timegrid`.
+- `@fullcalendar/react@7.1.5`: license MIT; dependencies `@fullcalendar/core 7.1.5`, `@full-ui/headless-calendar 7.1.5` (MIT); peers `react ^17 || ^18 || ^19`, `react-dom ^17 || ^18 || ^19`, `temporal-polyfill ^1.0.7`. Docs: `temporal-polyfill` is a peer of all FullCalendar packages, must be installed, is NOT installed globally unless you `import 'temporal-polyfill/global'`. `temporal-polyfill@1.0.9` latest, MIT. Docs: v7 React component is native React (no Preact connector), StrictMode and SSR work, `@fullcalendar/core` no longer a peer.
+- Licensing: Standard packages are MIT (docs). Premium (resource timeline, resource timegrid, scrollgrid, etc.; `@fullcalendar/premium-common`, `resource-timegrid`, `scrollgrid` show "SEE LICENSE IN LICENSE.md") need a license key (commercial, or AGPLv3 key for open source in v7). We do not need any Premium view: month grid, week/day time grid, list and drag/select are Standard. `@fullcalendar/multimonth` is MIT.
+- v6.1.x line: `@fullcalendar/react@6.1.22` peers `react ^16.7.0 || ^17 || ^18 || ^19`, `react-dom` same, `@fullcalendar/core ~6.1.22`; so 6.1.x DOES support React 19 on paper. All of `core, daygrid, timegrid, list, interaction, react` at `6.1.22` are MIT. (Peer range only; runtime behaviour with React 19 not verified by docs.)
+- RECOMMENDATION (one set, all MIT): install exactly `@fullcalendar/react@7.1.5` and `temporal-polyfill@1.0.9`; import views from `@fullcalendar/react/daygrid`, `/timegrid`, `/list`, `/interaction`; import `@fullcalendar/react/skeleton.css` and one theme CSS. Do not install `@fullcalendar/core`, `daygrid`, `timegrid`, `list` or `interaction` separately. Fallback if v7 proves unstable: the entirely-6.1.22 set `@fullcalendar/{core,react,daygrid,timegrid,list,interaction}@6.1.22` with no temporal-polyfill. Never mix the two.
+
+---------------------------------------------------------------------------------------------------
+
+## 11. SUPABASE AUTH MFA (TOTP)
+
+Sources: https://supabase.com/docs/guides/auth/auth-mfa/totp ; https://supabase.com/docs/guides/auth/auth-mfa ; published type definitions of `@supabase/auth-js@2.120.0` (MIT; the reference pages `.../reference/javascript/auth-mfa-*` returned 404 on the `.md` form). Seen 2026-12-09.
+
+- Enrol: `supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName?: string, issuer?: string })` returns `{ data: { id, type: 'totp', friendly_name?, totp: { qr_code, secret, uri } } }`; the factor is created unverified. `qr_code` is an SVG string (prefix `data:image/svg+xml;utf-8,` to use as an image); do not log `qr_code`, `secret`, `uri` (types warn). `friendlyName` must be unique among the user's factors (stated for recovery codes; for TOTP UNVERIFIED).
+- Challenge: `supabase.auth.mfa.challenge({ factorId })` returns `{ data: { id: <challengeId>, ... } }` (the `expires_at` field is not confirmed here).
+- Verify: `supabase.auth.mfa.verify({ factorId, challengeId, code })` returns a new session `{ access_token, token_type: 'bearer', expires_in, refresh_token, user }`; the JWT now carries `aal2`. One call alternative: `mfa.challengeAndVerify({ factorId, code })`. Other methods: `mfa.listFactors()` (`{ all, totp, phone, webauthn }` verified factors per type), `mfa.unenroll({ factorId })`. TOTP codes: 30 s step, one interval of clock skew. TOTP MFA is free and enabled by default (guide). Users can enrol several factors (overview says up to 10).
+- Assurance level: `mfa.getAuthenticatorAssuranceLevel(jwt?)` returns `{ currentLevel: 'aal1'|'aal2'|null, nextLevel, currentAuthenticationMethods }`. Matrix (guide): aal1/aal1 no MFA enrolled; aal1/aal2 enrolled but not verified this session (send to challenge); aal2/aal2 verified; aal2/aal1 factor removed, stale JWT. Without `jwt` it reads the session (no network); with a `jwt` (server, Edge Function) it calls the network to validate. The access token has claim `aal` (JWTs without it count as `aal1`).
+- Server-side: create a new Supabase client per request, call `getAuthenticatorAssuranceLevel()` and `listFactors()`; on mismatch redirect to the MFA page rather than returning 401 or 403.
+- RLS pattern (guide), requires `aal2` for everyone via a restrictive policy:
+```sql
+create policy "Require aal2" on table_name as restrictive to authenticated
+  using ((select auth.jwt()->>'aal') = 'aal2');
+```
+  A restrictive policy limits all commands whatever other policies say. A variant requiring aal2 only for users with a verified factor is not on the fetched pages (UNVERIFIED); the documented pattern above applies to all users.
+
+---------------------------------------------------------------------------------------------------
+
+## 12. Still UNVERIFIED after this pass
+
+- Google: PKCE on the web-server flow; `If-Match` honoured on PATCH specifically; the success status code of delete and whether `get` returns cancelled events; Production status ending the 7-day rule (inferred); scope sensitivity classification (from 4.3).
+- Resend: JSON error body shape; success status of `POST /emails`; names of the schedule and topic fields; webhook timestamp tolerance, secret format and success status codes.
+- Stripe: Checkout with a licensed plus metered line item together; `checkout.session.completed` payload (from 3.6); whether to build on Billing Meters or Metronome (product decision, Stripe labels Meters "not recommended" for new builds).
+- FullCalendar: runtime behaviour of 6.1.22 under React 19 (peer range only); `interaction` sub-path usage text (exports only, doc 404).
+- Supabase: `challenge` return fields beyond `id`; TOTP friendly name uniqueness; an enrolled-users-only RLS variant (not documented on fetched pages).

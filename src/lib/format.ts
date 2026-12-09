@@ -33,6 +33,23 @@ export function formatPhone(e164: string | null, withheld = false): string {
   return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
 }
 
+/**
+ * Turns what a person types ("(512) 555-0142", "512 555 0142", "+1 512 555 0142") into E.164.
+ * Ten digits (or eleven starting with 1) mean North America. Returns null when it cannot be a phone number.
+ */
+export function normalizePhone(input: string | null | undefined): string | null {
+  const raw = (input ?? "").trim();
+  if (!raw) return null;
+  const compact = raw.replace(/[\s().-]/g, "");
+  if (!/^\+?\d+$/.test(compact)) return null;
+  if (compact.startsWith("+")) {
+    return /^\+[1-9]\d{6,14}$/.test(compact) ? compact : null;
+  }
+  if (compact.length === 10 && /^[2-9]/.test(compact)) return `+1${compact}`;
+  if (compact.length === 11 && compact.startsWith("1") && /^[2-9]/.test(compact.slice(1))) return `+${compact}`;
+  return null;
+}
+
 /** Offset (mm:ss) of a turn from the call start, for transcript timestamps. */
 export function offsetLabel(turnIso: string | null, callStartIso: string | null): string | null {
   if (!turnIso || !callStartIso) return null;

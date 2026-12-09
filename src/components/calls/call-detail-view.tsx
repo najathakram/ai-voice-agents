@@ -58,6 +58,17 @@ export function CallDetailView({
             <p className="tabular text-sm text-muted-foreground">
               {formatDateTime(call.startedAt ?? call.sortAt, timeZone)} · {formatDuration(call.durationSeconds)}
             </p>
+            {call.customer && (
+              <p className="text-sm">
+                <span className="text-muted-foreground">Customer: </span>
+                <Link
+                  href={`/customers?c=${call.customer.id}`}
+                  className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  {call.customer.name ?? formatPhone(call.customer.phoneE164)}
+                </Link>
+              </p>
+            )}
           </div>
           {inToday && (
             <Link

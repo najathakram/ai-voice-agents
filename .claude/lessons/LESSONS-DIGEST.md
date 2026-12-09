@@ -13,3 +13,6 @@
 - L-013 tooling: always `corepack pnpm` (host pnpm is 9.x, repo pins 10.34.9)
 - L-014 testing: overflow check is not a layout check; breakpoints follow content width after the sidebar; lead opens every evidence screenshot
 - L-015 testing: one always-mounted `role="status"` wrapper per screen; never on the element that mounts with its text
+- L-016 domain: undo of a bulk move (merge) runs in reverse order only, moves only rows still on the target, and carries rows hanging off a moved parent
+- L-017 domain: lock the parent row first in every function (`private.lock_lead`); prove with a parallel-rounds test
+- L-018 testing: programmatic dialogs set `onCloseAutoFocus`; never animate a focus target with `autoAlpha`/visibility
