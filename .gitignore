@@ -28,3 +28,4 @@ transcripts/
 factory/private-evidence/
 next-env.d.ts
 *.tsbuildinfo
+.scratch/

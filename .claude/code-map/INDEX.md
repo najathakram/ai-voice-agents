@@ -12,4 +12,5 @@
 | UI | src/components/ | app-shell (sidebar, mobile nav), calls (badges, follow-up control), ui (shadcn) |
 | DB | supabase/migrations/ | 0100 tenancy/RLS/storage/audit; 0200 agents/calls/turns/inbox + inbox_* and apply_call_snapshot |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
-| Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, preflight |
+| Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
+| CI | .github/workflows/ci.yml | lint/type/unit, local Supabase, build+env exposure, pgTAP, integration, E2E (pinned Chromium) |

@@ -6,10 +6,12 @@ import { loadWorld } from "./world";
 const world = loadWorld();
 const WIDTHS = [360, 390, 430, 768, 1280, 1440] as const;
 const OUT = "factory/evidence/screenshots/B01";
+/** Overflow is asserted on every run; images are written only when capturing evidence. */
+const CAPTURE = process.env.CAPTURE_EVIDENCE === "1";
 
 test("capture overview, calls and call detail at target widths", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "screenshots run once");
-  mkdirSync(OUT, { recursive: true });
+  if (CAPTURE) mkdirSync(OUT, { recursive: true });
   await page.goto("/auth/login");
   await page.getByLabel("Email").fill(world.ownerA.email);
   await page.getByLabel("Password").fill(world.ownerA.password);
@@ -23,7 +25,7 @@ test("capture overview, calls and call detail at target widths", async ({ page }
       await page.waitForLoadState("networkidle");
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${name} at ${width}px has horizontal overflow`).toBeLessThanOrEqual(0);
-      await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+      if (CAPTURE) await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
     }
   }
 });

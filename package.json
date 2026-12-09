@@ -23,7 +23,8 @@
     "db:stop": "supabase stop",
     "db:reset": "node scripts/db-reset-local.mjs",
     "db:types": "supabase gen types typescript --local --schema public > src/lib/database.types.ts",
-    "db:seed-users": "node --env-file=.env.local scripts/seed-local-users.mjs"
+    "db:seed-users": "node --env-file=.env.local scripts/seed-local-users.mjs",
+    "env:local": "node scripts/write-local-env.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
