@@ -1,0 +1,79 @@
+import "server-only";
+import { cache } from "react";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import {
+  ACTIVE_TENANT_COOKIE,
+  type MemberRole,
+  type MembershipRow,
+  type TenantContext,
+  chooseActiveMembership,
+  roleAllows,
+} from "./model";
+
+export class AuthorizationError extends Error {
+  constructor(public readonly reason: "unauthenticated" | "no_membership" | "forbidden") {
+    super(reason);
+    this.name = "AuthorizationError";
+  }
+}
+
+/**
+ * Loads the signed-in user's active memberships through the USER's client, so RLS
+ * (not this code) decides what is visible. Cached per request.
+ */
+const loadContext = cache(async (): Promise<TenantContext | null> => {
+  const supabase = await createClient();
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims?.sub;
+  if (!userId) return null;
+
+  const { data, error } = await supabase
+    .from("memberships")
+    .select("tenant_id, role, tenants!inner(id, slug, name, timezone, status)")
+    .eq("user_id", userId)
+    .eq("active", true);
+  if (error) throw new Error("membership lookup failed");
+
+  const rows: MembershipRow[] = [];
+  for (const r of data ?? []) {
+    const t = Array.isArray(r.tenants) ? r.tenants[0] : r.tenants;
+    if (!t) continue;
+    rows.push({
+      tenantId: r.tenant_id as string,
+      role: r.role as MemberRole,
+      tenant: {
+        id: t.id as string,
+        slug: t.slug as string,
+        name: t.name as string,
+        timezone: t.timezone as string,
+        status: t.status as MembershipRow["tenant"]["status"],
+      },
+    });
+  }
+
+  const preferred = (await cookies()).get(ACTIVE_TENANT_COOKIE)?.value ?? null;
+  const active = chooseActiveMembership(rows, preferred);
+  if (!active) return { userId, memberships: rows, active: null };
+  return { userId, memberships: rows, active };
+});
+
+/** For pages: redirects to sign-in or the no-membership notice instead of throwing. */
+export async function requireMembership(): Promise<TenantContext & { active: MembershipRow }> {
+  const ctx = await loadContext();
+  if (!ctx) redirect("/auth/login");
+  if (!ctx.active) redirect("/auth/error?reason=no_membership");
+  return ctx as TenantContext & { active: MembershipRow };
+}
+
+/** For actions and route handlers: throws AuthorizationError (mapped to 401/403). */
+export async function requireRole(
+  allowed: readonly MemberRole[],
+): Promise<TenantContext & { active: MembershipRow }> {
+  const ctx = await loadContext();
+  if (!ctx) throw new AuthorizationError("unauthenticated");
+  if (!ctx.active) throw new AuthorizationError("no_membership");
+  if (!roleAllows(ctx.active.role, allowed)) throw new AuthorizationError("forbidden");
+  return ctx as TenantContext & { active: MembershipRow };
+}

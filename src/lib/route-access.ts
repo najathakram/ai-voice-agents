@@ -1,0 +1,16 @@
+/**
+ * Paths reachable without a user session. Everything else redirects to sign-in.
+ * Webhook routes authenticate by provider signature and job routes by bearer secret,
+ * never by session.
+ * The proxy is a convenience redirect only: every page, action and route
+ * handler still performs its own server-side membership check.
+ *
+ * Prefixes end in "/" so "/api/health" never matches "/api/healthz-admin".
+ */
+const PUBLIC_EXACT = new Set(["/api/health", "/manifest.webmanifest", "/robots.txt"]);
+const PUBLIC_PREFIXES = ["/auth/", "/api/webhooks/", "/api/jobs/"] as const;
+
+export function isPublicPath(pathname: string): boolean {
+  if (PUBLIC_EXACT.has(pathname)) return true;
+  return PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}

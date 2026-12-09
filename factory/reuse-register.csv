@@ -1,9 +1,9 @@
 component,source_url,commit_or_version,license,decision,evidence,adaptation_effort,owner,status
-App foundation,https://supabase.com/docs/guides/getting-started/quickstarts/nextjs,,,AUDIT,,,lead,NOT_STARTED
-SaaS alternative,https://github.com/JimmyBlanquet/saas-starter,,,AUDIT,,,lead,NOT_STARTED
-Billing patterns,https://github.com/nextjs/saas-starter,,,REFERENCE,,,platform,NOT_STARTED
-Receptionist UI,https://github.com/Sainigurnoor511/frontdesk-ai,,,REFERENCE,,,ui,NOT_STARTED
-Voice usage patterns,https://github.com/charannyk06/voice-agent-oss,,,REFERENCE,,,voice,NOT_STARTED
-UI,https://ui.shadcn.com/,,,INSTALL_SELECTED,,,ui,NOT_STARTED
-Calendar,https://github.com/fullcalendar/fullcalendar,,,INSTALL_STANDARD,,,platform,NOT_STARTED
-Voice,https://docs.phonic.ai/,,,VERIFY_SDK,,,voice,NOT_STARTED
+App foundation (auth shell),https://github.com/vercel/next.js/tree/canary/examples/with-supabase,create-next-app@16.5.1; example SHA de16387083468d91ff499345ddc2db9cc2d045a0,MIT (next.js license.md),ACCEPT,docs/adr/ADR-001-application-foundation.md; open redirect fixed,medium,lead,MERGED
+SaaS alternative,https://github.com/JimmyBlanquet/saas-starter,cfb41138dbbdc0a54d049f31176728b80ac900ab,MIT,REJECT foundation; REFERENCE pattern,RLS SELECT-only and app bypasses RLS (lib/db/drizzle.ts:16); SECURITY DEFINER helper idea (0002:34-42),low (rewritten),lead,CLOSED
+Billing patterns,https://github.com/nextjs/saas-starter,6e33e58b1e553a41fe22e6b941a7229a002de361,MIT,REFERENCE,lib/payments/stripe.ts; webhook verifies signature but no event dedupe (we add inbox table),medium,platform,OPEN
+Receptionist UI and tenancy patterns,https://github.com/Sainigurnoor511/frontdesk-ai,de55c86c1f86e6e3781f9ee1622b7ba2b9a2f4a0,Apache-2.0 (retain LICENSE/NOTICE if copied),REFERENCE only; no code copied,LiveKit/BullMQ/Redis; cross-tenant read at migrations/00000000000003:66 (do not replicate),high,ui,OPEN
+Voice usage patterns,https://github.com/charannyk06/voice-agent-oss,d34a00a8138bb427f0f08c99ae19453ec768a489,MIT,REFERENCE (UI ideas only),Clerk + Prisma; RLS dormant,low,voice,OPEN
+UI primitives,https://ui.shadcn.com/,shadcn CLI (version recorded at install),MIT,INSTALL_SELECTED,components generated into src/components/ui,low,ui,IN_PROGRESS
+Calendar,https://github.com/fullcalendar/fullcalendar,,MIT (Standard only),INSTALL_STANDARD,,low,platform,NOT_STARTED
+Voice,https://docs.phonic.ai/,,,VERIFY_SDK,A03,,voice,IN_PROGRESS

@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { formatDateTime, formatDuration, formatPhone, offsetLabel } from "@/lib/format";
+
+describe("format", () => {
+  it("renders UTC instants in the tenant time zone, across DST", () => {
+    expect(formatDateTime("2026-03-08T06:30:00Z", "America/New_York")).toBe("Mar 8, 1:30 AM");
+    expect(formatDateTime("2026-03-08T07:30:00Z", "America/New_York")).toBe("Mar 8, 3:30 AM");
+    expect(formatDateTime(null, "America/New_York")).toBe("Time not recorded");
+  });
+  it("formats durations", () => {
+    expect(formatDuration(125)).toBe("2m 05s");
+    expect(formatDuration(42)).toBe("42s");
+    expect(formatDuration(null)).toBe("-");
+  });
+  it("formats phone numbers and withheld caller id", () => {
+    expect(formatPhone("+15550100001")).toBe("(555) 010-0001");
+    expect(formatPhone("+447700900123")).toBe("+447700900123");
+    expect(formatPhone(null, true)).toBe("Caller ID withheld");
+    expect(formatPhone(null)).toBe("Unknown number");
+  });
+  it("labels transcript offsets", () => {
+    expect(offsetLabel("2026-12-01T15:01:05Z", "2026-12-01T15:00:00Z")).toBe("1:05");
+    expect(offsetLabel(null, "2026-12-01T15:00:00Z")).toBeNull();
+  });
+});

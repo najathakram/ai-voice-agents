@@ -1,0 +1,7 @@
+- L-001 tooling: after `shadcn add`, diff package.json, globals.css and imports (it can add a bogus `cn` package)
+- L-002 security: public paths are exact or slash-terminated prefixes, never bare prefixes
+- L-003 domain: svix verify() returns undefined; parse the raw body yourself; test with real signing
+- L-004 ui: flex/grid children holding tables need min-w-0
+- L-005 testing: streamed (PPR) routes commit 200 before notFound(); assert content, not status
+- L-006 testing: parallel Playwright projects need separate mutable rows
+- L-007 tooling: Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
