@@ -117,17 +117,30 @@ create trigger contact_events_no_truncate before truncate on public.contact_even
   for each statement execute function private.forbid_truncate();
 
 -- ---------------------------------------------------------------- list view (current job per contact)
--- The current job is the newest lead that is not won or lost; if none, the newest lead.
--- security_invoker: the caller's RLS on contacts and leads applies.
+-- The current job is the open lead that most needs attention: next step overdue (in the business's own
+-- calendar day), then no next step, then next step due soonest (overdue ones oldest first), then newest.
+-- If every lead is closed, the newest lead. src/modules/customers/triage.ts currentLead() says the same;
+-- tests/integration/customers.test.ts keeps them in step.
+-- security_invoker: the caller's RLS on contacts, leads and tenants applies.
 create view public.customer_list with (security_invoker = true) as
 select c.id, c.tenant_id, c.name, c.phone_e164, c.email, c.address, c.last_activity_at,
        l.id as lead_id, l.stage, l.next_step, l.next_step_due, l.assigned_user_id
 from public.contacts c
+cross join lateral (
+  select (now() at time zone coalesce((select t.timezone from public.tenants t where t.id = c.tenant_id), 'UTC'))::date as d
+) today
 left join lateral (
   select x.id, x.stage, x.next_step, x.next_step_due, x.assigned_user_id
   from public.leads x
   where x.tenant_id = c.tenant_id and x.contact_id = c.id
-  order by (x.stage in ('won', 'lost')) asc, x.created_at desc, x.id desc
+  order by
+    (x.stage in ('won', 'lost')) asc,
+    case when x.next_step_due is not null and x.next_step_due < today.d then 0
+         when x.next_step is null then 1
+         else 2 end asc,
+    case when x.next_step_due is not null and x.next_step_due < today.d then x.next_step_due
+         when x.next_step is not null then x.next_step_due end asc nulls last,
+    x.created_at desc, x.id desc
   limit 1
 ) l on true
 where c.merged_into_id is null;

@@ -65,7 +65,7 @@ export function CallDetailView({
                   href={`/customers?c=${call.customer.id}`}
                   className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
-                  {call.customer.name ?? formatPhone(call.customer.phoneE164)}
+                  {call.customer.name ?? (call.customer.phoneE164 ? formatPhone(call.customer.phoneE164) : "Unknown caller")}
                 </Link>
               </p>
             )}

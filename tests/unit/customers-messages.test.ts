@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureMessage, FAILED, MERGE_ORDER, NEW_JOB_UNDO_REFUSED, undoFailure } from "@/components/customers/messages";
+import { failureMessage, FAILED, FORBIDDEN, MERGE_ORDER, NEW_JOB_UNDO_REFUSED, NOT_FOUND, undoFailure } from "@/components/customers/messages";
 
 describe("customer toast wording", () => {
   it("says the exact words for a merge that was merged again", () => {
@@ -14,9 +14,22 @@ describe("customer toast wording", () => {
     expect(undoFailure("not_found", NEW_JOB_UNDO_REFUSED)).toEqual({ message: "That job has changed, so it was kept.", retry: false });
   });
 
-  it("keeps Undo available for a plain failure, and a not_found without a refusal wording is a plain failure", () => {
+  it("says the exact words for a refusal and for a change someone else made", () => {
+    expect(FORBIDDEN).toBe("You do not have permission to do that.");
+    expect(NOT_FOUND).toBe("Someone else changed this. Reload the page to see the latest.");
+    expect(failureMessage("forbidden")).toBe(FORBIDDEN);
+    expect(failureMessage("not_found")).toBe(NOT_FOUND);
+  });
+
+  it("keeps Undo available for a plain failure only", () => {
     expect(undoFailure("failed", NEW_JOB_UNDO_REFUSED)).toEqual({ message: FAILED, retry: true });
-    expect(undoFailure("not_found")).toEqual({ message: FAILED, retry: true });
+    expect(undoFailure("invalid")).toEqual({ message: FAILED, retry: true });
+  });
+
+  it("an Undo that fails with not_found or forbidden says why and drops the button, since a retry cannot work", () => {
+    expect(undoFailure("not_found")).toEqual({ message: NOT_FOUND, retry: false });
+    expect(undoFailure("forbidden")).toEqual({ message: FORBIDDEN, retry: false });
+    expect(undoFailure("forbidden", NEW_JOB_UNDO_REFUSED)).toEqual({ message: FORBIDDEN, retry: false });
   });
 
   it("explains a merge order problem during an undo and stops offering the button", () => {
@@ -24,6 +37,6 @@ describe("customer toast wording", () => {
   });
 
   it("uses no en or em dashes", () => {
-    for (const text of [FAILED, MERGE_ORDER, NEW_JOB_UNDO_REFUSED]) expect(text).not.toMatch(/[–—]/);
+    for (const text of [FAILED, MERGE_ORDER, NEW_JOB_UNDO_REFUSED, FORBIDDEN, NOT_FOUND]) expect(text).not.toMatch(/[–—]/);
   });
 });

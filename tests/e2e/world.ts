@@ -115,6 +115,15 @@ export async function seedCustomers(db: SupabaseClient, tenantId: string, projec
     ]),
     "insert jobs",
   );
+  // The evidence screenshots show a customer with two open jobs (the switcher): an older job whose next step is overdue.
+  if (project === "shots") {
+    must(
+      await db.from("leads").insert([
+        job("calm", { stage: "quoted", scope: "Fix the old fence", next_step: "Chase the quote", next_step_due: tenantDay(-3), created_at: hoursAgo(120) }),
+      ]),
+      "insert second open job",
+    );
+  }
 }
 export interface World {
   alpha: { tenantId: string; name: string };

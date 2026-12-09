@@ -3,19 +3,25 @@ import type { ActionCode } from "@/modules/customers/result";
 export const FAILED = "That did not save. Try again.";
 export const MERGE_ORDER = "This customer was merged again later. Undo the later merge first.";
 export const NEW_JOB_UNDO_REFUSED = "That job has changed, so it was kept.";
+export const FORBIDDEN = "You do not have permission to do that.";
+export const NOT_FOUND = "Someone else changed this. Reload the page to see the latest.";
 
-/** What a failed change says. Only a merge that was merged again has its own words. */
+/** What a failed change says. A refusal, a change made by someone else and a merge order problem each have their own words. */
 export function failureMessage(code: ActionCode): string {
-  return code === "merge_order" ? MERGE_ORDER : FAILED;
+  if (code === "merge_order") return MERGE_ORDER;
+  if (code === "forbidden") return FORBIDDEN;
+  if (code === "not_found") return NOT_FOUND;
+  return FAILED;
 }
 
 /**
- * What a failed Undo says, and whether the Undo button stays for another try. A refusal (not_found with a
- * wording given by the change) or a merge order problem is final: trying again cannot help. Anything else is
- * a plain failure and the person may try again.
+ * What a failed Undo says, and whether the Undo button stays for another try. A merge order problem, a refusal
+ * (not_found, with a wording given by the change when it has one) and "not allowed" are final: trying again
+ * cannot help. Anything else is a plain failure and the person may try again.
  */
 export function undoFailure(code: ActionCode, refused?: string): { message: string; retry: boolean } {
   if (code === "merge_order") return { message: MERGE_ORDER, retry: false };
-  if (code === "not_found" && refused) return { message: refused, retry: false };
+  if (code === "forbidden") return { message: FORBIDDEN, retry: false };
+  if (code === "not_found") return { message: refused ?? NOT_FOUND, retry: false };
   return { message: FAILED, retry: true };
 }

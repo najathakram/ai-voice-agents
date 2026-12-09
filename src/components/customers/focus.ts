@@ -1,5 +1,6 @@
 export const EDIT_DETAILS_BUTTON_ID = "customer-edit-details";
 export const MERGE_BUTTON_ID = "customer-merge";
+export const NEW_JOB_BUTTON_ID = "customer-new-job";
 
 /**
  * Radix returns focus after a dialog closes only to a Trigger. These dialogs open from state, so without this the

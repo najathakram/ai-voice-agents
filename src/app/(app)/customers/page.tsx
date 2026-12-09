@@ -11,7 +11,7 @@ import { requireMembership } from "@/modules/tenancy/context";
 
 export const metadata = { title: "Customers" };
 
-type Search = Promise<{ filter?: string | string[]; q?: string | string[]; c?: string | string[] }>;
+type Search = Promise<{ filter?: string | string[]; q?: string | string[]; c?: string | string[]; j?: string | string[] }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,7 +19,7 @@ function first(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-async function Detail({ contactId, filter, q }: { contactId: string; filter: CustomerFilter; q: string }) {
+async function Detail({ contactId, jobId, filter, q }: { contactId: string; jobId: string | null; filter: CustomerFilter; q: string }) {
   const ctx = await requireMembership();
   const { tenantId, role, tenant } = ctx.active;
   const detail = await getCustomerForUser(tenantId, contactId);
@@ -42,6 +42,7 @@ async function Detail({ contactId, filter, q }: { contactId: string; filter: Cus
     viewerId: ctx.userId,
     viewerRole: role,
     canMerge: role === "owner" || role === "manager",
+    jobId,
     contactLabels: labels,
   });
   return <CustomerDetail d={vm} />;
@@ -65,6 +66,9 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
   const q = first(sp.q).slice(0, 60);
   const param = first(sp.c);
   const explicitId = UUID.test(param) ? param.toLowerCase() : null;
+  const jobParam = first(sp.j);
+  // A job only means something next to the customer named in the URL.
+  const jobId = explicitId && UUID.test(jobParam) ? jobParam.toLowerCase() : null;
   const today = tenantToday(tenant.timezone);
 
   const [data, members] = await Promise.all([
@@ -88,7 +92,7 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
     >
       {selectedId && (
         <Suspense key={selectedId} fallback={<DetailSkeleton />}>
-          <Detail contactId={selectedId} filter={filter} q={q} />
+          <Detail contactId={selectedId} jobId={jobId} filter={filter} q={q} />
         </Suspense>
       )}
     </CustomersScreen>

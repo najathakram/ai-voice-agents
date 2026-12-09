@@ -73,13 +73,21 @@ async function run<S extends z.ZodType, T extends object>(
     input: z.output<S>,
   ) => PromiseLike<{ data: unknown; error: { code?: string | null; message?: string | null } | null }>,
   onOk: (data: unknown) => T,
+  /**
+   * The database answers "no" the same way for an unknown id, another business's id and "not yours". When it says
+   * no, this may tell the last one apart using only rows the caller can already read; true means "not allowed".
+   */
+  notAllowed?: (supabase: Awaited<ReturnType<typeof createClient>>, who: { userId: string; role: MemberRole }, input: z.output<S>) => Promise<boolean>,
 ): Promise<ActionResult<T>> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "invalid" };
 
   let tenantId: string;
+  let who: { userId: string; role: MemberRole };
   try {
-    tenantId = (await requireRole(roles)).active.tenantId;
+    const ctx = await requireRole(roles);
+    tenantId = ctx.active.tenantId;
+    who = { userId: ctx.userId, role: ctx.active.role };
   } catch (e) {
     if (e instanceof AuthorizationError) return { ok: false, code: "forbidden" };
     return { ok: false, code: "failed" };
@@ -90,6 +98,7 @@ async function run<S extends z.ZodType, T extends object>(
     const answer = await call(supabase.rpc.bind(supabase), tenantId, parsed.data);
     const result = resultFromRpc(answer, onOk);
     if (result.ok) revalidatePath("/customers");
+    else if (result.code === "not_found" && notAllowed && (await notAllowed(supabase, who, parsed.data))) return { ok: false, code: "forbidden" };
     return result;
   } catch {
     return { ok: false, code: "failed" };
@@ -205,16 +214,27 @@ export async function addNote(input: { contactId: string; leadId?: string | null
   );
 }
 
+/** True when the note is visible to the caller (so it is in their business) and belongs to someone else, and the caller is staff. */
+async function othersNoteAsStaff(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  who: { userId: string; role: MemberRole },
+  input: { eventId: string },
+): Promise<boolean> {
+  if (who.role !== "staff") return false;
+  const { data } = await supabase.from("contact_events").select("actor_user_id, kind").eq("id", input.eventId).maybeSingle();
+  return data?.kind === "note" && data.actor_user_id !== who.userId;
+}
+
 export async function editNote(input: { eventId: string; body: string }): Promise<ActionResult> {
-  return run(NoteEditInput, input, ANY, (rpc, tenantId, v) => rpc("contact_note_edit", { p_tenant_id: tenantId, p_event_id: v.eventId, p_body: v.body }), done);
+  return run(NoteEditInput, input, ANY, (rpc, tenantId, v) => rpc("contact_note_edit", { p_tenant_id: tenantId, p_event_id: v.eventId, p_body: v.body }), done, othersNoteAsStaff);
 }
 
 export async function deleteNote(input: { eventId: string }): Promise<ActionResult> {
-  return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_delete", { p_tenant_id: tenantId, p_event_id: v.eventId }), done);
+  return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_delete", { p_tenant_id: tenantId, p_event_id: v.eventId }), done, othersNoteAsStaff);
 }
 
 export async function restoreNote(input: { eventId: string }): Promise<ActionResult> {
-  return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_restore", { p_tenant_id: tenantId, p_event_id: v.eventId }), done);
+  return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_restore", { p_tenant_id: tenantId, p_event_id: v.eventId }), done, othersNoteAsStaff);
 }
 
 /** Owner and manager only (checked here and again inside the database function). */

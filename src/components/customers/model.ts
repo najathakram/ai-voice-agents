@@ -15,6 +15,8 @@ export interface RowVM {
   /** Display name of who looks after the current job; null when nobody does. */
   owner: string | null;
   needs: boolean;
+  /** Why it needs you: "No next step yet", "Overdue since Dec 4" or "Due today". Null when it does not. */
+  needsWhy: string | null;
 }
 
 export interface JobVM {
@@ -28,6 +30,8 @@ export interface JobVM {
   nextStepDue: string | null;
   assignedUserId: string | null;
   started: string;
+  /** The job's work text, or "Job started <date>" when it has none. Names the job in the switcher. */
+  label: string;
 }
 
 export interface HistoryVM {
@@ -62,6 +66,9 @@ export interface DetailVM {
   since: string;
   today: string;
   current: JobVM | null;
+  /** Every open job of this customer, newest first. More than one means the card shows a switcher. */
+  openJobs: JobVM[];
+  /** Closed jobs other than the one shown. */
   older: JobVM[];
   history: HistoryVM[];
   members: MemberVM[];

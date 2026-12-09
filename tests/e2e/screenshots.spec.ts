@@ -63,6 +63,11 @@ async function expectOneLine(named: Record<string, Locator>, where: string) {
   for (const [name, l] of Object.entries(named)) expect((await boxOf(l)).height, `${name} wraps ${where}`).toBeLessThan(48);
 }
 
+/** The dialog has stopped animating in (no running animation on it or inside it), so a screenshot shows it at rest. */
+async function expectSettled(dialog: Locator) {
+  await expect.poll(() => dialog.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
+}
+
 test("capture customers at target widths, with layout checks at 768", async ({ page, browser }, info) => {
   test.skip(info.project.name !== "desktop", "screenshots run once");
   test.setTimeout(300_000);
@@ -117,6 +122,12 @@ test("capture customers at target widths, with layout checks at 768", async ({ p
     await expect(details.getByRole("button", { name: "Edit details" })).toBeVisible();
     await page.waitForLoadState("networkidle");
     await noOverflow(page, "customer-open", width);
+    // This customer has two open jobs: the switcher is on screen, and its buttons keep clear of the rest of the card.
+    const switcher = details.getByRole("group", { name: "Open jobs" });
+    await expect(switcher.getByRole("button")).toHaveCount(2);
+    const switcherBoxes = await switcher.getByRole("button").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as Box));
+    const card = await boxOf(details);
+    for (const b of switcherBoxes) expect(b.x + b.width, `a switcher button runs past the card at ${width}px`).toBeLessThanOrEqual(card.x + card.width + 0.5);
     if (width === 768) {
       const edit = details.getByRole("button", { name: "Edit details" });
       const merge = details.getByRole("button", { name: "Merge with another customer" });
@@ -141,7 +152,7 @@ test("capture customers at target widths, with layout checks at 768", async ({ p
     await details.getByRole("button", { name: "Edit details" }).click();
     const edit = page.getByRole("dialog", { name: "Edit details" });
     await expect(edit.getByLabel("Name", { exact: true })).toHaveValue(names.calm);
-    await page.waitForTimeout(300);
+    await expectSettled(edit);
     await noOverflow(page, "edit-dialog", width);
     if (width === 768) await expectNoOverlap({ cancel: edit.getByRole("button", { name: "Cancel" }), save: edit.getByRole("button", { name: "Save" }), close: edit.getByRole("button", { name: "Close" }) }, "in the edit dialog at 768px");
     await snap(page, "edit-dialog", width, false);
@@ -154,7 +165,7 @@ test("capture customers at target widths, with layout checks at 768", async ({ p
     await merge.getByLabel("Name or number").fill("shots");
     const pick = merge.getByRole("button", { name: new RegExp(names.dupA) });
     await expect(pick).toBeVisible();
-    await page.waitForTimeout(300);
+    await expectSettled(merge);
     await noOverflow(page, "merge-dialog", width);
     await snap(page, "merge-dialog", width, false);
     await pick.click();

@@ -6,7 +6,7 @@ Status: Accepted (2026-12-09). Extends ADR-003 and docs/24-dashboard-design-syst
 Today answers "which call needs me". The owner's next question is "who is this person, what did they ask for, and what happens next". Until now a caller was only a phone number on a call. Slice S1 adds customers, the jobs they ask about, a history of what was done, and the screens to work them. The screens say Customers and Jobs; the database says `contacts` and `leads` (docs/03).
 
 ## Decision
-- **Contacts and leads.** A contact is a person or company, usually with one phone number. A lead is one job that contact asked about, so a contact can have several. A contact's current job is its newest job that is not won or lost; if every job is closed, its newest job. The list view `customer_list` computes this once, with the caller's own row security.
+- **Contacts and leads.** A contact is a person or company, usually with one phone number. A lead is one job that contact asked about, so a contact can have several. A contact's current job is the open job (not won or lost) that most needs attention: next step overdue first, then no next step, then next step due soonest, then newest; if every job is closed, its newest job. The list view `customer_list` computes this once, with the caller's own row security, and `currentLead` in `triage.ts` says the same. With more than one open job the job card shows a switcher (`j=<id>` in the URL) and New job asks first.
 - **Stages.** New, Contacted, Visit booked, Quoted, Won, plus Lost off the main line. Reopen moves a lost job to New.
 - **Needs you today.** A customer needs the owner when the current job is open and its next step is due today or earlier, or the job is New with no next step. The rule lives in `src/modules/customers/triage.ts` with a matching database filter.
 - **History.** `contact_events` holds notes and system lines (stage changed, details changed, next step set or done, assigned, merged, separated, call linked, job started). Event metadata holds ids and enum values only. Note text lives in the note row and never in the audit log.
@@ -26,6 +26,7 @@ Today answers "which call needs me". The owner's next question is "who is this p
 - **Screens.** Server page with the list on the left and the detail on the right from `lg` up, and a full-screen detail with "Back to customers" below that. One always-mounted status region (L-015). Breakpoints for the stage row use a container query, because the card is narrower than the viewport (L-014). Dialogs return focus to the button that opened them, because they open from state and have no trigger.
 
 ## Consequences
+- Undo is "last change wins" by design: it puts the earlier value back even if someone else has changed it since, and the audit log records both changes. An Undo the database refuses (the job changed, someone else removed it, or the person may not do it) says why and drops the Undo button.
 - Phone numbers must be unique among live customers. Merging is the way to resolve a clash, and only owners and managers can do it.
 - Merge history is kept on the surviving customer, so it can be unmerged later but not edited.
 - A customer made from a call has no name until someone adds one; the screens show the number and "Name not known yet".

@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { addNote, deleteNote, editNote, restoreNote } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
+import { failureMessage } from "./messages";
 import type { HistoryVM } from "./model";
 
 const NEW_NOTE_ID = "customer-note-new";
@@ -90,7 +91,7 @@ function AddNote({ contactId, leadId }: { contactId: string; leadId: string | nu
         quietFail: true,
       });
       if (r.ok) setBody("");
-      else setError("That did not save. Try again.");
+      else setError(failureMessage(r.code));
     });
   }
 
@@ -147,7 +148,7 @@ function NoteItem({ h, refocusRef }: { h: HistoryVM; refocusRef: React.RefObject
         refocusRef.current = editId;
         setEditing(false);
       } else {
-        setError("That did not save. Try again.");
+        setError(failureMessage(r.code));
       }
     });
   }

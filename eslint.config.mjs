@@ -14,6 +14,7 @@ export default defineConfig([
     "playwright-report/**",
     "test-results/**",
     "supabase/.temp/**",
+    ".scratch/**",
     "src/lib/database.types.ts",
   ]),
 ]);

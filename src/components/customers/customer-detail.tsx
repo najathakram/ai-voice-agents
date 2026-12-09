@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { EditDetailsDialog } from "./edit-details-dialog";
+import { CustomerActionsProvider, useCustomerActions, type CustomerActions } from "./context";
+import { EditDetailsDialog, type DetailsDraft } from "./edit-details-dialog";
 import { EDIT_DETAILS_BUTTON_ID, MERGE_BUTTON_ID } from "./focus";
 import { History } from "./history";
 import { JobCard } from "./job-card";
@@ -15,8 +16,26 @@ import { StageBadge } from "./stage-badge";
 const NOT_ADDED = <span className="text-muted-foreground italic">Not added</span>;
 
 export function CustomerDetail({ d }: { d: DetailVM }) {
+  const base = useCustomerActions();
+  // Everything done on this screen is a change to this customer: the toast can name them if another is open later.
+  const actions = useMemo<CustomerActions>(
+    () => ({ ...base, perform: (op, opts) => base.perform(op, { customer: { id: d.id, label: d.title }, ...opts }) }),
+    [base, d.id, d.title],
+  );
+  return (
+    <CustomerActionsProvider value={actions}>
+      <DetailBody d={d} />
+    </CustomerActionsProvider>
+  );
+}
+
+function DetailBody({ d }: { d: DetailVM }) {
   const [editing, setEditing] = useState(false);
   const [merge, setMerge] = useState<{ q: string } | null>(null);
+  // What was typed in the edit dialog when the person went on to merge: kept here, so cancelling the merge
+  // brings the edit dialog back with it. Cleared when the merge goes through or the edit starts fresh.
+  const [draft, setDraft] = useState<DetailsDraft | null>(null);
+  const merged = useRef(false);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -56,9 +75,16 @@ export function CustomerDetail({ d }: { d: DetailVM }) {
           </dl>
 
           <div className="flex flex-wrap gap-2">
-            <Button id={EDIT_DETAILS_BUTTON_ID} type="button" variant="outline" className="min-h-11" onClick={() => setEditing(true)}>Edit details</Button>
+            <Button id={EDIT_DETAILS_BUTTON_ID} type="button" variant="outline" className="min-h-11" onClick={() => {
+              setDraft(null);
+              setEditing(true);
+            }}>Edit details</Button>
             {d.canMerge && (
-              <Button id={MERGE_BUTTON_ID} type="button" variant="outline" className="min-h-11" onClick={() => setMerge({ q: "" })}>
+              <Button id={MERGE_BUTTON_ID} type="button" variant="outline" className="min-h-11" onClick={() => {
+                merged.current = false;
+                setDraft(null);
+                setMerge({ q: "" });
+              }}>
                 Merge with another customer
               </Button>
             )}
@@ -66,7 +92,7 @@ export function CustomerDetail({ d }: { d: DetailVM }) {
         </CardContent>
       </Card>
 
-      <JobCard contactId={d.id} job={d.current} today={d.today} members={d.members} />
+      <JobCard contactId={d.id} contactTitle={d.title} job={d.current} openJobs={d.openJobs} today={d.today} members={d.members} />
 
       {d.older.length > 0 && (
         <details className="rounded-xl border bg-card px-6 py-2 text-sm">
@@ -93,7 +119,10 @@ export function CustomerDetail({ d }: { d: DetailVM }) {
         open={editing}
         onOpenChange={setEditing}
         d={d}
-        onMerge={(q) => {
+        draft={draft}
+        onMerge={(q, typed) => {
+          merged.current = false;
+          setDraft(typed);
           setEditing(false);
           setMerge({ q });
         }}
@@ -101,7 +130,16 @@ export function CustomerDetail({ d }: { d: DetailVM }) {
       {d.canMerge && (
         <MergeDialog
           open={merge !== null}
-          onOpenChange={(o) => !o && setMerge(null)}
+          onOpenChange={(o) => {
+            if (o) return;
+            setMerge(null);
+            // Cancelled (not merged): the edit dialog comes back with what was typed.
+            if (draft && !merged.current) setEditing(true);
+            else setDraft(null);
+          }}
+          onMerged={() => {
+            merged.current = true;
+          }}
           intoId={d.id}
           intoTitle={d.title}
           initialQuery={merge?.q ?? ""}

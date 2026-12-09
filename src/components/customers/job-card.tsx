@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -10,7 +12,8 @@ import { assignLead, completeNextStep, createJob, saveJobDetails, setNextStep, s
 import { dueLabel } from "@/modules/customers/present";
 import { MAIN_LINE, STAGE_LABEL, type Stage } from "@/modules/customers/types";
 import { useCustomerActions } from "./context";
-import { NEW_JOB_UNDO_REFUSED } from "./messages";
+import { NEW_JOB_BUTTON_ID, restoreFocusTo } from "./focus";
+import { failureMessage, NEW_JOB_UNDO_REFUSED } from "./messages";
 import type { JobVM, MemberVM } from "./model";
 import { StageBadge } from "./stage-badge";
 
@@ -21,9 +24,31 @@ const NOT_KNOWN = <span className="text-muted-foreground italic">Not known yet</
 const selectClass =
   "h-11 w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring md:text-sm dark:bg-input/30";
 
-export function JobCard({ contactId, job, today, members }: { contactId: string; job: JobVM | null; today: string; members: MemberVM[] }) {
-  const { perform } = useCustomerActions();
+export function JobCard({
+  contactId,
+  contactTitle,
+  job,
+  openJobs,
+  today,
+  members,
+}: {
+  contactId: string;
+  contactTitle: string;
+  job: JobVM | null;
+  /** Every open job of this customer. More than one shows the switcher. */
+  openJobs: JobVM[];
+  today: string;
+  members: MemberVM[];
+}) {
+  const { perform, openJob } = useCustomerActions();
   const [creating, startCreate] = useTransition();
+  const [confirming, setConfirming] = useState(false);
+
+  function askOrCreate() {
+    if (creating) return;
+    if (openJobs.length > 0) setConfirming(true);
+    else newJob();
+  }
 
   function newJob() {
     if (creating) return;
@@ -41,23 +66,63 @@ export function JobCard({ contactId, job, today, members }: { contactId: string;
       <CardHeader>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <CardTitle as="h3" className="text-base">{job ? "Current job" : "Job"}</CardTitle>
-          <Button type="button" variant="outline" className="min-h-11" aria-disabled={creating} onClick={newJob}>
+          <Button id={NEW_JOB_BUTTON_ID} type="button" variant="outline" className="min-h-11" aria-disabled={creating} onClick={askOrCreate}>
             New job
           </Button>
         </div>
       </CardHeader>
       <CardContent className="flex min-w-0 flex-col gap-6">
+        {openJobs.length > 1 && job && (
+          <div role="group" aria-label="Open jobs" className="flex min-w-0 flex-wrap gap-1.5">
+            {openJobs.map((j) => (
+              <button
+                key={j.id}
+                type="button"
+                aria-pressed={j.id === job.id}
+                onClick={() => j.id !== job.id && openJob(j.id)}
+                className={cn(
+                  "inline-flex min-h-11 max-w-full min-w-0 items-center rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  j.id === job.id ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-muted/40",
+                )}
+              >
+                <span className="max-w-64 truncate">{j.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {job ? (
-          <JobBody key={job.id} job={job} today={today} members={members} />
+          <JobBody key={job.id} job={job} today={today} members={members} otherOpen={openJobs.some((j) => j.id !== job.id)} />
         ) : (
           <p className="text-sm text-muted-foreground">No job yet. Add one when this customer asks for work.</p>
         )}
       </CardContent>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent aria-describedby="new-job-desc" onCloseAutoFocus={restoreFocusTo(NEW_JOB_BUTTON_ID)}>
+          <DialogHeader>
+            <DialogTitle>{contactTitle} already has an open job</DialogTitle>
+            <DialogDescription id="new-job-desc">Start another job as well? You can switch between open jobs on this page.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button
+              type="button"
+              className="min-h-11"
+              aria-disabled={creating}
+              onClick={() => {
+                setConfirming(false);
+                newJob();
+              }}
+            >
+              Start another job
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
 
-function JobBody({ job: serverJob, today, members }: { job: JobVM; today: string; members: MemberVM[] }) {
+function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; today: string; members: MemberVM[]; otherOpen: boolean }) {
   const { perform } = useCustomerActions();
   const [job, patch] = useOptimistic(serverJob, (cur, p: Partial<JobVM>) => ({ ...cur, ...p }));
   const [busy, startTransition] = useTransition();
@@ -76,10 +141,18 @@ function JobBody({ job: serverJob, today, members }: { job: JobVM; today: string
   function changeStage(next: Stage) {
     if (busy || next === job.stage) return;
     const prev = job.stage;
+    // Closing this job while another is open: the screen moves on to the other one, and the toast says so.
+    const closing = otherOpen && (next === "won" || next === "lost");
     startTransition(async () => {
       patch({ stage: next });
       await perform(() => setStage({ leadId, stage: next }), {
-        success: next === "lost" ? "Marked lost." : prev === "lost" ? "Reopened." : `Moved to ${STAGE_LABEL[next]}.`,
+        success: closing
+          ? `Marked ${next}. Showing the other open job.`
+          : next === "lost"
+            ? "Marked lost."
+            : prev === "lost"
+              ? "Reopened."
+              : `Moved to ${STAGE_LABEL[next]}.`,
         undo: () => () => setStage({ leadId, stage: prev }),
       });
     });
@@ -106,6 +179,7 @@ function JobBody({ job: serverJob, today, members }: { job: JobVM; today: string
       patch({ nextStep: null, nextStepDue: null });
       await perform(() => completeNextStep({ leadId }), {
         success: "Next step done.",
+        named: "Marked done",
         undo: (r) => () => setNextStep({ leadId, text: r.text, due: r.due }),
       });
     });
@@ -137,10 +211,11 @@ function JobBody({ job: serverJob, today, members }: { job: JobVM; today: string
                 aria-disabled={busy}
                 onClick={() => changeStage(s)}
                 className={cn(
-                  "min-h-11 min-w-0 rounded-md border px-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  "inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-center text-sm leading-tight font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   isCurrent ? "border-primary bg-primary text-primary-foreground" : past ? "bg-info-soft text-info" : "bg-card text-muted-foreground hover:bg-muted/40",
                 )}
               >
+                {past && <Check className="size-4 shrink-0" aria-hidden="true" />}
                 {STAGE_LABEL[s]}
               </button>
             );
@@ -227,12 +302,12 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
   const [site, setSite] = useState(job.siteAddress ?? "");
   const [timeline, setTimeline] = useState(job.timeline ?? "");
   const [budget, setBudget] = useState(job.budgetNote ?? "");
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (pending) return;
-    setFailed(false);
+    setFailed(null);
     const prev = { leadId: job.id, scope: job.scope, siteAddress: job.siteAddress, timeline: job.timeline, budgetNote: job.budgetNote };
     startTransition(async () => {
       const r = await perform(() => saveJobDetails({ leadId: job.id, scope, siteAddress: site, timeline, budgetNote: budget }), {
@@ -241,7 +316,7 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
         quietFail: true,
       });
       if (r.ok) onDone();
-      else setFailed(true);
+      else setFailed(failureMessage(r.code));
     });
   }
 
@@ -263,7 +338,7 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
         <label htmlFor="job-budget" className="text-sm font-medium">Budget, as the caller said</label>
         <Input id="job-budget" value={budget} onChange={(e) => setBudget(e.target.value)} maxLength={200} className="h-11" />
       </div>
-      {failed && <p role="alert" className="text-sm text-danger">That did not save. Try again.</p>}
+      {failed && <p role="alert" className="text-sm text-danger">{failed}</p>}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="min-h-11" aria-disabled={pending}>{pending ? "Saving" : "Save"}</Button>
         <Button type="button" variant="outline" className="min-h-11" onClick={onDone}>Cancel</Button>
@@ -279,13 +354,17 @@ function NextStepForm({ job }: { job: JobVM }) {
   const [date, setDate] = useState(job.nextStepDue ?? "");
   const [error, setError] = useState<string | null>(null);
   // When the saved step changes (a save, Done, Undo), the fields follow it. The input itself stays mounted, so focus stays put.
-  const saved = `${job.nextStep ?? ""}|${job.nextStepDue ?? ""}`;
-  const [seen, setSeen] = useState(saved);
-  if (seen !== saved) {
-    setSeen(saved);
-    setText(job.nextStep ?? "");
-    setDate(job.nextStepDue ?? "");
-    setError(null);
+  // A field follows the saved value only when it still holds the previous saved value: what the person has typed stays.
+  const savedText = job.nextStep ?? "";
+  const savedDue = job.nextStepDue ?? "";
+  const [seen, setSeen] = useState({ text: savedText, due: savedDue });
+  if (seen.text !== savedText || seen.due !== savedDue) {
+    setSeen({ text: savedText, due: savedDue });
+    const followText = text === seen.text;
+    const followDate = date === seen.due;
+    if (followText) setText(savedText);
+    if (followDate) setDate(savedDue);
+    if (followText && followDate) setError(null);
   }
 
   function submit(e: React.FormEvent) {
@@ -308,7 +387,7 @@ function NextStepForm({ job }: { job: JobVM }) {
         undo: () => () => setNextStep(prev),
         quietFail: true,
       });
-      if (!r.ok) setError("That did not save. Try again.");
+      if (!r.ok) setError(failureMessage(r.code));
     });
   }
 

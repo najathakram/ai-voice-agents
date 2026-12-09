@@ -25,6 +25,9 @@ export function CustomerRow({
   onSelect: (e: React.MouseEvent<HTMLAnchorElement>, row: RowVM) => void;
 }) {
   const due = dueLabel(row.nextStepDue, today);
+  // A row that needs you says why; the same words are not said again below.
+  const dueText = due && due.text !== row.needsWhy ? due : null;
+  const noStepText = row.needsWhy !== "No next step yet";
   return (
     <li data-customer-row={row.id} className="relative">
       <div className="pb-2">
@@ -56,16 +59,16 @@ export function CustomerRow({
           {row.needs && (
             <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-warning">
               <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0">Needs you today</span>
+              <span className="min-w-0"><span className="sr-only">Needs you: </span>{row.needsWhy ?? "Needs you today"}</span>
             </p>
           )}
           {row.nextStep ? (
             <p className="min-w-0 text-sm break-words">
               <span className="line-clamp-2">{row.nextStep}</span>
-              {due && <span className={cn("tabular block text-xs", DUE_TONE[due.tone])}>{due.text}</span>}
+              {dueText && <span className={cn("tabular block text-xs", DUE_TONE[dueText.tone])}>{dueText.text}</span>}
             </p>
           ) : (
-            row.stage && <p className="text-sm text-muted-foreground">No next step</p>
+            row.stage && noStepText && <p className="text-sm text-muted-foreground">No next step</p>
           )}
           {row.stage && (
             <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">

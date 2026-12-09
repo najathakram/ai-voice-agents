@@ -8,9 +8,12 @@ import { normalizePhone } from "@/lib/format";
 import { saveContact } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
 import { EDIT_DETAILS_BUTTON_ID, restoreFocusTo } from "./focus";
+import { failureMessage } from "./messages";
 import type { DetailVM } from "./model";
 
 type Field = "name" | "phone" | "email" | "address";
+/** What is typed in the four boxes, as typed. */
+export type DetailsDraft = Record<Field, string>;
 type Errors = Partial<Record<Field, string>>;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -46,13 +49,16 @@ export function EditDetailsDialog({
   open,
   onOpenChange,
   d,
+  draft,
   onMerge,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   d: DetailVM;
-  /** Opens the merge picker, starting from the number the person typed. */
-  onMerge: (q: string) => void;
+  /** Values to start from instead of the saved ones: what was typed before going off to merge and coming back. */
+  draft: DetailsDraft | null;
+  /** Opens the merge picker, starting from the number the person typed, and hands over everything typed so far. */
+  onMerge: (q: string, typed: DetailsDraft) => void;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -61,18 +67,18 @@ export function EditDetailsDialog({
           <DialogTitle>Edit details</DialogTitle>
           <DialogDescription id="edit-details-desc">Name, number, email and address for this customer.</DialogDescription>
         </DialogHeader>
-        <DetailsForm d={d} close={() => onOpenChange(false)} onMerge={onMerge} />
+        <DetailsForm d={d} draft={draft} close={() => onOpenChange(false)} onMerge={onMerge} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function DetailsForm({ d, close, onMerge }: { d: DetailVM; close: () => void; onMerge: (q: string) => void }) {
+function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: DetailsDraft | null; close: () => void; onMerge: (q: string, typed: DetailsDraft) => void }) {
   const { perform } = useCustomerActions();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Errors>({});
   const [phoneInUse, setPhoneInUse] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -87,7 +93,7 @@ function DetailsForm({ d, close, onMerge }: { d: DetailVM; close: () => void; on
       address: String(data.get("address") ?? ""),
     };
     setPhoneInUse(false);
-    setFailed(false);
+    setFailed(null);
     const found = validateDetails(v);
     setErrors(found);
     const first = (["name", "phone", "email", "address"] as const).find((f) => found[f]);
@@ -107,20 +113,24 @@ function DetailsForm({ d, close, onMerge }: { d: DetailVM; close: () => void; on
         setPhoneInUse(true);
         phoneRef.current?.focus();
       } else {
-        setFailed(true);
+        setFailed(failureMessage(r.code));
       }
     });
   }
 
-  const typedPhone = () => phoneRef.current?.value ?? "";
+  function typed(): DetailsDraft {
+    const data = formRef.current ? new FormData(formRef.current) : null;
+    const get = (f: Field) => String(data?.get(f) ?? "");
+    return { name: get("name"), phone: get("phone"), email: get("email"), address: get("address") };
+  }
 
   return (
     <form ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <Row id="edit-name" label="Name" error={errors.name}>
-        <Input id="edit-name" name="name" defaultValue={d.name ?? ""} maxLength={120} autoComplete="off" className="h-11" aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? "edit-name-error" : undefined} />
+        <Input id="edit-name" name="name" defaultValue={draft ? draft.name : (d.name ?? "")} maxLength={120} autoComplete="off" className="h-11" aria-invalid={errors.name ? true : undefined} aria-describedby={errors.name ? "edit-name-error" : undefined} />
       </Row>
       <Row id="edit-phone" label="Phone" error={errors.phone}>
-        <Input ref={phoneRef} id="edit-phone" name="phone" defaultValue={d.phoneE164 ? (d.phone ?? "") : ""} inputMode="tel" autoComplete="off" className="h-11" aria-invalid={errors.phone || phoneInUse ? true : undefined} aria-describedby={errors.phone ? "edit-phone-error" : phoneInUse ? "phone-in-use" : undefined} />
+        <Input ref={phoneRef} id="edit-phone" name="phone" defaultValue={draft ? draft.phone : d.phoneE164 ? (d.phone ?? "") : ""} inputMode="tel" autoComplete="off" className="h-11" aria-invalid={errors.phone || phoneInUse ? true : undefined} aria-describedby={errors.phone ? "edit-phone-error" : phoneInUse ? "phone-in-use" : undefined} />
       </Row>
       {phoneInUse && (
         <div id="phone-in-use" role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
@@ -128,20 +138,20 @@ function DetailsForm({ d, close, onMerge }: { d: DetailVM; close: () => void; on
             Another customer already has that number.{d.canMerge ? " Merge them instead." : " Ask an owner or manager to merge them."}
           </p>
           {d.canMerge && (
-            <Button type="button" variant="outline" className="min-h-11 bg-background" onClick={() => onMerge(typedPhone())}>
+            <Button type="button" variant="outline" className="min-h-11 bg-background" onClick={() => onMerge(phoneRef.current?.value ?? "", typed())}>
               Merge with another customer
             </Button>
           )}
         </div>
       )}
       <Row id="edit-email" label="Email" error={errors.email}>
-        <Input id="edit-email" name="email" defaultValue={d.email ?? ""} maxLength={254} inputMode="email" autoComplete="off" className="h-11" aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? "edit-email-error" : undefined} />
+        <Input id="edit-email" name="email" defaultValue={draft ? draft.email : (d.email ?? "")} maxLength={254} inputMode="email" autoComplete="off" className="h-11" aria-invalid={errors.email ? true : undefined} aria-describedby={errors.email ? "edit-email-error" : undefined} />
       </Row>
       <Row id="edit-address" label="Address">
-        <Input id="edit-address" name="address" defaultValue={d.address ?? ""} maxLength={300} autoComplete="off" className="h-11" />
+        <Input id="edit-address" name="address" defaultValue={draft ? draft.address : (d.address ?? "")} maxLength={300} autoComplete="off" className="h-11" />
       </Row>
       {failed && (
-        <p role="alert" className="text-sm text-danger">That did not save. Try again.</p>
+        <p role="alert" className="text-sm text-danger">{failed}</p>
       )}
       <DialogFooter>
         <Button type="button" variant="outline" className="min-h-11" onClick={close}>Cancel</Button>

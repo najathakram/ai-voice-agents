@@ -32,6 +32,10 @@ export interface CustomersScreenProps {
   children: React.ReactNode;
 }
 
+/** A toast, and whose change it reports (so it can say so when another customer is open by the time it is read). */
+type ShownToast = ToastState & { customer: Subject | null; named: string };
+type Subject = { id: string; label: string };
+
 const link =
   "inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
@@ -40,7 +44,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [optimisticSelected, setOptimisticSelected] = useOptimistic(selectedId);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toast, setToast] = useState<ShownToast | null>(null);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const toastWrapRef = useRef<HTMLDivElement>(null);
@@ -49,10 +53,13 @@ export function CustomersScreen(props: CustomersScreenProps) {
   const toastKey = useRef(0);
   const undoRef = useRef<(() => Promise<ActionResult>) | null>(null);
   const undoRefusedRef = useRef<string | undefined>(undefined);
+  const undoSubjectRef = useRef<Subject | null>(null);
   const listKey = useRef(`${filter}|${q}`);
   const paneKey = useRef(selectedId);
   // Below lg the list is replaced by the detail, so the row that was activated disappears: focus follows to the detail.
   const focusPane = useRef(false);
+  // "Back to customers": the row that was open gets focus once the list is back on screen (not after a fixed delay).
+  const restoreRow = useRef<string | null>(null);
 
   // The list rises in when the chip or the search changes (never on first paint).
   useGSAP(
@@ -65,8 +72,8 @@ export function CustomersScreen(props: CustomersScreenProps) {
       if (cards.length === 0) return;
       gsap.fromTo(
         cards,
-        { y: 8, autoAlpha: 0 },
-        { y: 0, autoAlpha: 1, duration: 0.3, stagger: 0.03, ease: "power2.out", clearProps: "transform,opacity,visibility" },
+        { y: 8, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.3, stagger: 0.03, ease: "power2.out", clearProps: "transform,opacity" },
       );
     },
     { scope: listRef, dependencies: [filter, q] },
@@ -95,9 +102,28 @@ export function CustomersScreen(props: CustomersScreenProps) {
     }
   }, [explicit, selectedId]);
 
-  const showToast = useCallback((message: string, undo: boolean) => {
+  // Opened by default (no c= in the URL) on a desktop width: pin that customer in the URL at once, so a refresh after
+  // any action keeps the same customer open even when it leaves the "Needs you today" list. No history entry, no scroll.
+  // A row picked before this ran (a click replayed while the page woke up) has its own navigation under way, and that
+  // one must win: the pin would otherwise replace it.
+  const picked = useRef(false);
+  useEffect(() => {
+    if (explicit) picked.current = false;
+    if (explicit || !selectedId || picked.current) return;
+    if (!window.matchMedia("(min-width: 1024px)").matches) return;
+    router.replace(customersHref({ filter, q, c: selectedId }), { scroll: false });
+  }, [explicit, selectedId, filter, q, router]);
+
+  useEffect(() => {
+    if (explicit || !restoreRow.current) return;
+    const id = restoreRow.current;
+    restoreRow.current = null;
+    (document.getElementById(rowLinkId(id)) ?? headingRef.current)?.focus();
+  }, [explicit]);
+
+  const showToast = useCallback((message: string, undo: boolean, customer: Subject | null = null, named?: string) => {
     toastKey.current += 1;
-    setToast({ key: toastKey.current, message, undo });
+    setToast({ key: toastKey.current, message, undo, customer, named: named ?? message.replace(/\.$/, "") });
   }, []);
 
   const perform = useCallback(
@@ -118,18 +144,30 @@ export function CustomersScreen(props: CustomersScreenProps) {
       const back = opts.undo ? opts.undo(result) : null;
       undoRef.current = back;
       undoRefusedRef.current = opts.undoRefused;
-      showToast(typeof opts.success === "function" ? opts.success(result) : opts.success, back !== null);
+      undoSubjectRef.current = opts.customer ?? null;
+      showToast(typeof opts.success === "function" ? opts.success(result) : opts.success, back !== null, opts.customer ?? null, opts.named);
       return result;
     },
     [showToast],
   );
 
-  const actions = useMemo<CustomerActions>(() => ({ perform, focusHeading: () => headingRef.current?.focus() }), [perform]);
+  const openJob = useCallback(
+    (jobId: string) => {
+      if (!selectedId) return;
+      startTransition(() => {
+        router.replace(customersHref({ filter, q, c: selectedId, j: jobId }), { scroll: false });
+      });
+    },
+    [router, filter, q, selectedId],
+  );
+
+  const actions = useMemo<CustomerActions>(() => ({ perform, openJob, focusHeading: () => headingRef.current?.focus() }), [perform, openJob]);
 
   function onUndo() {
     const back = undoRef.current;
     if (!back) return;
     undoRef.current = null;
+    const subject = undoSubjectRef.current;
     headingRef.current?.focus();
     setToast(null);
     startTransition(async () => {
@@ -140,7 +178,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
         result = { ok: false, code: "failed" };
       }
       if (result.ok) {
-        showToast("Undone.", false);
+        showToast("Undone.", false, subject);
       } else {
         const failure = undoFailure(result.code, undoRefusedRef.current);
         undoRef.current = failure.retry ? back : null;
@@ -159,12 +197,16 @@ export function CustomersScreen(props: CustomersScreenProps) {
     e.preventDefault();
     const desktop = window.matchMedia("(min-width: 1024px)").matches;
     focusPane.current = !desktop;
+    picked.current = true;
     startTransition(() => {
       setOptimisticSelected(row.id);
       router.push(row.href, { scroll: !desktop });
     });
   }
 
+  // The toast names the customer it is about once a different customer is open.
+  const toastText =
+    toast && toast.customer && toast.customer.id !== optimisticSelected ? `${toast.named} for ${toast.customer.label}.` : toast?.message;
   const hasDetail = selectedId !== null;
   const matchCount = rows.length;
   const noCustomersAtAll = rows.length === 0 && !searching && filter === "all";
@@ -272,8 +314,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
                 href={customersHref({ filter, q })}
                 onClick={() => {
                   // Return focus to the row that was open once the list is back on screen.
-                  const id = selectedId;
-                  if (id) setTimeout(() => document.getElementById(rowLinkId(id))?.focus(), 150);
+                  restoreRow.current = selectedId;
                 }}
                 className="inline-flex min-h-11 w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:hidden"
               >
@@ -295,7 +336,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
       </div>
 
       <div ref={toastWrapRef} role="status" className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 md:bottom-6">
-        {toast && <QueueToast key={toast.key} toast={toast} onUndo={onUndo} onDismiss={dismissToast} />}
+        {toast && <QueueToast key={toast.key} toast={{ key: toast.key, message: toastText ?? toast.message, undo: toast.undo }} onUndo={onUndo} onDismiss={dismissToast} />}
       </div>
     </CustomerActionsProvider>
   );

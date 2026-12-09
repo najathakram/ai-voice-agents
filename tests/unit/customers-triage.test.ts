@@ -28,20 +28,46 @@ describe("customerNeedsYou", () => {
 });
 
 describe("currentLead", () => {
-  const mk = (id: string, stage: Stage, createdAt: string) => ({ id, stage, nextStep: null, nextStepDue: null, createdAt });
-  it("is null without jobs", () => expect(currentLead([])).toBeNull());
-  it("prefers the newest open job over a newer closed one", () => {
-    const got = currentLead([mk("a", "quoted", "2026-12-01T00:00:00Z"), mk("b", "won", "2026-12-05T00:00:00Z"), mk("c", "new", "2026-11-01T00:00:00Z")]);
+  const mk = (id: string, stage: Stage, createdAt: string, nextStep: string | null = null, nextStepDue: string | null = null) => ({ id, stage, nextStep, nextStepDue, createdAt });
+  it("is null without jobs", () => expect(currentLead([], TODAY)).toBeNull());
+  it("prefers an open job over a newer closed one", () => {
+    const got = currentLead([mk("a", "quoted", "2026-12-01T00:00:00Z"), mk("b", "won", "2026-12-05T00:00:00Z"), mk("c", "new", "2026-11-01T00:00:00Z")], TODAY);
     expect(got?.id).toBe("a");
   });
   it("falls back to the newest job when all are closed", () => {
-    const got = currentLead([mk("a", "won", "2026-12-01T00:00:00Z"), mk("b", "lost", "2026-12-05T00:00:00Z")]);
+    const got = currentLead([mk("a", "won", "2026-12-01T00:00:00Z"), mk("b", "lost", "2026-12-05T00:00:00Z")], TODAY);
     expect(got?.id).toBe("b");
   });
   it("does not depend on input order", () => {
-    const rows = [mk("a", "new", "2026-12-01T00:00:00Z"), mk("b", "contacted", "2026-12-02T00:00:00Z")];
-    expect(currentLead(rows)?.id).toBe("b");
-    expect(currentLead([...rows].reverse())?.id).toBe("b");
+    const rows = [mk("a", "new", "2026-12-01T00:00:00Z", "Call", "2026-12-20"), mk("b", "contacted", "2026-12-02T00:00:00Z", "Call", "2026-12-20")];
+    expect(currentLead(rows, TODAY)?.id).toBe("b");
+    expect(currentLead([...rows].reverse(), TODAY)?.id).toBe("b");
+  });
+  describe("more than one open job: the one that most needs attention", () => {
+    const older = "2026-11-01T00:00:00Z";
+    const newer = "2026-12-02T00:00:00Z";
+    it("an overdue next step beats a newer job", () => {
+      expect(currentLead([mk("old", "quoted", older, "Chase", "2026-11-30"), mk("new", "contacted", newer, "Call", "2026-12-20")], TODAY)?.id).toBe("old");
+    });
+    it("an overdue next step beats a job with no next step", () => {
+      expect(currentLead([mk("none", "new", newer), mk("late", "quoted", older, "Chase", "2026-12-08")], TODAY)?.id).toBe("late");
+    });
+    it("no next step beats one that is due today or later", () => {
+      expect(currentLead([mk("today", "contacted", newer, "Call", TODAY), mk("none", "new", older)], TODAY)?.id).toBe("none");
+    });
+    it("among planned jobs the one due soonest comes first", () => {
+      expect(currentLead([mk("far", "contacted", newer, "Call", "2026-12-30"), mk("soon", "contacted", older, "Call", "2026-12-12")], TODAY)?.id).toBe("soon");
+    });
+    it("among overdue jobs the one overdue longest comes first", () => {
+      expect(currentLead([mk("a", "contacted", newer, "Call", "2026-12-08"), mk("b", "contacted", older, "Call", "2026-12-01")], TODAY)?.id).toBe("b");
+    });
+    it("with equal need, the newest job wins", () => {
+      expect(currentLead([mk("a", "contacted", older, "Call", "2026-12-20"), mk("b", "contacted", newer, "Call", "2026-12-20")], TODAY)?.id).toBe("b");
+      expect(currentLead([mk("a", "new", older), mk("b", "new", newer)], TODAY)?.id).toBe("b");
+    });
+    it("a closed job never wins, however overdue", () => {
+      expect(currentLead([mk("closed", "won", older, "Invoice", "2026-11-01"), mk("open", "new", newer, "Call", "2026-12-20")], TODAY)?.id).toBe("open");
+    });
   });
 });
 

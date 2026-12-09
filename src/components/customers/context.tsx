@@ -12,6 +12,10 @@ export interface PerformOptions<T extends object> {
   undoRefused?: string;
   /** The caller shows the failure itself (an inline message), so no failure toast. */
   quietFail?: boolean;
+  /** Whose change this is. The toast names them when a different customer is open by the time it is read. */
+  customer?: { id: string; label: string };
+  /** The success words without the final full stop, used with "for <customer>". Defaults to `success` minus its full stop. */
+  named?: string;
 }
 
 export interface CustomerActions {
@@ -19,6 +23,8 @@ export interface CustomerActions {
   perform: <T extends object>(op: () => Promise<ActionResult<T>>, opts: PerformOptions<T>) => Promise<ActionResult<T>>;
   /** Move keyboard focus somewhere safe (the page heading). */
   focusHeading: () => void;
+  /** Show another open job of the open customer (puts `j=<id>` in the URL). */
+  openJob: (jobId: string) => void;
 }
 
 const Ctx = createContext<CustomerActions | null>(null);

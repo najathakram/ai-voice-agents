@@ -168,30 +168,42 @@ describe("listCustomers", () => {
     expect(all.needsCount).toBe(expected.length);
   });
 
-  it("uses the current job: the newest open one, not a newer closed one, and not an older open one", async () => {
+  it("uses the current job: the open job that most needs attention, not a newer closed one, and an older overdue job still counts", async () => {
     const t = tenant.tenantId;
     const mkContact = async (name: string, phone: string) =>
       (await db.from("contacts").insert({ tenant_id: t, name, phone_e164: phone }).select("id").single()).data!.id as string;
     const x = await mkContact("Current X", "+15550160001");
     const y = await mkContact("Current Y", "+15550160002");
+    const z = await mkContact("Current Z", "+15550160003");
+    // Far dates keep this true whatever day the database thinks it is: 2020 is overdue, 2099 is not.
     const rows = [
       { tenant_id: t, contact_id: x, stage: "new", next_step: null, next_step_due: null, created_at: "2026-11-01T00:00:00Z" },
       { tenant_id: t, contact_id: x, stage: "won", next_step: null, next_step_due: null, created_at: "2026-12-01T00:00:00Z" },
-      { tenant_id: t, contact_id: y, stage: "quoted", next_step: "Chase", next_step_due: "2026-11-30", created_at: "2026-11-01T00:00:00Z" },
-      { tenant_id: t, contact_id: y, stage: "contacted", next_step: "Call", next_step_due: "2026-12-20", created_at: "2026-12-02T00:00:00Z" },
+      // Y: the OLDER job is overdue, the newer one is planned. The overdue one is current and Y needs you.
+      { tenant_id: t, contact_id: y, stage: "quoted", next_step: "Chase", next_step_due: "2020-01-01", created_at: "2026-11-01T00:00:00Z" },
+      { tenant_id: t, contact_id: y, stage: "contacted", next_step: "Call", next_step_due: "2099-01-01", created_at: "2026-12-02T00:00:00Z" },
+      // Z: nothing overdue; the job with no next step beats the planned one, though the planned one is newer.
+      { tenant_id: t, contact_id: z, stage: "contacted", next_step: null, next_step_due: null, created_at: "2026-11-01T00:00:00Z" },
+      { tenant_id: t, contact_id: z, stage: "contacted", next_step: "Call", next_step_due: "2099-01-01", created_at: "2026-12-02T00:00:00Z" },
     ];
     expect((await db.from("leads").insert(rows)).error).toBeNull();
     const list = await listCustomers(member.client, t, { filter: "needs", today: TODAY, q: "Current", limit: 100 });
-    // A search ignores the filter, so both appear; the current jobs are what differ.
+    // A search ignores the filter, so all appear; the current jobs are what differ.
     const byName = new Map(list.items.map((i) => [i.name, i]));
     expect(byName.get("Current X")!.current).toMatchObject({ stage: "new" });
-    expect(byName.get("Current Y")!.current).toMatchObject({ stage: "contacted" });
+    expect(byName.get("Current Y")!.current).toMatchObject({ stage: "quoted", nextStep: "Chase" });
+    expect(byName.get("Current Z")!.current).toMatchObject({ stage: "contacted", nextStep: null });
     const needs = await listCustomers(member.client, t, { filter: "needs", today: TODAY, limit: 100 });
     expect(needs.items.map((i) => i.name)).toContain("Current X");
-    expect(needs.items.map((i) => i.name)).not.toContain("Current Y");
-    const detail = await getCustomer(member.client, t, y);
-    expect(currentLead(detail!.leads)?.stage).toBe("contacted");
-    expect(customerNeedsYou(currentLead(detail!.leads), TODAY)).toBe(false);
+    expect(needs.items.map((i) => i.name)).toContain("Current Y");
+    expect(needs.items.map((i) => i.name)).not.toContain("Current Z");
+    // The database and currentLead() agree on every one of them.
+    for (const [contactId, name] of [[x, "Current X"], [y, "Current Y"], [z, "Current Z"]] as const) {
+      const detail = await getCustomer(member.client, t, contactId);
+      expect(currentLead(detail!.leads, TODAY)?.id, `${name}: view and currentLead pick the same job`).toBe(byName.get(name)!.current!.id);
+    }
+    const detailY = await getCustomer(member.client, t, y);
+    expect(customerNeedsYou(currentLead(detailY!.leads, TODAY), TODAY)).toBe(true);
   });
 
   it("searches by name (any case) and by 3 or more digits, whatever the chip, newest activity first", async () => {
