@@ -46,7 +46,8 @@ export async function signIn(page: Page, creds: { email: string; password: strin
   const state = JSON.parse(readFileSync(authFile(test.info().project.name, role), "utf8")) as { cookies: Parameters<BrowserContext["addCookies"]>[0] };
   await page.context().addCookies(state.cookies);
   await page.goto("/");
-  await expect(page).toHaveURL(/\/$/);
+  // Today records the call its pane shows in the URL (?pane=, R1), so under load the check can run after that replace.
+  await expect(page).toHaveURL(/\/(\?pane=[\w-]+)?$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 

@@ -141,7 +141,7 @@ export default async function globalSetup() {
 
   // Customers: own rows per project (never shared), seeded with fixed ids so they can be reset.
   const customers = {} as Record<Project, CustomerIds>;
-  for (const project of ["desktop", "mobile", "shots"] as const) {
+  for (const project of ["desktop", "mobile", "shots", "bugs1-desktop", "bugs1-mobile"] as const) {
     customers[project] = Object.fromEntries(CUSTOMER_KEYS.map((k) => [k, randomUUID()])) as CustomerIds;
     await seedCustomers(db, alpha.tenantId, project, customers[project]);
   }

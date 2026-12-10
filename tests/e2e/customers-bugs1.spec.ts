@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { memberClient, resetCustomers, signIn } from "./helpers";
-import { customerFacts, loadWorld, type Project } from "./world";
+import { bugs1Project, customerFacts, loadWorld, type Project } from "./world";
 
 /**
  * Audit batch 1, customers half (SYNTHETIC data): no silent overwrite (A9), merge undone later and every number
@@ -8,8 +8,8 @@ import { customerFacts, loadWorld, type Project } from "./world";
  */
 const world = loadWorld();
 const projectOf = (info: { project: { name: string } }) => info.project.name as Project;
-const ids = (info: { project: { name: string } }) => world.customers[projectOf(info)];
-const facts = (info: { project: { name: string } }) => customerFacts(projectOf(info));
+const ids = (info: { project: { name: string } }) => world.customers[bugs1Project(projectOf(info))];
+const facts = (info: { project: { name: string } }) => customerFacts(bugs1Project(projectOf(info)));
 
 const visible = { visible: true } as const;
 const toast = (page: Page) => page.getByRole("status");
@@ -38,7 +38,7 @@ async function jobOf(contactId: string) {
 }
 
 test.beforeEach(async ({}, info) => {
-  await resetCustomers(projectOf(info));
+  await resetCustomers(bugs1Project(projectOf(info)));
 });
 
 test("A9: a next step saved by someone else is not overwritten; the typed text stays and the saved text is shown", async ({ page }, info) => {

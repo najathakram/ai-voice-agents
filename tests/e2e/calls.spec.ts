@@ -16,7 +16,8 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   await signIn(page, world.ownerA);
   await expectNoSeriousA11yViolations(page);
 
-  await page.goto("/calls");
+  // The list shows 25 calls, newest first, and other specs add newer calls to this business: look for this spec's own calls by number.
+  await page.goto("/calls?q=555010010");
   await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
   const main = page.locator("main");
   await expect(main.getByRole("link", { name: /\(555\) 010-0100/ }).filter({ visible: true }).first()).toBeVisible();

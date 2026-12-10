@@ -31,7 +31,9 @@ export async function createMemberSessionCreds(db: SupabaseClient, tenantId: str
 }
 
 /** "shots" is read-only: the evidence screenshots use it so they never race the tests that change customers. */
-export type Project = "desktop" | "mobile" | "shots";
+export type Project = "desktop" | "mobile" | "shots" | "bugs1-desktop" | "bugs1-mobile";
+/** customers-bugs1.spec.ts owns its own customers per project: it runs in parallel with customers.spec.ts, and both reset and change them. */
+export const bugs1Project = (project: string): Project => `bugs1-${project}` as Project;
 export const CUSTOMER_KEYS = ["needs", "calm", "dupA", "dupB", "dupC"] as const;
 export type CustomerKey = (typeof CUSTOMER_KEYS)[number];
 export type CustomerIds = Record<CustomerKey, string>;
@@ -51,7 +53,7 @@ export function tenantDay(offsetDays = 0): string {
 
 /** Names and numbers for one project's customers (SYNTHETIC, 555-010x range). Numbers end 1x01..1x05. */
 export function customerFacts(project: Project) {
-  const p = project === "desktop" ? 1 : project === "mobile" ? 2 : 3;
+  const p = { desktop: 1, mobile: 2, shots: 3, "bugs1-desktop": 4, "bugs1-mobile": 5 }[project];
   const phone = (n: number) => `+1555010${1000 + p * 100 + n}`;
   const label = project;
   return {
