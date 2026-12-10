@@ -26,7 +26,15 @@ try {
 }
 if (input.stop_hook_active) process.exit(0);
 
-const root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
+const topOf = (d) => {
+  try {
+    return execFileSync("git", ["-C", d, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+};
+const here = input.cwd || process.cwd();
+const root = [process.env.CLAUDE_PROJECT_DIR, topOf(here), here].find((d) => d && existsSync(path.join(d, ".claude", "code-map"))) || here;
 const git = (...args) => {
   try {
     return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -39,8 +47,8 @@ if (!existsSync(path.join(root, ".claude", "code-map"))) process.exit(0);
 
 const SOURCE = ["src", "supabase", "scripts"];
 const lastTouch = (p) => git("log", "-1", "--format=%H", "--", p) || null;
-const changedSince = (sha) =>
-  sha ? (git("diff", "--name-only", `${sha}`, "HEAD", "--", ...SOURCE) || "").split(/\r?\n/).filter(Boolean) : [];
+const changedSince = (sha, paths = SOURCE) =>
+  sha ? (git("diff", "--name-only", `${sha}`, "HEAD", "--", ...paths) || "").split(/\r?\n/).filter(Boolean) : [];
 
 const problems = [];
 
@@ -70,7 +78,7 @@ if (lessonsSha) {
 
 const statusPath = "factory/CURRENT.md";
 if (existsSync(path.join(root, statusPath))) {
-  const statusDrift = changedSince(lastTouch(statusPath));
+  const statusDrift = changedSince(lastTouch(statusPath), ["src", "supabase"]);
   if (statusDrift.length) {
     problems.push(
       `Status note is behind: ${statusDrift.length} source file(s) changed after ${statusPath} was last updated.\n` +

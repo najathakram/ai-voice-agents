@@ -1,5 +1,6 @@
 // Shared reader for factory/TASKS.csv (the one task ledger) and factory/process.json.
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 export const STATUSES = [
@@ -38,3 +39,11 @@ export function readTasks(root) {
 }
 
 export const readConfig = (root) => JSON.parse(readFileSync(path.join(root, "factory", "process.json"), "utf8"));
+
+/** The checkout this process belongs to: the session's project folder, else the git top level of the current folder. */
+export function repoRoot(marker = path.join("factory", "process.json")) {
+  let top = "";
+  try { top = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { /* not a repository */ }
+  for (const d of [process.env.CLAUDE_PROJECT_DIR, top, process.cwd()]) if (d && existsSync(path.join(d, marker))) return d;
+  return null;
+}

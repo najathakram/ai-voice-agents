@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Validates factory/TASKS.csv, the one task ledger: shape, ids, statuses, dependencies, work-in-progress limit.
 // Runs in `pnpm check:docs`, the pre-commit hook and CI. Exit 1 on an error; warnings never fail.
-import { HEADER, STATUSES, readConfig, readTasks } from "./lib/tasks.mjs";
+import { HEADER, STATUSES, readConfig, readTasks, repoRoot } from "./lib/tasks.mjs";
 
-const root = process.cwd();
+const root = repoRoot() ?? process.cwd();
 const { header, rows, tasks } = readTasks(root);
 const cfg = readConfig(root);
 const errors = [], warnings = [];

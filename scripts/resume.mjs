@@ -9,9 +9,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { isOpen, readConfig, readTasks } from "./lib/tasks.mjs";
+import { isOpen, readConfig, readTasks, repoRoot } from "./lib/tasks.mjs";
 
-const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+const root = repoRoot();
+if (!root) process.exit(0);
 const run = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
 const git = (cwd, ...a) => run("git", ["-C", cwd, ...a]);
 if (git(root, "rev-parse", "--is-inside-work-tree") !== "true" || !existsSync(path.join(root, "factory", "process.json"))) process.exit(0);
@@ -33,6 +34,7 @@ const here = git(root, "rev-parse", "--abbrev-ref", "HEAD");
 out.push(`RESUME ${cfg.expectedRemote} · here: ${here} @ ${git(root, "rev-parse", "--short", "HEAD")} · integration branch: ${integ}${remoteOk ? "" : ` · WARNING origin is ${origin}`}`);
 if (here !== integ) out.push(`! This session is not on ${integ}. Lead sessions start in its worktree.`);
 
+const pushed = (br) => { const up = git(root, "rev-parse", "--abbrev-ref", `${br}@{upstream}`); return Boolean(up) && git(root, "rev-list", "--count", `${up}..${br}`) === "0"; };
 const ahead = (ref) => Number(git(root, "rev-list", "--count", `${integ}..${ref}`) || 0);
 const blocks = git(root, "worktree", "list", "--porcelain").split(/\r?\n\r?\n/);
 const seen = new Set();
@@ -46,17 +48,18 @@ for (const b of blocks) {
   const n = git(p, "status", "--porcelain").split(/\r?\n/).filter((l) => l && l.trim() !== "?? .claude/pipeline/" && !/supabase\/config\.jsonc$|\.env\.local$/.test(l)).length;
   const a = br && br !== integ && br !== cfg.mainBranch ? ahead(br) : 0;
   if (n) dirty.push(`${name} (${br ?? "detached"}): ${n} file(s)`);
-  if (a) unmerged.push(`${br} +${a} (worktree ${name})`);
+  if (a) unmerged.push(`${br} +${a} (worktree ${name}${pushed(br) ? "" : ", NOT PUSHED"})`);
   if (!n && !a && br && br !== integ && br !== cfg.mainBranch) removable.push(name);
 }
 for (const br of git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").split(/\r?\n/).filter(Boolean)) {
   if (seen.has(br) || br === integ || br === cfg.mainBranch) continue;
   const a = ahead(br);
-  if (a) unmerged.push(`${br} +${a} (no worktree)`);
+  if (a) unmerged.push(`${br} +${a} (no worktree${pushed(br) ? "" : ", NOT PUSHED"})`);
 }
 if (dirty.length) out.push(`UNCOMMITTED work (verify against its brief, then commit or discard): ${dirty.join("; ")}`);
 if (unmerged.length) out.push(`UNMERGED branches (each needs a task row that says why): ${unmerged.join("; ")}`);
 if (removable.length) out.push(`Merged worktrees, removable with the owner's go-ahead: ${removable.join(", ")}`);
+if (!pushed(integ)) out.push(`${integ} has commits that are not on GitHub: push before ending the session or switching account.`);
 const mainBehind = Number(git(root, "rev-list", "--count", `${cfg.mainBranch}..${integ}`) || 0);
 if (mainBehind) out.push(`${cfg.mainBranch} is ${mainBehind} commits behind ${integ} (merge is an owner decision, task P08).`);
 
