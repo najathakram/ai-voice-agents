@@ -68,6 +68,74 @@ $$;
 revoke all on function public.set_follow_up_status(uuid, uuid, text) from public, anon;
 grant execute on function public.set_follow_up_status(uuid, uuid, text) to authenticated;
 
+-- One all-or-nothing save for a list of calls (Today: Done on a card that stands for several calls, and its Undo).
+-- Same checks as set_follow_up_status, per call, in one transaction: an unknown id, another tenant's id or a
+-- caller who is not an active member refuses the whole list (returns null, nothing written). Returns the calls it
+-- really changed as [{"id", "from"}], so Undo can send exactly those back to where each one was.
+-- p_only_if makes the write conditional: a call that is not in that state any more is left alone and is not in
+-- the result (Undo passes the state Done left, so a call someone changed since is never overwritten).
+-- Rows are locked in id order, so two lists that overlap cannot deadlock (L-017).
+create or replace function public.set_follow_up_status_many(
+  p_tenant_id uuid, p_call_ids uuid[], p_statuses text[], p_only_if text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_n integer := coalesce(cardinality(p_call_ids), 0);
+  v_seen integer := 0;
+  v_changed jsonb := '[]'::jsonb;
+  r record;
+begin
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  if v_n = 0 or v_n > 100 or v_n <> coalesce(cardinality(p_statuses), 0)
+     or exists (select 1 from unnest(p_call_ids) x where x is null)
+     or (select count(distinct x) from unnest(p_call_ids) x) <> v_n then
+    raise exception 'invalid call list' using errcode = '22023';
+  end if;
+  if exists (select 1 from unnest(p_statuses) s where s is null or s not in ('none', 'needs_action', 'done'))
+     or (p_only_if is not null and p_only_if not in ('none', 'needs_action', 'done')) then
+    raise exception 'invalid follow-up status' using errcode = '22023';
+  end if;
+  if not private.has_role(p_tenant_id, array['owner', 'manager', 'staff']::public.member_role[]) then
+    return null;
+  end if;
+  if (select count(*) from public.calls c where c.tenant_id = p_tenant_id and c.id = any (p_call_ids)) <> v_n then
+    return null; -- an unknown id or another tenant's call: the same answer, and nothing is written
+  end if;
+
+  for r in
+    select c.id, c.follow_up_status as old_status, s.status as new_status
+    from public.calls c
+    join unnest(p_call_ids, p_statuses) as s(id, status) on s.id = c.id
+    where c.tenant_id = p_tenant_id
+    order by c.id
+    for update of c
+  loop
+    v_seen := v_seen + 1;
+    if r.old_status = r.new_status or (p_only_if is not null and r.old_status <> p_only_if) then
+      continue;
+    end if;
+    update public.calls set follow_up_status = r.new_status, updated_at = now()
+    where id = r.id and tenant_id = p_tenant_id;
+    insert into public.audit_log (tenant_id, actor_user_id, actor_kind, action, resource_type, resource_id, metadata)
+    values (p_tenant_id, v_uid, 'user', 'call.follow_up_status_set', 'call', r.id::text,
+            jsonb_build_object('from', r.old_status, 'to', r.new_status));
+    v_changed := v_changed || jsonb_build_object('id', r.id, 'from', r.old_status);
+  end loop;
+  if v_seen <> v_n then
+    raise exception 'call list changed while saving' using errcode = '40001';
+  end if;
+  return v_changed;
+end;
+$$;
+revoke all on function public.set_follow_up_status_many(uuid, uuid[], text[], text) from public, anon;
+grant execute on function public.set_follow_up_status_many(uuid, uuid[], text[], text) to authenticated;
+
 -- ---------------------------------------------------------------- F3 inbox retention + requeue
 create or replace function public.inbox_fail(p_id bigint, p_error text, p_permanent boolean)
 returns public.inbox_state

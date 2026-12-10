@@ -16,6 +16,7 @@ test-results/
 .vercel/
 .claude/settings.local.json
 .claude/worktrees/
+.claude/pipeline/
 .mcp.local.json
 .supabase/
 supabase/.temp/

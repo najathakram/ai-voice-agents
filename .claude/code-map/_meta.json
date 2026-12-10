@@ -1,1 +1,5 @@
-{"mappedSha":"139f40e","updatedAt":"2026-12-09","note":"verified against 139f40e plus the CI commit"}
+{
+  "mappedSha": "845a55a7d1bd14d027dda41e307377b24cdcb126",
+  "updatedAt": "2026-12-10",
+  "note": "CI split into verify and e2e (per project); earlier notes in CHANGELOG"
+}

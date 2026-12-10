@@ -1,0 +1,25 @@
+=== lint
+EXIT 0
+=== typecheck
+EXIT 0
+=== unit
+ Test Files  12 passed (12)
+      Tests  135 passed (135)
+EXIT 0
+=== build
+EXIT 0
+=== env
+env exposure check passed: 26 client files, 4 secret values checked
+EXIT 0
+=== integration
+ Test Files  3 passed (3)
+      Tests  38 passed (38)
+EXIT 0
+=== e2e
+  2 skipped
+  76 passed (2.8m)
+EXIT 0
+=== rls
+Files=4, Tests=215,  1 wallclock secs ( 0.05 usr  0.02 sys +  0.03 cusr  0.04 csys =  0.14 CPU)
+Result: PASS
+EXIT 0

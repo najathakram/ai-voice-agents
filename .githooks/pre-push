@@ -1,0 +1,5 @@
+#!/bin/sh
+# Wrong-account and broken-build guard before anything leaves this machine.
+[ -f scripts/resume.mjs ] || exit 0
+node scripts/resume.mjs --check-remote || exit 1
+corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test

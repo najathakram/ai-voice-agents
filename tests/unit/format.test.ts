@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatDuration, formatPhone, offsetLabel, timeZoneLabel } from "@/lib/format";
+import { formatDateTime, formatDuration, formatPhone, normalizePhone, offsetLabel, timeAndDuration, timeZoneLabel } from "@/lib/format";
 
 describe("format", () => {
   it("renders UTC instants in the tenant time zone, across DST", () => {
@@ -26,5 +26,59 @@ describe("format", () => {
   it("labels transcript offsets", () => {
     expect(offsetLabel("2026-12-01T15:01:05Z", "2026-12-01T15:00:00Z")).toBe("1:05");
     expect(offsetLabel(null, "2026-12-01T15:00:00Z")).toBeNull();
+  });
+});
+
+describe("normalizePhone", () => {
+  it.each([
+    ["(512) 555-0142", "+15125550142"],
+    ["512 555 0142", "+15125550142"],
+    ["512.555.0142", "+15125550142"],
+    ["1 512 555 0142", "+15125550142"],
+    ["+1 512 555 0142", "+15125550142"],
+    ["+15125550142", "+15125550142"],
+    ["+44 20 7946 0958", "+442079460958"],
+  ])("accepts %s", (input, expected) => {
+    expect(normalizePhone(input)).toBe(expected);
+  });
+  it.each([["555-0142"], ["12345"], ["+1 23"], ["0125550142"], ["call me"], ["512 555 CALL"], ["512 555 0142 ext 4"], [""], ["   "]])(
+    "rejects %j",
+    (input) => {
+      expect(normalizePhone(input)).toBeNull();
+    },
+  );
+  it("treats null and undefined as empty", () => {
+    expect(normalizePhone(null)).toBeNull();
+    expect(normalizePhone(undefined)).toBeNull();
+  });
+  it.each([["+1 212 000 0000"], ["(212) 000-0000"], ["+44 20 7946 09"], ["+1 512 555 0142;ext=4"], ["512 555 0142#4"]])(
+    "rejects what libphonenumber says cannot be a real number: %j",
+    (input) => {
+      expect(normalizePhone(input)).toBeNull();
+    },
+  );
+  // libphonenumber calls the synthetic 555 numbers invalid (555 is not an area code); the explicit allowance keeps them.
+  it.each([
+    ["+15550100001", "+15550100001"],
+    ["(555) 010-0001", "+15550100001"],
+    ["555 011 0001", "+15550110001"],
+    ["+1 555 012 0199", "+15550120199"],
+    ["(512) 555-0100", "+15125550100"],
+    ["(512) 555-0199", "+15125550199"],
+    ["+1 999 555 0142", "+19995550142"],
+  ])("keeps accepting the fictional 555-01xx numbers: %s", (input, expected) => {
+    expect(normalizePhone(input)).toBe(expected);
+  });
+  it.each([["+1 555 020 0001"], ["+1 999 555 0242"], ["(555) 100-0001"]])("does not widen the allowance: %s", (input) => {
+    expect(normalizePhone(input)).toBeNull();
+  });
+});
+
+describe("timeAndDuration (T1: no stray dash when a call has no duration)", () => {
+  it("joins the time and the length", () => {
+    expect(timeAndDuration("Dec 9, 8:18 PM", 75)).toBe("Dec 9, 8:18 PM · 1m 15s");
+  });
+  it("leaves the length out when there is none", () => {
+    expect(timeAndDuration("Dec 9, 8:18 PM", null)).toBe("Dec 9, 8:18 PM");
   });
 });

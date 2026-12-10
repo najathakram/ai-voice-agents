@@ -64,3 +64,128 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: `s#...#... # writes ...#`: the "#" in the text ended the command early and sed read "w" as its write-to-file flag.
 - Lesson: for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
 - Guard: `git status` before every commit; unexpected untracked files are investigated, never ignored.
+
+## L-012 process: branch work lives in a git worktree, and its builders must be able to enter it
+- Symptom: the guard hook refused a branch switch in the shared checkout; then a builder agent stopped without building because it was boxed into its own empty worktree (no node_modules, no .env.local).
+- Root cause: the shared checkout stays on main by design, and this repo's agent definitions set `isolation: worktree`, which gives each agent a private tree it cannot leave.
+- Lesson: create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
+- Guard: the brief names the worktree path and the agent type to spawn (`general-purpose`; the named types isolate), see factory/templates/BRIEF.md; the lead checks `git worktree list` and `git status --short` in it after every builder.
+
+## L-013 tooling: run the pinned pnpm through corepack
+- Symptom: `pnpm install` failed with "install the required pnpm version" (host has 9.x, the repo pins 10.34.9).
+- Lesson: every command in briefs, docs and gates is `corepack pnpm ...`; a bare `pnpm` in a brief is a defect.
+- Guard: brief template line; CI uses the packageManager pin.
+
+## L-014 testing: an overflow check is not a layout check; open the screenshots
+- Symptom: at 768 px the Today tabs wrapped onto two lines and the Search button sat on top of the input, while the "no horizontal overflow" test passed at all six widths.
+- Root cause: `sm:` and `md:` breakpoints follow the viewport, but the sidebar takes 240 px of it, so the content column at 768 px is narrower than a phone in landscape.
+- Lesson: choose breakpoints from the content width that is left after the shell; the lead opens the evidence screenshots at every width before sign-off; any layout defect found by eye gets its own geometric assertion.
+- Guard: tests/e2e/screenshots.spec.ts asserts tab height and input/button edges at 768 px.
+
+## L-015 testing: a live region must exist before its text does
+- Symptom: review found the toast's `role="status"` on an element that mounted already holding its text, so screen readers could miss "Marked done." and the failed-save message.
+- Lesson: one always-mounted `role="status"` wrapper per screen; messages are rendered into it. Never put the role on the element that appears and disappears.
+- Guard: tests/e2e/today.spec.ts finds the status region when empty and asserts focus never falls to `<body>` after Undo or Dismiss.
+
+## L-016 domain: an undoable bulk move records what it moved, and undo runs in reverse order only
+- Symptom: review found that merging A into B, then B into C, then undoing out of order put A's calls and jobs on B; history written between merge and undo stayed on the wrong customer.
+- Root cause: undo replayed the recorded ids wherever those rows were now, with no check that they still sat on the merge target, and rows created after the merge were not in the record.
+- Lesson: an undo for a move (merge, reassign, reschedule) refuses unless the target is still in the state the move left it, moves only rows still on that target, and carries along rows that hang off a moved parent. Test the stacked case and the "something happened in between" case, not only the round trip.
+- Guard: supabase/tests/database/004_customers.test.sql (stacked merge, later history, `merge_order`).
+
+## L-017 domain: every function that locks two related rows takes them in one order
+- Symptom: merge (contact, then jobs) against a stage change (job, then contact) deadlocked under 20 parallel rounds; a call linked during a merge landed on the merged-away contact.
+- Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix.
+- Guard: tests/integration/customers.test.ts (merge versus link, merge versus stage, 20 rounds each).
+
+## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
+- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
+- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
+- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
+
+## L-019 domain: never overwrite what you know about an outside system; append it
+- Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost a calendar event (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
+- Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path.
+- Guard: S2-fix-brief-3 invariants and property tests (random timeouts, 5xx, disconnects, owner actions; every event that may exist is findable). Pending: round 3 build and its review.
+
+## L-020 domain: a timeout is not a cancellation
+- Symptom: a calendar write abandoned at the 8 second budget could still be sent after a slow token refresh, creating an event after the visit was marked failed and its slot freed.
+- Lesson: every budgeted outside call carries an abort signal that is checked before each send, including after refresh and retry waits; after a timeout the result is unknown and no lookup started inside the settle window may conclude "absent".
+- Guard: tests/integration/scheduling-fixes2.test.ts ("slow refresh, then a late create").
+
+## L-021 testing: sign in once per role in browser tests; local auth has a rate limit
+- Symptom: full parallel E2E runs redirected to the sign-in page at random; the local auth service allows 30 sign-ins per 5 minutes per address.
+- Lesson: a setup project signs in once per role and project and saves the state; specs load it. Users a spec seeds for itself fall back to the form. Never raise the limit to make tests pass.
+- Guard: tests/e2e/auth.setup.ts; `signIn` in tests/e2e/helpers.ts.
+
+## L-022 ui: an optimistic selection must not sit next to stale server content with live buttons
+- Symptom: on Today the clicked card highlighted at once while the pane still showed the previous call until navigation committed; its buttons acted on the wrong call.
+- Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
+- Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
+
+## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
+- Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
+- Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
+- Guard: SWARM.md gates; verification record in commit 38f6202.
+
+## L-024 ui: pin an implicit selection before anything refreshes the page
+- Symptom: Today showed the top card in the pane when no call was chosen; an automatic refresh after a new call arrived moved the pane to the new call, closed an open form, and Done then marked the wrong call.
+- Lesson: whenever a screen refreshes itself, every selection it shows must be named in the URL (replace, no history entry); a refresh only re-renders what the URL names. Test with "new data arrives during an open form".
+- Guard: tests/e2e/refresh.spec.ts (pane on A, form open, B arrives, refresh: still A).
+
+## L-025 domain: a form only trusts a version it loaded or wrote
+- Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
+- Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
+- Guard: tests/e2e/customers-bugs1.spec.ts (Bob saves, Alice changes stage or presses Done, Alice saves: conflict shown); tests/unit/customers-loaded-version.test.ts; recording-player one renewal per link.
+
+## L-026 testing: specs that run in parallel own their data
+- Symptom: 8 browser tests failed only on the merged tree: two specs reset and edited the same seeded customers, and a list test lost its row to newer rows from other specs.
+- Lesson: every spec (better: every worker) seeds rows no other spec touches, and finds its own rows by a value it owns, never by position in a shared list. A spec that passes alone proves nothing about the suite.
+- Guard: tests/e2e/world.ts per-spec projects; task P10 moves this to worker fixtures.
+
+## L-027 integrations: a write whose answer was never recorded is unknown, not absent
+- Symptom: a calendar create was begun, the step that records its outcome never ran, and the next pass looked the event up, got "not found" and freed the slot while the create could still land.
+- Lesson: persist "a write has begun" before sending it, and treat any begun write without a recorded outcome as timed out: wait, then look up. Never conclude "absent" from a lookup made before the write's deadline has passed.
+- Guard: S2-fix-brief-4 F1 (pgTAP per op, late-landing create whose record is never sent). Not merged yet.
+
+## L-028 tooling: Python on this Windows machine needs UTF-8 mode
+- Symptom: a Python helper failed on non-ASCII characters with a cp1252 encoding error.
+- Lesson: run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
+- Guard: none; helpers in this repo are Node.
+
+## L-029 tooling: pnpm's global virtual store breaks this stack
+- Symptom: with enable-global-virtual-store, packages are symlinked from outside the project; the Next build failed ("Could not find the Next.js package", files outside the workspace root are not compiled) and vitest could not resolve a dependency.
+- Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
+- Guard: comment in .npmrc; PROCESS.md section 5.
+
+## L-030 tooling: a hook finds its own repository and is proven in a clone
+- Symptom: the new hooks depended on a shell variable and on being run from the repository root; from a subfolder or another shell they did nothing, silently. The work branch that most needed the commit guard had no hooks at all.
+- Lesson: a hook or process script resolves its root itself (project folder, else git top level), is written so no shell has to expand anything, and fails loudly or not at all by design. Prove every change to the gate in a throwaway clone, and sync the gate into every long-lived branch the day it lands.
+- Guard: scripts/test-process-gate.sh (pnpm test:gate); repoRoot() in scripts/lib/tasks.mjs.
+
+## L-031 testing: the suite is green only in the browser CI uses
+- Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
+- Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
+- Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
+
+## L-032 domain: setting state to the value it already holds does nothing
+- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
+- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
+- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
+
+## L-033 testing: the browser suite runs the last build, not the working tree
+- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
+- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
+- Guard: CI builds before the browser suite; this entry.
+
+## L-034 testing: only role locators skip the hidden copy a streamed page holds
+- Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
+- Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
+- Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
+- Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
+
+## L-035 domain: a one-click action that destroys a value says what it saw
+- Symptom: Done on a next step cleared a step a colleague had just saved; the screen was up to 60 s old and Done sent nothing to compare. A second path: a form coming back from a picker saved old text at a newer version.
+- Root cause: only forms carried a version. A button with no form sent no evidence of what the person was looking at, and a draft was re-created from fresh props.
+- Lesson: every write that replaces or clears a value sends what the screen showed (the value or the version), the database compares after locking the parent, and a draft keeps the version it was loaded at for its whole life.
+- Guard: `lead_complete_next_step` expected text and due; pgTAP 004c; tests/unit/customers-loaded-version.test.ts; tests/e2e/customers-bugs1.spec.ts.

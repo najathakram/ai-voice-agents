@@ -1,0 +1,105 @@
+Local verification of commit 7220ee0 (feat/today-queue), synthetic data only. 2026-12-09T16:21:32Z
+
+=== corepack pnpm lint
+
+> ai-receptionist@0.1.0 lint C:\ClaudeCode\ai-voice-agents\.claude\worktrees\today-queue
+> eslint .
+exit code: 0
+
+=== corepack pnpm typecheck
+
+> ai-receptionist@0.1.0 typecheck C:\ClaudeCode\ai-voice-agents\.claude\worktrees\today-queue
+> tsc --noEmit
+exit code: 0
+
+=== corepack pnpm test
+> vitest run --project unit
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v5.1.2 C:/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue
+
+
+ Test Files  7 passed (7)
+      Tests  70 passed (70)
+   Start at  10:22:02
+   Duration  1.25s (import 70%, transform 12%, tests 11%, worker 7%)
+exit code: 0
+
+=== corepack pnpm build
+├ ◐ /auth/error
+├ ○ /auth/forgot-password
+├ ○ /auth/login
+├ ○ /auth/update-password
+├ ◐ /calls
+└   /calls/[id]
+  └ ◐ /calls/[id]
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+exit code: 0
+
+=== corepack pnpm check:env-exposure
+
+> ai-receptionist@0.1.0 check:env-exposure C:\ClaudeCode\ai-voice-agents\.claude\worktrees\today-queue
+> node scripts/check-env-exposure.mjs
+
+exit code: 0
+
+=== corepack pnpm test:integration
+> vitest run --project integration
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v5.1.2 C:/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue
+
+
+ Test Files  2 passed (2)
+      Tests  24 passed (24)
+   Start at  10:22:23
+   Duration  7.06s (tests 70%, import 27%, transform 2%, setup 1%)
+exit code: 0
+
+=== PW_CHANNEL=msedge corepack pnpm test:e2e --trace off
+  ok 18 [mobile] › tests\e2e\today.spec.ts:84:1 › search spans tabs and can be cleared (5.7s)
+  ok 17 [desktop] › tests\e2e\today.spec.ts:84:1 › search spans tabs and can be cleared (6.1s)
+  ok 19 [mobile] › tests\e2e\today.spec.ts:100:1 › detail: desktop shows it beside the list, mobile replaces the list (4.2s)
+  ok 20 [desktop] › tests\e2e\today.spec.ts:100:1 › detail: desktop shows it beside the list, mobile replaces the list (4.1s)
+  ok 21 [mobile] › tests\e2e\today.spec.ts:118:1 › withheld caller has no call back link (3.2s)
+  ok 22 [desktop] › tests\e2e\today.spec.ts:118:1 › withheld caller has no call back link (3.3s)
+  ok  4 [desktop] › tests\e2e\screenshots.spec.ts:13:1 › capture today, calls and call detail at target widths (50.3s)
+  ok 24 [desktop] › tests\e2e\today.spec.ts:125:1 › another business's calls never appear on Today (4.3s)
+  ok 23 [mobile] › tests\e2e\today.spec.ts:125:1 › another business's calls never appear on Today (4.5s)
+  ok 26 [mobile] › tests\e2e\today.spec.ts:134:1 › today has no serious accessibility violations (6.8s)
+  ok 25 [desktop] › tests\e2e\today.spec.ts:134:1 › today has no serious accessibility violations (7.4s)
+
+  1 skipped
+  25 passed (1.1m)
+exit code: 0
+
+=== corepack pnpm test:rls
+
+> ai-receptionist@0.1.0 test:rls C:\ClaudeCode\ai-voice-agents\.claude\worktrees\today-queue
+> supabase test db
+
+Target: local stack (127.0.0.1:54322)
+psql:/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue/supabase/tests/database/001_tenancy_rls.test.sql:4: NOTICE:  extension "pgtap" already exists, skipping
+/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue/supabase/tests/database/001_tenancy_rls.test.sql ......... ok
+psql:/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue/supabase/tests/database/002_calls_inbox.test.sql:4: NOTICE:  extension "pgtap" already exists, skipping
+/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue/supabase/tests/database/002_calls_inbox.test.sql ......... ok
+psql:/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue/supabase/tests/database/003_security_hardening.test.sql:4: NOTICE:  extension "pgtap" already exists, skipping
+/ClaudeCode/ai-voice-agents/.claude/worktrees/today-queue/supabase/tests/database/003_security_hardening.test.sql .. ok
+All tests successful.
+Files=3, Tests=77,  1 wallclock secs ( 0.06 usr  0.04 sys +  0.04 cusr  0.04 csys =  0.18 CPU)
+Result: PASS
+exit code: 0

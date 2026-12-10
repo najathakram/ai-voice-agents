@@ -1,0 +1,31 @@
+# Verification of the merged tree, feat/product-build 6703cf3 plus E2E isolation fix, 2026-12-09. Synthetic data only.
+# Scheduling engine on this branch is merged but NOT accepted (round 3 on fix/s2).
+=== db-reset
+EXIT 0
+=== seed-users
+EXIT 0
+=== lint
+EXIT 0
+=== typecheck
+EXIT 0
+=== unit
+      Tests  335 passed (335)
+EXIT 0
+=== integration
+      Tests  219 passed (219)
+EXIT 0
+=== build
+EXIT 0
+=== env
+env exposure check passed: 30 client files, 4 secret values checked
+EXIT 0
+=== docs
+✔ .claude/code-map: sizes within cap. INDEX 2503/20000B · CHANGELOG 661/40000B, 3/30 entries · row cap 200B
+✔ .claude/lessons: register is self-consistent. 25/40 entries · 13.8/40.0 KB · archived 0 · nextId 26 (max L-025) · binding: entry count (15 more)
+EXIT 0
+=== rls
+Result: PASS
+EXIT 0
+EXIT 1
+# E2E on 6703cf3: 182 passed, 8 failed, 10 skipped (spec data collisions and a paged list; no product defect).
+# E2E after the isolation fix (tests/e2e only, no assertion, retry or timeout changed): 190 passed, 10 skipped, 0 failed, exit 0 (builder run on the shared stack).

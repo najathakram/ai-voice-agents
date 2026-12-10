@@ -1,0 +1,118 @@
+import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { loadWorld, seedCustomers, serviceClient, type Project } from "./world";
+
+/** Who the tests sign in as. Each role is signed in once per Playwright project by `auth.setup.ts`. */
+export const ROLES = ["ownerA", "staffA", "ownerB", "ownerC", "ownerBrokenClock"] as const;
+export type Role = (typeof ROLES)[number];
+export const PROJECTS = ["desktop", "mobile"] as const;
+
+/** Where `auth.setup.ts` saves the signed-in browser state (cookies) for one role in one project. Ignored by git. */
+export function authFile(project: string, role: Role): string {
+  return `local-data/auth/${project}-${role}.json`;
+}
+
+/**
+ * Signs in through the form and waits for the Today page (level 1 heading, URL "/"), whatever its wording.
+ * Only the setup step and the sign-in test use this: every other test reuses the saved state through `signIn`,
+ * because local Supabase Auth allows only 30 sign-ins per 5 minutes per IP.
+ */
+export async function signInWithForm(page: Page, creds: { email: string; password: string }) {
+  await page.goto("/auth/login");
+  // A submit before React has attached to the form is a plain browser submit: the page reloads and the
+  // fields are empty again. On a busy machine hydration can lag, so wait for it before typing.
+  await page.waitForFunction(() => {
+    const form = document.querySelector("form");
+    return form !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$"));
+  });
+  await page.getByLabel("Email").fill(creds.email);
+  await page.getByLabel("Password").fill(creds.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/**
+ * Opens Today as the given person without touching the sign-in form: loads the browser state that
+ * `auth.setup.ts` saved for this role and this project (Playwright's storageState), then waits for Today.
+ */
+export async function signIn(page: Page, creds: { email: string; password: string }) {
+  const world = loadWorld();
+  const role = ROLES.find((r) => world[r].email === creds.email);
+  // A user a spec seeds for itself (not one of the shared roles) has no saved state: sign in through the form.
+  if (!role) return signInWithForm(page, creds);
+  const state = JSON.parse(readFileSync(authFile(test.info().project.name, role), "utf8")) as { cookies: Parameters<BrowserContext["addCookies"]>[0] };
+  await page.context().addCookies(state.cookies);
+  await page.goto("/");
+  // Today records the call its pane shows in the URL (?pane=, R1), so under load the check can run after that replace.
+  await expect(page).toHaveURL(/\/(\?pane=[\w-]+)?$/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+export async function expectNoSeriousA11yViolations(page: Page) {
+  // The page title streams in after the first content; check the finished document, not a half-streamed one.
+  await expect(page).toHaveTitle(/\S/);
+  // A message that is still fading in has half its contrast for a moment; check the settled screen.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+  // The title can be moved while the page settles: ask for it again at the moment of the check.
+  await expect(page).toHaveTitle(/\S/);
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s), first: ${v.nodes[0]?.html.slice(0, 160)}`)).toEqual([]);
+}
+
+/** Puts a project's own seeded call back to "not sorted, not followed up" (L-006: own rows only). */
+export async function resetFollowUp(callId: string) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const { error } = await serviceClient().from("calls").update({ follow_up_status: "none" }).eq("id", callId);
+  if (error) throw new Error(`could not reset call: ${error.message}`);
+}
+
+/** Puts a project's own seeded customers back exactly as seeded (history, extra jobs and merges removed). */
+export async function resetCustomers(project: string) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const world = loadWorld();
+  await seedCustomers(serviceClient(), world.alpha.tenantId, project as Project, world.customers[project as Project]);
+}
+
+/** A signed-in database client for a member: for changes made "by someone else" while a page is open. */
+export async function memberClient(creds: { email: string; password: string }): Promise<SupabaseClient> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { error } = await client.auth.signInWithPassword(creds);
+  if (error) throw new Error(`member sign-in failed: ${error.message}`);
+  return client;
+}
+
+/** Puts a measurement call back to "no feedback, no follow-up" (L-006: own rows only). */
+export async function resetFeedback(callId: string) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const db = serviceClient();
+  const gone = await db.from("call_feedback").delete().eq("call_id", callId);
+  if (gone.error) throw new Error(`could not reset feedback: ${gone.error.message}`);
+  const { error } = await db.from("calls").update({ follow_up_status: "none" }).eq("id", callId);
+  if (error) throw new Error(`could not reset call: ${error.message}`);
+}
+
+/** Signals one member recorded since `since` (service client: members cannot read the table). */
+export async function signalsSince(userId: string, since: Date) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const { data, error } = await serviceClient()
+    .from("usage_signals")
+    .select("signal, area, action")
+    .eq("user_id", userId)
+    .gte("created_at", since.toISOString());
+  if (error) throw new Error(`could not read signals: ${error.message}`);
+  return data ?? [];
+}

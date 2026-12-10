@@ -1,0 +1,8 @@
+{
+  "integrationBranch": "main",
+  "mainBranch": "main",
+  "expectedRemote": "najathakram/ai-voice-agents",
+  "wipLimit": 3,
+  "retroEvery": 10,
+  "reworkRounds": 3
+}

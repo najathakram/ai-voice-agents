@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeRedirectPath } from "@/lib/safe-redirect";
+import { safeRedirectPath, signInPathFor } from "@/lib/safe-redirect";
 
 describe("safeRedirectPath (fixes upstream open redirect, ADR-001)", () => {
   it.each([
@@ -44,5 +44,45 @@ describe("safeRedirectPath after URL normalization (security review finding 1)",
   );
   it("still allows ordinary nested paths and queries", () => {
     expect(safeRedirectPath("/calls/abc?followUp=needs_action")).toBe("/calls/abc?followUp=needs_action");
+  });
+});
+
+describe("safeRedirectPath hostile inputs after sign-in (A7)", () => {
+  it.each([
+    ["//evil.example"],
+    [String.raw`/\evil.example`],
+    ["https://evil.example"],
+    ["/%2F%2Fevil.example"],
+    ["/%2f%5cevil.example"],
+    ["/calls\nSet-Cookie: x=1"],
+    [`/${"a".repeat(600)}`],
+  ])("lands on Today for %j", (input) => {
+    expect(safeRedirectPath(input)).toBe("/");
+  });
+
+  it("keeps an encoded slash inside a query value", () => {
+    expect(safeRedirectPath("/calls?q=a%2Fb")).toBe("/calls?q=a%2Fb");
+  });
+});
+
+describe("signInPathFor (A7)", () => {
+  it("carries a safe path and query through sign-in", () => {
+    expect(signInPathFor("/calls/abc", "?tab=transcript")).toBe("/auth/login?next=%2Fcalls%2Fabc%3Ftab%3Dtranscript");
+  });
+  it("sends Today and hostile paths to plain sign-in", () => {
+    expect(signInPathFor("/", "")).toBe("/auth/login");
+    expect(signInPathFor("//evil.example", "")).toBe("/auth/login");
+    expect(signInPathFor("/%2F%2Fevil.example", "")).toBe("/auth/login");
+  });
+});
+
+describe("safeRedirectPath never returns into the auth pages (review of 9b59f5a)", () => {
+  it("sends /auth targets to the fallback", () => {
+    for (const p of ["/auth/login", "/auth/login?next=/calls", "/auth/error?reason=no_membership", "/AUTH/error", "/auth"]) {
+      expect(safeRedirectPath(p)).toBe("/");
+    }
+  });
+  it("still allows a page whose name only starts with auth", () => {
+    expect(safeRedirectPath("/authors")).toBe("/authors");
   });
 });

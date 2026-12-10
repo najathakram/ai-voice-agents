@@ -41,6 +41,7 @@ export const CALL_DISPOSITIONS = [
   "unknown",
   "lead_captured",
   "booked",
+  "booking_pending",
   "callback_requested",
   "transferred",
   "info_only",

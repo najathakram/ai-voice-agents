@@ -20,6 +20,7 @@ function Pill({ t, children }: { t: keyof typeof tone; children: React.ReactNode
 const DISPOSITION: Record<Exclude<CallDisposition, "unknown">, { label: string; t: keyof typeof tone }> = {
   lead_captured: { label: "Lead captured", t: "info" },
   booked: { label: "Booked", t: "success" },
+  booking_pending: { label: "Waiting on a booking", t: "warning" },
   callback_requested: { label: "Callback requested", t: "warning" },
   transferred: { label: "Transferred", t: "info" },
   info_only: { label: "Information only", t: "neutral" },
@@ -37,6 +38,11 @@ export function StatusBadge({ value }: { value: CallStatus }) {
   if (value === "failed") return <Pill t="danger">Call failed</Pill>;
   if (value === "in_progress") return <Pill t="neutral">Processing</Pill>;
   return null;
+}
+
+/** Shown on a call that needs the owner (see needReason in modules/calls/triage). */
+export function NeedBadge({ transferNotChecked = false }: { transferNotChecked?: boolean }) {
+  return <Pill t="warning">{transferNotChecked ? "Transferred, not checked" : "Needs you"}</Pill>;
 }
 
 export function FollowUpBadge({ value }: { value: FollowUpStatus }) {

@@ -1,0 +1,34 @@
+# Verification of the merged tree, feat/product-build, commit 38f6202 (c1bedef plus two test fixes), 2026-12-09
+# Synthetic data only. Scheduling is merged but NOT accepted (third review failed; redesign on fix/s2).
+# Commands: db:reset, db:seed-users, lint, typecheck, test, test:integration, build, check:env-exposure, test:rls, playwright test --trace off (PW_CHANNEL=msedge)
+
+1:=== db-reset
+10:EXIT 0
+11:=== seed-users
+17:EXIT 0
+18:=== lint
+23:EXIT 0
+24:=== typecheck
+29:EXIT 0
+30:=== unit
+34: Test Files  21 passed (21)
+35:      Tests  257 passed (257)
+39:EXIT 0
+40:=== integration
+44: Test Files  8 passed (8)
+45:      Tests  213 passed (213)
+49:EXIT 0
+50:=== build
+59:EXIT 0
+60:=== env
+65:env exposure check passed: 26 client files, 4 secret values checked
+66:EXIT 0
+67:=== rls (pgTAP)
+75:Result: PASS
+76:EXIT 0
+
+# E2E first run on c1bedef: 115 passed, 9 failed, 6 skipped (8 sign-in of spec-seeded users, 1 ambiguous locator; test defects from the merge, fixed in 38f6202)
+# E2E final run on 38f6202:
+  6 skipped
+  124 passed (7.6m)
+EXIT 0
