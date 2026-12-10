@@ -163,7 +163,9 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
     if (reason !== undefined && REFUSALS.some((r) => r.status === res.status && r.reason === reason)) {
       return { kind: "failed", status: res.status, reason };
     }
-    return { kind: "unknown" };
+    // A 403 that is neither a rate reason nor a documented refusal: still unknown for a write (section 13), but marked
+    // so the resolver counts it as a failed attempt toward "dead" (the grant may have been withdrawn).
+    return res.status === 403 ? { kind: "unknown", denied: true } : { kind: "unknown" };
   }
 
   const isOk = (status: number) => status >= 200 && status < 300;

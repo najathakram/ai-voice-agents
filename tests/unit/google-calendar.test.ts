@@ -97,10 +97,22 @@ describe("events.insert", () => {
 
   it("H6: a 4xx the contracts do not record is `unknown`; a recorded refusal is `failed`", async () => {
     expect(await make(script(json(418, {})).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
-    expect(await make(script(envelope(403, "forbidden")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(envelope(403, "forbidden")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown", denied: true });
     expect(await make(script(envelope(400, "invalid")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
     expect(await make(script(envelope(400, "timeRangeEmpty")).fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 400, reason: "timeRangeEmpty" });
     expect(await make(script(envelope(403, "forbiddenForNonOrganizer")).fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 403, reason: "forbiddenForNonOrganizer" });
+  });
+
+  it("denied: a plain 403 (no rate reason, no documented refusal) is unknown and marked denied on every call; other unclear 4xx are not", async () => {
+    // Guard: the 403 mapping in the adapter. The resolver counts a denied answer as a failed attempt toward a dead connection.
+    for (const call of [
+      (c: ReturnType<typeof make>) => c.getEvent("primary", event.id),
+      (c: ReturnType<typeof make>) => c.patchEvent("primary", event.id, { startsAt: event.startsAt, endsAt: event.endsAt, timeZone: event.timeZone }),
+      (c: ReturnType<typeof make>) => c.deleteEvent("primary", event.id),
+    ]) {
+      expect(await call(make(script(envelope(403, "forbidden")).fetchStub))).toEqual({ kind: "unknown", denied: true });
+      expect(await call(make(script(envelope(409, "conflict")).fetchStub))).toEqual({ kind: "unknown" });
+    }
   });
 
   it("retries a rate limit (403 or 429 rateLimitExceeded) with backoff up to the bound, then reports rate_limited", async () => {

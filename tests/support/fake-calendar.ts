@@ -31,7 +31,9 @@ export type Fault =
   | "failed"
   | "forbidden"
   /** No request could be sent (tokens unusable). */
-  | "unavailable";
+  | "unavailable"
+  /** A 403 that is neither a rate reason nor a documented refusal: unknown for the write, nothing applied. */
+  | "denied";
 
 interface StoredEvent {
   id: string;
@@ -154,6 +156,8 @@ export class FakeCalendar implements CalendarProvider {
         return { kind: "failed", status: 403, reason: "forbiddenForNonOrganizer" };
       case "unavailable":
         return { kind: "unavailable" };
+      case "denied":
+        return { kind: "unknown", denied: true };
       case "unknown_before_apply":
         return { kind: "unknown" };
       case "unknown_after_apply":
@@ -282,6 +286,30 @@ class ScopedCalendar implements CalendarProvider {
   }
 }
 
+/** The same health reporting as the real resolver: failed attempts count toward "dead", a real answer clears. */
+function reporting(
+  inner: CalendarProvider,
+  connectionId: string,
+  note: (connectionId: string, available: boolean) => Promise<void>,
+  hurt: Set<string>,
+): CalendarProvider {
+  const watch = async <T>(call: () => Promise<ProviderOutcome<T>>): Promise<ProviderOutcome<T>> => {
+    const out = await call();
+    if (out.kind === "auth_revoked" || out.kind === "unavailable" || (out.kind === "unknown" && out.denied === true)) {
+      hurt.add(connectionId);
+      await note(connectionId, false);
+    } else if (out.kind !== "unknown" && hurt.delete(connectionId)) await note(connectionId, true);
+    return out;
+  };
+  return {
+    freeBusy: (c, r, z, signal) => watch(() => inner.freeBusy(c, r, z, signal)),
+    createEvent: (c, e, signal) => watch(() => inner.createEvent(c, e, signal)),
+    getEvent: (c, e, signal) => watch(() => inner.getEvent(c, e, signal)),
+    patchEvent: (c, e, ch, signal) => watch(() => inner.patchEvent(c, e, ch, signal)),
+    deleteEvent: (c, e, signal) => watch(() => inner.deleteEvent(c, e, signal)),
+  };
+}
+
 export interface FakeResolver {
   resolver: CalendarResolver;
   /** Makes this connection usable for this person. `calendarId` may be the same string for everyone. */
@@ -298,16 +326,30 @@ export interface FakeResolver {
  * A resolver over the fake. `sameCalendarIdForAll` scopes every connection's events apart, so two people whose
  * calendar id is the same string never see each other's events (and the engine must compare connection ids).
  */
-export function fakeResolver(fake: FakeCalendar, options: { scoped?: boolean; budgetMs?: number } = {}): FakeResolver {
+export function fakeResolver(
+  fake: FakeCalendar,
+  options: {
+    scoped?: boolean;
+    budgetMs?: number;
+    /** Records the health of a connection like the real resolver does (a failed attempt, or a clear). Optional. */
+    note?: (connectionId: string, available: boolean) => Promise<void>;
+  } = {},
+): FakeResolver {
   const byStaff = new Map<string, { connectionId: string; calendarId: string }>();
   const byConn = new Map<string, { connectionId: string; calendarId: string }>();
   const unavailable = new Set<string>();
+  const hurt = new Set<string>();
   const scopeOf = (connectionId: string) => (options.scoped ? connectionId : "");
-  const handle = (c: { connectionId: string; calendarId: string }): CalendarLookup => {
-    if (unavailable.has(c.connectionId)) return { kind: "unavailable", connectionId: c.connectionId };
+  const handle = async (c: { connectionId: string; calendarId: string }): Promise<CalendarLookup> => {
+    if (unavailable.has(c.connectionId)) {
+      hurt.add(c.connectionId);
+      await options.note?.(c.connectionId, false);
+      return { kind: "unavailable", connectionId: c.connectionId };
+    }
     const inner = new ScopedCalendar(fake, scopeOf(c.connectionId));
     // The real call budget (and its abort signal) can sit in front of the fake, as it does in production.
-    const provider = options.budgetMs ? withCallBudget(inner, options.budgetMs) : inner;
+    const budgeted = options.budgetMs ? withCallBudget(inner, options.budgetMs) : inner;
+    const provider = options.note ? reporting(budgeted, c.connectionId, options.note, hurt) : budgeted;
     const h: CalendarHandle = { connectionId: c.connectionId, calendarId: c.calendarId, provider };
     return { kind: "ready", handle: h };
   };

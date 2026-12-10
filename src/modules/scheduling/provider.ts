@@ -8,6 +8,8 @@
  *    event up by its id before anything else. `timedOut` marks a call that ran out of time (the call budget, the
  *    adapter's own timeout or a dropped connection): the request may STILL be in flight at the provider, so a lookup
  *    right after it proves nothing about "not there". Such an outcome is `unresolved` for two minutes (J1).
+ *    `denied` marks a 403 that is neither a rate reason nor a documented refusal: still unknown for the write, but it is a
+ *    failed attempt toward "dead" like a 401 (nothing about the event is learned, the connection may have lost access).
  *  - `unavailable` means nothing was sent: the connection's tokens could not be read or refreshed. Nothing was
  *    written, nothing is known, and it is not a refusal.
  *  - `failed` is only a 4xx that docs/contracts/provider-contracts.md records as a refusal.
@@ -23,7 +25,7 @@ export type ProviderOutcome<T> =
   | { kind: "auth_revoked" }
   | { kind: "rate_limited" }
   | { kind: "unavailable" }
-  | { kind: "unknown"; timedOut?: true }
+  | { kind: "unknown"; timedOut?: true; denied?: true }
   | { kind: "failed"; status?: number; reason?: string };
 
 export type ProviderKind = ProviderOutcome<never>["kind"];

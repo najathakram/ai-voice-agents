@@ -43,13 +43,24 @@ export function googleResolver(service: SupabaseClient, config: GoogleConfig | n
     }
   };
 
-  /** Clears the trouble after any call that got a real answer from the provider. */
+  /**
+   * Keeps the connection's health honest after every call. A 401 that survived a refresh (auth_revoked), a request that
+   * could not be sent (unavailable) and a 403 that is neither a rate limit nor a documented refusal (unknown with
+   * denied) are failed attempts toward "dead"; any other real answer clears the trouble. A timeout or 5xx says nothing.
+   */
   function reporting(tenantId: string, connectionId: string, trouble: boolean, inner: CalendarProvider): CalendarProvider {
+    let hurt = trouble;
     let clearing: Promise<void> | null = null;
     const watch = async <T>(call: () => Promise<ProviderOutcome<T>>): Promise<ProviderOutcome<T>> => {
       const out = await call();
-      const answered = out.kind !== "unknown" && out.kind !== "unavailable" && out.kind !== "auth_revoked";
-      if (answered && trouble && !clearing) clearing = note(tenantId, connectionId, true);
+      if (out.kind === "auth_revoked" || out.kind === "unavailable" || (out.kind === "unknown" && out.denied === true)) {
+        hurt = true;
+        clearing = null;
+        await note(tenantId, connectionId, false);
+        return out;
+      }
+      const answered = out.kind !== "unknown";
+      if (answered && hurt && !clearing) clearing = note(tenantId, connectionId, true);
       if (clearing) await clearing;
       return out;
     };
