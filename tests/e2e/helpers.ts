@@ -63,6 +63,8 @@ export async function expectNoSeriousA11yViolations(page: Page) {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
+  // The title can be moved while the page settles: ask for it again at the moment of the check.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s), first: ${v.nodes[0]?.html.slice(0, 160)}`)).toEqual([]);
