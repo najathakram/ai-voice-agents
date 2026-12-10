@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { resetFeedback, signIn } from "./helpers";
 import { customerFacts, loadWorld } from "./world";
 
 /** Evidence screenshots (SYNTHETIC data) at the docs/24 target widths. */
@@ -12,7 +12,7 @@ const CAPTURE = process.env.CAPTURE_EVIDENCE === "1";
 
 test("capture today, calls and call detail at target widths", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "screenshots run once");
-  test.setTimeout(120_000); // 24 page loads (4 pages x 6 widths)
+  test.setTimeout(300_000); // 24 page loads (4 pages x 6 widths); 120 s was not enough with seven browsers on a shared machine
   if (CAPTURE) mkdirSync(OUT, { recursive: true });
   await signIn(page, world.ownerA);
 
@@ -186,4 +186,62 @@ test("capture customers at target widths, with layout checks at 768", async ({ p
     await snap(page, "empty-search", width, true);
   }
   await emptyContext.close();
+});
+
+/** Measurement evidence (SYNTHETIC): "Something was wrong" and the Calls outcome filter, in its own business. */
+const MEASURE_OUT = "factory/evidence/screenshots/M-measurement";
+
+test("capture the something-was-wrong flow and the calls outcome filter", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "screenshots run once");
+  test.setTimeout(120_000);
+  if (CAPTURE) mkdirSync(MEASURE_OUT, { recursive: true });
+  const m = world.measure;
+  const callId = m.feedbackCallIds.shots;
+  await resetFeedback(callId);
+  await signIn(page, m.users.shots);
+
+  for (const width of [1440, 390] as const) {
+    await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
+    const shot = async (name: string) => {
+      await page.waitForLoadState("networkidle");
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${name} at ${width}px has horizontal overflow`).toBeLessThanOrEqual(0);
+      if (CAPTURE) await page.screenshot({ path: `${MEASURE_OUT}/${name}-${width}.png`, fullPage: true });
+    };
+
+    await resetFeedback(callId);
+    await page.goto(`/calls/${callId}`);
+    await expect(page.getByRole("button", { name: "Something was wrong" })).toBeVisible();
+    await shot("feedback-1-button");
+    await page.getByRole("button", { name: "Something was wrong" }).click();
+    await expect(page.getByRole("group", { name: "What went wrong with this call" })).toBeVisible();
+    await shot("feedback-2-reasons");
+    await page.getByRole("button", { name: "It gave a wrong price" }).click();
+    await expect(page.getByText("You said:")).toBeVisible();
+    await expect(page.getByRole("status")).toContainText("Saved");
+    await expect(page.getByText("Why it is here: Marked wrong: It gave a wrong price").filter({ visible: true }).first()).toBeVisible(); // the page has refreshed
+    await shot("feedback-3-saved");
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("status")).toContainText("Feedback removed.");
+    await shot("feedback-4-removed-undo");
+
+    // The Today card carries the reason as its need line.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByText("You said:")).toBeVisible();
+    await page.goto(`/?call=${callId}`);
+    if (width >= 768) await expect(page.locator(`[data-queue-card="${callId}"]`).filter({ visible: true })).toContainText("Marked wrong: It gave a wrong price");
+    else await expect(page.getByText("Why it is here: Marked wrong: It gave a wrong price").filter({ visible: true }).first()).toBeVisible(); // the detail replaces the list on a phone
+    await shot("feedback-5-today");
+
+    await page.goto("/calls");
+    await expect(page.getByRole("navigation", { name: "Filter calls by outcome" })).toBeVisible();
+    await shot("filter-1-all");
+    await page.goto("/calls?outcome=transferred");
+    await expect(page.getByText("We passed the call to you.")).toBeVisible();
+    await shot("filter-2-transferred");
+    await page.goto("/calls?outcome=booking_pending");
+    await expect(page.getByRole("main").getByText('No calls under "Waiting on a booking"')).toBeVisible();
+    await shot("filter-3-empty");
+  }
+  await resetFeedback(callId);
 });

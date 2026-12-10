@@ -1,17 +1,21 @@
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CallDetailView } from "@/components/calls/call-detail-view";
-import { parseTab } from "@/components/today/href";
+import { parseTab, todayHref } from "@/components/today/href";
 import type { QueueItem } from "@/components/today/queue-card";
-import { TodayQueue } from "@/components/today/today-queue";
-import { formatDateTime, formatPhone } from "@/lib/format";
+import { DetailFrame, TodayQueue } from "@/components/today/today-queue";
+import type { OtherCall } from "@/components/today/other-calls";
+import { ScreenRefresh } from "@/components/refresh/screen-refresh";
+import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
+import { groupByCaller, mostUrgentReason } from "@/modules/calls/group";
+import { feedbackForCalls } from "@/modules/calls/feedback-queries";
 import { getCall, getToday } from "@/modules/calls/queries";
-import { needReason } from "@/modules/calls/triage";
+import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
 import { requireMembership } from "@/modules/tenancy/context";
 
 export const metadata = { title: "Today" };
 
-type Search = Promise<{ tab?: string | string[]; q?: string | string[]; call?: string | string[] }>;
+type Search = Promise<{ tab?: string | string[]; q?: string | string[]; call?: string | string[]; pane?: string | string[] }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,11 +23,21 @@ function first(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-async function TodayDetail({ callId }: { callId: string }) {
+async function TodayDetail({ callId, others }: { callId: string; others: OtherCall[] }) {
   const ctx = await requireMembership();
   const call = await getCall(ctx.active.tenantId, callId);
-  if (!call) return <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This call could not be found.</p>;
-  return <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday />;
+  if (!call) {
+    return (
+      <DetailFrame callId={callId}>
+        <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This call could not be found.</p>
+      </DetailFrame>
+    );
+  }
+  return (
+    <DetailFrame callId={call.id}>
+      <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday feedback={(await feedbackForCalls(ctx.active.tenantId, [call.id])).get(call.id)} others={others} />
+    </DetailFrame>
+  );
 }
 
 function DetailSkeleton() {
@@ -43,21 +57,51 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
   const q = first(sp.q).slice(0, 30);
   const callParam = first(sp.call);
   const explicitId = UUID.test(callParam) ? callParam.toLowerCase() : null;
+  // The call the pane was showing when the page was last chosen: it stays until the person picks another, even when
+  // a newer call has arrived on top or this one has left the list (R1).
+  const paneParam = first(sp.pane);
+  const pinnedId = explicitId === null && UUID.test(paneParam) ? paneParam.toLowerCase() : null;
 
   const data = await getToday(ctx.active.tenantId, { tab, q });
   const tz = ctx.active.tenant.timezone;
-  const items: QueueItem[] = data.items.map((c) => ({
-    id: c.id,
-    number: formatPhone(c.callerE164, c.callerWithheld),
-    time: formatDateTime(c.startedAt ?? c.sortAt, tz),
-    reason: needReason(c),
-    summary: c.summary,
-    status: c.status,
-    disposition: c.disposition,
-    followUpStatus: c.followUpStatus,
-  }));
-  const selectedId = explicitId ?? items[0]?.id ?? null;
+  const feedback = await feedbackForCalls(ctx.active.tenantId, data.items.map((c) => c.id));
+  const rows = data.items.map((c) => ({ ...c, reason: needReason(c) }));
+  const groups = groupByCaller(rows);
+  const items: QueueItem[] = groups.map((g) => {
+    const newest = g[0]!;
+    const open = g.filter((c) => c.reason !== null);
+    const reason = mostUrgentReason(open.map((c) => c.reason));
+    const urgent = open.find((c) => c.reason === reason) ?? newest;
+    return {
+      id: newest.id,
+      ids: g.map((c) => c.id),
+      open: open.map((c) => ({ id: c.id, followUpStatus: c.followUpStatus })),
+      telHref: !newest.callerWithheld && newest.callerE164 ? `tel:${newest.callerE164}` : null,
+      number: formatPhone(newest.callerE164, newest.callerWithheld),
+      time: formatDateTime(newest.startedAt ?? newest.sortAt, tz),
+      reason,
+      summary: newest.summary,
+      callCount: g.length,
+      status: newest.status,
+      disposition: newest.disposition,
+      followUpStatus: newest.followUpStatus,
+      feedbackReason: feedback.get(urgent.id)?.latest ?? null,
+    };
+  });
+  const selectedId = explicitId ?? pinnedId ?? items[0]?.id ?? null;
   const shortQuery = q.trim() !== "" && !data.searching;
+  // The caller's other open calls, listed in the pane next to the call it shows.
+  const selectedGroup = groups.find((g) => g.some((c) => c.id === selectedId)) ?? [];
+  const others: OtherCall[] = selectedGroup
+    .filter((c) => c.id !== selectedId && c.reason !== null)
+    .map((c) => ({
+      id: c.id,
+      time: formatDateTime(c.startedAt ?? c.sortAt, tz),
+      note: NEED_REASON_LABEL[c.reason!],
+      reason: c.reason!,
+      clock: formatClock(c.startedAt ?? c.sortAt, tz),
+      href: todayHref({ tab, q, call: c.id }),
+    }));
 
   return (
     <TodayQueue
@@ -65,16 +109,18 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       q={q}
       searching={data.searching}
       shortQuery={shortQuery}
-      needsCount={data.needsCount}
+      needsCount={data.needsCallers}
+      updated={<ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} />}
       answered7d={data.answered7d}
       items={items}
       truncated={data.truncated}
       selectedId={selectedId}
       explicit={explicitId !== null}
+      pinned={pinnedId !== null}
     >
       {selectedId && (
         <Suspense key={selectedId} fallback={<DetailSkeleton />}>
-          <TodayDetail callId={selectedId} />
+          <TodayDetail callId={selectedId} others={others} />
         </Suspense>
       )}
     </TodayQueue>

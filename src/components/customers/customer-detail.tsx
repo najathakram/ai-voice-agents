@@ -54,16 +54,21 @@ function DetailBody({ d }: { d: DetailVM }) {
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm">
             <dt className="flex items-center gap-1.5 text-muted-foreground"><Phone className="size-4" aria-hidden="true" /><span className="sr-only">Phone</span></dt>
             <dd className="flex min-w-0 flex-wrap items-center gap-x-3">
-              {d.phone && d.phoneE164 ? (
-                <>
-                  <span className="tabular">{d.phone}</span>
-                  <a
-                    href={`tel:${d.phoneE164}`}
-                    className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    Call<span className="sr-only"> {d.phone}</span>
-                  </a>
-                </>
+              {d.phones.length > 0 ? (
+                <ul aria-label="Phone numbers" className="flex min-w-0 flex-col">
+                  {d.phones.map((p) => (
+                    <li key={p.e164} className="flex min-w-0 flex-wrap items-center gap-x-3">
+                      <span className="tabular">{p.display}</span>
+                      {!p.primary && <span className="text-xs text-muted-foreground">From a merged customer</span>}
+                      <a
+                        href={`tel:${p.e164}`}
+                        className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        Call<span className="sr-only"> {p.display}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
               ) : (
                 <span className="text-muted-foreground italic">No number</span>
               )}

@@ -2,7 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { useNotify } from "@/components/calls/notice-host";
 import { useTodayActions } from "@/components/today/today-queue";
+import { SignedOutNotice } from "@/components/session/signed-out-notice";
+import { recordSignal } from "@/lib/signals";
+import { sessionEnded } from "@/lib/session";
 import { setFollowUp } from "@/modules/calls/actions";
 import type { FollowUpStatus } from "@/modules/calls/types";
 
@@ -27,8 +31,9 @@ export function CallActions({
 }) {
   const today = useTodayActions();
   const [pending, startTransition] = useTransition();
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const notify = useNotify();
   const [called, setCalled] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
 
   const next: FollowUpStatus = followUpStatus === "done" || !needsYou ? "needs_action" : "done";
   const statusLabel = needsYou ? "Mark done" : followUpStatus === "done" ? "Reopen" : "Flag for follow-up";
@@ -36,17 +41,26 @@ export function CallActions({
 
   function apply(to: FollowUpStatus) {
     if (today) {
-      today.change(callId, to, followUpStatus, label);
+      today.change([{ id: callId, previous: followUpStatus }], to, label);
       return;
     }
     startTransition(async () => {
-      let r: { ok: boolean; message: string };
+      let r: { ok: boolean; message: string; signedOut?: true };
       try {
         r = await setFollowUp(callId, to);
       } catch {
-        r = { ok: false, message: "That change could not be saved. Try again." };
+        // A redirect to sign-in comes back as a thrown error: ask the browser whether the session is gone.
+        r = (await sessionEnded())
+          ? { ok: false, message: "", signedOut: true }
+          : { ok: false, message: "That change could not be saved. Try again." };
       }
-      setMessage({ ok: r.ok, text: r.message });
+      if (!r.ok) recordSignal("save_failed", "calls", "call.follow_up");
+      if (r.signedOut) {
+        setSignedOut(true);
+        return;
+      }
+      setSignedOut(false);
+      notify?.(r.message);
     });
   }
 
@@ -54,6 +68,7 @@ export function CallActions({
 
   return (
     <div className="flex flex-col gap-3">
+      {signedOut && <SignedOutNotice />}
       <div className="flex flex-wrap items-center gap-3">
         {canCall ? (
           <Button asChild className="min-h-11">
@@ -86,15 +101,11 @@ export function CallActions({
               Yes, mark done
             </Button>
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setCalled(false)}>
-              Not yet
+              Keep on Today
             </Button>
           </div>
+          <p className="w-full text-sm text-muted-foreground">Keep on Today closes this question. Nothing is recorded.</p>
         </div>
-      )}
-      {!today && (
-        <p role="status" aria-live="polite" className={message?.ok === false ? "text-sm text-danger" : "text-sm text-muted-foreground"}>
-          {message?.text}
-        </p>
       )}
     </div>
   );

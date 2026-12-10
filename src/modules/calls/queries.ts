@@ -1,6 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { countCallers } from "./group";
+import type { OutcomeFilter } from "./outcome-filter";
+import { SIGNED_URL_SECONDS } from "./recording";
+import { parseCallSearch } from "./search";
 import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
 import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
 
@@ -76,7 +80,10 @@ function toListItem(r: ListRow): CallListItem {
 }
 
 export interface CallFilters {
+  /** Calls that need the owner (the older way to ask; the same as outcome "needs"). */
   needs?: boolean;
+  /** One outcome chip. "needs" is the triage rule; any other value is one disposition. */
+  outcome?: OutcomeFilter;
   q?: string;
   cursor?: string | null;
 }
@@ -92,9 +99,30 @@ export async function listCalls(tenantId: string, filters: CallFilters): Promise
     .order("id", { ascending: false })
     .limit(CALL_PAGE_SIZE + 1);
 
-  if (filters.needs) query = query.or(NEEDS_OWNER_FILTER);
-  const digits = (filters.q ?? "").replace(/\D/g, "").slice(0, 15);
-  if (digits.length >= 3) query = query.like("caller_e164", `%${digits}%`);
+  const outcome = filters.outcome ?? (filters.needs ? "needs" : "all");
+  if (outcome === "needs") query = query.or(NEEDS_OWNER_FILTER);
+  else if (outcome !== "all") query = query.eq("disposition", outcome);
+  const search = parseCallSearch(filters.q);
+  // Too short to search: the page says so and never calls this; an empty answer keeps a direct caller honest too.
+  if (search.kind === "short") return { items: [], nextCursor: null };
+  if (search.kind === "search") {
+    const clauses: string[] = [];
+    if (search.digits) clauses.push(`caller_e164.like.*${search.digits}*`);
+    if (search.text) {
+      // The caller's name lives on the customer record the call is linked to.
+      const { data: people, error: peopleError } = await supabase
+        .from("contacts")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .ilike("name", `%${search.text}%`)
+        .limit(200);
+      if (peopleError) throw new Error("calls_search_failed");
+      const ids = (people ?? []).map((c) => c.id as string).filter((id) => /^[0-9a-f-]{36}$/.test(id));
+      if (ids.length > 0) clauses.push(`contact_id.in.(${ids.join(",")})`);
+    }
+    if (clauses.length === 0) return { items: [], nextCursor: null };
+    query = query.or(clauses.join(","));
+  }
   const cursor = decodeCursor(filters.cursor);
   if (cursor) query = query.or(`sort_at.lt.${cursor.s},and(sort_at.eq.${cursor.s},id.lt.${cursor.i})`);
 
@@ -153,7 +181,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
   let audioUrl: string | null = null;
   if (r.recording_state === "available" && r.audio_object_key && r.consent_state !== "refused") {
     // Signed with the USER's client: storage RLS re-checks membership. Short-lived by design.
-    const { data: signed } = await supabase.storage.from("recordings").createSignedUrl(r.audio_object_key, 300);
+    const { data: signed } = await supabase.storage.from("recordings").createSignedUrl(r.audio_object_key, SIGNED_URL_SECONDS);
     audioUrl = signed?.signedUrl ?? null;
   }
 
@@ -195,9 +223,14 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
 
 export type TodayTab = "needs" | "handled" | "all";
 export const TODAY_LIMIT = 50;
+/** Most rows the caller count looks at (the API returns at most 1000 anyway). */
+const NEEDS_SCAN_LIMIT = 1000;
 
 export interface TodayData {
+  /** Calls that need a person. */
   needsCount: number;
+  /** Callers behind those calls: one per number, withheld calls one each. This is what the headline says. */
+  needsCallers: number;
   answered7d: number;
   items: CallListItem[];
   truncated: boolean;
@@ -235,14 +268,23 @@ export async function queryToday(
   }
 
   const [needs, answered, rows] = await Promise.all([
-    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).or(NEEDS_OWNER_FILTER),
+    supabase
+      .from("calls")
+      .select("id, caller_e164, caller_withheld", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .or(NEEDS_OWNER_FILTER)
+      .limit(NEEDS_SCAN_LIMIT),
     supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "completed").neq("disposition", "spam").gte("sort_at", since),
     list,
   ]);
   if (needs.error || answered.error || rows.error) throw new Error("today_failed");
   const data = rows.data ?? [];
+  const needRows = (needs.data ?? []).map((r) => ({ id: r.id as string, callerE164: r.caller_e164 as string | null, callerWithheld: r.caller_withheld as boolean }));
+  const needsCount = needs.count ?? needRows.length;
   return {
-    needsCount: needs.count ?? 0,
+    needsCount,
+    // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.
+    needsCallers: countCallers(needRows) + Math.max(0, needsCount - needRows.length),
     answered7d: answered.count ?? 0,
     items: data.slice(0, TODAY_LIMIT).map(toListItem),
     truncated: data.length > TODAY_LIMIT,

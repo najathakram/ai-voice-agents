@@ -55,14 +55,14 @@ describe("triage filters match the rule", () => {
     const expected = [...all].filter(([, v]) => needsOwner(v)).map(([id]) => id).sort();
     const got = await ids(NEEDS_OWNER_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(41);
+    expect(got).toHaveLength(42);
   });
 
   it("HANDLED_FILTER equals isHandled()", async () => {
     const expected = [...all].filter(([, v]) => isHandled(v)).map(([id]) => id).sort();
     const got = await ids(HANDLED_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(31);
+    expect(got).toHaveLength(30);
   });
 
   it("the two sets are disjoint", async () => {
@@ -171,6 +171,26 @@ describe("queryToday under a member session", () => {
     expect(cross.answered7d).toBe(0);
   });
 
+  it("needsCallers counts callers, not calls: one number is one caller, withheld calls never merge", async () => {
+    await clear(a);
+    await clear(b);
+    await insert(a, [
+      { status: "completed", disposition: "callback_requested", caller_e164: "+15550142101", caller_withheld: false },
+      { status: "completed", disposition: "unknown", caller_e164: "+15550142101", caller_withheld: false },
+      { status: "completed", disposition: "unknown", caller_e164: "+15550142102", caller_withheld: false },
+      { status: "completed", disposition: "unknown", caller_withheld: true, caller_e164: null },
+      { status: "completed", disposition: "unknown", caller_withheld: true, caller_e164: null },
+      { status: "completed", disposition: "transferred", caller_e164: "+15550142103", caller_withheld: false },
+      { status: "completed", disposition: "spam", caller_e164: "+15550142104", caller_withheld: false },
+    ]);
+    await insert(b, [{ status: "completed", disposition: "unknown", caller_e164: "+15550142101", caller_withheld: false }]);
+    const r = await queryToday(member.client, a.tenantId, { tab: "needs" });
+    expect(r.needsCount).toBe(6);
+    expect(r.needsCallers).toBe(5);
+    const other = await queryToday(member.client, b.tenantId, { tab: "needs" });
+    expect(other.needsCallers).toBe(0);
+  });
+
   it("answered7d counts completed calls in the window only, and not spam", async () => {
     await clear(a);
     await insert(a, [
@@ -182,5 +202,36 @@ describe("queryToday under a member session", () => {
     ]);
     const r = await queryToday(member.client, a.tenantId, { tab: "all" });
     expect(r.answered7d).toBe(1);
+  });
+
+  it("set_follow_up_status_many: two overlapping lists in opposite order never deadlock, and undo only touches what it changed (20 rounds)", async () => {
+    await clear(a);
+    const three = await insert(a, [
+      { status: "completed", disposition: "unknown", follow_up_status: "none" },
+      { status: "completed", disposition: "unknown", follow_up_status: "needs_action" },
+      { status: "completed", disposition: "unknown", follow_up_status: "none" },
+    ]);
+    const forward = three;
+    const backward = [...three].reverse();
+    const save = (ids: string[], statuses: string[], onlyIf: string | null) =>
+      member.client.rpc("set_follow_up_status_many", { p_tenant_id: a.tenantId, p_call_ids: ids, p_statuses: statuses, ...(onlyIf ? { p_only_if: onlyIf } : {}) });
+    for (let round = 0; round < 20; round += 1) {
+      const [x, y] = await Promise.all([
+        save(forward, forward.map(() => "done"), null),
+        save(backward, backward.map(() => "done"), null),
+      ]);
+      expect(x.error).toBeNull();
+      expect(y.error).toBeNull();
+      // Between them they changed each call exactly once.
+      const changed = [...(x.data as { id: string }[]), ...(y.data as { id: string }[])].map((c) => c.id).sort();
+      expect(changed).toEqual([...three].sort());
+      // Undo from the record of what was changed.
+      const record = (x.data as { id: string; from: string }[]).concat(y.data as { id: string; from: string }[]);
+      const undo = await save(record.map((c) => c.id), record.map((c) => c.from), "done");
+      expect(undo.error).toBeNull();
+      expect((undo.data as unknown[]).length).toBe(3);
+    }
+    const { data } = await db.from("calls").select("id, follow_up_status").in("id", three);
+    expect(Object.fromEntries((data ?? []).map((r) => [r.id, r.follow_up_status]))).toEqual({ [three[0]!]: "none", [three[1]!]: "needs_action", [three[2]!]: "none" });
   });
 });

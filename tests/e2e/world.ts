@@ -31,7 +31,9 @@ export async function createMemberSessionCreds(db: SupabaseClient, tenantId: str
 }
 
 /** "shots" is read-only: the evidence screenshots use it so they never race the tests that change customers. */
-export type Project = "desktop" | "mobile" | "shots";
+export type Project = "desktop" | "mobile" | "shots" | "bugs1-desktop" | "bugs1-mobile";
+/** customers-bugs1.spec.ts owns its own customers per project: it runs in parallel with customers.spec.ts, and both reset and change them. */
+export const bugs1Project = (project: string): Project => `bugs1-${project}` as Project;
 export const CUSTOMER_KEYS = ["needs", "calm", "dupA", "dupB", "dupC"] as const;
 export type CustomerKey = (typeof CUSTOMER_KEYS)[number];
 export type CustomerIds = Record<CustomerKey, string>;
@@ -51,7 +53,7 @@ export function tenantDay(offsetDays = 0): string {
 
 /** Names and numbers for one project's customers (SYNTHETIC, 555-010x range). Numbers end 1x01..1x05. */
 export function customerFacts(project: Project) {
-  const p = project === "desktop" ? 1 : project === "mobile" ? 2 : 3;
+  const p = { desktop: 1, mobile: 2, shots: 3, "bugs1-desktop": 4, "bugs1-mobile": 5 }[project];
   const phone = (n: number) => `+1555010${1000 + p * 100 + n}`;
   const label = project;
   return {
@@ -147,10 +149,28 @@ export interface World {
   aCallIds: Record<"desktop" | "mobile", string>;
   /** Today queue: one mutable call per project (never shared with aCallIds). */
   todayCallIds: Record<"desktop" | "mobile", string>;
+  /** Today pane-race tests: one mutable call per project (never shared with todayCallIds or aCallIds). */
+  raceCallIds: Record<"desktop" | "mobile", string>;
+  /** Today A1: one mutable transferred call per project (disposition transferred, nobody has checked it). */
+  transferCallIds: Record<"desktop" | "mobile", string>;
+  /** Screen refresh (A3): one mutable call per project, used only by refresh.spec.ts so it never races today.spec.ts. */
+  refreshCallIds: Record<"desktop" | "mobile", string>;
+  /** Today A2: per project one caller with two open calls, [older callback, newest unsorted], plus a second caller with one. */
+  groupCallIds: Record<"desktop" | "mobile", { older: string; newest: string; other: string; phone: string }>;
   /** Read-only: booked, from +15550100222. */
   bookedCallId: string;
   /** Read-only: caller ID withheld, no number. */
   withheldCallId: string;
+  /**
+   * Measurement (M1, M2, M4): a business of its own so the extra calls never change the other specs' lists.
+   * One member and one mutable call per project, and one read-only call per outcome (phones 555 010 21xx).
+   */
+  measure: {
+    tenantId: string;
+    users: Record<"desktop" | "mobile" | "shots", { email: string; password: string; userId: string }>;
+    feedbackCallIds: Record<"desktop" | "mobile" | "shots", string>;
+    outcomeCallIds: Record<"booked" | "lead_captured" | "callback_requested" | "transferred" | "info_only" | "abandoned" | "spam" | "unknown", string>;
+  };
 }
 
 export function loadWorld(): World {

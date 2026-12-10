@@ -4,12 +4,14 @@ export const FAILED = "That did not save. Try again.";
 export const MERGE_ORDER = "This customer was merged again later. Undo the later merge first.";
 export const NEW_JOB_UNDO_REFUSED = "That job has changed, so it was kept.";
 export const FORBIDDEN = "You do not have permission to do that.";
+export const CONFLICT = "Someone else changed this while you were editing. Your text is still here.";
 export const NOT_FOUND = "Someone else changed this. Reload the page to see the latest.";
 
 /** What a failed change says. A refusal, a change made by someone else and a merge order problem each have their own words. */
 export function failureMessage(code: ActionCode): string {
   if (code === "merge_order") return MERGE_ORDER;
   if (code === "forbidden") return FORBIDDEN;
+  if (code === "conflict") return CONFLICT;
   if (code === "not_found") return NOT_FOUND;
   return FAILED;
 }

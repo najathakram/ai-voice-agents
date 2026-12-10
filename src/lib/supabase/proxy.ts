@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { publicEnv } from "@/lib/env.public";
 import { isPublicPath } from "@/lib/route-access";
+import { signInPathFor } from "@/lib/safe-redirect";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -35,10 +36,7 @@ export async function updateSession(request: NextRequest) {
   const user = data?.claims;
 
   if (!user && !isPublicPath(request.nextUrl.pathname)) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/auth/login";
-    url.search = "";
-    return NextResponse.redirect(url);
+    return NextResponse.redirect(new URL(signInPathFor(request.nextUrl.pathname, request.nextUrl.search), request.url));
   }
 
   // Return supabaseResponse as-is so refreshed cookies reach the browser.

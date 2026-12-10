@@ -5,7 +5,7 @@
  */
 import type { CallDisposition, CallStatus, FollowUpStatus } from "./types";
 
-export type NeedReason = "flagged" | "failed" | "callback" | "lead" | "hung_up" | "unsorted" | "booking_pending";
+export type NeedReason = "flagged" | "failed" | "callback" | "lead" | "hung_up" | "unsorted" | "booking_pending" | "transfer_check";
 
 export interface TriageInput {
   status: CallStatus;
@@ -29,6 +29,9 @@ export function needReason(call: TriageInput): NeedReason | null {
       return "booking_pending";
     case "unknown":
       return "unsorted";
+    case "transferred":
+      // The provider does not say whether a transfer connected, so a person checks every one.
+      return "transfer_check";
     default:
       return null;
   }
@@ -38,7 +41,7 @@ export function needsOwner(call: TriageInput): boolean {
   return needReason(call) !== null;
 }
 
-const AUTO_HANDLED: readonly CallDisposition[] = ["booked", "transferred", "info_only", "spam"];
+const AUTO_HANDLED: readonly CallDisposition[] = ["booked", "info_only", "spam"];
 
 export function isHandled(call: TriageInput): boolean {
   if (call.followUpStatus === "done") return true;
@@ -53,9 +56,22 @@ export const NEED_REASON_LABEL: Record<NeedReason, string> = {
   hung_up: "Hung up early",
   unsorted: "Not sorted yet, take a look",
   booking_pending: "Asked to book, not confirmed yet",
+  transfer_check: "Transferred. Check it connected.",
 };
 
+/** Most urgent first: the need line a caller's card shows when it holds several open calls. */
+export const NEED_URGENCY: readonly NeedReason[] = [
+  "flagged",
+  "failed",
+  "callback",
+  "booking_pending",
+  "lead",
+  "transfer_check",
+  "hung_up",
+  "unsorted",
+];
+
 export const NEEDS_OWNER_FILTER =
-  "follow_up_status.eq.needs_action,and(follow_up_status.eq.none,status.eq.failed),and(follow_up_status.eq.none,status.eq.completed,disposition.in.(unknown,lead_captured,booking_pending,callback_requested,abandoned))";
+  "follow_up_status.eq.needs_action,and(follow_up_status.eq.none,status.eq.failed),and(follow_up_status.eq.none,status.eq.completed,disposition.in.(unknown,lead_captured,booking_pending,callback_requested,abandoned,transferred))";
 export const HANDLED_FILTER =
-  "follow_up_status.eq.done,and(follow_up_status.eq.none,status.eq.completed,disposition.in.(booked,transferred,info_only,spam))";
+  "follow_up_status.eq.done,and(follow_up_status.eq.none,status.eq.completed,disposition.in.(booked,info_only,spam))";

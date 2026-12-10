@@ -44,17 +44,21 @@ function lead(id: string, over: Partial<LeadRow>): LeadRow {
     assignedUserId: null,
     closedAt: null,
     createdAt: "2026-12-01T12:00:00Z",
+    version: 1,
     ...over,
   };
 }
 
 function detail(leads: LeadRow[]): CustomerDetail {
   return {
-    contact: { id: "c1", name: "Sam Lee", phoneE164: "+15550100001", email: null, address: null, mergedIntoId: null, lastActivityAt: "2026-12-01T00:00:00Z", createdAt: "2026-11-01T00:00:00Z" },
+    contact: { id: "c1", name: "Sam Lee", phoneE164: "+15550100001", email: null, address: null, mergedIntoId: null, lastActivityAt: "2026-12-01T00:00:00Z", createdAt: "2026-11-01T00:00:00Z", version: 1 },
     leads,
     history: [],
     calls: [],
     members: [],
+    authorship: [],
+    otherPhones: [],
+    mergedStates: {},
   };
 }
 
@@ -112,5 +116,69 @@ describe("the job in the URL", () => {
     expect(customersHref({ c: "abc", j: "def" })).toBe("/customers?c=abc&j=def");
     expect(customersHref({ j: "def" })).toBe("/customers");
     expect(customersHref({ filter: "all", q: "sam", c: "abc", j: "def" })).toBe("/customers?filter=all&q=sam&c=abc&j=def");
+  });
+});
+
+describe("who wrote the job text (A4)", () => {
+  const member = { userId: "u9", displayName: "Maria" };
+  const withEdits = (l: LeadRow, authorship: CustomerDetail["authorship"], members = [member]) =>
+    buildDetail({ ...detail([l]), authorship, members }, opts).current!.source;
+  const fromCall = lead("j1", { sourceCallId: "call1", scope: "Fix the roof" });
+  const typed = lead("j2", { sourceCallId: null, scope: "Paint the fence" });
+
+  it("says the caller said it only for text from a call that nobody edited", () => {
+    expect(withEdits(fromCall, [{ leadId: "j1", kind: "job_created", actorUserId: null, fields: [], at: "2026-12-01T12:00:00Z" }])).toBe("Written as the caller said it.");
+  });
+  it("a person's edit of call text says who edited it, never the caller", () => {
+    expect(withEdits(fromCall, [{ leadId: "j1", kind: "details_changed", actorUserId: "u9", fields: ["scope"], at: "2026-12-02T12:00:00Z" }])).toBe("Edited by Maria.");
+  });
+  it("text typed by staff says who wrote it", () => {
+    expect(withEdits(typed, [{ leadId: "j2", kind: "job_created", actorUserId: "u9", fields: [], at: "2026-12-01T12:00:00Z" }])).toBe("Written by Maria.");
+  });
+  it("shows no source line when the record does not know who", () => {
+    expect(withEdits(typed, [{ leadId: "j2", kind: "job_created", actorUserId: "gone", fields: [], at: "2026-12-01T12:00:00Z" }])).toBeNull();
+    expect(withEdits(fromCall, [{ leadId: "j1", kind: "details_changed", actorUserId: "gone", fields: ["scope"], at: "2026-12-02T12:00:00Z" }])).toBeNull();
+    expect(withEdits(typed, [])).toBeNull();
+  });
+  it("an edit of another job or of other fields does not count", () => {
+    expect(withEdits(fromCall, [{ leadId: "other", kind: "details_changed", actorUserId: "u9", fields: ["scope"], at: "2026-12-02T12:00:00Z" }])).toBe("Written as the caller said it.");
+  });
+});
+
+describe("a merge can be undone later from the history (A6)", () => {
+  const keep = "c1";
+  const mergedEvent = (id: string, from: string) => ({ id, kind: "merged" as const, leadId: null, body: null, meta: { from_id: from, into_id: keep }, actorUserId: "u1", editedAt: null, createdAt: "2026-12-05T12:00:00Z" });
+  const build = (over: Partial<CustomerDetail>, role: "owner" | "staff" = "owner") =>
+    buildDetail({ ...detail([]), ...over }, { ...opts, viewerRole: role, canMerge: role === "owner", contactLabels: { d1: "Dee Dup" } });
+
+  it("offers Undo merge on the merge line of a customer who is still merged into this one", () => {
+    const vm = build({ history: [mergedEvent("e1", "d1")], mergedStates: { d1: keep } });
+    expect(vm.history[0]!.undoMerge).toEqual({ fromId: "d1", label: "Dee Dup" });
+  });
+  it("is not offered to staff", () => {
+    expect(build({ history: [mergedEvent("e1", "d1")], mergedStates: { d1: keep } }, "staff").history[0]!.undoMerge).toBeNull();
+  });
+  it("says Undone once the customer is separate, and offers nothing", () => {
+    const vm = build({ history: [mergedEvent("e1", "d1")], mergedStates: { d1: null } });
+    expect(vm.history[0]).toMatchObject({ undoMerge: null, mergeUndone: true });
+  });
+  it("only the newest merge line of a customer has the button", () => {
+    const vm = build({ history: [mergedEvent("e2", "d1"), mergedEvent("e1", "d1")], mergedStates: { d1: keep } });
+    expect(vm.history.map((h) => h.undoMerge !== null)).toEqual([true, false]);
+  });
+  it("C4: says undone, with no button, when the customer was merged into a different one afterwards", () => {
+    const vm = build({ history: [mergedEvent("e1", "d1")], mergedStates: { d1: "c9" } });
+    expect(vm.history[0]).toMatchObject({ undoMerge: null, mergeUndone: true });
+  });
+  it("C4: an older merge line of a customer who is merged into this one again says undone; only the newest has the button", () => {
+    const vm = build({ history: [mergedEvent("e2", "d1"), mergedEvent("e1", "d1")], mergedStates: { d1: keep } });
+    expect(vm.history.map((h) => [h.undoMerge !== null, h.mergeUndone])).toEqual([[true, false], [false, true]]);
+  });
+  it("shows every number, the customer's own first", () => {
+    const vm = build({ otherPhones: ["+15550100009"] });
+    expect(vm.phones).toEqual([
+      { e164: "+15550100001", display: expect.any(String), primary: true },
+      { e164: "+15550100009", display: expect.any(String), primary: false },
+    ]);
   });
 });

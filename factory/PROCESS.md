@@ -1,0 +1,55 @@
+# How we work (binding)
+
+Owner's standing order, 2026-12-10: these methods stay, and they improve without asking. The lead may change
+any rule here, any hook and any script when a measured row in `factory/metrics.jsonl` supports it, and records
+the change with `record-run.mjs --retro`. Allowed by the owner since 2026-12-10: pushing branches and
+opening pull requests; a merge to main only with CI green and its review passed. Still needs the owner: deleting
+worktrees or branches, spending money, live services, production. Never weakened: permissions, the guard hook,
+security rules, and any gate that has caught a real defect.
+
+## 1. One list
+`factory/TASKS.csv` is the only task list. Every job, review finding, half-done branch and idea is a row before
+work starts. `factory/CURRENT.md` says where things stand; handoff cards are optional summaries. Briefs live in
+`factory/briefs/` (in git). Nothing that matters lives only in a chat or outside git.
+
+## 2. Every session starts the same way, on any account
+The SessionStart hook runs `scripts/resume.mjs`. It lists uncommitted work in every worktree, unmerged
+branches, open tasks, and whether a process review is due. The lead deals with uncommitted and unmerged work
+first: verify it against its brief, then commit it, or write down why it waits. Switching Claude accounts loses
+nothing, because the scan reads the repository, not a conversation. Before switching: commit, and update
+`factory/CURRENT.md`. Lead sessions open in the integration worktree named in `factory/process.json`.
+
+## 3. The slice loop
+1. Row in TASKS.csv. Reuse check first (official SDKs, existing packages, GitHub) and written into the brief.
+2. Risky logic (scheduling, billing, tenancy, sign-in): write the states and safety rules first, have them
+   reviewed, write model tests (fast-check) from them, and only then build.
+3. Brief from `factory/templates/BRIEF.md`. One builder per set of files, explicit model and effort.
+4. Builders run only affected tests (`pnpm test:changed`, `pnpm test:e2e:changed`) and never commit.
+5. Independent review on Opus. A failed review becomes a fix brief, not a patch by the lead.
+6. Lead commits by path, merges, then one full check. CI is the full check once pushing is allowed.
+7. `node scripts/record-run.mjs` with the measured numbers. The Stop hook asks for it after every merge.
+
+## 4. What enforces it
+| Rule | Enforced by |
+|---|---|
+| Task list is valid, work in progress is limited | `scripts/check-tasks.mjs` in pre-commit, `pnpm check`, CI |
+| Docs, lessons and status follow the code | Stop hook `.claude/hooks/docs-sync.mjs`, `pnpm check:docs` |
+| Nothing half-done is forgotten | SessionStart hook `scripts/resume.mjs` |
+| No secrets or local config committed | `.githooks/pre-commit` |
+| Right repository, green build before a push | `.githooks/pre-push` |
+| Every merge is measured | Stop hook (merge without a metrics row) |
+| The gate itself keeps working | `pnpm test:gate` (hooks and scripts proven in a throwaway clone) after any change to them |
+| Full suite on clean machines | `.github/workflows/ci.yml` (not yet proven: nothing has been pushed) |
+
+## 5. Cost rules
+One slice per lead session. Reports go to files; chat gets one message when something lands or needs a
+decision. Sonnet builds, Opus rules and reviews, Haiku does mechanics. One local database stack unless two
+builders truly need two. A new worktree installs with `pnpm install --frozen-lockfile`: packages link from the one
+store on this machine, with no download and no extra disk (`.npmrc`). Remove a worktree when its branch merges. Full suites run once per merge, never per builder. Check plan usage at session start
+and at each merge; at 85% context or 90% weekly: commit, update CURRENT.md, stop.
+
+## 6. Improve (automatic)
+`resume.mjs` reads `factory/metrics.jsonl`. After every 10 runs it prints PROCESS REVIEW DUE: the lead reads
+the rows, changes the one rule with the best evidence, proves the change with its own check, and records a
+retro row. A task with 3 or more review rounds triggers a rework alert: stop coding it and go back to step 2.
+A lesson goes into `.claude/lessons/` for every surprise.

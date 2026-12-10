@@ -1,0 +1,60 @@
+#!/bin/sh
+# Proves the process gate (git hooks, task-ledger check, Stop hook, resume scan, run recorder) in a throwaway clone.
+# Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,record-run}.mjs: pnpm test:gate
+# Local only (needs full history). Exit 1 if any case fails.
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+INTEG=$(node -e "console.log(require('$ROOT/factory/process.json').integrationBranch)")
+T=$(mktemp -d) && git clone -q "$ROOT" "$T/c" && cd "$T/c" || exit 1
+git branch -q -M "$INTEG"; git config core.hooksPath .githooks; git config user.email t@example.invalid; git config user.name tester
+unset CLAUDE_PROJECT_DIR; fails=0
+ok() { echo "PASS $1"; }; bad() { echo "FAIL $1"; fails=$((fails + 1)); }
+expect() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got $2, want $3)"; fi; }
+commit() { git commit -q -m "$1" >/dev/null 2>.err; echo $?; }
+chk() { node scripts/check-tasks.mjs >/dev/null 2>&1; echo $?; }
+stop() { echo '{}' | node .claude/hooks/docs-sync.mjs 2>.err; echo $?; }
+
+echo x >> README.md; git add README.md; expect "ordinary commit passes" "$(commit t1)" 0
+mkdir -p x; echo A=1 > x/.env; git add -f x/.env; expect ".env refused" "$(commit t2)" 1; git rm -q --cached x/.env
+echo A=1 > .env.local; git add -f .env.local; expect ".env.local refused" "$(commit t2b)" 1; git rm -q --cached .env.local
+echo "// x" >> supabase/config.jsonc; git add supabase/config.jsonc; expect "local database config refused" "$(commit t4)" 1
+expect "config allowed on purpose (ALLOW_CONFIG=1)" "$(ALLOW_CONFIG=1 git commit -q -m t4b >/dev/null 2>&1; echo $?)" 0
+
+cp factory/TASKS.csv .t.bak
+row() { cp .t.bak factory/TASKS.csv; echo "$1" >> factory/TASKS.csv; }
+row 'A01,P,dup,,lead,NOT_STARTED,,'; expect "ledger: duplicate id" "$(chk)" 1
+row 'Z01,P,t,,lead,HALF_DONE,,'; expect "ledger: unknown status" "$(chk)" 1
+row 'Z01,P,t,NOPE,lead,NOT_STARTED,,'; expect "ledger: unknown dependency" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,a, b'; expect "ledger: unquoted comma" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,"a, b ""q"""'; expect "ledger: quoted comma accepted" "$(chk)" 0
+row 'Z01,P,t,,lead,IN_PROGRESS,,'; expect "ledger: in progress needs evidence" "$(chk)" 1
+git add factory/TASKS.csv; expect "bad ledger blocks the commit" "$(commit t5)" 1
+sed 's/$/\r/' .t.bak > factory/TASKS.csv; expect "ledger: CRLF accepted" "$(chk)" 0
+cp .t.bak factory/TASKS.csv; git add factory/TASKS.csv
+
+node scripts/resume.mjs --check-remote >/dev/null 2>&1; expect "wrong remote blocks a push" "$?" 1
+node scripts/record-run.mjs --task X >/dev/null 2>&1; expect "recorder: a run needs --what" "$?" 1
+node scripts/record-run.mjs --retro >/dev/null 2>&1; expect "recorder: a retro needs --note" "$?" 1
+
+echo y >> README.md; git add README.md; git commit -q -m "fix: probe" >/dev/null 2>&1
+stop >/dev/null; grep -q "Lessons not recorded" .err && ok "stop hook: fix commit without a lesson" || bad "stop hook: fix commit without a lesson"
+side=$(git commit-tree "HEAD^{tree}" -p HEAD~1 -m side); git merge -q --no-ff -m "Merge side" "$side" 2>/dev/null
+stop >/dev/null; grep -q "without a measured row" .err && ok "stop hook: merge without a metrics row" || bad "stop hook: merge without a metrics row"
+node scripts/record-run.mjs --task A01 --what test --tokens 100 --result merged >/dev/null
+tail -1 factory/metrics.jsonl | grep -q '"tokens":100' && ok "recorder: numbers stored as numbers" || bad "recorder: numbers stored as numbers"
+git add factory/metrics.jsonl; git commit -q -m metrics >/dev/null 2>&1
+stop >/dev/null; grep -q "without a measured row" .err && bad "stop hook: metrics row clears the merge rule" || ok "stop hook: metrics row clears the merge rule"
+echo '{"stop_hook_active":true}' | node .claude/hooks/docs-sync.mjs 2>/dev/null; expect "stop hook: never blocks twice in a row" "$?" 0
+
+echo z > zz-untracked.txt; i=0; while [ $i -lt 10 ]; do node scripts/record-run.mjs --task A01 --what "r$i" >/dev/null; i=$((i + 1)); done
+node scripts/resume.mjs > .out 2>&1
+grep -q "UNCOMMITTED" .out && ok "resume: uncommitted work listed" || bad "resume: uncommitted work listed"
+grep -q "PROCESS REVIEW DUE" .out && ok "resume: review due after 10 runs" || bad "resume: review due after 10 runs"
+grep -q "not on GitHub" .out && ok "resume: unpushed commits flagged" || bad "resume: unpushed commits flagged"
+node scripts/record-run.mjs --retro --note test >/dev/null
+node scripts/resume.mjs | grep -q "PROCESS REVIEW DUE" && bad "resume: a retro resets the counter" || ok "resume: a retro resets the counter"
+[ "$(wc -c < .out)" -lt 2500 ] && ok "resume: output under 2.5 KB" || bad "resume: output under 2.5 KB"
+(cd src && node ../scripts/resume.mjs | grep -q "^RESUME") && ok "resume: works from a subfolder" || bad "resume: works from a subfolder"
+expect "resume: silent outside a project" "$(cd "$T" && node c/scripts/resume.mjs | wc -c | tr -d ' ')" 0
+
+cd "$ROOT" && rm -rf "$T"
+[ "$fails" = 0 ] && echo "process gate: all cases pass" || { echo "process gate: $fails case(s) FAILED"; exit 1; }

@@ -6,7 +6,7 @@ const world = loadWorld();
 
 test("unauthenticated visitors are sent to sign in", async ({ page }) => {
   await page.goto("/calls");
-  await expect(page).toHaveURL(/\/auth\/login$/);
+  await expect(page).toHaveURL(/\/auth\/login\?next=%2Fcalls$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 });
@@ -16,14 +16,15 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   await signIn(page, world.ownerA);
   await expectNoSeriousA11yViolations(page);
 
-  await page.goto("/calls");
+  // The list shows 25 calls, newest first, and other specs add newer calls to this business: look for this spec's own calls by number.
+  await page.goto("/calls?q=555010010");
   await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
   const main = page.locator("main");
   await expect(main.getByRole("link", { name: /\(555\) 010-0100/ }).filter({ visible: true }).first()).toBeVisible();
   await expect(main.getByText("(555) 010-0777")).toHaveCount(0);
   // Calls that need the owner carry a "Needs you" pill, and the filter link uses ?needs=1.
   await expect(main.locator("span", { hasText: /^Needs you$/ }).filter({ visible: true }).first()).toBeVisible();
-  await expect(main.getByRole("link", { name: "Needs you", exact: true })).toHaveAttribute("href", /needs=1/);
+  await expect(main.getByRole("link", { name: "Needs you", exact: true })).toHaveAttribute("href", /outcome=needs/);
   await expectNoSeriousA11yViolations(page);
 
   await expect(page.getByRole("link", { name: "Needs you", exact: true })).toBeVisible();
@@ -41,9 +42,9 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   // An unsorted call needs the owner, so the button reads "Mark done"; Reopen takes it back.
   await expect(page.getByText("Why it is here: Not sorted yet, take a look").filter({ visible: true })).toBeVisible();
   await page.getByRole("button", { name: "Mark done" }).click();
-  await expect(page.getByRole("status")).toHaveText("Marked as done.");
+  await expect(page.getByRole("status")).toContainText("Marked as done.");
   await page.getByRole("button", { name: "Reopen" }).click();
-  await expect(page.getByRole("status")).toHaveText("Marked as needing follow-up.");
+  await expect(page.getByRole("status")).toContainText("Marked as needing follow-up.");
   await expect(page.getByText("Why it is here: Flagged for follow-up").filter({ visible: true })).toBeVisible();
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: /callers? needs? you/ })).toBeVisible();

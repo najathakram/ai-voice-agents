@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ScreenRefresh } from "@/components/refresh/screen-refresh";
+import { formatClock } from "@/lib/format";
 import { buildDetail, buildRows } from "@/components/customers/build";
 import { CustomerDetail } from "@/components/customers/customer-detail";
 import { CustomersScreen } from "@/components/customers/customers-screen";
@@ -79,6 +81,8 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
   const selectedId = explicitId ?? rows[0]?.id ?? null;
 
   return (
+    <div className="flex flex-col gap-3">
+    <ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tenant.timezone)} />
     <CustomersScreen
       filter={filter}
       q={q}
@@ -96,6 +100,7 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
         </Suspense>
       )}
     </CustomersScreen>
+    </div>
   );
 }
 

@@ -104,10 +104,10 @@ select is((select closed_at from public.leads where id = (select v from ids wher
 select throws_ok($$select public.lead_set_stage('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'archived')$$,
   '22023', null, 'invalid stage rejected');
 select is(pg_temp.audit_state(), '6|lead.stage_set|' || (select v::text from ids where k = 'l1'), 'audit: the invalid stage wrote nothing');
-select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Call back SYNTH-STEP', '2026-12-12'), true, 'next step set');
+select isnt(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Call back SYNTH-STEP', '2026-12-12'), null, 'next step set');
 select is(pg_temp.audit_state(), '7|lead.next_step_set|' || (select v::text from ids where k = 'l1'), 'audit: lead.next_step_set');
-select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1')),
-  '{"text": "Call back SYNTH-STEP", "due": "2026-12-12"}'::jsonb, 'complete returns the text and due date');
+select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1')) - 'version',
+  '{"text": "Call back SYNTH-STEP", "due": "2026-12-12"}'::jsonb, 'complete returns the text and due date (and the version, C1)');
 select is(pg_temp.audit_state(), '8|lead.next_step_done|' || (select v::text from ids where k = 'l1'), 'audit: lead.next_step_done');
 select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1')), null, 'completing again returns null');
 select is(pg_temp.audit_state(), '8|lead.next_step_done|' || (select v::text from ids where k = 'l1'), 'audit: completing again wrote nothing');
@@ -117,9 +117,9 @@ select is(pg_temp.audit_state(), '8|lead.next_step_done|' || (select v::text fro
 select is(public.lead_assign('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'a0000000-0000-4000-8000-00000000000c'), true, 'assigned to a member');
 select is(pg_temp.audit_state(), '9|lead.assigned|' || (select v::text from ids where k = 'l1'), 'audit: lead.assigned');
 
-select is(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Replace the roof SYNTH-SCOPE', '9 Elm St', null, 'SYNTH-BUDGET about 20k'), true, 'details saved');
+select isnt(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Replace the roof SYNTH-SCOPE', '9 Elm St', null, 'SYNTH-BUDGET about 20k'), null, 'details saved');
 select is(pg_temp.audit_state(), '10|lead.details_saved|' || (select v::text from ids where k = 'l1'), 'audit: lead.details_saved');
-select is(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Replace the roof SYNTH-SCOPE', '9 Elm St', null, 'SYNTH-BUDGET about 20k'), true, 'saving the same details again is a no-op');
+select isnt(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Replace the roof SYNTH-SCOPE', '9 Elm St', null, 'SYNTH-BUDGET about 20k'), null, 'saving the same details again is a no-op');
 select is(pg_temp.audit_state(), '10|lead.details_saved|' || (select v::text from ids where k = 'l1'), 'audit: the repeated save wrote nothing');
 
 -- notes: staff author, other staff cannot touch, owner can
@@ -215,7 +215,13 @@ select is((select merged_into_id from public.contacts where id = (select v from 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 select is(public.contact_merge('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'c1'), (select v from ids where k = 'c2')), true, 'merge again');
-select isnt(public.contact_save('11111111-1111-4111-8111-111111111111', null, 'Taker', '+15550120001', null, null), null, 'the freed number can be used by a new contact');
+select throws_ok($$select public.contact_save('11111111-1111-4111-8111-111111111111', null, 'Taker', '+15550120001', null, null)$$,
+  '23505', 'phone_in_use', 'C3: a number a merge moved onto another customer cannot be given to a new customer');
+reset role;
+-- Taken meanwhile by a path that does not go through contact_save: unmerge still refuses.
+insert into public.contacts (tenant_id, name, phone_e164) values ('11111111-1111-4111-8111-111111111111', 'Taker', '+15550120001');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 select throws_ok($$select public.contact_unmerge('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'c1'))$$,
   '23505', 'phone_in_use', 'unmerge refuses while the number is used by another live contact');
 reset role;
@@ -410,7 +416,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
 select is(public.lead_set_stage('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'u4'), 'contacted'), true, 'F9 setup: stage moved');
 select is(public.lead_assign('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'u6'), 'a0000000-0000-4000-8000-00000000000c'), true, 'F9 setup: assigned');
-select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'u7'), 'Call back', null), true, 'F9 setup: next step set');
+select isnt(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'u7'), 'Call back', null), null, 'F9 setup: next step set');
 select isnt(public.contact_note_add('11111111-1111-4111-8111-111111111111', 'd1000000-0000-4000-8000-000000000003', (select v from ids where k = 'u8'), 'A note on the job SYNTH-U8'), null, 'F9 setup: note added');
 select throws_ok($$select public.lead_undo_create('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'u3'))$$, 'P0002', 'not_found', 'F9: refused after 10 minutes');
 select throws_ok($$select public.lead_undo_create('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'u4'))$$, 'P0002', 'not_found', 'F9: refused once the stage moved');

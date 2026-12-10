@@ -40,3 +40,11 @@ describe("customer toast wording", () => {
     for (const text of [FAILED, MERGE_ORDER, NEW_JOB_UNDO_REFUSED, FORBIDDEN, NOT_FOUND]) expect(text).not.toMatch(/[–—]/);
   });
 });
+
+describe("a save that someone else got in front of", () => {
+  it("says so, and that the typed text is still there", async () => {
+    const { CONFLICT } = await import("@/components/customers/messages");
+    expect(CONFLICT).toBe("Someone else changed this while you were editing. Your text is still here.");
+    expect(failureMessage("conflict")).toBe(CONFLICT);
+  });
+});
