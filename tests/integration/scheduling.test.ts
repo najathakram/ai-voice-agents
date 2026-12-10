@@ -8,12 +8,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   cancelVisit,
+  claimVisit,
   confirmVisit,
   eventIdFor,
   finishVisit,
   holdVisit,
   moveVisit,
-  settleChange,
+  releaseVisit,
+  resumeChange,
   toVisitResult,
   type Deps,
   type VisitResult,
@@ -36,8 +38,13 @@ let typeId: string;
 const userIds: string[] = [];
 
 const fake = new FakeCalendar();
-const resolver = fakeResolver(fake);
-const deps = (user: SupabaseClient = owner.client): Deps => ({ user, service: db, resolve: resolver.resolve });
+const fr = fakeResolver(fake);
+const resolver = fr.resolver;
+const deps = (user: SupabaseClient = owner.client): Deps => ({ user, service: db, resolve: resolver });
+/** Every connection id by person, so tests can name the connection a visit should be on. */
+const connIds = new Map<string, string>();
+/** The job with a generous visit budget: earlier tests in this file leave visits that wait for a person. */
+const job = (now: Date = new Date(), options: { maxVisits?: number } = {}) => runSchedulingJobs({ service: db, resolve: resolver }, now, { maxVisits: 500, ...options });
 
 let dayCounter = 3;
 /** A fresh day (never reused in this file) at the given UTC hour: inside the 06:00-20:00 local hours in winter. */
@@ -103,9 +110,11 @@ async function newStaff(withCalendar: boolean): Promise<string> {
 
 async function connect(staffId: string): Promise<string> {
   const calendarId = `cal-${staffId}`;
+  const connectionId = randomUUID();
   const r = await db.rpc("calendar_connection_save_service", {
     p_tenant_id: a.tenantId,
     p_staff_id: staffId,
+    p_connection_id: connectionId,
     p_provider_calendar_id: calendarId,
     p_account_email: null,
     p_ciphertext: "x",
@@ -114,7 +123,8 @@ async function connect(staffId: string): Promise<string> {
     p_expires_at: new Date(Date.now() + 3600_000).toISOString(),
   });
   expect(r.error).toBeNull();
-  resolver.connect(staffId, calendarId);
+  fr.connect(staffId, connectionId, calendarId);
+  connIds.set(staffId, connectionId);
   return calendarId;
 }
 
@@ -265,10 +275,11 @@ describe("outside calendar: booking", () => {
     expect(c.status).toBe("confirmed");
     const ev = fake.event(`cal-${s}`, eventIdFor(h.id));
     expect(ev?.startsAt).toBe(when);
-    expect(eventIdFor(h.id)).toBe(h.id.replaceAll("-", ""));
+    expect(eventIdFor(h.id)).toBe(`${h.id.replaceAll("-", "")}00`);
     const r = await row(h.id);
     expect(r.external_event_id).toBe(eventIdFor(h.id));
     expect(r.external_calendar_id).toBe(`cal-${s}`);
+    expect(r.external_connection_id).toBe(connIds.get(s));
     nextDay();
   });
 
@@ -285,7 +296,7 @@ describe("outside calendar: booking", () => {
   it("TIMEOUT AFTER THE EVENT WAS STORED: looks it up by id, does not create a second one, confirms", async () => {
     const s = await newStaff(true);
     const h = await hold(s, slot());
-    fake.failNext("create", "timeout_after_apply");
+    fake.failNext("create", "unknown_after_apply");
     const c = ok(await confirmVisit(deps(), a.tenantId, h.id));
     expect(c.status).toBe("confirmed");
     expect(fake.events(`cal-${s}`)).toHaveLength(1);
@@ -294,15 +305,16 @@ describe("outside calendar: booking", () => {
     nextDay();
   });
 
-  it("TIMEOUT BEFORE THE EVENT WAS STORED: looks it up, finds nothing, retries once, confirms", async () => {
+  it("A 5xx THAT WROTE NOTHING (H2): looked up by id, definitely not there: failed, the slot is free again", async () => {
     const s = await newStaff(true);
-    const h = await hold(s, slot());
-    fake.failNext("create", "timeout_before_apply");
-    const c = ok(await confirmVisit(deps(), a.tenantId, h.id));
-    expect(c.status).toBe("confirmed");
-    expect(fake.events(`cal-${s}`)).toHaveLength(1);
+    const when = slot();
+    const h = await hold(s, when);
+    fake.failNext("create", "unknown_before_apply");
+    expect(await confirmVisit(deps(), a.tenantId, h.id)).toMatchObject({ ok: false, code: "calendar_failed", status: "failed" });
+    expect(fake.events(`cal-${s}`)).toHaveLength(0);
     const ops = fake.calls.filter(([, cal]) => cal === `cal-${s}`).map(([op]) => op);
-    expect(ops).toEqual(["create", "get", "create"]); // the lookup comes BEFORE the retry
+    expect(ops).toEqual(["create", "get"]); // the lookup, and no second create
+    expect((await hold(s, when)).status).toBe("held");
     nextDay();
   });
 
@@ -310,32 +322,38 @@ describe("outside calendar: booking", () => {
     const s = await newStaff(true);
     const when = slot();
     const h = await hold(s, when);
-    fake.failNext("create", "timeout_after_apply").failNext("get", "timeout_before_apply");
+    fake.failNext("create", "unknown_after_apply").failNext("get", "unknown_before_apply");
     const c = await confirmVisit(deps(), a.tenantId, h.id);
     expect(c).toMatchObject({ ok: false, code: "calendar_unavailable", status: "reconciliation_required" });
     expect((await row(h.id)).status).toBe("reconciliation_required");
     expect(await holdVisit(deps(), { tenantId: a.tenantId, staffId: s, appointmentTypeId: typeId, startsAt: when })).toEqual({ ok: false, code: "slot_taken" });
 
     // Not before it is stale: a live request may still be working on it.
-    const early = await runSchedulingJobs({ service: db, resolve: resolver.resolve }, new Date());
+    const early = await job(new Date());
     expect(early.healed).toBe(0);
     expect((await row(h.id)).status).toBe("reconciliation_required");
     // Later the job finds the event at the right time and settles the visit.
-    const later = await runSchedulingJobs({ service: db, resolve: resolver.resolve }, new Date(Date.now() + 10 * 60_000));
+    const later = await job(new Date(Date.now() + 10 * 60_000));
     expect(later.healed).toBeGreaterThanOrEqual(1);
     expect((await row(h.id)).status).toBe("confirmed");
     expect(fake.events(`cal-${s}`)).toHaveLength(1);
     nextDay();
   });
 
-  it("an unresolved visit with NO event on the calendar is left for a person, still blocking", async () => {
+  it("a NEW booking that needs checking and whose event is definitely not there: the job fails it and frees the slot (H4)", async () => {
     const s = await newStaff(true);
-    const h = await hold(s, slot());
-    fake.failNext("create", "timeout_before_apply", "timeout_before_apply").failNext("get", "timeout_before_apply");
+    const when = slot();
+    const h = await hold(s, when);
+    fake.failNext("create", "unknown_before_apply").failNext("get", "unknown_before_apply");
     const c = await confirmVisit(deps(), a.tenantId, h.id);
     expect(c).toMatchObject({ ok: false, status: "reconciliation_required" });
-    await runSchedulingJobs({ service: db, resolve: resolver.resolve }, new Date(Date.now() + 10 * 60_000));
+    const early = await job(new Date());
+    expect(early.healed).toBe(0); // too fresh
     expect((await row(h.id)).status).toBe("reconciliation_required");
+    const later = await job(new Date(Date.now() + 10 * 60_000));
+    expect(later.healed).toBeGreaterThanOrEqual(1);
+    expect((await row(h.id)).status).toBe("failed");
+    expect((await hold(s, when)).status).toBe("held");
     nextDay();
   });
 
@@ -360,36 +378,48 @@ describe("outside calendar: booking", () => {
     nextDay();
   });
 
-  it("revoked access and rate limits fail the visit with their own codes", async () => {
+  it("revoked access fails the visit; a rate limit leaves it waiting (nothing written, nothing refused)", async () => {
     const s = await newStaff(true);
     const h1 = await hold(s, slot(15));
     fake.failNext("create", "auth_revoked");
     expect(await confirmVisit(deps(), a.tenantId, h1.id)).toMatchObject({ ok: false, code: "calendar_unavailable", status: "failed" });
     const h2 = await hold(s, slot(15));
     fake.failNext("create", "rate_limited");
-    expect(await confirmVisit(deps(), a.tenantId, h2.id)).toMatchObject({ ok: false, code: "calendar_failed", status: "failed" });
-    const { data } = await db.from("audit_log").select("metadata").eq("resource_id", h2.id).eq("action", "appointment.failed");
-    expect(JSON.stringify(data)).toContain("rate_limited");
+    expect(await confirmVisit(deps(), a.tenantId, h2.id)).toMatchObject({ ok: false, code: "calendar_unavailable", status: "pending_external" });
+    expect((await row(h2.id)).status).toBe("pending_external");
+    // The job tries again later and the booking goes through.
+    const r = await job(new Date(Date.now() + 10 * 60_000));
+    expect(r.resumedBookings).toBeGreaterThanOrEqual(1);
+    expect((await row(h2.id)).status).toBe("confirmed");
     nextDay();
   });
 
-  it("a connection the resolver cannot reach at write time fails the visit as not connected", async () => {
+  it("H3: a connection that exists but cannot be used is NOT 'no calendar': the booking waits as pending_external, then the job confirms it", async () => {
     const s = await newStaff(true);
     const h = await hold(s, slot());
-    resolver.disconnect(s); // the database still says connected
-    expect(await confirmVisit(deps(), a.tenantId, h.id)).toMatchObject({ ok: false, code: "calendar_unavailable", status: "failed" });
+    fr.setUnavailable(connIds.get(s)!, true); // the database still says connected
+    const c = await confirmVisit(deps(), a.tenantId, h.id);
+    expect(c).toMatchObject({ ok: false, code: "calendar_unavailable", status: "pending_external" });
+    expect((await row(h.id)).status).toBe("pending_external");
+    expect(fake.events(`cal-${s}`)).toHaveLength(0);
+    fr.setUnavailable(connIds.get(s)!, false);
+    await job(new Date(Date.now() + 10 * 60_000));
+    expect((await row(h.id)).status).toBe("confirmed");
+    expect(fake.events(`cal-${s}`)).toHaveLength(1);
     nextDay();
   });
 
   it("the job finishes a booking a crashed request left in pending_external", async () => {
     const s = await newStaff(true);
     const h = await hold(s, slot());
-    const begun = await db.rpc("appointment_begin_external_service", { p_tenant_id: a.tenantId, p_id: h.id });
+    const token = (await claimVisit(db, a.tenantId, h.id))!;
+    const begun = await db.rpc("appointment_begin_external_service", { p_tenant_id: a.tenantId, p_id: h.id, p_token: token });
     expect((begun.data as { status: string }).status).toBe("pending_external");
-    const fresh = await runSchedulingJobs({ service: db, resolve: resolver.resolve }, new Date());
+    await releaseVisit(db, a.tenantId, h.id, token); // the request "crashed": its claim is gone
+    const fresh = await job(new Date());
     expect((await row(h.id)).status).toBe("pending_external"); // too fresh: a live request may still be on it
     expect(fresh.errors).toBe(0);
-    const r = await runSchedulingJobs({ service: db, resolve: resolver.resolve }, new Date(Date.now() + 10 * 60_000));
+    const r = await job(new Date(Date.now() + 10 * 60_000));
     expect(r.resumedBookings).toBeGreaterThanOrEqual(1);
     expect((await row(h.id)).status).toBe("confirmed");
     expect(fake.events(`cal-${s}`)).toHaveLength(1);
@@ -448,7 +478,7 @@ describe("outside calendar: moving (L-016 undo, L-017 order)", () => {
     const s = await newStaff(true);
     const to = slot(17);
     const id = await booked(s, slot(15));
-    fake.failNext("patch", "timeout_after_apply");
+    fake.failNext("patch", "unknown_after_apply");
     const patchesBefore = fake.count("patch");
     const m = ok(await moveVisit(deps(), { tenantId: a.tenantId, id, startsAt: to }));
     expect(m.status).toBe("confirmed");
@@ -462,7 +492,7 @@ describe("outside calendar: moving (L-016 undo, L-017 order)", () => {
     const s = await newStaff(true);
     const to = slot(17);
     const id = await booked(s, slot(15));
-    fake.failNext("patch", "timeout_before_apply").failNext("get", "timeout_before_apply");
+    fake.failNext("patch", "unknown_before_apply").failNext("get", "unknown_before_apply");
     const m = await moveVisit(deps(), { tenantId: a.tenantId, id, startsAt: to });
     expect(m).toMatchObject({ ok: false, status: "reconciliation_required" });
     expect(iso((await row(id)).starts_at)).toBe(to);
@@ -476,7 +506,7 @@ describe("outside calendar: moving (L-016 undo, L-017 order)", () => {
     const id = await booked(s, slot(15));
     const moved = await deps().user.rpc("appointment_move", { p_tenant_id: a.tenantId, p_id: id, p_starts_at: to, p_staff_id: null, p_expected_starts_at: null, p_expected_staff_id: null });
     expect((moved.data as { pending: boolean }).pending).toBe(true);
-    const r = await runSchedulingJobs({ service: db, resolve: resolver.resolve }, new Date(Date.now() + 10 * 60_000));
+    const r = await job(new Date(Date.now() + 10 * 60_000));
     expect(r.resumedMoves).toBeGreaterThanOrEqual(1);
     expect((await row(id)).pending_change).toBeNull();
     expect(fake.event(`cal-${s}`, eventIdFor(id))?.startsAt).toBe(to);
@@ -489,11 +519,13 @@ describe("outside calendar: moving (L-016 undo, L-017 order)", () => {
     const id = await booked(s1, when);
     ok(await moveVisit(deps(), { tenantId: a.tenantId, id, startsAt: when, staffId: s2 }));
     expect(fake.event(`cal-${s1}`, eventIdFor(id))).toBeUndefined();
-    expect(fake.event(`cal-${s2}`, eventIdFor(id))?.startsAt).toBe(when);
+    // An event id is used once: the event on the new calendar has the next counter.
+    expect(fake.event(`cal-${s2}`, eventIdFor(id, 1))?.startsAt).toBe(when);
     expect((await row(id)).external_calendar_id).toBe(`cal-${s2}`);
+    expect((await row(id)).external_connection_id).toBe(connIds.get(s2));
 
     ok(await moveVisit(deps(), { tenantId: a.tenantId, id, startsAt: when, staffId: s3 }));
-    expect(fake.event(`cal-${s2}`, eventIdFor(id))).toBeUndefined();
+    expect(fake.event(`cal-${s2}`, eventIdFor(id, 1))).toBeUndefined();
     expect((await row(id)).external_event_id).toBeNull();
     nextDay();
   });
@@ -507,7 +539,7 @@ describe("outside calendar: moving (L-016 undo, L-017 order)", () => {
     expect((moved.data as { pending: boolean }).pending).toBe(true);
     ok(await holdVisit(deps(), { tenantId: a.tenantId, staffId: s, appointmentTypeId: typeId, startsAt: from })); // someone takes the old slot
     fake.failNext("patch", "failed");
-    const settled = await settleChange(deps(), a.tenantId, id);
+    const settled = await resumeChange(deps(), a.tenantId, id);
     expect(settled).toMatchObject({ ok: false, status: "reconciliation_required" });
     expect(iso((await row(id)).starts_at)).toBe(to);
     nextDay();
@@ -540,7 +572,7 @@ describe("outside calendar: cancelling", () => {
     const s = await newStaff(true);
     const h = await hold(s, slot());
     await confirmVisit(deps(), a.tenantId, h.id);
-    fake.failNext("delete", "timeout_after_apply");
+    fake.failNext("delete", "unknown_after_apply");
     expect(ok(await cancelVisit(deps(), a.tenantId, h.id)).status).toBe("cancelled");
     nextDay();
   });
@@ -613,8 +645,9 @@ describe("what the engine reports", () => {
     const id = (await hold(s, from)).id;
     await confirmVisit(deps(), a.tenantId, id);
     fake.busy.set(`cal-${s}`, [{ start: slot(17), end: new Date(Date.parse(slot(17)) + 3600_000).toISOString() }]);
-    const slots = await freeSlots(owner.client, resolver.resolve, a.tenantId, { appointmentTypeId: typeId, from: dayStart, to: dayEnd, staffId: s, applyLeadTime: false });
-    const list = slots[s]!;
+    const report = await freeSlots(owner.client, resolver, a.tenantId, { appointmentTypeId: typeId, from: dayStart, to: dayEnd, staffId: s, applyLeadTime: false });
+    expect(report.externalUnavailable).toBe(false);
+    const list = report.slots[s]!;
     expect(list).not.toContain(from); // our own visit
     expect(list).not.toContain(slot(17)); // outside busy time
     expect(list).toContain(slot(18)); // free
@@ -633,9 +666,11 @@ describe("what the engine reports", () => {
   it("the job's expiry sweep runs cleanly and leaves a live hold alone (real expiry is proven in the pgTAP file)", async () => {
     const s = await newStaff(false);
     const h = await hold(s, slot());
-    const r = await runSchedulingJobs({ service: db, resolve: resolver.resolve });
+    const r = await job();
     expect(r.errors).toBe(0);
+    expect(r.skipped).toBe(false);
     expect(r.expiredHolds).toBeGreaterThanOrEqual(0);
+    expect(r.remainingHolds).toBeGreaterThanOrEqual(0);
     expect((await row(h.id)).status).toBe("held");
     nextDay();
   });
@@ -652,7 +687,7 @@ describe("calendar tokens", () => {
       staffId: s,
       providerCalendarId: `cal-${s}`,
       accountEmail: null,
-      tokens: { accessToken: access, refreshToken: refresh, expiresInSeconds, scope: "s" },
+      tokens: { accessToken: access, refreshToken: refresh, expiresAt: Date.now() + expiresInSeconds * 1000, scope: "s" },
     });
     if (!r.ok) throw new Error("store failed");
     return { staffId: s, connectionId: r.connectionId };
@@ -667,54 +702,79 @@ describe("calendar tokens", () => {
   });
 
   it("hands out the stored access token while it is fresh, without calling Google", async () => {
-    const { staffId, connectionId } = await stored("SYNTHETIC-access-1", "SYNTHETIC-refresh-1", 3600);
+    const { connectionId } = await stored("SYNTHETIC-access-1", "SYNTHETIC-refresh-1", 3600);
     const f = vi.fn();
-    const src = createTokenSource(db, config, a.tenantId, { id: connectionId, staffId }, { fetch: f as unknown as typeof fetch });
+    const src = createTokenSource(db, config, a.tenantId, { id: connectionId }, { fetch: f as unknown as typeof fetch });
     expect(await src.get()).toEqual({ ok: true, accessToken: "SYNTHETIC-access-1" });
     expect(f).not.toHaveBeenCalled();
   });
 
   it("refreshes an expired token, stores the new one encrypted, and keeps the refresh token", async () => {
-    const { staffId, connectionId } = await stored("SYNTHETIC-access-old", "SYNTHETIC-refresh-2", -10);
-    const f = vi.fn(async () => jsonRes(200, { access_token: "SYNTHETIC-access-new", expires_in: 3600, scope: "s" }));
-    const src = createTokenSource(db, config, a.tenantId, { id: connectionId, staffId }, { fetch: f as unknown as typeof fetch });
+    const { connectionId } = await stored("SYNTHETIC-access-old", "SYNTHETIC-refresh-2", -10);
+    const f = vi.fn(async () => jsonRes(200, { access_token: "SYNTHETIC-access-new", expires_in: 3600, scope: "s", token_type: "Bearer" }));
+    const src = createTokenSource(db, config, a.tenantId, { id: connectionId }, { fetch: f as unknown as typeof fetch });
     expect(await src.get()).toEqual({ ok: true, accessToken: "SYNTHETIC-access-new" });
     expect(f).toHaveBeenCalledTimes(1);
-    const again = createTokenSource(db, config, a.tenantId, { id: connectionId, staffId }, { fetch: f as unknown as typeof fetch });
+    const again = createTokenSource(db, config, a.tenantId, { id: connectionId }, { fetch: f as unknown as typeof fetch });
     expect(await again.get()).toEqual({ ok: true, accessToken: "SYNTHETIC-access-new" });
     expect(f).toHaveBeenCalledTimes(1); // the rotated token was stored
     const { data } = await db.from("calendar_tokens").select("*").eq("connection_id", connectionId).single();
     expect(JSON.stringify(data)).not.toContain("SYNTHETIC");
   });
 
-  it("a dead grant (invalid_grant) withdraws the connection and deletes its tokens", async () => {
-    const { staffId, connectionId } = await stored("SYNTHETIC-access-old", "SYNTHETIC-refresh-3", -10);
+  it("H12: a refresh the endpoint refuses is `unavailable`, counted once per ten minutes; the third strike makes the connection `error`", async () => {
+    const { connectionId } = await stored("SYNTHETIC-access-old", "SYNTHETIC-refresh-3", -10);
     const f = vi.fn(async () => jsonRes(400, { error: "invalid_grant" }));
-    const src = createTokenSource(db, config, a.tenantId, { id: connectionId, staffId }, { fetch: f as unknown as typeof fetch });
+    const src = createTokenSource(db, config, a.tenantId, { id: connectionId }, { fetch: f as unknown as typeof fetch });
+    const state = async () => (await db.from("calendar_connections").select("status, refresh_failures, unavailable_since").eq("id", connectionId).single()).data!;
+    const backdate = (minutes: number) =>
+      db.from("calendar_connections").update({ last_refresh_failed_at: new Date(Date.now() - minutes * 60_000).toISOString() }).eq("id", connectionId);
+
+    expect(await src.get()).toEqual({ ok: false, kind: "unavailable" });
+    expect(await state()).toMatchObject({ status: "connected", refresh_failures: 1 });
+    expect((await state()).unavailable_since).not.toBeNull();
+    // Another refusal straight away is the same run of trouble, not a second strike.
+    expect(await src.get()).toEqual({ ok: false, kind: "unavailable" });
+    expect(await state()).toMatchObject({ status: "connected", refresh_failures: 1 });
+    await backdate(11);
+    expect(await src.get()).toEqual({ ok: false, kind: "unavailable" });
+    expect(await state()).toMatchObject({ status: "connected", refresh_failures: 2 });
+    await backdate(11);
     expect(await src.get()).toEqual({ ok: false, kind: "auth_revoked" });
-    const conn = await db.from("calendar_connections").select("status").eq("id", connectionId).single();
-    expect(conn.data?.status).toBe("revoked");
-    const tok = await db.from("calendar_tokens").select("connection_id").eq("connection_id", connectionId);
-    expect(tok.data).toHaveLength(0);
+    expect(await state()).toMatchObject({ status: "error", refresh_failures: 3 });
   });
 
-  it("a token copied onto another person's row does not decrypt", async () => {
+  it("H10: a token blob copied onto another connection does not decrypt (the data is tied to the connection id)", async () => {
     const one = await stored("SYNTHETIC-access-x", "SYNTHETIC-refresh-x", 3600);
     const two = await stored("SYNTHETIC-access-y", "SYNTHETIC-refresh-y", 3600);
     const blob = await db.from("calendar_tokens").select("ciphertext, iv, auth_tag, expires_at").eq("connection_id", one.connectionId).single();
     await db.from("calendar_tokens").update(blob.data!).eq("connection_id", two.connectionId);
-    const src = createTokenSource(db, config, a.tenantId, { id: two.connectionId, staffId: two.staffId });
-    expect(await src.get()).toEqual({ ok: false, kind: "failed" });
+    const src = createTokenSource(db, config, a.tenantId, { id: two.connectionId });
+    expect(await src.get()).toEqual({ ok: false, kind: "unavailable" });
+    // The original still reads on its own connection.
+    expect(await createTokenSource(db, config, a.tenantId, { id: one.connectionId }).get()).toEqual({ ok: true, accessToken: "SYNTHETIC-access-x" });
+  });
+
+  it("two requests that both need a refresh make ONE call to the token endpoint (a claim on the connection)", async () => {
+    const { connectionId } = await stored("SYNTHETIC-access-old", "SYNTHETIC-refresh-4", -10);
+    const f = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 150));
+      return jsonRes(200, { access_token: "SYNTHETIC-access-4b", expires_in: 3600, scope: "s", token_type: "Bearer" });
+    });
+    const mk = () => createTokenSource(db, config, a.tenantId, { id: connectionId }, { fetch: f as unknown as typeof fetch, sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 100))) });
+    const results = await Promise.all([mk().get(), mk().get(), mk().get()]);
+    expect(f).toHaveBeenCalledTimes(1);
+    for (const r of results) expect(r).toEqual({ ok: true, accessToken: "SYNTHETIC-access-4b" });
   });
 
   it("disconnect revokes at Google (best effort) and deletes the tokens", async () => {
-    const { staffId, connectionId } = await stored("SYNTHETIC-access-z", "SYNTHETIC-refresh-z", 3600);
+    const { connectionId } = await stored("SYNTHETIC-access-z", "SYNTHETIC-refresh-z", 3600);
     const seen: string[] = [];
     const f = (async (u: RequestInfo | URL, init?: RequestInit) => {
-      seen.push(`${String(u)} ${String(init?.body)}`);
+      seen.push(`${u instanceof Request ? u.url : String(u)} ${String(init?.body ?? "")}`);
       return new Response(null, { status: 200 });
     }) as typeof fetch;
-    expect(await disconnectConnection(db, config, a.tenantId, { id: connectionId, staffId }, { fetch: f })).toBe(true);
+    expect(await disconnectConnection(db, config, a.tenantId, { id: connectionId }, { fetch: f })).toBe(true);
     expect(seen[0]).toContain("oauth2.googleapis.com/revoke");
     expect(seen[0]).toContain("SYNTHETIC-refresh-z");
     const tok = await db.from("calendar_tokens").select("connection_id").eq("connection_id", connectionId);

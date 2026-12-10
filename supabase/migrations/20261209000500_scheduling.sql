@@ -17,10 +17,17 @@
 --    Two more edges the brief needs and docs/05 does not list: completed|no_show->confirmed (24 h reversal of
 --    "Mark done") and confirmed->reconciliation_required (a move whose old slot was taken, or whose outside
 --    calendar answer is unknown).
---  * Lock order everywhere: the job (private.lock_lead: contact, then job) first when the visit has one, then the
---    visit row. Settings writes lock the single row they change.
+--  * Lock order everywhere: customer first (private.lock_lead: contact, then job; or the contact alone), then the
+--    visit row, then the person (private.lock_staff). Settings writes lock the single row they change.
+--  * A visit is `confirmed` only on proof: either its person has no calendar connection (our calendar is the record)
+--    or the provider answered that the event exists with these times. Not knowing is never proof. Every code path
+--    that talks to the provider about a visit first claims it (settle_token / settle_until, one writer), and every
+--    `_service` transition passes that token.
+--  * Overnight opening hours are not supported (a day closes at 23:59 at the latest; ADR notes for P4).
 --  * Weekdays are 0 = Sunday .. 6 = Saturday (Postgres extract(dow)). All local-time rules use the tenant time zone.
---  * Event id for the outside calendar = the appointment uuid without hyphens (private.appointment_event_id).
+--  * Event id for the outside calendar = the appointment uuid without hyphens plus two hex digits of external_seq
+--    (private.appointment_event_id). An id is used once: external_seq goes up whenever a new event is created for
+--    a visit that may have had one before.
 
 create extension if not exists btree_gist with schema extensions;
 
@@ -76,7 +83,7 @@ create table public.business_hours (
   opens time not null,
   closes time not null,
   primary key (tenant_id, weekday),
-  check (closes > opens)
+  check (closes > opens and closes <= time '23:59')
 );
 
 create table public.closed_dates (
@@ -109,6 +116,21 @@ create table public.appointments (
   external_provider text check (external_provider is null or external_provider = 'google'),
   external_calendar_id text check (external_calendar_id is null or char_length(external_calendar_id) between 1 and 1024),
   external_event_id text check (external_event_id is null or char_length(external_event_id) between 5 and 1024),
+  -- The connection that holds (or, for a visit still being written, will hold) the event. Compared by id, never by
+  -- the calendar id string: two people's calendars can both be called 'primary'.
+  external_connection_id uuid,
+  -- True when the outside calendar could not be told about a change (its connection is gone): the person fixes it by hand.
+  external_stale boolean not null default false,
+  -- Event id counter: the id of the next event written for this visit. Never reused (a deleted id stays taken).
+  external_seq integer not null default 0 check (external_seq between 0 and 255),
+  -- One writer at a time per visit while anything talks to the provider.
+  settle_token uuid,
+  settle_until timestamptz,
+  -- A call to the provider ran out of time: the request may still be in flight, so for two minutes nothing may
+  -- conclude "not there", "old times" or "failed". Only a lookup that starts after `recheck_after` may. The op says what
+  -- was in doubt: the create of a new event, the patch of its times, or the delete of it.
+  recheck_after timestamptz,
+  recheck_op text check (recheck_op is null or recheck_op in ('create', 'patch', 'delete')),
   idempotency_key text check (idempotency_key is null or char_length(idempotency_key) between 8 and 128),
   site_address text check (site_address is null or char_length(site_address) <= 300),
   notes text check (notes is null or char_length(notes) <= 1000),
@@ -132,6 +154,9 @@ create table public.appointments (
   check ((status in ('completed', 'no_show')) = (finished_at is not null)),
   check ((external_provider is null) = (external_calendar_id is null)),
   check ((external_provider is null) = (external_event_id is null)),
+  check ((external_provider is null) = (external_connection_id is null)),
+  check ((settle_token is null) = (settle_until is null)),
+  check ((recheck_after is null) = (recheck_op is null)),
   check (contact_id is not null or lead_id is null)
 );
 -- Created before the exclusion constraint so a replayed idempotency key is found first.
@@ -154,17 +179,31 @@ create table public.calendar_connections (
   provider text not null default 'google' check (provider = 'google'),
   provider_calendar_id text not null check (char_length(provider_calendar_id) between 1 and 1024),
   account_email text check (account_email is null or char_length(account_email) <= 254),
-  status text not null default 'connected' check (status in ('connected', 'revoked', 'error')),
+  status text not null default 'connected' check (status in ('connected', 'revoked', 'replaced', 'error')),
   last_checked_at timestamptz,
   last_error_code text check (last_error_code is null or last_error_code ~ '^[a-z_]{1,40}$'),
+  -- Set while the connection's handle cannot be built (missing key or configuration, unreadable token, refresh
+  -- failing); cleared by the first successful provider call. The count is the failed attempts since then. A visit
+  -- treats a connection as gone only after 30 minutes of continuous trouble AND at least three failed attempts, so one
+  -- passing error never marks a working connection dead.
+  unavailable_since timestamptz,
+  unavailable_count integer not null default 0 check (unavailable_count >= 0),
+  -- One token refresh at a time per connection, and the count of failed refreshes (spaced at least 10 minutes).
+  refresh_claim uuid,
+  refresh_until timestamptz,
+  refresh_failures integer not null default 0 check (refresh_failures >= 0),
+  last_refresh_failed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (tenant_id, id),
   foreign key (tenant_id, staff_id) references public.staff (tenant_id, id)
 );
--- One live (not revoked) connection per person.
+-- A connection row is never deleted while a visit points at it (Disconnect sets `revoked`).
+alter table public.appointments add constraint appointments_external_connection_fk
+  foreign key (tenant_id, external_connection_id) references public.calendar_connections (tenant_id, id);
+-- One live connection per person: not withdrawn (`revoked`) and not superseded by a reconnect (`replaced`).
 create unique index calendar_connections_live_uidx on public.calendar_connections (tenant_id, staff_id)
-  where status <> 'revoked';
+  where status not in ('revoked', 'replaced');
 create trigger calendar_connections_updated_at before update on public.calendar_connections
   for each row execute function private.set_updated_at();
 
@@ -183,6 +222,18 @@ create table public.calendar_tokens (
 create trigger calendar_tokens_updated_at before update on public.calendar_tokens
   for each row execute function private.set_updated_at();
 
+-- One run of a background job at a time. Service role only: no grant, no policy.
+create table public.job_leases (
+  name text primary key check (char_length(name) between 1 and 60),
+  token uuid not null,
+  until timestamptz not null
+);
+
+-- ---------------------------------------------------------------- calls: a visit that is not confirmed is not "booked"
+alter table public.calls drop constraint calls_disposition_check;
+alter table public.calls add constraint calls_disposition_check check (disposition in (
+  'unknown', 'lead_captured', 'booked', 'booking_pending', 'callback_requested', 'transferred', 'info_only', 'spam', 'abandoned'));
+
 -- ---------------------------------------------------------------- history kinds
 alter table public.contact_events drop constraint contact_events_kind_check;
 alter table public.contact_events add constraint contact_events_kind_check check (kind in ('note', 'stage_changed',
@@ -198,9 +249,10 @@ alter table public.closed_dates enable row level security;
 alter table public.appointments enable row level security;
 alter table public.calendar_connections enable row level security;
 alter table public.calendar_tokens enable row level security;
+alter table public.job_leases enable row level security;
 
 revoke all on public.staff, public.appointment_types, public.staff_appointment_types, public.business_hours,
-  public.closed_dates, public.appointments, public.calendar_connections, public.calendar_tokens from anon, authenticated;
+  public.closed_dates, public.appointments, public.calendar_connections, public.calendar_tokens, public.job_leases from anon, authenticated;
 grant select on public.staff, public.appointment_types, public.staff_appointment_types, public.business_hours,
   public.closed_dates, public.appointments, public.calendar_connections to authenticated;
 
@@ -236,6 +288,8 @@ create trigger calendar_connections_no_truncate before truncate on public.calend
   for each statement execute function private.forbid_truncate();
 create trigger calendar_tokens_no_truncate before truncate on public.calendar_tokens
   for each statement execute function private.forbid_truncate();
+create trigger job_leases_no_truncate before truncate on public.job_leases
+  for each statement execute function private.forbid_truncate();
 
 -- ---------------------------------------------------------------- the state machine (one place)
 create or replace function private.appointment_edge_allowed(p_from text, p_to text)
@@ -252,11 +306,27 @@ as $$
     ('confirmed', 'cancelled'), ('confirmed', 'completed'), ('confirmed', 'no_show'),
     -- S2 brief
     ('held', 'confirmed'), ('held', 'cancelled'),
-    -- needed by the brief's move and "Mark done" undo; not in docs/05
-    ('confirmed', 'reconciliation_required'), ('completed', 'confirmed'), ('no_show', 'confirmed'));
+    -- needed by the brief's move and "Mark done" undo, and by the owner's decision on a visit that needs checking;
+    -- not in docs/05
+    ('confirmed', 'reconciliation_required'), ('completed', 'confirmed'), ('no_show', 'confirmed'),
+    ('reconciliation_required', 'cancelled'));
 $$;
 
--- Backstop for direct SQL: no edge outside the table above, whoever writes.
+-- The write flag. Only the private write helpers below switch it on, for the length of one statement, so a
+-- direct UPDATE (any role, the service role included) cannot change a status, a time, the person or an
+-- outside-calendar column even along an allowed edge. It is transaction-local and always switched off again.
+create or replace function private.appointment_write_on()
+returns void
+language sql
+set search_path = ''
+as $$ select pg_catalog.set_config('app.appointment_write', 'on', true); $$;
+create or replace function private.appointment_write_off()
+returns void
+language sql
+set search_path = ''
+as $$ select pg_catalog.set_config('app.appointment_write', '', true); $$;
+
+-- Backstop for direct SQL: no edge outside the table above, and nothing guarded changes without the write flag.
 create or replace function private.appointments_status_guard()
 returns trigger
 language plpgsql
@@ -266,14 +336,56 @@ begin
   if new.status is distinct from old.status and not private.appointment_edge_allowed(old.status, new.status) then
     raise exception 'invalid_transition' using errcode = '55000';
   end if;
+  if (new.status, new.starts_at, new.ends_at, new.block_start, new.block_end, new.staff_id, new.external_provider,
+      new.external_calendar_id, new.external_event_id, new.external_connection_id, new.external_stale, new.external_seq)
+     is distinct from
+     (old.status, old.starts_at, old.ends_at, old.block_start, old.block_end, old.staff_id, old.external_provider,
+      old.external_calendar_id, old.external_event_id, old.external_connection_id, old.external_stale, old.external_seq)
+     and coalesce(pg_catalog.current_setting('app.appointment_write', true), '') <> 'on' then
+    raise exception 'direct_write_refused' using errcode = '55000';
+  end if;
   return new;
 end;
 $$;
 create trigger appointments_status_guard before update on public.appointments
   for each row execute function private.appointments_status_guard();
 
+-- A call says "booked" only while one of its visits is confirmed (or done). Asked to book but not confirmed yet is
+-- "booking_pending"; when no visit is left alive the call goes back to "unknown" so the owner must look.
+-- Never touches follow_up_status.
+create or replace function private.refresh_call_booking(p_tenant_id uuid, p_call_id uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_old text;
+  v_new text;
+begin
+  select c.disposition into v_old from public.calls c where c.id = p_call_id and c.tenant_id = p_tenant_id for update;
+  if not found then
+    return;
+  end if;
+  if exists (select 1 from public.appointments a where a.tenant_id = p_tenant_id and a.source_call_id = p_call_id
+             and a.status in ('confirmed', 'completed')) then
+    v_new := 'booked';
+  elsif exists (select 1 from public.appointments a where a.tenant_id = p_tenant_id and a.source_call_id = p_call_id
+                and a.status in ('held', 'pending_external', 'reconciliation_required')) then
+    v_new := 'booking_pending';
+  elsif v_old in ('booked', 'booking_pending') then
+    v_new := 'unknown';
+  else
+    return;
+  end if;
+  if v_new <> v_old then
+    update public.calls set disposition = v_new where id = p_call_id and tenant_id = p_tenant_id;
+  end if;
+end;
+$$;
+
 -- The one function that changes a status. p_set may carry: external_provider, external_calendar_id,
--- external_event_id, cancel_reason, pending_change (json null clears), external_conflict.
+-- external_event_id, external_connection_id, external_stale, cancel_reason, pending_change (json null clears),
+-- external_conflict.
 create or replace function private.appointment_transition(
   p_tenant_id uuid, p_id uuid, p_to text, p_set jsonb default '{}'::jsonb)
 returns public.appointments
@@ -290,29 +402,39 @@ begin
   if not private.appointment_edge_allowed(v_row.status, p_to) then
     raise exception 'invalid_transition' using errcode = '55000';
   end if;
+  perform private.appointment_write_on();
   update public.appointments a
   set status = p_to,
       hold_expires_at = null,
+      recheck_after = null,
+      recheck_op = null,
       finished_at = case when p_to in ('completed', 'no_show') then now() else null end,
       external_provider = case when p_set ? 'external_provider' then p_set ->> 'external_provider' else a.external_provider end,
       external_calendar_id = case when p_set ? 'external_calendar_id' then p_set ->> 'external_calendar_id' else a.external_calendar_id end,
       external_event_id = case when p_set ? 'external_event_id' then p_set ->> 'external_event_id' else a.external_event_id end,
+      external_connection_id = case when p_set ? 'external_connection_id' then (p_set ->> 'external_connection_id')::uuid else a.external_connection_id end,
+      external_stale = case when p_set ? 'external_stale' then (p_set ->> 'external_stale')::boolean else a.external_stale end,
       cancel_reason = case when p_set ? 'cancel_reason' then p_set ->> 'cancel_reason' else a.cancel_reason end,
       pending_change = case when p_set ? 'pending_change' then nullif(p_set -> 'pending_change', 'null'::jsonb) else a.pending_change end,
       external_conflict = case when p_set ? 'external_conflict' then (p_set ->> 'external_conflict')::boolean else a.external_conflict end
   where a.id = p_id and a.tenant_id = p_tenant_id
   returning * into v_row;
+  perform private.appointment_write_off();
+  if v_row.source_call_id is not null then
+    perform private.refresh_call_booking(p_tenant_id, v_row.source_call_id);
+  end if;
   return v_row;
 end;
 $$;
 
 -- ---------------------------------------------------------------- private helpers
-create or replace function private.appointment_event_id(p_id uuid)
+-- The id of the outside event: the visit uuid without hyphens plus two hex digits of external_seq. Never reused.
+create or replace function private.appointment_event_id(p_id uuid, p_seq integer)
 returns text
 language sql
 immutable
 set search_path = ''
-as $$ select replace(p_id::text, '-', ''); $$;
+as $$ select replace(p_id::text, '-', '') || lpad(to_hex(p_seq), 2, '0'); $$;
 
 create or replace function private.appointment_json(p public.appointments, p_replayed boolean default false)
 returns jsonb
@@ -322,10 +444,12 @@ set search_path = ''
 as $$
   select jsonb_build_object('id', p.id, 'status', p.status, 'staff_id', p.staff_id, 'starts_at', p.starts_at,
     'ends_at', p.ends_at, 'hold_expires_at', p.hold_expires_at, 'pending', p.pending_change is not null,
-    'replayed', p_replayed);
+    'stale', p.external_stale, 'replayed', p_replayed);
 $$;
 
--- True when this person has a calendar a visit must be written to (connected, or in error but not withdrawn).
+-- The person's live calendar connection (any status but withdrawn or replaced), or a row with a null id. Whether it can be
+-- written to right now is the application's question (its status, its tokens); here it only says "this person
+-- has a calendar", which is what decides whether our calendar alone is the record.
 create or replace function private.staff_calendar(p_tenant_id uuid, p_staff_id uuid)
 returns public.calendar_connections
 language sql
@@ -333,9 +457,32 @@ stable
 set search_path = ''
 as $$
   select c.* from public.calendar_connections c
-  where c.tenant_id = p_tenant_id and c.staff_id = p_staff_id and c.status in ('connected', 'error')
+  where c.tenant_id = p_tenant_id and c.staff_id = p_staff_id and c.status not in ('revoked', 'replaced')
   limit 1;
 $$;
+
+-- True when a connection can no longer be written to and a change must go ahead in our calendar alone: it is
+-- withdrawn, replaced, in error, unknown, or has been unavailable for 30 minutes without a break AND at least three
+-- attempts failed in that time (a success clears both, so one passing error never marks a working connection dead).
+create or replace function private.connection_dead(p_tenant_id uuid, p_connection_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce((select c.status in ('revoked', 'replaced', 'error')
+                          or (c.unavailable_since is not null and c.unavailable_since < now() - interval '30 minutes'
+                              and c.unavailable_count >= 3)
+                   from public.calendar_connections c where c.id = p_connection_id and c.tenant_id = p_tenant_id), true);
+$$;
+
+-- Does this token hold the visit's live claim?
+create or replace function private.claim_holds(p_row public.appointments, p_token uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$ select coalesce(p_token is not null and p_row.settle_token = p_token and p_row.settle_until >= now(), false); $$;
 
 -- One writer at a time per person's calendar. The exclusion constraint alone is correct but, with many writers on
 -- one slot, each insert waits on the others' half-finished rows and Postgres has to break the resulting deadlocks one
@@ -351,7 +498,8 @@ as $$
 $$;
 revoke all on function private.lock_staff(uuid, uuid) from public, anon, authenticated;
 
--- Locks a visit the safe way round (L-017): the job first (contact, then job), then the visit row.
+-- Locks a visit the safe way round (L-017): the customer first (the job: contact, then job; or the contact alone),
+-- then the visit row. The person (private.lock_staff) always comes last.
 -- Returns a row with a null id when the visit is unknown in this tenant.
 create or replace function private.lock_appointment(p_tenant_id uuid, p_id uuid)
 returns public.appointments
@@ -360,23 +508,27 @@ set search_path = ''
 as $$
 declare
   v_lead uuid;
+  v_contact uuid;
   v_row public.appointments;
   v_try integer := 0;
 begin
   loop
     v_try := v_try + 1;
-    select a.lead_id into v_lead from public.appointments a where a.id = p_id and a.tenant_id = p_tenant_id;
+    select a.lead_id, a.contact_id into v_lead, v_contact
+    from public.appointments a where a.id = p_id and a.tenant_id = p_tenant_id;
     if not found then
       return null;
     end if;
     if v_lead is not null then
       perform private.lock_lead(p_tenant_id, v_lead);
+    elsif v_contact is not null then
+      perform 1 from public.contacts c where c.id = v_contact and c.tenant_id = p_tenant_id for update;
     end if;
     select * into v_row from public.appointments a where a.id = p_id and a.tenant_id = p_tenant_id for update;
     if not found then
       return null;
     end if;
-    if v_row.lead_id is not distinct from v_lead then
+    if v_row.lead_id is not distinct from v_lead and v_row.contact_id is not distinct from v_contact then
       return v_row;
     end if;
     if v_try >= 2 then
@@ -441,7 +593,7 @@ end;
 $$;
 
 -- Moves stale holds to expired (so they stop blocking). One audit row per visit. p_tenant_id null = every tenant.
-create or replace function private.expire_stale_holds(p_tenant_id uuid, p_staff_id uuid)
+create or replace function private.expire_stale_holds(p_tenant_id uuid, p_staff_id uuid, p_limit integer default null)
 returns integer
 language plpgsql
 set search_path = ''
@@ -456,6 +608,7 @@ begin
       and (p_staff_id is null or a.staff_id = p_staff_id)
       and a.status = 'held' and a.hold_expires_at <= now()
     order by a.id
+    limit p_limit
     for update skip locked
   loop
     perform private.appointment_transition(r.tenant_id, r.id, 'expired');
@@ -546,6 +699,15 @@ begin
     end if;
     v_contact := v_lead.contact_id;
   end if;
+  -- Lock order (L-017): the customer first (contact, then job), then the person below. Another visit of the same
+  -- customer that is being moved or cancelled holds the customer first too, so the two can never wait on each other.
+  if p_lead_id is not null then
+    if (private.lock_lead(p_tenant_id, p_lead_id)).id is null then
+      return jsonb_build_object('error', 'invalid');
+    end if;
+  elsif v_contact is not null then
+    perform 1 from public.contacts c where c.id = v_contact and c.tenant_id = p_tenant_id for update;
+  end if;
   if v_contact is not null and not exists (
        select 1 from public.contacts c
        where c.id = v_contact and c.tenant_id = p_tenant_id and c.merged_into_id is null) then
@@ -577,7 +739,10 @@ begin
       p_created_by_kind, p_actor)
     returning * into v_row;
   exception
-    when exclusion_violation or deadlock_detected then
+    when deadlock_detected or serialization_failure then
+      -- Never "slot taken": the time may well be free. The caller asks again.
+      return jsonb_build_object('error', 'busy');
+    when exclusion_violation then
       -- Two requests with one key can race: the loser sees the winner's row, not a refusal.
       if p_key is not null then
         select * into v_existing from public.appointments a where a.tenant_id = p_tenant_id and a.idempotency_key = p_key;
@@ -596,6 +761,9 @@ begin
       return jsonb_build_object('error', 'invalid');
   end;
 
+  if v_row.source_call_id is not null then
+    perform private.refresh_call_booking(p_tenant_id, v_row.source_call_id);
+  end if;
   perform private.write_audit(p_tenant_id, p_actor, p_actor_kind, 'appointment.held', 'appointment', v_row.id,
     jsonb_build_object('staff_id', p_staff_id, 'appointment_type_id', p_type_id, 'created_by_kind', p_created_by_kind,
       'hold_minutes', v_hold));
@@ -694,8 +862,42 @@ begin
 end;
 $$;
 
+-- ---------------------------------------------------------------- one writer per visit (claim)
+-- Everything that talks to the outside calendar about a visit claims it first, for a few seconds. One UPDATE, so the
+-- database decides who won. Every `_service` transition below passes the token and is refused without the live claim.
+create or replace function public.appointment_claim_settle_service(
+  p_tenant_id uuid, p_id uuid, p_token uuid, p_seconds integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_token is null or p_seconds is null or p_seconds not between 1 and 300 then
+    return false;
+  end if;
+  update public.appointments
+  set settle_token = p_token, settle_until = now() + p_seconds * interval '1 second'
+  where id = p_id and tenant_id = p_tenant_id and (settle_until is null or settle_until < now());
+  return found;
+end;
+$$;
+
+create or replace function public.appointment_release_settle_service(p_tenant_id uuid, p_id uuid, p_token uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.appointments set settle_token = null, settle_until = null
+  where id = p_id and tenant_id = p_tenant_id and settle_token = p_token;
+  return found;
+end;
+$$;
+
 -- ---------------------------------------------------------------- outside calendar transitions (service role)
-create or replace function public.appointment_begin_external_service(p_tenant_id uuid, p_id uuid)
+create or replace function public.appointment_begin_external_service(p_tenant_id uuid, p_id uuid, p_token uuid)
 returns jsonb
 language plpgsql
 security definer
@@ -709,9 +911,13 @@ begin
   if v_row.id is null then
     return jsonb_build_object('error', 'not_found');
   end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
   if v_row.status = 'pending_external' then
     return private.appointment_json(v_row, true) || jsonb_build_object('external', jsonb_build_object(
-      'provider', v_row.external_provider, 'calendar_id', v_row.external_calendar_id, 'event_id', v_row.external_event_id));
+      'provider', v_row.external_provider, 'calendar_id', v_row.external_calendar_id, 'event_id', v_row.external_event_id,
+      'connection_id', v_row.external_connection_id));
   end if;
   if v_row.status <> 'held' then
     return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
@@ -726,18 +932,22 @@ begin
     return jsonb_build_object('error', 'no_calendar', 'status', v_row.status);
   end if;
 
+  -- The ids recorded here say where and under which id the event WILL be written; the visit is not confirmed by them.
   v_row := private.appointment_transition(p_tenant_id, p_id, 'pending_external', jsonb_build_object(
     'external_provider', v_conn.provider, 'external_calendar_id', v_conn.provider_calendar_id,
-    'external_event_id', private.appointment_event_id(p_id)));
+    'external_event_id', private.appointment_event_id(p_id, v_row.external_seq), 'external_connection_id', v_conn.id));
   perform private.write_audit(p_tenant_id, null, 'service', 'appointment.external_begun', 'appointment', p_id,
     jsonb_build_object('staff_id', v_row.staff_id, 'provider', v_conn.provider));
   return private.appointment_json(v_row) || jsonb_build_object('external', jsonb_build_object(
-    'provider', v_row.external_provider, 'calendar_id', v_row.external_calendar_id, 'event_id', v_row.external_event_id));
+    'provider', v_row.external_provider, 'calendar_id', v_row.external_calendar_id, 'event_id', v_row.external_event_id,
+    'connection_id', v_row.external_connection_id));
 end;
 $$;
 
+-- Confirms a NEW booking whose event the provider has accepted. Accepts only `pending_external`, and only with the
+-- ids that were written: the connection and the event id recorded when the write began.
 create or replace function public.appointment_confirm_service(
-  p_tenant_id uuid, p_id uuid, p_calendar_id text, p_event_id text)
+  p_tenant_id uuid, p_id uuid, p_token uuid, p_connection_id uuid, p_calendar_id text, p_event_id text)
 returns jsonb
 language plpgsql
 security definer
@@ -746,9 +956,8 @@ as $$
 declare
   v_row public.appointments;
   v_meta jsonb;
-  v_from text;
 begin
-  if p_calendar_id is null or char_length(p_calendar_id) not between 1 and 1024
+  if p_connection_id is null or p_calendar_id is null or char_length(p_calendar_id) not between 1 and 1024
      or p_event_id is null or char_length(p_event_id) not between 5 and 1024 or p_event_id !~ '^[a-v0-9]+$' then
     return jsonb_build_object('error', 'invalid');
   end if;
@@ -756,24 +965,103 @@ begin
   if v_row.id is null then
     return jsonb_build_object('error', 'not_found');
   end if;
-  if v_row.status = 'confirmed' and v_row.pending_change is null then
-    return private.appointment_json(v_row, true);
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
   end if;
-  if v_row.status not in ('pending_external', 'reconciliation_required') then
+  if v_row.status <> 'pending_external' then
     return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
   end if;
-  v_from := v_row.status;
+  if v_row.external_connection_id is distinct from p_connection_id or v_row.external_event_id is distinct from p_event_id then
+    return jsonb_build_object('error', 'invalid');
+  end if;
   v_row := private.appointment_transition(p_tenant_id, p_id, 'confirmed', jsonb_build_object(
     'external_provider', 'google', 'external_calendar_id', p_calendar_id, 'external_event_id', p_event_id,
-    'pending_change', 'null'::jsonb, 'external_conflict', false));
+    'external_connection_id', p_connection_id, 'pending_change', 'null'::jsonb, 'external_conflict', false,
+    'external_stale', false));
   v_meta := private.appointment_booked_effects(v_row, null);
   perform private.write_audit(p_tenant_id, null, 'service', 'appointment.confirmed', 'appointment', p_id,
-    jsonb_build_object('from', v_from, 'external', true) || v_meta);
+    jsonb_build_object('from', 'pending_external', 'external', true) || v_meta);
   return private.appointment_json(v_row);
 end;
 $$;
 
-create or replace function public.appointment_fail_service(p_tenant_id uuid, p_id uuid, p_code text)
+-- `reconciliation_required -> confirmed` exists only here: the application read the live event back from the
+-- provider and it has the expected start and end. The connection and event id must be the ones recorded.
+-- p_revert: the live event still has the OLD times of a move (the patch did not land): the move is undone and the
+-- visit is confirmed at its old time. Only after the visit's wait is over (a call that ran out of time may still land).
+create or replace function public.appointment_resolve_found_service(
+  p_tenant_id uuid, p_id uuid, p_token uuid, p_connection_id uuid, p_event_id text, p_revert boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.appointments;
+  v_meta jsonb := '{}'::jsonb;
+  v_first boolean;
+  v_old jsonb;
+begin
+  if p_connection_id is null or p_event_id is null or p_event_id !~ '^[a-v0-9]+$' or p_revert is null then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  v_row := private.lock_appointment(p_tenant_id, p_id);
+  if v_row.id is null then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
+  if v_row.status <> 'reconciliation_required' then
+    return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
+  end if;
+  if v_row.external_connection_id is distinct from p_connection_id or v_row.external_event_id is distinct from p_event_id then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  v_first := v_row.pending_change is null;
+  if p_revert then
+    if v_first then
+      return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
+    end if;
+    if v_row.recheck_after is not null and v_row.recheck_after > now() then
+      return jsonb_build_object('error', 'recheck_pending', 'status', v_row.status);
+    end if;
+    v_old := v_row.pending_change;
+    perform private.lock_staff(p_tenant_id, (v_old ->> 'staff_id')::uuid);
+    perform private.expire_stale_holds(p_tenant_id, (v_old ->> 'staff_id')::uuid);
+    begin
+      perform private.appointment_write_on();
+      update public.appointments
+      set staff_id = (v_old ->> 'staff_id')::uuid, starts_at = (v_old ->> 'starts_at')::timestamptz,
+          ends_at = (v_old ->> 'ends_at')::timestamptz, block_start = (v_old ->> 'block_start')::timestamptz,
+          block_end = (v_old ->> 'block_end')::timestamptz
+      where id = p_id and tenant_id = p_tenant_id;
+      perform private.appointment_write_off();
+    exception
+      when deadlock_detected or serialization_failure then
+        return jsonb_build_object('error', 'busy', 'status', v_row.status);
+      when exclusion_violation then
+        -- The old slot was taken while the outside calendar was thinking: the visit keeps the new time and a person decides.
+        return jsonb_build_object('error', 'slot_taken', 'status', v_row.status);
+    end;
+    v_row := private.appointment_transition(p_tenant_id, p_id, 'confirmed', jsonb_build_object(
+      'pending_change', 'null'::jsonb, 'external_conflict', false, 'external_stale', false));
+    perform private.write_audit(p_tenant_id, null, 'service', 'appointment.change_reverted', 'appointment', p_id,
+      jsonb_build_object('staff_id', v_row.staff_id, 'from', 'reconciliation_required'));
+    return private.appointment_json(v_row) || jsonb_build_object('reverted', true);
+  end if;
+  v_row := private.appointment_transition(p_tenant_id, p_id, 'confirmed', jsonb_build_object(
+    'pending_change', 'null'::jsonb, 'external_conflict', false, 'external_stale', false));
+  if v_first then
+    v_meta := private.appointment_booked_effects(v_row, null);
+  end if;
+  perform private.write_audit(p_tenant_id, null, 'service', 'appointment.confirmed', 'appointment', p_id,
+    jsonb_build_object('from', 'reconciliation_required', 'external', true) || v_meta);
+  return private.appointment_json(v_row);
+end;
+$$;
+
+create or replace function public.appointment_fail_service(p_tenant_id uuid, p_id uuid, p_token uuid, p_code text)
 returns jsonb
 language plpgsql
 security definer
@@ -783,7 +1071,7 @@ declare
   v_row public.appointments;
   v_from text;
 begin
-  if p_code is null or p_code not in ('provider_failed', 'auth_revoked', 'rate_limited', 'timeout', 'not_connected') then
+  if p_code is null or p_code not in ('provider_failed', 'auth_revoked', 'rate_limited', 'timeout', 'not_connected', 'not_found') then
     return jsonb_build_object('error', 'invalid');
   end if;
   v_row := private.lock_appointment(p_tenant_id, p_id);
@@ -793,9 +1081,18 @@ begin
   if v_row.status = 'failed' then
     return private.appointment_json(v_row, true);
   end if;
-  -- A move that is waiting for its outside calendar is never failed: the customer still has a visit.
-  if v_row.status not in ('pending_external', 'reconciliation_required') or v_row.pending_change is not null then
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
+  -- A move that is waiting for its outside calendar is never failed: the customer still has a visit. Neither is a
+  -- visit whose cancel is in doubt (recheck_op delete): it was a real visit, a person decides.
+  if v_row.status not in ('pending_external', 'reconciliation_required') or v_row.pending_change is not null
+     or v_row.recheck_op = 'delete' then
     return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
+  end if;
+  -- A call that ran out of time may still land: nothing may conclude "not there" until its wait is over.
+  if v_row.recheck_after is not null and v_row.recheck_after > now() then
+    return jsonb_build_object('error', 'recheck_pending', 'status', v_row.status);
   end if;
   v_from := v_row.status;
   v_row := private.appointment_transition(p_tenant_id, p_id, 'failed');
@@ -805,7 +1102,15 @@ begin
 end;
 $$;
 
-create or replace function public.appointment_reconcile_service(p_tenant_id uuid, p_id uuid)
+-- Gives the visit to a person (or to the job) to check. p_recheck_op / p_recheck_seconds: a call ran out of time, so
+-- nothing may conclude anything from a lookup before the wait is over. p_connection_id, p_calendar_id, p_event_id: the
+-- event that MAY have been written by the step that is in doubt (a move that needed a new event): recorded so that
+-- Keep or a later check finds it and it is never orphaned. They must be the visit's own recorded event or the id the
+-- visit's event counter gives.
+create or replace function public.appointment_reconcile_service(
+  p_tenant_id uuid, p_id uuid, p_token uuid, p_reason text default 'outside_calendar_unknown',
+  p_recheck_op text default null, p_recheck_seconds integer default null,
+  p_connection_id uuid default null, p_calendar_id text default null, p_event_id text default null)
 returns jsonb
 language plpgsql
 security definer
@@ -814,21 +1119,144 @@ as $$
 declare
   v_row public.appointments;
   v_from text;
+  v_set jsonb := '{}'::jsonb;
 begin
+  if p_reason is null or p_reason not in ('outside_calendar_unknown', 'calendar_unavailable')
+     or (p_recheck_op is not null and p_recheck_op not in ('create', 'patch', 'delete'))
+     or (p_recheck_op is null) <> (p_recheck_seconds is null)
+     or (p_recheck_seconds is not null and p_recheck_seconds not between 1 and 600)
+     or (p_connection_id is null) <> (p_calendar_id is null) or (p_connection_id is null) <> (p_event_id is null)
+     or (p_event_id is not null and (p_event_id !~ '^[a-v0-9]+$' or char_length(p_event_id) not between 5 and 1024
+                                     or char_length(p_calendar_id) not between 1 and 1024)) then
+    return jsonb_build_object('error', 'invalid');
+  end if;
   v_row := private.lock_appointment(p_tenant_id, p_id);
   if v_row.id is null then
     return jsonb_build_object('error', 'not_found');
   end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
   if v_row.status = 'reconciliation_required' then
+    if p_recheck_op is not null then
+      update public.appointments set recheck_after = now() + p_recheck_seconds * interval '1 second', recheck_op = p_recheck_op
+      where id = p_id and tenant_id = p_tenant_id;
+    end if;
     return private.appointment_json(v_row, true);
   end if;
-  if not (v_row.status = 'pending_external' or (v_row.status = 'confirmed' and v_row.pending_change is not null)) then
+  if not (v_row.status = 'pending_external'
+          or (v_row.status = 'confirmed' and (v_row.pending_change is not null or p_recheck_op is not distinct from 'delete'))) then
     return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
   end if;
+  if p_event_id is not null then
+    if not exists (select 1 from public.calendar_connections c where c.id = p_connection_id and c.tenant_id = p_tenant_id)
+       or (p_event_id is distinct from v_row.external_event_id
+           and p_event_id is distinct from private.appointment_event_id(p_id, v_row.external_seq)) then
+      return jsonb_build_object('error', 'invalid');
+    end if;
+    v_set := jsonb_build_object('external_provider', 'google', 'external_calendar_id', p_calendar_id,
+      'external_event_id', p_event_id, 'external_connection_id', p_connection_id);
+    -- The visit now points at the new event. An event it pointed at on ANOTHER connection is still out there, out of date.
+    if v_row.external_connection_id is not null and v_row.external_connection_id is distinct from p_connection_id then
+      v_set := v_set || jsonb_build_object('external_stale', true);
+    end if;
+  end if;
   v_from := v_row.status;
-  v_row := private.appointment_transition(p_tenant_id, p_id, 'reconciliation_required');
+  v_row := private.appointment_transition(p_tenant_id, p_id, 'reconciliation_required', v_set);
+  if p_recheck_op is not null then
+    update public.appointments set recheck_after = now() + p_recheck_seconds * interval '1 second', recheck_op = p_recheck_op
+    where id = p_id and tenant_id = p_tenant_id;
+  end if;
   perform private.write_audit(p_tenant_id, null, 'service', 'appointment.reconciliation_required', 'appointment', p_id,
-    jsonb_build_object('from', v_from, 'reason', 'outside_calendar_unknown'));
+    jsonb_build_object('from', v_from, 'reason', p_reason, 'recheck_op', p_recheck_op, 'recorded_event', p_event_id is not null));
+  return private.appointment_json(v_row);
+end;
+$$;
+
+-- A call to the provider ran out of time and the visit stays where it is (a new booking stays pending_external): its
+-- lookups wait until the wait is over. Needs the claim.
+create or replace function public.appointment_recheck_service(
+  p_tenant_id uuid, p_id uuid, p_token uuid, p_recheck_op text, p_seconds integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.appointments;
+begin
+  if p_recheck_op is null or p_recheck_op not in ('create', 'patch', 'delete') or p_seconds is null or p_seconds not between 1 and 600 then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  v_row := private.lock_appointment(p_tenant_id, p_id);
+  if v_row.id is null then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
+  if v_row.status not in ('pending_external', 'reconciliation_required') then
+    return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
+  end if;
+  update public.appointments set recheck_after = now() + p_seconds * interval '1 second', recheck_op = p_recheck_op
+  where id = p_id and tenant_id = p_tenant_id
+  returning * into v_row;
+  return private.appointment_json(v_row);
+end;
+$$;
+
+-- The owner or a manager decides a visit that needs checking: keep it (it stays on our calendar, flagged so the
+-- screen says "change it in Google Calendar by hand"), or cancel it. Audited as a manual decision.
+create or replace function public.appointment_resolve(p_tenant_id uuid, p_id uuid, p_choice text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_row public.appointments;
+  v_first boolean;
+  v_meta jsonb := '{}'::jsonb;
+  v_event boolean;
+begin
+  if v_uid is null then
+    raise exception 'not authenticated' using errcode = '42501';
+  end if;
+  if p_choice is null or p_choice not in ('keep', 'cancel') then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  if not private.has_role(p_tenant_id, array['owner', 'manager']::public.member_role[]) then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  v_row := private.lock_appointment(p_tenant_id, p_id);
+  if v_row.id is null then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if v_row.settle_until is not null and v_row.settle_until >= now() then
+    return jsonb_build_object('error', 'busy', 'status', v_row.status);
+  end if;
+  if v_row.status <> 'reconciliation_required' then
+    return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
+  end if;
+  v_first := v_row.pending_change is null;
+  v_event := v_row.external_event_id is not null;
+  if p_choice = 'keep' then
+    v_row := private.appointment_transition(p_tenant_id, p_id, 'confirmed', jsonb_build_object(
+      'pending_change', 'null'::jsonb, 'external_conflict', false, 'external_stale', v_event));
+    if v_first then
+      v_meta := private.appointment_booked_effects(v_row, v_uid);
+    end if;
+  else
+    v_row := private.appointment_transition(p_tenant_id, p_id, 'cancelled', jsonb_build_object(
+      'pending_change', 'null'::jsonb, 'external_stale', v_event));
+    if v_row.contact_id is not null and not v_first then
+      perform private.add_event(p_tenant_id, v_row.contact_id, v_row.lead_id, 'visit_cancelled', null,
+        jsonb_build_object('appointment_id', p_id), v_uid);
+    end if;
+  end if;
+  perform private.write_audit(p_tenant_id, v_uid, 'user', 'appointment.resolved', 'appointment', p_id,
+    jsonb_build_object('choice', p_choice, 'manual', true) || v_meta);
   return private.appointment_json(v_row);
 end;
 $$;
@@ -853,8 +1281,12 @@ declare
   v_before interval;
   v_after interval;
   v_ends timestamptz;
-  v_pending boolean;
+  v_pending boolean := false;
+  v_stale boolean := false;
   v_old jsonb;
+  v_old_conn uuid;
+  v_new_conn uuid;
+  v_old_dead boolean;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -871,6 +1303,9 @@ begin
   end if;
   if v_row.pending_change is not null then
     return jsonb_build_object('error', 'change_pending', 'status', v_row.status);
+  end if;
+  if v_row.settle_until is not null and v_row.settle_until >= now() then
+    return jsonb_build_object('error', 'busy', 'status', v_row.status);
   end if;
   if (p_expected_starts_at is not null and v_row.starts_at <> p_expected_starts_at)
      or (p_expected_staff_id is not null and v_row.staff_id <> p_expected_staff_id) then
@@ -903,20 +1338,49 @@ begin
   end if;
 
   perform private.expire_stale_holds(p_tenant_id, v_staff);
-  v_pending := v_row.status = 'confirmed'
-    and (v_row.external_event_id is not null or (private.staff_calendar(p_tenant_id, v_staff)).id is not null);
+
+  -- What the outside calendars must do for this move. Connections are compared by id, never by calendar id string.
+  --   no event and no calendar on the new person  -> nothing outside
+  --   same connection, usable                     -> change the event's times
+  --   same connection, gone                       -> our calendar only; the event is out of date (stale)
+  --   a different connection, or one appears      -> write the new person's calendar (the old event is removed
+  --                                                  when its calendar can still be reached)
+  if v_row.status = 'confirmed' then
+    v_old_conn := v_row.external_connection_id;
+    v_new_conn := (private.staff_calendar(p_tenant_id, v_staff)).id;
+    v_old_dead := v_old_conn is not null and private.connection_dead(p_tenant_id, v_old_conn);
+    if v_old_conn is null then
+      v_pending := v_new_conn is not null;
+    elsif v_old_conn is not distinct from v_new_conn then
+      v_pending := not v_old_dead;
+      v_stale := v_old_dead;
+    else
+      v_pending := v_new_conn is not null or not v_old_dead;
+      v_stale := v_old_dead and not v_pending;
+    end if;
+    if v_pending and v_row.external_seq >= 255 then
+      return jsonb_build_object('error', 'invalid');
+    end if;
+  end if;
   v_old := jsonb_build_object('staff_id', v_row.staff_id, 'starts_at', v_row.starts_at, 'ends_at', v_row.ends_at,
     'block_start', v_row.block_start, 'block_end', v_row.block_end);
 
   begin
+    perform private.appointment_write_on();
     update public.appointments
     set staff_id = v_staff, starts_at = p_starts_at, ends_at = v_ends,
         block_start = p_starts_at - v_before, block_end = v_ends + v_after,
-        pending_change = case when v_pending then v_old else null end
+        pending_change = case when v_pending then v_old else null end,
+        -- Reserved BEFORE any call that may create a new event: an event id is used once.
+        external_seq = case when v_pending then external_seq + 1 else external_seq end,
+        external_stale = external_stale or v_stale
     where id = p_id and tenant_id = p_tenant_id
     returning * into v_new;
+    perform private.appointment_write_off();
   exception
-    when exclusion_violation or deadlock_detected then
+    when deadlock_detected or serialization_failure then
+      return jsonb_build_object('error', 'busy');
+    when exclusion_violation then
       return jsonb_build_object('error', 'slot_taken');
   end;
 
@@ -925,13 +1389,17 @@ begin
       jsonb_build_object('appointment_id', p_id, 'pending', v_pending), v_uid);
   end if;
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'appointment.moved', 'appointment', p_id,
-    jsonb_build_object('from_staff_id', v_row.staff_id, 'to_staff_id', v_staff, 'pending', v_pending));
+    jsonb_build_object('from_staff_id', v_row.staff_id, 'to_staff_id', v_staff, 'pending', v_pending, 'stale', v_new.external_stale));
   return private.appointment_json(v_new) || jsonb_build_object('previous', jsonb_build_object(
     'starts_at', v_row.starts_at, 'staff_id', v_row.staff_id));
 end;
 $$;
 
-create or replace function public.appointment_apply_change_service(p_tenant_id uuid, p_id uuid)
+-- The outside calendar has accepted the move. The ids passed are the ones actually written: the connection and
+-- event id the event now has (null, null when nothing is written because the new person has no calendar), and
+-- whether an event that could not be reached was left behind on a calendar nobody can write to any more.
+create or replace function public.appointment_apply_change_service(
+  p_tenant_id uuid, p_id uuid, p_token uuid, p_connection_id uuid, p_calendar_id text, p_event_id text, p_stale boolean)
 returns jsonb
 language plpgsql
 security definer
@@ -939,11 +1407,19 @@ set search_path = ''
 as $$
 declare
   v_row public.appointments;
-  v_conn public.calendar_connections;
 begin
+  if p_stale is null
+     or (p_connection_id is null) <> (p_calendar_id is null) or (p_connection_id is null) <> (p_event_id is null)
+     or (p_event_id is not null and (p_event_id !~ '^[a-v0-9]+$' or char_length(p_event_id) not between 5 and 1024
+                                     or char_length(p_calendar_id) not between 1 and 1024)) then
+    return jsonb_build_object('error', 'invalid');
+  end if;
   v_row := private.lock_appointment(p_tenant_id, p_id);
   if v_row.id is null then
     return jsonb_build_object('error', 'not_found');
+  end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
   end if;
   if v_row.status <> 'confirmed' or v_row.pending_change is null then
     if v_row.status = 'confirmed' then
@@ -951,22 +1427,28 @@ begin
     end if;
     return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
   end if;
-  -- The outside calendar has accepted: the visit now lives on its current person's calendar (or on ours).
-  v_conn := private.staff_calendar(p_tenant_id, v_row.staff_id);
+  if p_connection_id is not null and not exists (
+       select 1 from public.calendar_connections c where c.id = p_connection_id and c.tenant_id = p_tenant_id) then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  perform private.appointment_write_on();
   update public.appointments
   set pending_change = null,
-      external_provider = case when v_conn.id is null then null else v_conn.provider end,
-      external_calendar_id = case when v_conn.id is null then null else v_conn.provider_calendar_id end,
-      external_event_id = case when v_conn.id is null then null else private.appointment_event_id(p_id) end
+      external_provider = case when p_connection_id is null then null else 'google' end,
+      external_calendar_id = p_calendar_id,
+      external_event_id = p_event_id,
+      external_connection_id = p_connection_id,
+      external_stale = p_stale
   where id = p_id and tenant_id = p_tenant_id
   returning * into v_row;
+  perform private.appointment_write_off();
   perform private.write_audit(p_tenant_id, null, 'service', 'appointment.change_applied', 'appointment', p_id,
-    jsonb_build_object('staff_id', v_row.staff_id));
+    jsonb_build_object('staff_id', v_row.staff_id, 'stale', p_stale));
   return private.appointment_json(v_row);
 end;
 $$;
 
-create or replace function public.appointment_revert_change_service(p_tenant_id uuid, p_id uuid)
+create or replace function public.appointment_revert_change_service(p_tenant_id uuid, p_id uuid, p_token uuid)
 returns jsonb
 language plpgsql
 security definer
@@ -981,20 +1463,32 @@ begin
   if v_row.id is null then
     return jsonb_build_object('error', 'not_found');
   end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
   if v_row.status <> 'confirmed' or v_row.pending_change is null then
     return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
   end if;
+  if v_row.recheck_after is not null and v_row.recheck_after > now() then
+    return jsonb_build_object('error', 'recheck_pending', 'status', v_row.status);
+  end if;
   v_old := v_row.pending_change;
   perform private.lock_staff(p_tenant_id, (v_old ->> 'staff_id')::uuid);
+  -- A stale hold must not keep the old slot from coming back.
+  perform private.expire_stale_holds(p_tenant_id, (v_old ->> 'staff_id')::uuid);
   begin
+    perform private.appointment_write_on();
     update public.appointments
     set staff_id = (v_old ->> 'staff_id')::uuid, starts_at = (v_old ->> 'starts_at')::timestamptz,
         ends_at = (v_old ->> 'ends_at')::timestamptz, block_start = (v_old ->> 'block_start')::timestamptz,
         block_end = (v_old ->> 'block_end')::timestamptz, pending_change = null
     where id = p_id and tenant_id = p_tenant_id
     returning * into v_new;
+    perform private.appointment_write_off();
   exception
-    when exclusion_violation or deadlock_detected then
+    when deadlock_detected or serialization_failure then
+      return jsonb_build_object('error', 'busy');
+    when exclusion_violation then
       -- The old slot was taken while the outside calendar was thinking: keep the new time, needs checking.
       v_new := private.appointment_transition(p_tenant_id, p_id, 'reconciliation_required');
       perform private.write_audit(p_tenant_id, null, 'service', 'appointment.reconciliation_required', 'appointment', p_id,
@@ -1012,7 +1506,10 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- cancel
-create or replace function public.appointment_cancel(p_tenant_id uuid, p_id uuid, p_reason text)
+-- A confirmed visit with an event on a connection that can still be written to is cancelled only by the engine,
+-- which holds the claim (p_token) after it has removed the event. When that connection is gone (withdrawn, in
+-- error, or unreachable for more than 30 minutes) the visit is cancelled in our calendar alone and flagged stale.
+create or replace function public.appointment_cancel(p_tenant_id uuid, p_id uuid, p_reason text, p_token uuid default null)
 returns jsonb
 language plpgsql
 security definer
@@ -1023,6 +1520,7 @@ declare
   v_row public.appointments;
   v_reason text := nullif(btrim(p_reason), '');
   v_from text;
+  v_stale boolean := false;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -1043,16 +1541,26 @@ begin
   if v_row.pending_change is not null then
     return jsonb_build_object('error', 'change_pending', 'status', v_row.status);
   end if;
+  if v_row.settle_until is not null and v_row.settle_until >= now() and not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'busy', 'status', v_row.status);
+  end if;
+  if v_row.status = 'confirmed' and v_row.external_connection_id is not null then
+    if private.connection_dead(p_tenant_id, v_row.external_connection_id) then
+      v_stale := true;
+    elsif not private.claim_holds(v_row, p_token) then
+      return jsonb_build_object('error', 'calendar_unavailable', 'status', v_row.status);
+    end if;
+  end if;
   v_from := v_row.status;
-  v_row := private.appointment_transition(p_tenant_id, p_id, 'cancelled', jsonb_build_object('cancel_reason', v_reason));
+  v_row := private.appointment_transition(p_tenant_id, p_id, 'cancelled', jsonb_build_object(
+    'cancel_reason', v_reason, 'external_stale', v_row.external_stale or v_stale));
   if v_row.contact_id is not null and v_from = 'confirmed' then
     perform private.add_event(p_tenant_id, v_row.contact_id, v_row.lead_id, 'visit_cancelled', null,
       jsonb_build_object('appointment_id', p_id), v_uid);
   end if;
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'appointment.cancelled', 'appointment', p_id,
-    jsonb_build_object('from', v_from, 'has_reason', v_reason is not null));
-  return private.appointment_json(v_row) || jsonb_build_object('external', case when v_row.external_event_id is null then null
-    else jsonb_build_object('calendar_id', v_row.external_calendar_id, 'event_id', v_row.external_event_id) end);
+    jsonb_build_object('from', v_from, 'has_reason', v_reason is not null, 'stale', v_row.external_stale));
+  return private.appointment_json(v_row);
 end;
 $$;
 
@@ -1086,12 +1594,17 @@ begin
     if v_from not in ('completed', 'no_show') or v_row.finished_at <= now() - interval '24 hours' then
       return jsonb_build_object('error', 'invalid_state', 'status', v_from);
     end if;
-    -- Back to confirmed: the slot must still be free (another visit may have taken it since).
+    -- Back to confirmed: the slot must still be free (another visit may have taken it since). A hold that ran out
+    -- does not count: sweep it first, the same way a new hold does.
     perform private.lock_staff(p_tenant_id, v_row.staff_id);
+    perform private.expire_stale_holds(p_tenant_id, v_row.staff_id);
     begin
       v_row := private.appointment_transition(p_tenant_id, p_id, 'confirmed');
-    exception when exclusion_violation or deadlock_detected then
-      return jsonb_build_object('error', 'slot_taken', 'status', v_from);
+    exception
+      when deadlock_detected or serialization_failure then
+        return jsonb_build_object('error', 'busy', 'status', v_from);
+      when exclusion_violation then
+        return jsonb_build_object('error', 'slot_taken', 'status', v_from);
     end;
     perform private.write_audit(p_tenant_id, v_uid, 'user', 'appointment.finish_reversed', 'appointment', p_id,
       jsonb_build_object('from', v_from));
@@ -1115,13 +1628,22 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- sweep
+-- Works in batches of 500 and says how many stale holds are left, so a backlog never makes one run too long.
 create or replace function public.appointments_expire_holds_service()
-returns integer
-language sql
+returns jsonb
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  select private.expire_stale_holds(null, null);
+declare
+  v_expired integer;
+  v_remaining integer;
+begin
+  v_expired := private.expire_stale_holds(null, null, 500);
+  select count(*)::integer into v_remaining from public.appointments a
+  where a.status = 'held' and a.hold_expires_at <= now();
+  return jsonb_build_object('expired', v_expired, 'remaining', v_remaining);
+end;
 $$;
 
 -- ---------------------------------------------------------------- settings (owner and manager)
@@ -1224,7 +1746,7 @@ begin
   end if;
   if not p_active and exists (
        select 1 from public.appointments a
-       where a.tenant_id = p_tenant_id and a.staff_id = p_staff_id and a.ends_at > now()
+       where a.tenant_id = p_tenant_id and a.staff_id = p_staff_id and a.starts_at > now()
          and a.status in ('held', 'pending_external', 'confirmed', 'reconciliation_required')) then
     return jsonb_build_object('error', 'has_future_visits');
   end if;
@@ -1411,7 +1933,7 @@ begin
       return jsonb_build_object('error', 'invalid');
     end;
     if v_day is null or v_day not between 0 and 6 or v_opens is null or v_closes is null or v_closes <= v_opens
-       or v_day = any (v_seen) then
+       or v_closes > time '23:59' or v_day = any (v_seen) then
       return jsonb_build_object('error', 'invalid');
     end if;
     v_seen := v_seen || v_day;
@@ -1504,8 +2026,10 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- calendar connections (service role)
+-- p_connection_id is chosen by the application BEFORE it encrypts: the token's additional authenticated data is
+-- `tenant:connection_id`, so a blob copied to another connection cannot be decrypted. Every connect passes a NEW id.
 create or replace function public.calendar_connection_save_service(
-  p_tenant_id uuid, p_staff_id uuid, p_provider_calendar_id text, p_account_email text,
+  p_tenant_id uuid, p_staff_id uuid, p_connection_id uuid, p_provider_calendar_id text, p_account_email text,
   p_ciphertext text, p_iv text, p_auth_tag text, p_expires_at timestamptz)
 returns jsonb
 language plpgsql
@@ -1513,11 +2037,13 @@ security definer
 set search_path = ''
 as $$
 declare
+  v_old public.calendar_connections;
   v_conn public.calendar_connections;
   v_email text := nullif(btrim(p_account_email), '');
-  v_reconnect boolean := false;
+  v_stale integer := 0;
+  v_ids uuid[];
 begin
-  if p_provider_calendar_id is null or char_length(p_provider_calendar_id) not between 1 and 1024
+  if p_connection_id is null or p_provider_calendar_id is null or char_length(p_provider_calendar_id) not between 1 and 1024
      or char_length(v_email) > 254
      or p_ciphertext is null or p_iv is null or p_auth_tag is null
      or char_length(p_ciphertext) not between 1 and 16384 or char_length(p_iv) not between 1 and 64
@@ -1528,30 +2054,96 @@ begin
   if not found then
     return jsonb_build_object('error', 'not_found');
   end if;
-  select * into v_conn from public.calendar_connections c
-  where c.tenant_id = p_tenant_id and c.staff_id = p_staff_id and c.status <> 'revoked' for no key update;
-  if found then
-    v_reconnect := true;
-    update public.calendar_connections
-    set provider_calendar_id = p_provider_calendar_id, account_email = v_email, status = 'connected',
-        last_error_code = null, last_checked_at = now()
-    where id = v_conn.id and tenant_id = p_tenant_id;
-  else
-    insert into public.calendar_connections (tenant_id, staff_id, provider, provider_calendar_id, account_email, status, last_checked_at)
-    values (p_tenant_id, p_staff_id, 'google', p_provider_calendar_id, v_email, 'connected', now())
-    returning * into v_conn;
+  -- Every connect is a NEW connection with a new id (the id is part of what the tokens are encrypted for). An id that
+  -- already exists is refused: a row never changes hands. A live connection of this person is replaced, and every
+  -- visit still pointing at it is flagged stale: the new connection may be another Google account or calendar, so
+  -- nothing is silently re-pointed (the engine re-attaches a visit only after finding its own event on the new one).
+  select * into v_old from public.calendar_connections c
+  where c.tenant_id = p_tenant_id and c.staff_id = p_staff_id and c.status not in ('revoked', 'replaced') for no key update;
+  if exists (select 1 from public.calendar_connections c where c.id = p_connection_id) then
+    return jsonb_build_object('error', 'invalid');
   end if;
+  if found then
+    update public.calendar_connections set status = 'replaced', last_checked_at = now()
+    where id = v_old.id and tenant_id = p_tenant_id;
+    delete from public.calendar_tokens where connection_id = v_old.id and tenant_id = p_tenant_id;
+    perform private.appointment_write_on();
+    with marked as (
+      update public.appointments a set external_stale = true
+      where a.tenant_id = p_tenant_id and a.external_connection_id = v_old.id and a.external_stale = false
+        and a.status in ('confirmed', 'pending_external', 'reconciliation_required')
+      returning a.id)
+    select coalesce(array_agg(id), '{}'::uuid[]) into v_ids from marked;
+    perform private.appointment_write_off();
+    v_stale := coalesce(array_length(v_ids, 1), 0);
+    perform private.write_audit(p_tenant_id, null, 'service', 'calendar.replaced', 'calendar_connection', v_old.id,
+      jsonb_build_object('staff_id', p_staff_id, 'new_connection_id', p_connection_id, 'stale_visits', v_stale));
+  end if;
+  insert into public.calendar_connections (id, tenant_id, staff_id, provider, provider_calendar_id, account_email, status, last_checked_at)
+  values (p_connection_id, p_tenant_id, p_staff_id, 'google', p_provider_calendar_id, v_email, 'connected', now())
+  returning * into v_conn;
   insert into public.calendar_tokens (connection_id, tenant_id, ciphertext, iv, auth_tag, expires_at)
-  values (v_conn.id, p_tenant_id, p_ciphertext, p_iv, p_auth_tag, p_expires_at)
-  on conflict (connection_id) do update
-    set ciphertext = excluded.ciphertext, iv = excluded.iv, auth_tag = excluded.auth_tag, expires_at = excluded.expires_at;
+  values (v_conn.id, p_tenant_id, p_ciphertext, p_iv, p_auth_tag, p_expires_at);
   perform private.write_audit(p_tenant_id, null, 'service', 'calendar.connected', 'calendar_connection', v_conn.id,
-    jsonb_build_object('staff_id', p_staff_id, 'provider', 'google', 'reconnect', v_reconnect));
+    jsonb_build_object('staff_id', p_staff_id, 'provider', 'google', 'reconnect', v_old.id is not null));
   return jsonb_build_object('id', v_conn.id, 'status', 'connected');
 end;
 $$;
 
--- Stores a refreshed token. Returns false when the connection is unknown or withdrawn.
+-- A visit whose connection was replaced (flagged stale) is pointed at the person's new connection ONLY when the
+-- application found the visit's own event on it: the new connection's calendar id is the one recorded on the visit
+-- and the event with the recorded id has the visit's times. The application checks the event; here the shape is
+-- checked: the visit is stale and settled (confirmed, nothing pending), its old connection was replaced or withdrawn,
+-- the new one is live, belongs to the same person and has the visit's own calendar id. Needs the live claim.
+create or replace function public.appointment_reattach_service(p_tenant_id uuid, p_id uuid, p_token uuid, p_connection_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.appointments;
+  v_conn public.calendar_connections;
+  v_old_status text;
+  v_from uuid;
+begin
+  if p_connection_id is null then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  v_row := private.lock_appointment(p_tenant_id, p_id);
+  if v_row.id is null then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if not private.claim_holds(v_row, p_token) then
+    return jsonb_build_object('error', 'not_claimed', 'status', v_row.status);
+  end if;
+  if v_row.status <> 'confirmed' or v_row.pending_change is not null or not v_row.external_stale
+     or v_row.external_connection_id is null or v_row.external_event_id is null then
+    return jsonb_build_object('error', 'invalid_state', 'status', v_row.status);
+  end if;
+  select c.status into v_old_status from public.calendar_connections c
+  where c.id = v_row.external_connection_id and c.tenant_id = p_tenant_id;
+  select * into v_conn from public.calendar_connections c
+  where c.id = p_connection_id and c.tenant_id = p_tenant_id and c.status = 'connected';
+  if v_conn.id is null or v_old_status is null or v_old_status not in ('replaced', 'revoked')
+     or v_conn.staff_id is distinct from v_row.staff_id
+     or v_conn.provider_calendar_id is distinct from v_row.external_calendar_id then
+    return jsonb_build_object('error', 'invalid');
+  end if;
+  v_from := v_row.external_connection_id;
+  perform private.appointment_write_on();
+  update public.appointments set external_connection_id = p_connection_id, external_stale = false
+  where id = p_id and tenant_id = p_tenant_id
+  returning * into v_row;
+  perform private.appointment_write_off();
+  perform private.write_audit(p_tenant_id, null, 'service', 'appointment.reattached', 'appointment', p_id,
+    jsonb_build_object('from_connection_id', v_from, 'to_connection_id', p_connection_id));
+  return private.appointment_json(v_row);
+end;
+$$;
+
+-- Stores a refreshed token. Returns false when the connection is unknown or withdrawn. A refresh that worked ends
+-- the run of failed refreshes and gives the claim back.
 create or replace function public.calendar_token_rotate_service(
   p_tenant_id uuid, p_connection_id uuid, p_ciphertext text, p_iv text, p_auth_tag text, p_expires_at timestamptz)
 returns boolean
@@ -1566,7 +2158,7 @@ begin
     return false;
   end if;
   perform 1 from public.calendar_connections c
-  where c.id = p_connection_id and c.tenant_id = p_tenant_id and c.status <> 'revoked' for no key update;
+  where c.id = p_connection_id and c.tenant_id = p_tenant_id and c.status not in ('revoked', 'replaced') for no key update;
   if not found then
     return false;
   end if;
@@ -1576,9 +2168,154 @@ begin
   if not found then
     return false;
   end if;
+  update public.calendar_connections
+  set refresh_failures = 0, last_refresh_failed_at = null, refresh_claim = null, refresh_until = null,
+      unavailable_since = null, unavailable_count = 0
+  where id = p_connection_id and tenant_id = p_tenant_id;
   perform private.write_audit(p_tenant_id, null, 'service', 'calendar.token_rotated', 'calendar_connection', p_connection_id,
     '{}'::jsonb);
   return true;
+end;
+$$;
+
+-- One refresh at a time per connection (a claim on the connection row, like the visit claim).
+create or replace function public.calendar_refresh_claim_service(
+  p_tenant_id uuid, p_connection_id uuid, p_token uuid, p_seconds integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_token is null or p_seconds is null or p_seconds not between 1 and 120 then
+    return false;
+  end if;
+  update public.calendar_connections
+  set refresh_claim = p_token, refresh_until = now() + p_seconds * interval '1 second'
+  where id = p_connection_id and tenant_id = p_tenant_id and status = 'connected'
+    and (refresh_until is null or refresh_until < now());
+  return found;
+end;
+$$;
+
+create or replace function public.calendar_refresh_release_service(p_tenant_id uuid, p_connection_id uuid, p_token uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.calendar_connections set refresh_claim = null, refresh_until = null
+  where id = p_connection_id and tenant_id = p_tenant_id and refresh_claim = p_token;
+  return found;
+end;
+$$;
+
+-- A refresh the token endpoint refused (HTTP 400 or 401). Counted only when the last counted failure is at least
+-- ten minutes old; at the third counted failure the connection becomes `error` ("Access may have been withdrawn").
+-- Every refresh failure also marks the connection unavailable (visits wait, then follow the 30 minute rule).
+create or replace function public.calendar_refresh_failed_service(p_tenant_id uuid, p_connection_id uuid, p_token uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_conn public.calendar_connections;
+  v_failures integer;
+begin
+  select * into v_conn from public.calendar_connections c
+  where c.id = p_connection_id and c.tenant_id = p_tenant_id for no key update;
+  if not found then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+  if v_conn.status <> 'connected' then
+    return jsonb_build_object('id', p_connection_id, 'status', v_conn.status, 'failures', v_conn.refresh_failures);
+  end if;
+  v_failures := v_conn.refresh_failures;
+  if v_conn.last_refresh_failed_at is null or v_conn.last_refresh_failed_at <= now() - interval '10 minutes' then
+    v_failures := v_failures + 1;
+  end if;
+  update public.calendar_connections
+  set refresh_failures = v_failures,
+      last_refresh_failed_at = case when v_failures <> v_conn.refresh_failures then now() else v_conn.last_refresh_failed_at end,
+      unavailable_since = coalesce(v_conn.unavailable_since, now()),
+      unavailable_count = v_conn.unavailable_count + 1,
+      last_checked_at = now(),
+      refresh_claim = case when refresh_claim = p_token then null else refresh_claim end,
+      refresh_until = case when refresh_claim = p_token then null else refresh_until end,
+      status = case when v_failures >= 3 then 'error' else status end,
+      last_error_code = case when v_failures >= 3 then 'refresh_failed' else last_error_code end
+  where id = p_connection_id and tenant_id = p_tenant_id;
+  if v_failures >= 3 then
+    perform private.write_audit(p_tenant_id, null, 'service', 'calendar.status_set', 'calendar_connection', p_connection_id,
+      jsonb_build_object('from', 'connected', 'to', 'error', 'code', 'refresh_failed'));
+  end if;
+  return jsonb_build_object('id', p_connection_id, 'status', case when v_failures >= 3 then 'error' else 'connected' end,
+    'failures', v_failures);
+end;
+$$;
+
+-- The application could (or could not) use this connection just now. Each "could not" is one failed attempt and the
+-- first starts the clock; a "could" (any successful provider call) stops it and clears the count.
+create or replace function public.calendar_connection_note_available_service(
+  p_tenant_id uuid, p_connection_id uuid, p_available boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_available is null then
+    return false;
+  end if;
+  if p_available then
+    update public.calendar_connections
+    set unavailable_since = null, unavailable_count = 0
+    where id = p_connection_id and tenant_id = p_tenant_id and status not in ('revoked', 'replaced')
+      and (unavailable_since is not null or unavailable_count > 0);
+  else
+    update public.calendar_connections
+    set unavailable_since = coalesce(unavailable_since, now()), unavailable_count = unavailable_count + 1
+    where id = p_connection_id and tenant_id = p_tenant_id and status not in ('revoked', 'replaced');
+  end if;
+  return found;
+end;
+$$;
+
+-- A background job runs one copy at a time (a lease with an expiry, so a crashed run does not block the next).
+create or replace function public.job_lease_acquire_service(p_name text, p_seconds integer)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_token uuid := gen_random_uuid();
+begin
+  if p_name is null or char_length(p_name) not between 1 and 60 or p_seconds is null or p_seconds not between 1 and 3600 then
+    return null;
+  end if;
+  insert into public.job_leases as l (name, token, until)
+  values (p_name, v_token, now() + p_seconds * interval '1 second')
+  on conflict (name) do update set token = excluded.token, until = excluded.until
+  where l.until < now();
+  if found then
+    return v_token;
+  end if;
+  return null;
+end;
+$$;
+
+create or replace function public.job_lease_release_service(p_name text, p_token uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  delete from public.job_leases where name = p_name and token = p_token;
+  return found;
 end;
 $$;
 
@@ -1603,13 +2340,15 @@ begin
   if not found then
     return jsonb_build_object('error', 'not_found');
   end if;
-  if v_old.status = 'revoked' and p_status <> 'revoked' then
-    -- A withdrawn connection is replaced through calendar_connection_save_service, never revived.
+  if v_old.status in ('revoked', 'replaced') and p_status <> v_old.status then
+    -- A withdrawn or replaced connection is superseded through calendar_connection_save_service, never revived.
     return jsonb_build_object('error', 'invalid_state', 'status', v_old.status);
   end if;
   update public.calendar_connections
   set status = p_status, last_error_code = case when p_status = 'connected' then null else p_error_code end,
-      last_checked_at = now()
+      last_checked_at = now(),
+      unavailable_since = case when p_status = 'connected' then null else unavailable_since end,
+      unavailable_count = case when p_status = 'connected' then 0 else unavailable_count end
   where id = p_connection_id and tenant_id = p_tenant_id;
   if p_status = 'revoked' then
     delete from public.calendar_tokens where connection_id = p_connection_id and tenant_id = p_tenant_id;
@@ -1625,21 +2364,27 @@ $$;
 
 -- ---------------------------------------------------------------- function privileges
 revoke all on function private.appointment_edge_allowed(text, text) from public, anon, authenticated;
+revoke all on function private.appointment_write_on() from public, anon, authenticated;
+revoke all on function private.appointment_write_off() from public, anon, authenticated;
 revoke all on function private.appointments_status_guard() from public, anon, authenticated;
+revoke all on function private.refresh_call_booking(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.appointment_transition(uuid, uuid, text, jsonb) from public, anon, authenticated;
-revoke all on function private.appointment_event_id(uuid) from public, anon, authenticated;
+revoke all on function private.appointment_event_id(uuid, integer) from public, anon, authenticated;
 revoke all on function private.appointment_json(public.appointments, boolean) from public, anon, authenticated;
 revoke all on function private.staff_calendar(uuid, uuid) from public, anon, authenticated;
+revoke all on function private.connection_dead(uuid, uuid) from public, anon, authenticated;
+revoke all on function private.claim_holds(public.appointments, uuid) from public, anon, authenticated;
 revoke all on function private.lock_appointment(uuid, uuid) from public, anon, authenticated;
 revoke all on function private.appointment_slot_error(uuid, uuid, public.appointment_types, timestamptz, timestamptz, boolean) from public, anon, authenticated;
-revoke all on function private.expire_stale_holds(uuid, uuid) from public, anon, authenticated;
+revoke all on function private.expire_stale_holds(uuid, uuid, integer) from public, anon, authenticated;
 revoke all on function private.appointment_booked_effects(public.appointments, uuid) from public, anon, authenticated;
 revoke all on function private.appointment_hold_core(uuid, uuid, uuid, timestamptz, uuid, uuid, uuid, text, text, integer, text, uuid, text, text, boolean) from public, anon, authenticated;
 
 revoke all on function public.appointment_hold(uuid, uuid, uuid, timestamptz, uuid, uuid, uuid, text, text, integer, text) from public, anon;
 revoke all on function public.appointment_confirm(uuid, uuid) from public, anon;
 revoke all on function public.appointment_move(uuid, uuid, timestamptz, uuid, timestamptz, uuid) from public, anon;
-revoke all on function public.appointment_cancel(uuid, uuid, text) from public, anon;
+revoke all on function public.appointment_cancel(uuid, uuid, text, uuid) from public, anon;
+revoke all on function public.appointment_resolve(uuid, uuid, text) from public, anon;
 revoke all on function public.appointment_finish(uuid, uuid, text) from public, anon;
 revoke all on function public.staff_save(uuid, uuid, text, text, text, uuid) from public, anon;
 revoke all on function public.staff_set_active(uuid, uuid, boolean) from public, anon;
@@ -1652,7 +2397,8 @@ revoke all on function public.closed_date_remove(uuid, date) from public, anon;
 grant execute on function public.appointment_hold(uuid, uuid, uuid, timestamptz, uuid, uuid, uuid, text, text, integer, text) to authenticated;
 grant execute on function public.appointment_confirm(uuid, uuid) to authenticated;
 grant execute on function public.appointment_move(uuid, uuid, timestamptz, uuid, timestamptz, uuid) to authenticated;
-grant execute on function public.appointment_cancel(uuid, uuid, text) to authenticated;
+grant execute on function public.appointment_cancel(uuid, uuid, text, uuid) to authenticated;
+grant execute on function public.appointment_resolve(uuid, uuid, text) to authenticated;
 grant execute on function public.appointment_finish(uuid, uuid, text) to authenticated;
 grant execute on function public.staff_save(uuid, uuid, text, text, text, uuid) to authenticated;
 grant execute on function public.staff_set_active(uuid, uuid, boolean) to authenticated;
@@ -1664,24 +2410,46 @@ grant execute on function public.closed_date_add(uuid, date, text) to authentica
 grant execute on function public.closed_date_remove(uuid, date) to authenticated;
 
 revoke all on function public.appointment_hold_service(uuid, uuid, uuid, timestamptz, uuid, uuid, uuid, text, text, integer, text) from public, anon, authenticated;
-revoke all on function public.appointment_begin_external_service(uuid, uuid) from public, anon, authenticated;
-revoke all on function public.appointment_confirm_service(uuid, uuid, text, text) from public, anon, authenticated;
-revoke all on function public.appointment_fail_service(uuid, uuid, text) from public, anon, authenticated;
-revoke all on function public.appointment_reconcile_service(uuid, uuid) from public, anon, authenticated;
-revoke all on function public.appointment_apply_change_service(uuid, uuid) from public, anon, authenticated;
-revoke all on function public.appointment_revert_change_service(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.appointment_claim_settle_service(uuid, uuid, uuid, integer) from public, anon, authenticated;
+revoke all on function public.appointment_release_settle_service(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.appointment_begin_external_service(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.appointment_confirm_service(uuid, uuid, uuid, uuid, text, text) from public, anon, authenticated;
+revoke all on function public.appointment_resolve_found_service(uuid, uuid, uuid, uuid, text, boolean) from public, anon, authenticated;
+revoke all on function public.appointment_fail_service(uuid, uuid, uuid, text) from public, anon, authenticated;
+revoke all on function public.appointment_reconcile_service(uuid, uuid, uuid, text, text, integer, uuid, text, text) from public, anon, authenticated;
+revoke all on function public.appointment_recheck_service(uuid, uuid, uuid, text, integer) from public, anon, authenticated;
+revoke all on function public.appointment_reattach_service(uuid, uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.appointment_apply_change_service(uuid, uuid, uuid, uuid, text, text, boolean) from public, anon, authenticated;
+revoke all on function public.appointment_revert_change_service(uuid, uuid, uuid) from public, anon, authenticated;
 revoke all on function public.appointments_expire_holds_service() from public, anon, authenticated;
-revoke all on function public.calendar_connection_save_service(uuid, uuid, text, text, text, text, text, timestamptz) from public, anon, authenticated;
+revoke all on function public.calendar_connection_save_service(uuid, uuid, uuid, text, text, text, text, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.calendar_token_rotate_service(uuid, uuid, text, text, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.calendar_connection_set_status_service(uuid, uuid, text, text) from public, anon, authenticated;
+revoke all on function public.calendar_refresh_claim_service(uuid, uuid, uuid, integer) from public, anon, authenticated;
+revoke all on function public.calendar_refresh_release_service(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.calendar_refresh_failed_service(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.calendar_connection_note_available_service(uuid, uuid, boolean) from public, anon, authenticated;
+revoke all on function public.job_lease_acquire_service(text, integer) from public, anon, authenticated;
+revoke all on function public.job_lease_release_service(text, uuid) from public, anon, authenticated;
 grant execute on function public.appointment_hold_service(uuid, uuid, uuid, timestamptz, uuid, uuid, uuid, text, text, integer, text) to service_role;
-grant execute on function public.appointment_begin_external_service(uuid, uuid) to service_role;
-grant execute on function public.appointment_confirm_service(uuid, uuid, text, text) to service_role;
-grant execute on function public.appointment_fail_service(uuid, uuid, text) to service_role;
-grant execute on function public.appointment_reconcile_service(uuid, uuid) to service_role;
-grant execute on function public.appointment_apply_change_service(uuid, uuid) to service_role;
-grant execute on function public.appointment_revert_change_service(uuid, uuid) to service_role;
+grant execute on function public.appointment_claim_settle_service(uuid, uuid, uuid, integer) to service_role;
+grant execute on function public.appointment_release_settle_service(uuid, uuid, uuid) to service_role;
+grant execute on function public.appointment_begin_external_service(uuid, uuid, uuid) to service_role;
+grant execute on function public.appointment_confirm_service(uuid, uuid, uuid, uuid, text, text) to service_role;
+grant execute on function public.appointment_resolve_found_service(uuid, uuid, uuid, uuid, text, boolean) to service_role;
+grant execute on function public.appointment_fail_service(uuid, uuid, uuid, text) to service_role;
+grant execute on function public.appointment_reconcile_service(uuid, uuid, uuid, text, text, integer, uuid, text, text) to service_role;
+grant execute on function public.appointment_recheck_service(uuid, uuid, uuid, text, integer) to service_role;
+grant execute on function public.appointment_reattach_service(uuid, uuid, uuid, uuid) to service_role;
+grant execute on function public.appointment_apply_change_service(uuid, uuid, uuid, uuid, text, text, boolean) to service_role;
+grant execute on function public.appointment_revert_change_service(uuid, uuid, uuid) to service_role;
 grant execute on function public.appointments_expire_holds_service() to service_role;
-grant execute on function public.calendar_connection_save_service(uuid, uuid, text, text, text, text, text, timestamptz) to service_role;
+grant execute on function public.calendar_connection_save_service(uuid, uuid, uuid, text, text, text, text, text, timestamptz) to service_role;
 grant execute on function public.calendar_token_rotate_service(uuid, uuid, text, text, text, timestamptz) to service_role;
 grant execute on function public.calendar_connection_set_status_service(uuid, uuid, text, text) to service_role;
+grant execute on function public.calendar_refresh_claim_service(uuid, uuid, uuid, integer) to service_role;
+grant execute on function public.calendar_refresh_release_service(uuid, uuid, uuid) to service_role;
+grant execute on function public.calendar_refresh_failed_service(uuid, uuid, uuid) to service_role;
+grant execute on function public.calendar_connection_note_available_service(uuid, uuid, boolean) to service_role;
+grant execute on function public.job_lease_acquire_service(text, integer) to service_role;
+grant execute on function public.job_lease_release_service(text, uuid) to service_role;

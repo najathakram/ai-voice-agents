@@ -236,7 +236,7 @@ export async function queryToday(
 
   const [needs, answered, rows] = await Promise.all([
     supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).or(NEEDS_OWNER_FILTER),
-    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "completed").gte("sort_at", since),
+    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "completed").neq("disposition", "spam").gte("sort_at", since),
     list,
   ]);
   if (needs.error || answered.error || rows.error) throw new Error("today_failed");

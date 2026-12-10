@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CalendarResolver } from "./provider";
-import { type BusyBlock, computeSlots, explainConflict, type SlotInput, type SlotsByStaff } from "./slots";
+import { type BusyBlock, computeSlotsReport, explainConflict, type SlotInput, type SlotsReport } from "./slots";
 import { isOpenItem, OPEN_ITEM_STATUSES } from "./status";
 import type {
   AppointmentRow,
@@ -83,7 +83,7 @@ export async function loadSetup(db: SupabaseClient, tenantId: string): Promise<S
 }
 
 const APPOINTMENT_COLUMNS =
-  "id, staff_id, appointment_type_id, contact_id, lead_id, source_call_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at, finished_at, external_provider, site_address, notes, created_by_kind, cancel_reason, pending_change, external_conflict, created_at";
+  "id, staff_id, appointment_type_id, contact_id, lead_id, source_call_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at, finished_at, external_provider, external_stale, site_address, notes, created_by_kind, cancel_reason, pending_change, external_conflict, created_at";
 
 function toAppointment(r: Json): AppointmentRow {
   const pc = r.pending_change as Json | null;
@@ -102,6 +102,7 @@ function toAppointment(r: Json): AppointmentRow {
     holdExpiresAt: sn(r.hold_expires_at),
     finishedAt: sn(r.finished_at),
     externalProvider: r.external_provider === "google" ? "google" : null,
+    externalStale: r.external_stale === true,
     siteAddress: sn(r.site_address),
     notes: sn(r.notes),
     createdByKind: r.created_by_kind === "receptionist" ? "receptionist" : "user",
@@ -206,13 +207,27 @@ export async function slotInputFor(
     appointmentId: s(v.id),
   }));
 
-  // Outside busy times, per person with a usable calendar. A person whose calendar cannot be read is offered
-  // only what our own records allow (the outside check then happens when the visit is written).
+  // Outside busy times, per person with a connection. A person whose calendar cannot be read is offered only what
+  // our own records allow (the outside check then happens when the visit is written), and the answer SAYS so
+  // (`externalUnavailable`): not being able to look is not the same as nothing being there.
+  let externalUnavailable = false;
   for (const p of people) {
-    const handle = await resolve(tenantId, p.id).catch(() => null);
-    if (!handle) continue;
+    const lookup = await resolve.forStaff(tenantId, p.id).catch(() => null);
+    if (!lookup) {
+      externalUnavailable = true;
+      continue;
+    }
+    if (lookup.kind === "none") continue;
+    if (lookup.kind === "unavailable") {
+      externalUnavailable = true;
+      continue;
+    }
+    const handle = lookup.handle;
     const out = await handle.provider.freeBusy(handle.calendarId, { from: lo, to: hi }, zone).catch(() => null);
-    if (!out || out.kind !== "ok") continue;
+    if (!out || out.kind !== "ok") {
+      externalUnavailable = true;
+      continue;
+    }
     const own = visits.filter((v) => v.staff_id === p.id && typeof v.external_event_id === "string");
     for (const b of out.value.busy) {
       const bs = Date.parse(b.start);
@@ -236,11 +251,13 @@ export async function slotInputFor(
     to: q.to,
     stepMinutes: q.stepMinutes,
     applyLeadTime: q.applyLeadTime,
+    externalUnavailable,
   };
 }
 
-export async function freeSlots(db: SupabaseClient, resolve: CalendarResolver, tenantId: string, q: SlotQuery): Promise<SlotsByStaff> {
-  return computeSlots(await slotInputFor(db, resolve, tenantId, q));
+/** Free times per person, plus `externalUnavailable` (an outside calendar could not be read) and any unusable hours rows. */
+export async function freeSlots(db: SupabaseClient, resolve: CalendarResolver, tenantId: string, q: SlotQuery): Promise<SlotsReport> {
+  return computeSlotsReport(await slotInputFor(db, resolve, tenantId, q));
 }
 
 /** Why a requested time is taken and what to offer instead (for the "that time is taken" message). */

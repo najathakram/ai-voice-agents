@@ -1,6 +1,7 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { decryptToken, encryptToken, TokenCryptoError } from "@/server/crypto";
+import { decryptToken, encryptToken } from "@/server/crypto";
 import type { AccessTokenSource } from "./calendar";
 import { refreshAccessToken, revokeToken, type OAuthClientConfig, type OAuthHttpOptions, type TokenSet } from "./oauth";
 
@@ -34,20 +35,25 @@ interface Plain {
   scope: string;
 }
 
-const aadFor = (tenantId: string, staffId: string) => `${tenantId}:${staffId}`;
+/** The ciphertext is bound to its own connection: a blob copied onto another connection cannot be decrypted. */
+const aadFor = (tenantId: string, connectionId: string) => `${tenantId}:${connectionId}`;
 
 /** Encrypts and stores the tokens of a new (or renewed) connection. Used by the OAuth callback. */
 export async function storeConnection(
   service: SupabaseClient,
   config: GoogleConfig,
-  input: { tenantId: string; staffId: string; providerCalendarId: string; accountEmail: string | null; tokens: TokenSet & { refreshToken: string }; now?: Date },
+  input: { tenantId: string; staffId: string; providerCalendarId: string; accountEmail: string | null; tokens: TokenSet & { refreshToken: string } },
 ): Promise<{ ok: true; connectionId: string } | { ok: false }> {
   const plain: Plain = { accessToken: input.tokens.accessToken, refreshToken: input.tokens.refreshToken, scope: input.tokens.scope };
-  const blob = encryptToken(JSON.stringify(plain), config.encryptionKey, aadFor(input.tenantId, input.staffId));
-  const expiresAt = new Date((input.now ?? new Date()).getTime() + input.tokens.expiresInSeconds * 1000).toISOString();
+  const expiresAt = new Date(input.tokens.expiresAt).toISOString();
+  // Every connect is a NEW connection with a new id (J5): the database replaces the person's earlier connection and
+  // flags its visits. The id is chosen before encrypting because it is part of the additional authenticated data.
+  const connectionId = randomUUID();
+  const blob = encryptToken(JSON.stringify(plain), config.encryptionKey, aadFor(input.tenantId, connectionId));
   const { data, error } = await service.rpc("calendar_connection_save_service", {
     p_tenant_id: input.tenantId,
     p_staff_id: input.staffId,
+    p_connection_id: connectionId,
     p_provider_calendar_id: input.providerCalendarId,
     p_account_email: input.accountEmail,
     p_ciphertext: blob.ciphertext,
@@ -55,28 +61,35 @@ export async function storeConnection(
     p_auth_tag: blob.authTag,
     p_expires_at: expiresAt,
   });
-  const id = (data as { id?: unknown } | null)?.id;
-  if (error || typeof id !== "string") return { ok: false };
-  return { ok: true, connectionId: id };
+  if (error) return { ok: false };
+  const answer = data as { id?: unknown; error?: unknown } | null;
+  if (answer && typeof answer.id === "string" && !answer.error) return { ok: true, connectionId: answer.id };
+  return { ok: false };
 }
 
 interface ConnectionRef {
   id: string;
-  staffId: string;
 }
+
+const REFRESH_CLAIM_SECONDS = 30;
+const REFRESH_WAIT_MS = 400;
 
 /**
  * Bearer token for one connection. Refreshes when the stored access token is within 60 seconds of expiry (or after
- * a 401), stores the new one, and marks the connection `revoked` when Google says the grant is dead.
+ * a 401). One refresh at a time per connection (a claim on the connection row), so two requests never refresh at
+ * once. A refresh the token endpoint refuses (HTTP 400 or 401) is counted by the database; at the third counted
+ * failure, at least ten minutes apart, the connection becomes `error`. Until then the answer is `unavailable`:
+ * nothing was sent, nothing is known.
  */
 export function createTokenSource(
   service: SupabaseClient,
   config: GoogleConfig,
   tenantId: string,
   connection: ConnectionRef,
-  http: OAuthHttpOptions & { now?: () => Date } = {},
+  http: OAuthHttpOptions & { now?: () => Date; sleep?: (ms: number) => Promise<void> } = {},
 ): AccessTokenSource {
   const now = http.now ?? (() => new Date());
+  const sleep = http.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let cached: { accessToken: string; expiresAt: number } | null = null;
   let forceRefresh = false;
 
@@ -93,66 +106,120 @@ export function createTokenSource(
       const text = decryptToken(
         { ciphertext: data.ciphertext as string, iv: data.iv as string, authTag: data.auth_tag as string },
         config.encryptionKey,
-        aadFor(tenantId, connection.staffId),
+        aadFor(tenantId, connection.id),
       );
       const plain = JSON.parse(text) as Plain;
       if (typeof plain.accessToken !== "string" || typeof plain.refreshToken !== "string") return "unreadable";
       return { plain, expiresAt: data.expires_at ? Date.parse(data.expires_at as string) : 0 };
-    } catch (e) {
-      if (e instanceof TokenCryptoError) return "unreadable";
+    } catch {
       return "unreadable";
     }
   }
 
-  async function markRevoked(code: string) {
-    await service.rpc("calendar_connection_set_status_service", {
+  const fresh = (expiresAt: number) => expiresAt - now().getTime() > 60_000;
+
+  async function noteUnavailable(): Promise<void> {
+    await service.rpc("calendar_connection_note_available_service", {
       p_tenant_id: tenantId,
       p_connection_id: connection.id,
-      p_status: "revoked",
-      p_error_code: code,
+      p_available: false,
     });
+  }
+
+  async function release(claim: string): Promise<void> {
+    await service.rpc("calendar_refresh_release_service", { p_tenant_id: tenantId, p_connection_id: connection.id, p_token: claim });
+  }
+
+  type Got = Awaited<ReturnType<AccessTokenSource["get"]>>;
+
+  async function refresh(): Promise<Got> {
+    const claim = randomUUID();
+    const { data: claimed, error } = await service.rpc("calendar_refresh_claim_service", {
+      p_tenant_id: tenantId,
+      p_connection_id: connection.id,
+      p_token: claim,
+      p_seconds: REFRESH_CLAIM_SECONDS,
+    });
+    if (error) return { ok: false, kind: "unavailable" };
+    if (claimed !== true) {
+      // Someone else is refreshing this connection right now: wait a moment and use what they stored.
+      for (let i = 0; i < 3; i += 1) {
+        await sleep(REFRESH_WAIT_MS);
+        const again = await load();
+        if (typeof again !== "string" && fresh(again.expiresAt)) {
+          cached = { accessToken: again.plain.accessToken, expiresAt: again.expiresAt };
+          forceRefresh = false;
+          return { ok: true, accessToken: again.plain.accessToken };
+        }
+      }
+      return { ok: false, kind: "unavailable" };
+    }
+
+    // Read again now that the claim is ours: the refresh may have been done just before we got here.
+    const stored = await load();
+    if (typeof stored === "string") {
+      await release(claim);
+      await noteUnavailable();
+      return { ok: false, kind: "unavailable" };
+    }
+    if (!forceRefresh && fresh(stored.expiresAt)) {
+      await release(claim);
+      cached = { accessToken: stored.plain.accessToken, expiresAt: stored.expiresAt };
+      return { ok: true, accessToken: stored.plain.accessToken };
+    }
+
+    const refreshed = await refreshAccessToken(config, stored.plain.refreshToken, http);
+    if (refreshed.kind === "refused") {
+      const { data } = await service.rpc("calendar_refresh_failed_service", {
+        p_tenant_id: tenantId,
+        p_connection_id: connection.id,
+        p_token: claim,
+      });
+      cached = null;
+      return { ok: false, kind: (data as { status?: string } | null)?.status === "error" ? "auth_revoked" : "unavailable" };
+    }
+    if (refreshed.kind !== "ok") {
+      await release(claim);
+      if (refreshed.kind === "unknown") await noteUnavailable();
+      return { ok: false, kind: refreshed.kind === "rate_limited" ? "rate_limited" : "unavailable" };
+    }
+    // The refresh answer carries no new refresh token (section 7): keep the stored one.
+    const next: Plain = {
+      accessToken: refreshed.value.accessToken,
+      refreshToken: refreshed.value.refreshToken ?? stored.plain.refreshToken,
+      scope: refreshed.value.scope || stored.plain.scope,
+    };
+    const blob = encryptToken(JSON.stringify(next), config.encryptionKey, aadFor(tenantId, connection.id));
+    const { data: rotated, error: rotateError } = await service.rpc("calendar_token_rotate_service", {
+      p_tenant_id: tenantId,
+      p_connection_id: connection.id,
+      p_ciphertext: blob.ciphertext,
+      p_iv: blob.iv,
+      p_auth_tag: blob.authTag,
+      p_expires_at: new Date(refreshed.value.expiresAt).toISOString(),
+    });
+    // Rotation clears the claim; when it did not run, give the claim back so the next call can try.
+    if (rotateError || rotated !== true) await release(claim);
+    forceRefresh = false;
+    cached = { accessToken: next.accessToken, expiresAt: refreshed.value.expiresAt };
+    return { ok: true, accessToken: next.accessToken };
   }
 
   return {
     async get() {
-      if (cached && !forceRefresh && cached.expiresAt - now().getTime() > 60_000) {
+      if (cached && !forceRefresh && fresh(cached.expiresAt)) {
         return { ok: true, accessToken: cached.accessToken };
       }
       const stored = await load();
-      if (stored === "missing") return { ok: false, kind: "auth_revoked" };
-      if (stored === "unreadable") return { ok: false, kind: "failed" };
-      if (!forceRefresh && stored.expiresAt - now().getTime() > 60_000) {
+      if (typeof stored === "string") {
+        await noteUnavailable();
+        return { ok: false, kind: "unavailable" };
+      }
+      if (!forceRefresh && fresh(stored.expiresAt)) {
         cached = { accessToken: stored.plain.accessToken, expiresAt: stored.expiresAt };
         return { ok: true, accessToken: stored.plain.accessToken };
       }
-
-      const refreshed = await refreshAccessToken(config, stored.plain.refreshToken, http);
-      if (refreshed.kind === "invalid_grant") {
-        await markRevoked("auth_revoked");
-        return { ok: false, kind: "auth_revoked" };
-      }
-      if (refreshed.kind !== "ok") {
-        return { ok: false, kind: refreshed.kind === "timeout" ? "timeout" : refreshed.kind === "rate_limited" ? "rate_limited" : "failed" };
-      }
-      // The refresh answer carries no new refresh token (section 7): keep the stored one.
-      const next: Plain = {
-        accessToken: refreshed.value.accessToken,
-        refreshToken: refreshed.value.refreshToken ?? stored.plain.refreshToken,
-        scope: refreshed.value.scope || stored.plain.scope,
-      };
-      const expiresAt = now().getTime() + refreshed.value.expiresInSeconds * 1000;
-      const blob = encryptToken(JSON.stringify(next), config.encryptionKey, aadFor(tenantId, connection.staffId));
-      await service.rpc("calendar_token_rotate_service", {
-        p_tenant_id: tenantId,
-        p_connection_id: connection.id,
-        p_ciphertext: blob.ciphertext,
-        p_iv: blob.iv,
-        p_auth_tag: blob.authTag,
-        p_expires_at: new Date(expiresAt).toISOString(),
-      });
-      forceRefresh = false;
-      cached = { accessToken: next.accessToken, expiresAt };
-      return { ok: true, accessToken: next.accessToken };
+      return refresh();
     },
     invalidate() {
       cached = null;
@@ -186,10 +253,10 @@ export async function disconnectConnection(
           decryptToken(
             { ciphertext: stored.data.ciphertext as string, iv: stored.data.iv as string, authTag: stored.data.auth_tag as string },
             config.encryptionKey,
-            aadFor(tenantId, connection.staffId),
+            aadFor(tenantId, connection.id),
           ),
         ) as Plain;
-        await revokeToken(plain.refreshToken, http);
+        await revokeToken(plain.refreshToken, config, http);
       } catch {
         // Unreadable token: nothing to revoke remotely.
       }

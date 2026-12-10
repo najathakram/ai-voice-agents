@@ -47,22 +47,22 @@ async function ids(filter: string): Promise<string[]> {
 }
 
 describe("triage filters match the rule", () => {
-  it("seeded all 72 combinations", () => {
-    expect(all.size).toBe(72);
+  it("seeded all 81 combinations", () => {
+    expect(all.size).toBe(81);
   });
 
   it("NEEDS_OWNER_FILTER equals needsOwner()", async () => {
     const expected = [...all].filter(([, v]) => needsOwner(v)).map(([id]) => id).sort();
     const got = await ids(NEEDS_OWNER_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(36);
+    expect(got).toHaveLength(41);
   });
 
   it("HANDLED_FILTER equals isHandled()", async () => {
     const expected = [...all].filter(([, v]) => isHandled(v)).map(([id]) => id).sort();
     const got = await ids(HANDLED_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(28);
+    expect(got).toHaveLength(31);
   });
 
   it("the two sets are disjoint", async () => {
@@ -171,13 +171,14 @@ describe("queryToday under a member session", () => {
     expect(cross.answered7d).toBe(0);
   });
 
-  it("answered7d counts completed calls in the window only", async () => {
+  it("answered7d counts completed calls in the window only, and not spam", async () => {
     await clear(a);
     await insert(a, [
       { status: "completed", disposition: "info_only", follow_up_status: "none", started_at: hoursAgo(2) },
       { status: "completed", disposition: "info_only", follow_up_status: "none", started_at: new Date(Date.now() - 8 * DAY).toISOString() },
       { status: "failed", disposition: "info_only", follow_up_status: "none", started_at: hoursAgo(3) },
       { status: "in_progress", disposition: "info_only", follow_up_status: "none", started_at: hoursAgo(1) },
+      { status: "completed", disposition: "spam", follow_up_status: "none", started_at: hoursAgo(2) },
     ]);
     const r = await queryToday(member.client, a.tenantId, { tab: "all" });
     expect(r.answered7d).toBe(1);

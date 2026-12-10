@@ -42,6 +42,7 @@ export const SCHEDULE_ERRORS = [
   "user_in_use",
   "calendar_unavailable",
   "calendar_failed",
+  "busy",
   "forbidden",
   "failed",
 ] as const;
@@ -128,6 +129,8 @@ export interface AppointmentRow {
   holdExpiresAt: string | null;
   finishedAt: string | null;
   externalProvider: "google" | null;
+  /** The outside calendar could not be changed to match this visit: "Change it in Google Calendar by hand". */
+  externalStale: boolean;
   siteAddress: string | null;
   notes: string | null;
   createdByKind: "user" | "receptionist";

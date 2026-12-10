@@ -9,9 +9,10 @@ import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { createServiceClient } from "@/server/supabase-admin";
 import { serverEnv } from "@/server/env";
-import { cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit } from "./book";
+import { cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, resolveVisit } from "./book";
 import { googleResolver } from "./resolver";
 import { type SettingsActionResult, settingsResult, type VisitActionResult } from "./result";
+import { HoursSchema } from "./hours";
 import { STAFF_COLORS } from "./types";
 
 /**
@@ -53,6 +54,7 @@ const MoveSchema = z.object({
   expectedStaffId: id.nullish().transform((v) => v ?? null),
 });
 const CancelSchema = z.object({ id, reason: text(200) });
+const ResolveSchema = z.object({ id, choice: z.enum(["keep", "cancel"]) });
 const FinishSchema = z.object({ id, outcome: z.enum(["completed", "no_show", "confirmed"]) });
 
 async function tenantFor(roles: readonly MemberRole[]): Promise<{ tenantId: string } | { code: "forbidden" | "failed" }> {
@@ -68,17 +70,27 @@ async function deps(): Promise<Deps> {
   return { user: await createClient(), service, resolve: googleResolver(service, googleConfigFrom(serverEnv())) };
 }
 
+/** A deadlock or a visit that someone else is settling answers `busy`: try once more, then say so. */
+async function withBusyRetry(call: () => Promise<VisitActionResult>): Promise<VisitActionResult> {
+  const first = await call();
+  if (first.ok || first.code !== "busy") return first;
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  return call();
+}
+
 async function visitAction<S extends z.ZodType>(
   schema: S,
   raw: unknown,
   call: (d: Deps, tenantId: string, input: z.output<S>) => Promise<VisitActionResult>,
+  roles: readonly MemberRole[] = ANY,
 ): Promise<VisitActionResult> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const t = await tenantFor(ANY);
+  const t = await tenantFor(roles);
   if ("code" in t) return { ok: false, code: t.code };
   try {
-    const result = await call(await deps(), t.tenantId, parsed.data);
+    const d = await deps();
+    const result = await withBusyRetry(() => call(d, t.tenantId, parsed.data));
     revalidatePath("/calendar");
     return result;
   } catch {
@@ -123,6 +135,14 @@ export async function finishSlot(input: { id: string; outcome: "completed" | "no
   return visitAction(FinishSchema, input, (d, tenantId, v) => finishVisit(d, tenantId, v.id, v.outcome));
 }
 
+/**
+ * An owner or manager decides a visit that needs checking: `keep` (it stays, flagged so the screen says "change it
+ * in Google Calendar by hand") or `cancel`. Audited as a manual decision.
+ */
+export async function resolveSlot(input: { id: string; choice: "keep" | "cancel" }): Promise<VisitActionResult> {
+  return visitAction(ResolveSchema, input, (d, tenantId, v) => resolveVisit(d, tenantId, v.id, v.choice), MANAGE);
+}
+
 // ---------------------------------------------------------------- settings (owner and manager)
 
 async function settings<S extends z.ZodType>(
@@ -165,11 +185,6 @@ const TypeSchema = z.object({
 });
 const ActiveSchema = z.object({ id, active: z.boolean() });
 const StaffTypesSchema = z.object({ staffId: id, typeIds: z.array(id).max(50) });
-const HoursSchema = z.object({
-  hours: z
-    .array(z.object({ weekday: z.number().int().min(0).max(6), opens: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), closes: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/) }))
-    .max(50),
-});
 const ClosedAddSchema = z.object({ day, reason: text(200) });
 const ClosedRemoveSchema = z.object({ day });
 
