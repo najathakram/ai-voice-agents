@@ -183,3 +183,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
 - Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
 - Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
+
+## L-035 domain: a one-click action that destroys a value says what it saw
+- Symptom: Done on a next step cleared a step a colleague had just saved; the screen was up to 60 s old and Done sent nothing to compare. A second path: a form coming back from a picker saved old text at a newer version.
+- Root cause: only forms carried a version. A button with no form sent no evidence of what the person was looking at, and a draft was re-created from fresh props.
+- Lesson: every write that replaces or clears a value sends what the screen showed (the value or the version), the database compares after locking the parent, and a draft keeps the version it was loaded at for its whole life.
+- Guard: `lead_complete_next_step` expected text and due; pgTAP 004c; tests/unit/customers-loaded-version.test.ts; tests/e2e/customers-bugs1.spec.ts.

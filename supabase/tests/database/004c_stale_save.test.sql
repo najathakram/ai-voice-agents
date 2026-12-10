@@ -1,11 +1,11 @@
 -- No silent overwrite (A9). Customer details, job details and a next step carry the version the form loaded;
--- the database refuses a save made against an older version and changes nothing. Two members, one business.
+-- the database refuses a save made against an older version and changes nothing. Done carries the step the person saw (F1). Two members, one business.
 -- Synthetic data only (555-01xx numbers).
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(26);
+select plan(35);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000c', 'staff-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -86,6 +86,22 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
 select is((public.contact_save_versioned('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'c'), 'Stale Test', '+15550130001', null, '4 Fourth Street', 4)->>'version')::int, 5, 'the versioned customer save tells the new version');
 select is((public.contact_save_versioned('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'c'), 'Stale Test', '+15550130001', null, '4 Fourth Street', 5)->>'version')::int, 5, 'saving the same values again is a no-op and tells the same version');
+
+-- ------------------------------------------------------------ Done clears only the step the person saw (F1)
+-- The job holds "Call Dee again", due 2026-12-22. Sam's screen still shows the step he saw earlier.
+select is((select next_step from public.leads where id = (select v from ids where k = 'l')), 'Call Dee again', 'the job holds the step Dee saved');
+insert into seen select 'd', pg_temp.audit_count();
+select throws_ok($$select public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee', '2026-12-21')$$,
+  '55006', 'stale_version', 'Done on a step that is no longer the one saved: refused');
+select throws_ok($$select public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee again', '2026-12-21')$$,
+  '55006', 'stale_version', 'Done on the right text with another due date: refused');
+select is((select next_step from public.leads where id = (select v from ids where k = 'l')), 'Call Dee again', 'the refused Done left the step in place');
+select is(pg_temp.audit_count(), (select n from seen where k = 'd'), 'the refused Done wrote no audit row');
+select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee again', '2026-12-22') - 'version',
+  '{"text": "Call Dee again", "due": "2026-12-22"}'::jsonb, 'Done on the step it shows works and returns it');
+select is((select next_step from public.leads where id = (select v from ids where k = 'l')), null, 'the step is cleared');
+select isnt(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee again', '2026-12-22'), null, 'the Undo of Done sets it again, no version needed');
+select is((select next_step from public.leads where id = (select v from ids where k = 'l')), 'Call Dee again', 'the Undo brought the step back');
 
 select * from finish();
 rollback;

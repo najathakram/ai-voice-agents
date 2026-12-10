@@ -32,3 +32,4 @@
 - L-032 domain: setState with the same value is a no-op; handle "same value back" where the result arrives
 - L-033 testing: local E2E serves the last build; `pnpm build` after product edits; `--repeat-each` to expose flakes
 - L-034 testing: on streamed pages only role locators skip the hidden copy; filter visible on getByLabel/getByText/getByTestId/CSS
+- L-035 domain: a one-click write that clears a value sends what the screen showed; the database compares after the parent lock; a draft keeps its loaded version

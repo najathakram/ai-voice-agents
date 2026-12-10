@@ -106,10 +106,10 @@ select throws_ok($$select public.lead_set_stage('11111111-1111-4111-8111-1111111
 select is(pg_temp.audit_state(), '6|lead.stage_set|' || (select v::text from ids where k = 'l1'), 'audit: the invalid stage wrote nothing');
 select isnt(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Call back SYNTH-STEP', '2026-12-12'), null, 'next step set');
 select is(pg_temp.audit_state(), '7|lead.next_step_set|' || (select v::text from ids where k = 'l1'), 'audit: lead.next_step_set');
-select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1')) - 'version',
+select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Call back SYNTH-STEP', '2026-12-12') - 'version',
   '{"text": "Call back SYNTH-STEP", "due": "2026-12-12"}'::jsonb, 'complete returns the text and due date (and the version, C1)');
 select is(pg_temp.audit_state(), '8|lead.next_step_done|' || (select v::text from ids where k = 'l1'), 'audit: lead.next_step_done');
-select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1')), null, 'completing again returns null');
+select is(public.lead_complete_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'Call back SYNTH-STEP', '2026-12-12'), null, 'completing again returns null');
 select is(pg_temp.audit_state(), '8|lead.next_step_done|' || (select v::text from ids where k = 'l1'), 'audit: completing again wrote nothing');
 select throws_ok($$select public.lead_assign('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l1'), 'b0000000-0000-4000-8000-00000000000a')$$,
   '22023', null, 'assigning to a user outside the tenant is invalid');

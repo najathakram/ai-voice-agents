@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterOwnSave, reconcile } from "@/components/customers/loaded-version";
+import { afterOwnSave, reconcile, startState } from "@/components/customers/loaded-version";
 
 /** C1: a form adopts a version only from its own save, or from a refresh where what it edits is unchanged. */
 describe("the version a form loaded", () => {
@@ -49,5 +49,30 @@ describe("the version a form loaded", () => {
     expect(reconcile(loaded, { version: 7, saved: "Bob's step" }, undefined)).toEqual(loaded);
     // Own v6 and v8 with Bob's v7 between: moves to v6 and stops.
     expect(reconcile(loaded, { version: 8, saved: "Bob's step" }, new Set([6, 8])).version).toBe(6);
+  });
+});
+
+/** F2: a form that comes back from another screen with the text typed before it left starts from the version that text was typed against. */
+describe("a form that returns with a draft", () => {
+  const typedAgainst = { version: 5, saved: "1 Old Road" };
+  const nowSaved = { version: 6, saved: "9 New Road" };
+
+  it("starts at the page's version when it carries nothing", () => {
+    expect(startState(nowSaved)).toEqual(nowSaved);
+    expect(startState(nowSaved, null)).toEqual(nowSaved);
+  });
+
+  it("starts at the version the draft was typed against, not the newer one on the page", () => {
+    expect(startState(nowSaved, typedAgainst)).toEqual(typedAgainst);
+  });
+
+  it("then keeps that version through the refresh that shows Bob's change, so Save is refused", () => {
+    const state = startState(nowSaved, typedAgainst);
+    expect(reconcile(state, nowSaved).version).toBe(5);
+  });
+
+  it("still follows a refresh that changed only what the form does not edit", () => {
+    const state = startState({ version: 6, saved: "1 Old Road" }, typedAgainst);
+    expect(reconcile(state, { version: 7, saved: "1 Old Road" })).toEqual({ version: 7, saved: "1 Old Road" });
   });
 });

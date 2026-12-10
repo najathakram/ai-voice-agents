@@ -8,14 +8,14 @@ import { normalizePhone } from "@/lib/format";
 import { saveContact } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
 import { EDIT_DETAILS_BUTTON_ID, restoreFocusTo } from "./focus";
-import { useLoadedVersion } from "./loaded-version";
+import { type LoadedState, useLoadedVersion } from "./loaded-version";
 import { failureMessage } from "./messages";
 import type { DetailVM } from "./model";
 import { SavedNow } from "./saved-now";
 
 type Field = "name" | "phone" | "email" | "address";
-/** What is typed in the four boxes, as typed. */
-export type DetailsDraft = Record<Field, string>;
+/** What is typed in the four boxes, as typed, and the version (and saved values) that text was loaded against. */
+export type DetailsDraft = Record<Field, string> & { loaded: LoadedState };
 type Errors = Partial<Record<Field, string>>;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -83,7 +83,8 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
   const [failed, setFailed] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   // A newer version is adopted only after this form's own save, or when what it edits is unchanged (a note, a call).
-  const version = useLoadedVersion(d.version, JSON.stringify([d.name ?? "", d.phoneE164 ?? "", d.email ?? "", d.address ?? ""]));
+  // A form that returns from the merge picker carries the version its text was typed against, never the current one.
+  const version = useLoadedVersion(d.version, JSON.stringify([d.name ?? "", d.phoneE164 ?? "", d.email ?? "", d.address ?? ""]), undefined, draft?.loaded);
   const formRef = useRef<HTMLFormElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -133,7 +134,7 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
   function typed(): DetailsDraft {
     const data = formRef.current ? new FormData(formRef.current) : null;
     const get = (f: Field) => String(data?.get(f) ?? "");
-    return { name: get("name"), phone: get("phone"), email: get("email"), address: get("address") };
+    return { name: get("name"), phone: get("phone"), email: get("email"), address: get("address"), loaded: version.state };
   }
 
   return (

@@ -30,6 +30,15 @@ export function reconcile(state: LoadedState, props: LoadedState, own?: Readonly
   return state;
 }
 
+/**
+ * Where a form starts. Normally at the page's version. A form that comes back from another screen holding text typed
+ * before it left (`carried`) starts at the version that text was typed against: it never adopts a newer one at mount
+ * (L-025). If the page has moved on since, `reconcile` then keeps the old version and the save is refused.
+ */
+export function startState(props: LoadedState, carried?: LoadedState | null): LoadedState {
+  return carried ?? props;
+}
+
 /** The form's own save went through and the database said which version the row is at now. */
 export function afterOwnSave(version: number, saved: string): LoadedState {
   return { version, saved };
@@ -40,13 +49,19 @@ export function afterOwnSave(version: number, saved: string): LoadedState {
  * this form returned. `acknowledge` is called once the person has been shown what is saved now after a refused save:
  * their next save is on purpose.
  */
-export function useLoadedVersion(version: number, saved: string, jobId?: string): { loaded: number; adopt: (version: number, saved: string) => void; acknowledge: () => void } {
-  const [state, setState] = useState<LoadedState>({ version, saved });
+export function useLoadedVersion(
+  version: number,
+  saved: string,
+  jobId?: string,
+  carried?: LoadedState | null,
+): { loaded: number; state: LoadedState; adopt: (version: number, saved: string) => void; acknowledge: () => void } {
+  const [state, setState] = useState<LoadedState>(() => startState({ version, saved }, carried));
   const { ownVersions } = useCustomerActions();
   const next = reconcile(state, { version, saved }, jobId ? ownVersions[jobId] : undefined);
   if (next !== state) setState(next);
   return {
     loaded: next.version,
+    state: next,
     adopt: (v, s) => setState(afterOwnSave(v, s)),
     acknowledge: () => setState({ version, saved }),
   };
