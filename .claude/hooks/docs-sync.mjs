@@ -31,6 +31,9 @@ try {
   mergeCheckError = e;
 }
 
+// Git hooks set GIT_DIR and friends and `-C` does not override them: run git without any GIT_* variable.
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
 let input = {};
 try {
   input = JSON.parse(readFileSync(0, "utf8") || "{}");
@@ -41,7 +44,7 @@ if (input.stop_hook_active) process.exit(0);
 
 const topOf = (d) => {
   try {
-    return execFileSync("git", ["-C", d, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", d, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: cleanEnv() }).trim();
   } catch {
     return "";
   }
@@ -50,7 +53,7 @@ const here = input.cwd || process.cwd();
 const root = [process.env.CLAUDE_PROJECT_DIR, topOf(here), here].find((d) => d && existsSync(path.join(d, ".claude", "code-map"))) || here;
 const git = (...args) => {
   try {
-    return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: cleanEnv() }).trim();
   } catch {
     return null;
   }

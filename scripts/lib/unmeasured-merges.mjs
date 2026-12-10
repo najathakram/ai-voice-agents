@@ -1,7 +1,11 @@
 // Which merge commits still lack a measured row in factory/metrics.jsonl (used by .claude/hooks/docs-sync.mjs).
 import { spawnSync } from "node:child_process";
 
-export const runGit = (root, args) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+// A git hook sets GIT_DIR and friends, and `-C` does not override them: always run git with every GIT_* variable removed.
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+
+export const runGit = (root, args) =>
+  spawnSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024, env: cleanEnv() });
 
 // Merge commits newer than the last change to `file`, as "<short sha> <subject>" lines, newest first.
 // A merge is measured when the commits it brought in ADDED lines to the file (first parent against the merge,

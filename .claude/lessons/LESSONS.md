@@ -195,3 +195,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the check listed merge commits newer than the last commit touching factory/metrics.jsonl. A pull request's row is committed before its own merge commit, so the merge is always newer than the row.
 - Lesson: when the record is written on the branch that the event merges, compare what the event brought in (first parent against the merge, lines added greater than removed), not whether the event comes after the record in history; a deletion or rewrite is not a new record.
 - Guard: scripts/lib/unmeasured-merges.mjs; tests/unit/unmeasured-merges.test.ts builds throwaway repositories for each case.
+
+## L-037 testing: a test that runs git must strip the GIT_* environment
+- Symptom: the pre-push hook ran the unit tests, and their throwaway-repository commits, branches and core.bare landed in the real repository.
+- Root cause: git sets GIT_DIR (and GIT_WORK_TREE, GIT_INDEX_FILE and others) when it runs a hook. Child git processes inherit them, and `-C <dir>` does not override GIT_DIR, so every "temp repo" command hit the real one.
+- Lesson: any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
+- Guard: tests/unit/unmeasured-merges.test.ts "ignores a GIT_DIR inherited from a git hook" (decoy repository left unchanged); cleanEnv in scripts/lib/unmeasured-merges.mjs and the hook.

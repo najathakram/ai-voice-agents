@@ -20,3 +20,6 @@ L-036 text and code map row updated.
 
 ## Fix round 2
 Hook: a load or run failure of the merge check is now pushed to the problems list (exit 2, message "The merge check could not run (<error>)"). Test added: the hook is copied into a temp repository without the library and must exit 2 with that message. Test describe has a 30 s timeout. Brief amendment and hook header now say merges into main are merge commits only (owner decision 2026-12-10).
+
+## Fix round 3
+Cause of the leak: a git hook sets GIT_DIR; child git inherited it and -C does not override it. Fix: every git child in the test file, the library runGit and the hook's git calls get an env with all GIT_* removed. Guard test (decoy repository with GIT_DIR pointing at it): fails with "expected [] to deeply equal ['Merge feat']" when the library passes process.env, passes now. Proof under a fake hook environment: GIT_DIR=<second throwaway repo>/.git with the whole file: 11 passed, the second repo unchanged (one commit, same refs and config). Lesson L-037 added.

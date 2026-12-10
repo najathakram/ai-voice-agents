@@ -1,16 +1,20 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runGit, unmeasuredMerges } from "../../scripts/lib/unmeasured-merges.mjs";
 
 const METRICS = "factory/metrics.jsonl";
+// A git hook runs with GIT_DIR and friends set, and `-C` does not override them: every child gets no GIT_* variable.
+const cleanEnv: NodeJS.ProcessEnv = { ...process.env };
+for (const k of Object.keys(cleanEnv)) if (k.startsWith("GIT_")) delete cleanEnv[k];
 let root = "";
 const git = (...args: string[]) =>
   execFileSync("git", ["-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    env: cleanEnv,
   });
 let n = 0;
 const commit = (file: string, message: string) => {
@@ -119,8 +123,30 @@ describe("unmeasuredMerges", { timeout: 30_000 }, () => {
     mkdirSync(path.join(root, ".claude", "hooks"), { recursive: true });
     writeFileSync(path.join(root, "factory", "process.json"), JSON.stringify({ integrationBranch: "main" }));
     copyFileSync(path.resolve(__dirname, "../../.claude/hooks/docs-sync.mjs"), path.join(root, ".claude", "hooks", "docs-sync.mjs"));
-    const r = spawnSync("node", [path.join(root, ".claude", "hooks", "docs-sync.mjs")], { input: JSON.stringify({ cwd: root }), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+    const r = spawnSync("node", [path.join(root, ".claude", "hooks", "docs-sync.mjs")], { input: JSON.stringify({ cwd: root }), encoding: "utf8", env: { ...cleanEnv, CLAUDE_PROJECT_DIR: root } });
     expect(r.status).toBe(2);
     expect(r.stderr).toContain("merge check could not run");
+  });
+
+  it("ignores a GIT_DIR inherited from a git hook and leaves that repository alone", () => {
+    const decoy = mkdtempSync(path.join(tmpdir(), "decoy-repo-"));
+    const dg = (...a: string[]) => execFileSync("git", ["-C", decoy, ...a], { encoding: "utf8", env: cleanEnv }).trim();
+    try {
+      dg("init", "-b", "main");
+      const snapshot = () => [dg("symbolic-ref", "HEAD"), dg("for-each-ref"), dg("branch", "--list"), readFileSync(path.join(decoy, ".git", "config"), "utf8")];
+      const before = snapshot();
+      mergeBranch("feat", "src/a.ts");
+      const saved = process.env.GIT_DIR;
+      process.env.GIT_DIR = path.join(decoy, ".git");
+      try {
+        expect(unmeasuredMerges(root).map((l) => l.replace(/^\w+ /, ""))).toEqual(["Merge feat"]);
+      } finally {
+        if (saved === undefined) delete process.env.GIT_DIR;
+        else process.env.GIT_DIR = saved;
+      }
+      expect(snapshot()).toEqual(before);
+    } finally {
+      rmSync(decoy, { recursive: true, force: true });
+    }
   });
 });
