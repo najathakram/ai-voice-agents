@@ -43,7 +43,7 @@ for (const b of blocks) {
   if (!p) continue;
   if (br) seen.add(br);
   const name = path.basename(p);
-  const n = git(p, "status", "--porcelain").split(/\r?\n/).filter((l) => l && !/supabase\/config\.jsonc$|\.env\.local$/.test(l)).length;
+  const n = git(p, "status", "--porcelain").split(/\r?\n/).filter((l) => l && l.trim() !== "?? .claude/pipeline/" && !/supabase\/config\.jsonc$|\.env\.local$/.test(l)).length;
   const a = br && br !== integ && br !== cfg.mainBranch ? ahead(br) : 0;
   if (n) dirty.push(`${name} (${br ?? "detached"}): ${n} file(s)`);
   if (a) unmerged.push(`${br} +${a} (worktree ${name})`);

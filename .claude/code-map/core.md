@@ -34,3 +34,4 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |
 | Consent label | src/components/calls/consent.ts | "Not recorded" until a real yes or no |
 | Customers DB | migration 0400 | per-row `version` (stale save 55006), `contact_save_versioned`, merged numbers in `customer_list.other_phones` (partial index), open-jobs-only tiers |
+| Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks |
