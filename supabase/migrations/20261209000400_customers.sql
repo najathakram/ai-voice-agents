@@ -27,6 +27,8 @@ create table public.contacts (
   last_activity_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  -- What a form loaded. Moves on when a person-editable field changes (see private.bump_*_version), not on activity.
+  version integer not null default 1,
   unique (tenant_id, id),
   foreign key (tenant_id, merged_into_id) references public.contacts (tenant_id, id),
   check (merged_into_id is null or merged_into_id <> id),
@@ -55,6 +57,7 @@ create table public.leads (
   closed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  version integer not null default 1,
   unique (tenant_id, id),
   foreign key (tenant_id, contact_id) references public.contacts (tenant_id, id),
   foreign key (tenant_id, source_call_id) references public.calls (tenant_id, id),
@@ -124,7 +127,8 @@ create trigger contact_events_no_truncate before truncate on public.contact_even
 -- security_invoker: the caller's RLS on contacts, leads and tenants applies.
 create view public.customer_list with (security_invoker = true) as
 select c.id, c.tenant_id, c.name, c.phone_e164, c.email, c.address, c.last_activity_at,
-       l.id as lead_id, l.stage, l.next_step, l.next_step_due, l.assigned_user_id
+       l.id as lead_id, l.stage, l.next_step, l.next_step_due, l.assigned_user_id,
+       op.other_phones
 from public.contacts c
 cross join lateral (
   select (now() at time zone coalesce((select t.timezone from public.tenants t where t.id = c.tenant_id), 'UTC'))::date as d
@@ -135,14 +139,32 @@ left join lateral (
   where x.tenant_id = c.tenant_id and x.contact_id = c.id
   order by
     (x.stage in ('won', 'lost')) asc,
-    case when x.next_step_due is not null and x.next_step_due < today.d then 0
+    -- Only open jobs are ranked by their next step. A closed job keeps its stored next step, but it never counts
+    -- as overdue or as having none: when every job is closed they all tie here and the newest job wins below.
+    case when x.stage in ('won', 'lost') then 3
+         when x.next_step_due is not null and x.next_step_due < today.d then 0
          when x.next_step is null then 1
          else 2 end asc,
-    case when x.next_step_due is not null and x.next_step_due < today.d then x.next_step_due
+    case when x.stage in ('won', 'lost') then null
+         when x.next_step_due is not null and x.next_step_due < today.d then x.next_step_due
          when x.next_step is not null then x.next_step_due end asc nulls last,
     x.created_at desc, x.id desc
   limit 1
 ) l on true
+-- Numbers of the customers merged into this one (and into those, at most 10 steps deep), so a customer can be
+-- found by either number. They go back to their own customer when a merge is undone, because nothing is copied.
+left join lateral (
+  with recursive chain as (
+    select m.id, m.phone_e164, 1 as depth from public.contacts m
+    where m.tenant_id = c.tenant_id and m.merged_into_id = c.id
+    union all
+    select m.id, m.phone_e164, ch.depth + 1 from public.contacts m
+    join chain ch on m.merged_into_id = ch.id
+    where m.tenant_id = c.tenant_id and ch.depth < 10
+  )
+  select string_agg(ch.phone_e164, ' ' order by ch.depth, ch.phone_e164) as other_phones
+  from chain ch where ch.phone_e164 is not null
+) op on true
 where c.merged_into_id is null;
 revoke all on public.customer_list from anon, authenticated;
 grant select on public.customer_list to authenticated;
@@ -226,6 +248,42 @@ begin
 end;
 $$;
 
+-- Version counters for "no silent overwrite". A save sends the version its form loaded; the function refuses it
+-- when the row has moved on. The counter moves only when something a person can edit changes, so a call being
+-- linked or a note being added never makes someone's open form stale.
+create or replace function private.bump_contact_version()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (new.name, new.phone_e164, new.email, new.address, new.merged_into_id)
+     is distinct from (old.name, old.phone_e164, old.email, old.address, old.merged_into_id) then
+    new.version := old.version + 1;
+  end if;
+  return new;
+end;
+$$;
+create or replace function private.bump_lead_version()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (new.stage, new.scope, new.site_address, new.timeline, new.budget_note, new.assigned_user_id, new.next_step, new.next_step_due)
+     is distinct from (old.stage, old.scope, old.site_address, old.timeline, old.budget_note, old.assigned_user_id, old.next_step, old.next_step_due) then
+    new.version := old.version + 1;
+  end if;
+  return new;
+end;
+$$;
+create trigger contacts_bump_version before update on public.contacts
+  for each row execute function private.bump_contact_version();
+create trigger leads_bump_version before update on public.leads
+  for each row execute function private.bump_lead_version();
+revoke all on function private.bump_contact_version() from public, anon, authenticated;
+revoke all on function private.bump_lead_version() from public, anon, authenticated;
+
 revoke all on function private.clean_text(text, integer) from public, anon, authenticated;
 revoke all on function private.write_audit(uuid, uuid, text, text, text, uuid, jsonb) from public, anon, authenticated;
 revoke all on function private.add_event(uuid, uuid, uuid, text, text, jsonb, uuid) from public, anon, authenticated;
@@ -233,7 +291,8 @@ revoke all on function private.lock_lead(uuid, uuid) from public, anon, authenti
 
 -- ---------------------------------------------------------------- contact_save
 create or replace function public.contact_save(
-  p_tenant_id uuid, p_contact_id uuid, p_name text, p_phone_e164 text, p_email text, p_address text)
+  p_tenant_id uuid, p_contact_id uuid, p_name text, p_phone_e164 text, p_email text, p_address text,
+  p_expected_version integer default null)
 returns uuid
 language plpgsql
 security definer
@@ -298,6 +357,10 @@ begin
   where id = p_contact_id and tenant_id = p_tenant_id for update;
   if not found or v_old.merged_into_id is not null then
     return null; -- unknown, another tenant's, or merged away: same answer
+  end if;
+  -- A form sends the version it loaded; an Undo sends none (last change wins, ADR-004).
+  if p_expected_version is not null and v_old.version <> p_expected_version then
+    raise exception 'stale_version' using errcode = '55006';
   end if;
 
   select array_remove(array[
@@ -402,7 +465,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- lead_set_next_step
-create or replace function public.lead_set_next_step(p_tenant_id uuid, p_lead_id uuid, p_text text, p_due date)
+create or replace function public.lead_set_next_step(p_tenant_id uuid, p_lead_id uuid, p_text text, p_due date, p_expected_version integer default null)
 returns boolean
 language plpgsql
 security definer
@@ -426,6 +489,9 @@ begin
   v_lead := private.lock_lead(p_tenant_id, p_lead_id);
   if v_lead.id is null then
     return false;
+  end if;
+  if p_expected_version is not null and v_lead.version <> p_expected_version then
+    raise exception 'stale_version' using errcode = '55006';
   end if;
   if v_lead.next_step is not distinct from v_text and v_lead.next_step_due is not distinct from p_due then
     return true;
@@ -514,7 +580,8 @@ $$;
 
 -- ---------------------------------------------------------------- lead_save_details
 create or replace function public.lead_save_details(
-  p_tenant_id uuid, p_lead_id uuid, p_scope text, p_site_address text, p_timeline text, p_budget_note text)
+  p_tenant_id uuid, p_lead_id uuid, p_scope text, p_site_address text, p_timeline text, p_budget_note text,
+  p_expected_version integer default null)
 returns boolean
 language plpgsql
 security definer
@@ -544,6 +611,9 @@ begin
     return false;
   end if;
 
+  if p_expected_version is not null and v_lead.version <> p_expected_version then
+    raise exception 'stale_version' using errcode = '55006';
+  end if;
   select array_remove(array[
     case when v_lead.scope is distinct from v_scope then 'scope' end,
     case when v_lead.site_address is distinct from v_site then 'site_address' end,
@@ -1059,13 +1129,13 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- grants
-revoke all on function public.contact_save(uuid, uuid, text, text, text, text) from public, anon;
+revoke all on function public.contact_save(uuid, uuid, text, text, text, text, integer) from public, anon;
 revoke all on function public.lead_create(uuid, uuid, text) from public, anon;
 revoke all on function public.lead_set_stage(uuid, uuid, text) from public, anon;
-revoke all on function public.lead_set_next_step(uuid, uuid, text, date) from public, anon;
+revoke all on function public.lead_set_next_step(uuid, uuid, text, date, integer) from public, anon;
 revoke all on function public.lead_complete_next_step(uuid, uuid) from public, anon;
 revoke all on function public.lead_assign(uuid, uuid, uuid) from public, anon;
-revoke all on function public.lead_save_details(uuid, uuid, text, text, text, text) from public, anon;
+revoke all on function public.lead_save_details(uuid, uuid, text, text, text, text, integer) from public, anon;
 revoke all on function public.contact_note_add(uuid, uuid, uuid, text) from public, anon;
 revoke all on function public.contact_note_edit(uuid, uuid, text) from public, anon;
 revoke all on function public.contact_note_delete(uuid, uuid) from public, anon;
@@ -1074,13 +1144,13 @@ revoke all on function public.contact_merge(uuid, uuid, uuid) from public, anon;
 revoke all on function public.contact_unmerge(uuid, uuid) from public, anon;
 revoke all on function public.lead_undo_create(uuid, uuid) from public, anon;
 revoke all on function public.tenant_member_names(uuid) from public, anon;
-grant execute on function public.contact_save(uuid, uuid, text, text, text, text) to authenticated;
+grant execute on function public.contact_save(uuid, uuid, text, text, text, text, integer) to authenticated;
 grant execute on function public.lead_create(uuid, uuid, text) to authenticated;
 grant execute on function public.lead_set_stage(uuid, uuid, text) to authenticated;
-grant execute on function public.lead_set_next_step(uuid, uuid, text, date) to authenticated;
+grant execute on function public.lead_set_next_step(uuid, uuid, text, date, integer) to authenticated;
 grant execute on function public.lead_complete_next_step(uuid, uuid) to authenticated;
 grant execute on function public.lead_assign(uuid, uuid, uuid) to authenticated;
-grant execute on function public.lead_save_details(uuid, uuid, text, text, text, text) to authenticated;
+grant execute on function public.lead_save_details(uuid, uuid, text, text, text, text, integer) to authenticated;
 grant execute on function public.contact_note_add(uuid, uuid, uuid, text) to authenticated;
 grant execute on function public.contact_note_edit(uuid, uuid, text) to authenticated;
 grant execute on function public.contact_note_delete(uuid, uuid) to authenticated;

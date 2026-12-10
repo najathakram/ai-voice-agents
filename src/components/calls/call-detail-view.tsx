@@ -1,3 +1,4 @@
+import { consentLabel } from "./consent";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CallActions } from "@/components/calls/call-actions";
@@ -156,7 +157,7 @@ export function CallDetailView({
                 <dt className="text-muted-foreground">Ended</dt><dd>{formatDateTime(call.endedAt, timeZone)}</dd>
                 {call.transferredToE164 && (<><dt className="text-muted-foreground">Transferred to</dt><dd>{formatPhone(call.transferredToE164)}</dd></>)}
                 <dt className="text-muted-foreground">Recording consent</dt>
-                <dd>{call.consentState === "granted" ? "Given" : call.consentState === "refused" ? "Declined" : "Not asked"}</dd>
+                <dd>{consentLabel(call.consentState)}</dd>
               </dl>
             </CardContent>
           </Card>

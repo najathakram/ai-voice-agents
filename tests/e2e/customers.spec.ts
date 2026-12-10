@@ -123,7 +123,7 @@ test("search: by name and by number, from the Needs you today chip", async ({ pa
   await expect(page).toHaveURL(/q=/);
   await expect(row(page, c.calm)).toBeVisible();
   await expect(row(page, c.needs)).toHaveCount(0);
-  await expect(page.getByText("1 match in all customers").filter(visible)).toBeVisible();
+  await expect(page.getByText(`1 customer matching "${f.names.calm.toLowerCase()}"`).filter(visible)).toBeVisible();
   await expect(chip(page, /^Needs you today/)).not.toHaveAttribute("aria-current", "page");
 
   await page.getByRole("link", { name: "Clear search" }).click();
@@ -136,7 +136,7 @@ test("search: by name and by number, from the Needs you today chip", async ({ pa
   await page.getByLabel("Name or number", { exact: true }).press("Enter");
   await expect(page).toHaveURL(/q=/);
   await expect(row(page, c.calm)).toBeVisible();
-  await expect(page.getByText("1 match in all customers").filter(visible)).toBeVisible();
+  await expect(page.getByText(`1 customer matching "${digits.slice(0, 3)} ${digits.slice(3)}"`).filter(visible)).toBeVisible();
 
   // Nothing matches: say so, and offer the way out.
   await page.getByLabel("Name or number", { exact: true }).fill("zzzz nobody");

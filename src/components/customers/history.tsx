@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { addNote, deleteNote, editNote, restoreNote } from "@/modules/customers/actions";
+import { addNote, deleteNote, editNote, mergeContacts, restoreNote, unmergeContact } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
 import { failureMessage } from "./messages";
 import type { HistoryVM } from "./model";
@@ -33,7 +33,7 @@ export function History({ contactId, leadId, history }: { contactId: string; lea
           <ol className="flex flex-col gap-4" aria-label="History, newest first">
             {history.map((h) => (
               <li key={h.id} className="flex min-w-0 flex-col gap-1 border-l-2 pl-3">
-                {h.kind === "note" ? <NoteItem h={h} refocusRef={refocusRef} /> : <SystemItem h={h} />}
+                {h.kind === "note" ? <NoteItem h={h} refocusRef={refocusRef} /> : <SystemItem h={h} contactId={contactId} />}
               </li>
             ))}
           </ol>
@@ -43,7 +43,23 @@ export function History({ contactId, leadId, history }: { contactId: string; lea
   );
 }
 
-function SystemItem({ h }: { h: HistoryVM }) {
+function SystemItem({ h, contactId }: { h: HistoryVM; contactId: string }) {
+  const { perform, focusHeading } = useCustomerActions();
+  const [pending, startTransition] = useTransition();
+  const undoMerge = h.undoMerge;
+
+  function separate() {
+    if (pending || !undoMerge) return;
+    startTransition(async () => {
+      // The button leaves the page with the merge line's new state: focus goes to the heading first.
+      const r = await perform(() => unmergeContact({ contactId: undoMerge.fromId }), {
+        success: "Merge undone.",
+        undo: () => () => mergeContacts({ fromId: undoMerge.fromId, intoId: contactId }),
+      });
+      if (r.ok) focusHeading();
+    });
+  }
+
   return (
     <>
       <p className="min-w-0 text-sm break-words">
@@ -59,7 +75,17 @@ function SystemItem({ h }: { h: HistoryVM }) {
           h.text
         )}
       </p>
-      <p className="tabular text-xs text-muted-foreground">{h.when}</p>
+      <p className="tabular text-xs text-muted-foreground">
+        {h.when}
+        {h.mergeUndone ? ", undone" : ""}
+      </p>
+      {undoMerge && (
+        <div>
+          <Button type="button" variant="outline" className="min-h-11" aria-disabled={pending} onClick={separate}>
+            Undo merge<span className="sr-only"> with {undoMerge.label}</span>
+          </Button>
+        </div>
+      )}
     </>
   );
 }

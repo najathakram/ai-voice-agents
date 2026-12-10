@@ -25,6 +25,8 @@ export interface CustomerActions {
   focusHeading: () => void;
   /** Show another open job of the open customer (puts `j=<id>` in the URL). */
   openJob: (jobId: string) => void;
+  /** How many changes this person has started on this screen (saved or undone). A form uses it to tell its own change from someone else's. */
+  ownChanges: number;
 }
 
 const Ctx = createContext<CustomerActions | null>(null);

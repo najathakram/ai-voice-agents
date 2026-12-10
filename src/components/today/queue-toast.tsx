@@ -11,6 +11,11 @@ export interface ToastState {
   message: string;
   /** Present when the change can be taken back from the toast. */
   undo: boolean;
+  /**
+   * "failure" marks a change that did not happen: it stays until it is dismissed (nothing waits on a timer to be
+   * read). Absent or "success" keeps the 8 second timer.
+   */
+  kind?: "success" | "failure";
 }
 
 /**
@@ -37,6 +42,7 @@ export function QueueToast({
   const held = useRef({ hover: false, focus: false });
   const dismissRef = useRef(onDismiss);
   const [animated] = useState(() => !prefersReducedMotion());
+  const sticky = toast.kind === "failure";
 
   useEffect(() => {
     dismissRef.current = onDismiss;
@@ -44,7 +50,7 @@ export function QueueToast({
 
   // Reduced motion: timeout timer (pause and resume by remaining time).
   useEffect(() => {
-    if (animated) return;
+    if (animated || sticky) return;
     const t = timerRef.current;
     t.startedAt = Date.now();
     t.id = window.setTimeout(() => dismissRef.current(), t.remaining);
@@ -56,12 +62,13 @@ export function QueueToast({
       if (t.id !== null) window.clearTimeout(t.id);
       t.id = null;
     };
-  }, [animated]);
+  }, [animated, sticky]);
 
   useGSAP(
     () => {
       if (!animated) return;
       gsap.fromTo(boxRef.current, { y: 16, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.25, ease: "power2.out" });
+      if (sticky) return;
       tweenRef.current = gsap.to(barRef.current, {
         scaleX: 0,
         duration: TOAST_MS / 1000,
@@ -74,10 +81,11 @@ export function QueueToast({
         pause();
       }
     },
-    { scope: boxRef, dependencies: [animated] },
+    { scope: boxRef, dependencies: [animated, sticky] },
   );
 
   function pause() {
+    if (sticky) return;
     if (tweenRef.current) {
       tweenRef.current.pause();
       return;
@@ -90,6 +98,7 @@ export function QueueToast({
   }
 
   function resume() {
+    if (sticky) return;
     if (held.current.hover || held.current.focus) return;
     if (tweenRef.current) {
       tweenRef.current.resume();
@@ -136,7 +145,7 @@ export function QueueToast({
           </Button>
         </div>
       </div>
-      {animated && <div ref={barRef} aria-hidden="true" className="h-1 w-full origin-left bg-primary" />}
+      {animated && !sticky && <div ref={barRef} aria-hidden="true" className="h-1 w-full origin-left bg-primary" />}
     </div>
   );
 }

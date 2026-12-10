@@ -8,8 +8,10 @@ import { normalizePhone } from "@/lib/format";
 import { saveContact } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
 import { EDIT_DETAILS_BUTTON_ID, restoreFocusTo } from "./focus";
+import { useLoadedVersion } from "./loaded-version";
 import { failureMessage } from "./messages";
 import type { DetailVM } from "./model";
+import { SavedNow } from "./saved-now";
 
 type Field = "name" | "phone" | "email" | "address";
 /** What is typed in the four boxes, as typed. */
@@ -79,6 +81,10 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
   const [errors, setErrors] = useState<Errors>({});
   const [phoneInUse, setPhoneInUse] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  // The form's boxes are uncontrolled, so "in step" is only known at the start: a newer version is adopted when
+  // what is saved did not change (a note, a call, the person's own other change).
+  const version = useLoadedVersion(d.version, JSON.stringify([d.name ?? "", d.phoneE164 ?? "", d.email ?? "", d.address ?? ""]), false);
   const formRef = useRef<HTMLFormElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -101,9 +107,12 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       formRef.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus();
       return;
     }
+    const expectedVersion = conflict ? d.version : version.loaded;
+    if (conflict) version.acknowledge();
+    setConflict(false);
     const previous = { contactId: d.id, name: d.name, phone: d.phoneE164, email: d.email, address: d.address };
     startTransition(async () => {
-      const r = await perform(() => saveContact({ contactId: d.id, ...v }), {
+      const r = await perform(() => saveContact({ contactId: d.id, ...v, expectedVersion }), {
         success: "Details saved.",
         undo: () => () => saveContact(previous),
         quietFail: true,
@@ -114,6 +123,7 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
         phoneRef.current?.focus();
       } else {
         setFailed(failureMessage(r.code));
+        setConflict(r.code === "conflict");
       }
     });
   }
@@ -152,6 +162,16 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       </Row>
       {failed && (
         <p role="alert" className="text-sm text-danger">{failed}</p>
+      )}
+      {conflict && (
+        <SavedNow
+          rows={[
+            { label: "Name", value: d.name },
+            { label: "Phone", value: d.phone },
+            { label: "Email", value: d.email },
+            { label: "Address", value: d.address },
+          ]}
+        />
       )}
       <DialogFooter>
         <Button type="button" variant="outline" className="min-h-11" onClick={close}>Cancel</Button>

@@ -32,6 +32,10 @@ export interface JobVM {
   started: string;
   /** The job's work text, or "Job started <date>" when it has none. Names the job in the switcher. */
   label: string;
+  /** The version of the job this screen loaded. */
+  version: number;
+  /** Who wrote the work, site, timeline and budget text. Null when the record does not say. */
+  source: string | null;
 }
 
 export interface HistoryVM {
@@ -47,6 +51,17 @@ export interface HistoryVM {
   canChange: boolean;
   /** Set on a call line: opens /calls/<id>. */
   callId: string | null;
+  /** On the newest merge line of a customer who is still merged into this one, for an owner or manager: the customer to separate. */
+  undoMerge: { fromId: string; label: string } | null;
+  /** On a merge line whose customer has been separated since. */
+  mergeUndone: boolean;
+}
+
+export interface PhoneVM {
+  e164: string;
+  display: string;
+  /** The customer's own number. Others came with a merge. */
+  primary: boolean;
 }
 
 export interface MemberVM {
@@ -61,9 +76,13 @@ export interface DetailVM {
   name: string | null;
   phoneE164: string | null;
   phone: string | null;
+  /** Every number: the customer's own first, then the numbers that came with merges. */
+  phones: PhoneVM[];
   email: string | null;
   address: string | null;
   since: string;
+  /** The version of the customer this screen loaded. */
+  version: number;
   today: string;
   current: JobVM | null;
   /** Every open job of this customer, newest first. More than one means the card shows a switcher. */

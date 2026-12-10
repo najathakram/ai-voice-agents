@@ -44,6 +44,74 @@ async function rpc<T>(client: SupabaseClient, fn: string, args: Record<string, u
   return { data: data as T | null, error };
 }
 
+describe("no silent overwrite: two sessions, one customer", () => {
+  it("refuses the second save of customer details, job details and a next step, and changes nothing", async () => {
+    const t = a.tenantId;
+    const made = await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Two Sessions", p_phone_e164: "+15550140088", p_email: null, p_address: null });
+    const contactId = made.data!;
+    const leadId = (await rpc<string>(owner.client, "lead_create", { p_tenant_id: t, p_contact_id: contactId, p_scope: "First scope" })).data!;
+    // Both sessions open their forms on this version.
+    const c0 = (await getCustomer(owner.client, t, contactId))!;
+    const contactVersion = c0.contact.version;
+    const leadVersion = c0.leads[0]!.version;
+
+    // Session one saves all three.
+    expect((await rpc(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: contactId, p_name: "Two Sessions", p_phone_e164: "+15550140088", p_email: null, p_address: "One Road", p_expected_version: contactVersion })).error).toBeNull();
+    expect((await rpc(owner.client, "lead_save_details", { p_tenant_id: t, p_lead_id: leadId, p_scope: "Owner scope", p_site_address: null, p_timeline: null, p_budget_note: null, p_expected_version: leadVersion })).error).toBeNull();
+    const afterDetails = (await getCustomer(owner.client, t, contactId))!.leads[0]!.version;
+    expect((await rpc(owner.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: "Owner step", p_due: null, p_expected_version: afterDetails })).error).toBeNull();
+
+    // Session two (staff) saves against the versions it loaded: all refused with stale_version.
+    const refused = [
+      await rpc(staff.client, "contact_save", { p_tenant_id: t, p_contact_id: contactId, p_name: "Two Sessions", p_phone_e164: "+15550140088", p_email: null, p_address: "Staff Road", p_expected_version: contactVersion }),
+      await rpc(staff.client, "lead_save_details", { p_tenant_id: t, p_lead_id: leadId, p_scope: "Staff scope", p_site_address: null, p_timeline: null, p_budget_note: null, p_expected_version: leadVersion }),
+      await rpc(staff.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: "Staff step", p_due: null, p_expected_version: leadVersion }),
+    ];
+    for (const r of refused) expect(r.error).toMatchObject({ code: "55006", message: "stale_version" });
+    const after = (await getCustomer(owner.client, t, contactId))!;
+    expect(after.contact.address).toBe("One Road");
+    expect(after.leads[0]).toMatchObject({ scope: "Owner scope", nextStep: "Owner step" });
+
+    // Having read the current values, session two can save on purpose.
+    const ok = await rpc(staff.client, "lead_save_details", { p_tenant_id: t, p_lead_id: leadId, p_scope: "Staff scope", p_site_address: null, p_timeline: null, p_budget_note: null, p_expected_version: after.leads[0]!.version });
+    expect(ok.data).toBe(true);
+  });
+});
+
+describe("a merge keeps every number (A6)", () => {
+  it("shows both numbers on the kept customer, finds it by either, matches a call from either, and a separate undoes it", async () => {
+    const t = a.tenantId;
+    const secret = process.env.PHONIC_WEBHOOK_SECRET!;
+    const keep = (await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Kept Karen", p_phone_e164: "+15550180001", p_email: null, p_address: null })).data!;
+    const dup = (await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: null, p_phone_e164: "+15550180002", p_email: null, p_address: null })).data!;
+    expect((await rpc(owner.client, "contact_merge", { p_tenant_id: t, p_from_id: dup, p_into_id: keep })).data).toBe(true);
+
+    const merged = (await getCustomer(owner.client, t, keep))!;
+    expect(merged.contact.phoneE164).toBe("+15550180001");
+    expect(merged.otherPhones).toEqual(["+15550180002"]);
+    expect(merged.mergedStates).toEqual({ [dup]: keep });
+
+    const byOther = await listCustomers(owner.client, t, { filter: "all", today: TODAY, q: "555 0180002", limit: 100 });
+    expect(byOther.items.map((i) => i.id)).toEqual([keep]);
+    const byOwn = await listCustomers(owner.client, t, { filter: "all", today: TODAY, q: "5550180001", limit: 100 });
+    expect(byOwn.items.map((i) => i.id)).toEqual([keep]);
+
+    // A call from the merged customer's number lands on the kept customer.
+    const conv = conversationId();
+    const body = JSON.stringify(endedPayload({ conversationId: conv, agentId: a.providerAgentId, projectId: a.providerProjectId, from: "+15550180002" }));
+    expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
+    for (let i = 0; i < 10; i += 1) if ((await processInboxBatch({ batch: 50 }, db)).claimed === 0) break;
+    const { data: call } = await db.from("calls").select("contact_id").eq("provider_conversation_id", conv).single();
+    expect(call!.contact_id).toBe(keep);
+
+    // Undoing the merge from the history gives the number back to the customer it came from.
+    expect((await rpc(owner.client, "contact_unmerge", { p_tenant_id: t, p_from_id: dup })).data).toBe(true);
+    const after = (await getCustomer(owner.client, t, keep))!;
+    expect(after.otherPhones).toEqual([]);
+    expect(after.mergedStates).toEqual({ [dup]: null });
+  });
+});
+
 describe("one customer, start to finish, through the RPCs", () => {
   it("creates, works a job, takes notes, and the history tells it newest first", async () => {
     const t = a.tenantId;
@@ -104,8 +172,9 @@ describe("one customer, start to finish, through the RPCs", () => {
 
     expect((await rpc(staff.client, "contact_merge", { p_tenant_id: t, p_from_id: dup, p_into_id: keep })).data).toBe(false);
     expect((await rpc(owner.client, "contact_merge", { p_tenant_id: t, p_from_id: dup, p_into_id: keep })).data).toBe(true);
+    // The merged customer is not listed on its own; its number finds the customer it was merged into.
     let list = await listCustomers(owner.client, t, { filter: "all", q: "0140004", today: TODAY });
-    expect(list.items).toHaveLength(0);
+    expect(list.items.map((i) => i.id)).toEqual([keep]);
     expect((await getCustomer(owner.client, t, keep))!.leads.map((l) => l.id)).toEqual([lead]);
     expect((await getCustomer(owner.client, t, dup))!.contact.mergedIntoId).toBe(keep);
 
@@ -221,6 +290,16 @@ describe("listCustomers", () => {
     expect(short.items).toHaveLength(0);
     const weird = await listCustomers(member.client, t, { filter: "all", today: TODAY, q: "a,b)(*%_", limit: 100 });
     expect(weird.items).toHaveLength(0);
+  });
+
+  it("keeps apostrophes in a name search (O'Brien is found by o'brien)", async () => {
+    const t = tenant.tenantId;
+    const made = await rpc<string>(member.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Rory O'Brien", p_phone_e164: "+15550140077", p_email: null, p_address: null });
+    expect(made.error).toBeNull();
+    const typed = await listCustomers(member.client, t, { filter: "needs", today: TODAY, q: "o'brien", limit: 100 });
+    expect(typed.items.map((i) => i.name)).toEqual(["Rory O'Brien"]);
+    const curly = await listCustomers(member.client, t, { filter: "needs", today: TODAY, q: "O\u2019Brien", limit: 100 });
+    expect(curly.items.map((i) => i.name)).toEqual(["Rory O'Brien"]);
   });
 
   it("caps the list and says so", async () => {

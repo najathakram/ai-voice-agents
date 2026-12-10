@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(16);
+select plan(19);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000a', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -81,12 +81,23 @@ select is((select stage from public.customer_list where name = 'Alpha Several Jo
 reset role;
 update public.leads set stage = 'lost' where contact_id = 'c1000000-0000-4000-8000-0000000000a1';
 set local role authenticated;
--- KNOWN VIEW DEFECT (reported, migration not edited): the view applies the overdue / next-step ranking to closed jobs
--- too, so when every job is closed a job whose next step was left overdue beats the newest job. ADR-004 and
--- triage.ts currentLead() say "newest". Closing a job does not clear its next step, so this happens with real data.
-select todo_start('view ranks closed jobs by overdue next step instead of newest (ADR-004 says newest)');
-select is((select lead_id from public.customer_list where name = 'Alpha Several Jobs'), 'e1000000-0000-4000-8000-000000000004'::uuid, 'with every job closed the newest job is current');
-select todo_end();
+select is((select lead_id from public.customer_list where name = 'Alpha Several Jobs'), 'e1000000-0000-4000-8000-000000000004'::uuid, 'with every job closed the newest job is current, whatever stale next steps they carry');
+
+-- Mirror cases. 7: closed jobs with stale next steps never make a customer rank as overdue: the open job wins
+-- even when it is planned for later and a closed job has an overdue step.
+reset role;
+update public.leads set stage = 'contacted', next_step = 'Planned', next_step_due = (select d + 7 from t_today)
+  where id = 'e1000000-0000-4000-8000-000000000001';
+set local role authenticated;
+select is((select lead_id from public.customer_list where name = 'Alpha Several Jobs'), 'e1000000-0000-4000-8000-000000000001'::uuid, 'the only open job wins over closed jobs with overdue next steps');
+-- 8: the stored next steps on closed jobs are kept, not cleared.
+reset role;
+select is((select count(*)::int from public.leads where contact_id = 'c1000000-0000-4000-8000-0000000000a1' and stage in ('won','lost') and next_step is not null), 3, 'closed jobs keep their stored next steps');
+-- 9: every job closed again, newest job has no next step, an older one is overdue: the newest still wins.
+update public.leads set stage = 'lost' where id = 'e1000000-0000-4000-8000-000000000001';
+update public.leads set next_step = null, next_step_due = null where id = 'e1000000-0000-4000-8000-000000000004';
+set local role authenticated;
+select is((select lead_id from public.customer_list where name = 'Alpha Several Jobs'), 'e1000000-0000-4000-8000-000000000004'::uuid, 'every job closed, newest has no next step: newest still current');
 
 -- ------------------------------------------------------------ a member of tenant B
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-00000000000a","role":"authenticated"}';

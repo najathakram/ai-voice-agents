@@ -54,6 +54,8 @@ export interface LeadRow extends LeadTriageInput {
   assignedUserId: string | null;
   closedAt: string | null;
   createdAt: string;
+  /** What a form loaded; sent back with a save so a change made meanwhile is never overwritten. */
+  version: number;
 }
 
 export interface CustomerListItem {
@@ -76,6 +78,7 @@ export interface ContactRow {
   mergedIntoId: string | null;
   lastActivityAt: string;
   createdAt: string;
+  version: number;
 }
 
 export interface HistoryEvent {
@@ -103,6 +106,16 @@ export interface MemberName {
   displayName: string;
 }
 
+/** Who touched a job's text: its creation, or a save of its details. Ids and field names only. */
+export interface Authorship {
+  leadId: string;
+  kind: "job_created" | "details_changed";
+  actorUserId: string | null;
+  /** For details_changed: which of scope, site_address, timeline, budget_note changed. */
+  fields: string[];
+  at: string;
+}
+
 export interface CustomerDetail {
   contact: ContactRow;
   /** Newest first. Use currentLead() for the one the screen leads with. */
@@ -110,4 +123,10 @@ export interface CustomerDetail {
   history: HistoryEvent[];
   calls: LinkedCall[];
   members: MemberName[];
+  /** Numbers of the customers merged into this one, nearest merge first. Empty when none. */
+  otherPhones: string[];
+  /** For each customer named in a merge line of the history: the customer it is merged into now, or null when it is separate. */
+  mergedStates: Record<string, string | null>;
+  /** Newest first. Not capped by the history limit, so an old edit is never lost. */
+  authorship: Authorship[];
 }

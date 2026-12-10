@@ -15,6 +15,8 @@ import { useCustomerActions } from "./context";
 import { NEW_JOB_BUTTON_ID, restoreFocusTo } from "./focus";
 import { failureMessage, NEW_JOB_UNDO_REFUSED } from "./messages";
 import type { JobVM, MemberVM } from "./model";
+import { useLoadedVersion } from "./loaded-version";
+import { SavedNow } from "./saved-now";
 import { StageBadge } from "./stage-badge";
 
 const DUE_TONE = { overdue: "text-danger", today: "text-warning", later: "text-muted-foreground" } as const;
@@ -260,7 +262,7 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
             <dd className="break-words">{job.budgetNote ?? NOT_KNOWN}</dd>
           </dl>
         )}
-        <p className="text-xs text-muted-foreground">Written as the caller said it. Started {job.started}.</p>
+        <p className="text-xs text-muted-foreground">{job.source ? `${job.source} ` : ""}Started {job.started}.</p>
       </div>
 
       <div role="group" aria-labelledby="next-heading" className="flex min-w-0 flex-col gap-3">
@@ -303,20 +305,31 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
   const [timeline, setTimeline] = useState(job.timeline ?? "");
   const [budget, setBudget] = useState(job.budgetNote ?? "");
   const [failed, setFailed] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const saved = JSON.stringify([job.scope ?? "", job.siteAddress ?? "", job.timeline ?? "", job.budgetNote ?? ""]);
+  const inStep = scope === (job.scope ?? "") && site === (job.siteAddress ?? "") && timeline === (job.timeline ?? "") && budget === (job.budgetNote ?? "");
+  const version = useLoadedVersion(job.version, saved, inStep);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (pending) return;
     setFailed(null);
+    // After a refused save the person has been shown what is saved now: this save is on purpose.
+    const expectedVersion = conflict ? job.version : version.loaded;
+    if (conflict) version.acknowledge();
+    setConflict(false);
     const prev = { leadId: job.id, scope: job.scope, siteAddress: job.siteAddress, timeline: job.timeline, budgetNote: job.budgetNote };
     startTransition(async () => {
-      const r = await perform(() => saveJobDetails({ leadId: job.id, scope, siteAddress: site, timeline, budgetNote: budget }), {
+      const r = await perform(() => saveJobDetails({ leadId: job.id, scope, siteAddress: site, timeline, budgetNote: budget, expectedVersion }), {
         success: "Job details saved.",
         undo: () => () => saveJobDetails(prev),
         quietFail: true,
       });
       if (r.ok) onDone();
-      else setFailed(failureMessage(r.code));
+      else {
+        setFailed(failureMessage(r.code));
+        setConflict(!r.ok && r.code === "conflict");
+      }
     });
   }
 
@@ -339,6 +352,16 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
         <Input id="job-budget" value={budget} onChange={(e) => setBudget(e.target.value)} maxLength={200} className="h-11" />
       </div>
       {failed && <p role="alert" className="text-sm text-danger">{failed}</p>}
+      {conflict && (
+        <SavedNow
+          rows={[
+            { label: "Work", value: job.scope },
+            { label: "Site address", value: job.siteAddress },
+            { label: "Timeline", value: job.timeline },
+            { label: "Budget", value: job.budgetNote },
+          ]}
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="min-h-11" aria-disabled={pending}>{pending ? "Saving" : "Save"}</Button>
         <Button type="button" variant="outline" className="min-h-11" onClick={onDone}>Cancel</Button>
@@ -353,6 +376,8 @@ function NextStepForm({ job }: { job: JobVM }) {
   const [text, setText] = useState(job.nextStep ?? "");
   const [date, setDate] = useState(job.nextStepDue ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const version = useLoadedVersion(job.version, `${job.nextStep ?? ""}|${job.nextStepDue ?? ""}`, text === (job.nextStep ?? "") && date === (job.nextStepDue ?? ""));
   // When the saved step changes (a save, Done, Undo), the fields follow it. The input itself stays mounted, so focus stays put.
   // A field follows the saved value only when it still holds the previous saved value: what the person has typed stays.
   const savedText = job.nextStep ?? "";
@@ -379,15 +404,21 @@ function NextStepForm({ job }: { job: JobVM }) {
       return;
     }
     setError(null);
+    const expectedVersion = conflict ? job.version : version.loaded;
+    if (conflict) version.acknowledge();
+    setConflict(false);
     const prev = { leadId: job.id, text: job.nextStep, due: job.nextStepDue };
     const clearing = !text.trim();
     startTransition(async () => {
-      const r = await perform(() => setNextStep({ leadId: job.id, text, due: date || null }), {
+      const r = await perform(() => setNextStep({ leadId: job.id, text, due: date || null, expectedVersion }), {
         success: clearing ? "Next step cleared." : "Next step saved.",
         undo: () => () => setNextStep(prev),
         quietFail: true,
       });
-      if (!r.ok) setError(failureMessage(r.code));
+      if (!r.ok) {
+        setError(failureMessage(r.code));
+        setConflict(r.code === "conflict");
+      }
     });
   }
 
@@ -407,6 +438,7 @@ function NextStepForm({ job }: { job: JobVM }) {
         <Input id="next-step-due" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-11 sm:w-48" />
       </div>
       {error && <p id="next-step-error" role="alert" className="text-sm text-danger">{error}</p>}
+      {conflict && <SavedNow rows={[{ label: "Next step", value: job.nextStep }, { label: "Due", value: job.nextStepDue }]} />}
       <div>
         <Button type="submit" className="min-h-11" aria-disabled={pending}>{pending ? "Saving" : "Save next step"}</Button>
       </div>

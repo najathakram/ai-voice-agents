@@ -34,16 +34,20 @@ const Phone = z
     return e164;
   });
 
+/** The version a form loaded. Absent for an Undo (last change wins). */
+const version = z.number().int().min(1).max(2_000_000_000).nullish().transform((v) => v ?? null);
+
 const ContactInput = z.object({
   contactId: id.nullish(),
   name: optionalText(120),
   phone: Phone,
   email: optionalText(254),
   address: optionalText(300),
+  expectedVersion: version,
 });
 const JobInput = z.object({ contactId: id, scope: optionalText(2000) });
 const StageInput = z.object({ leadId: id, stage: z.enum(STAGES) });
-const NextStepInput = z.object({ leadId: id, text: optionalText(200), due: isoDate.nullish().transform((v) => v ?? null) });
+const NextStepInput = z.object({ leadId: id, text: optionalText(200), due: isoDate.nullish().transform((v) => v ?? null), expectedVersion: version });
 const LeadOnly = z.object({ leadId: id });
 const AssignInput = z.object({ leadId: id, userId: id.nullish().transform((v) => v ?? null) });
 const DetailsInput = z.object({
@@ -52,6 +56,7 @@ const DetailsInput = z.object({
   siteAddress: optionalText(300),
   timeline: optionalText(200),
   budgetNote: optionalText(200),
+  expectedVersion: version,
 });
 const NoteAddInput = z.object({ contactId: id, leadId: id.nullish().transform((v) => v ?? null), body: z.string().trim().min(1).max(2000) });
 const NoteEditInput = z.object({ eventId: id, body: z.string().trim().min(1).max(2000) });
@@ -97,7 +102,8 @@ async function run<S extends z.ZodType, T extends object>(
     const supabase = await createClient();
     const answer = await call(supabase.rpc.bind(supabase), tenantId, parsed.data);
     const result = resultFromRpc(answer, onOk);
-    if (result.ok) revalidatePath("/customers");
+    // A refused save also refreshes the page, so the person sees what is saved now.
+    if (result.ok || result.code === "conflict") revalidatePath("/customers");
     else if (result.code === "not_found" && notAllowed && (await notAllowed(supabase, who, parsed.data))) return { ok: false, code: "forbidden" };
     return result;
   } catch {
@@ -113,6 +119,7 @@ export async function saveContact(input: {
   phone?: string | null;
   email?: string | null;
   address?: string | null;
+  expectedVersion?: number | null;
 }): Promise<ActionResult<{ contactId: string }>> {
   return run(
     ContactInput,
@@ -126,6 +133,7 @@ export async function saveContact(input: {
         p_phone_e164: v.phone,
         p_email: v.email,
         p_address: v.address,
+        p_expected_version: v.expectedVersion,
       }),
     (data) => ({ contactId: String(data) }),
   );
@@ -150,12 +158,12 @@ export async function setStage(input: { leadId: string; stage: string }): Promis
   return run(StageInput, input, ANY, (rpc, tenantId, v) => rpc("lead_set_stage", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_stage: v.stage }), done);
 }
 
-export async function setNextStep(input: { leadId: string; text: string | null; due: string | null }): Promise<ActionResult> {
+export async function setNextStep(input: { leadId: string; text: string | null; due: string | null; expectedVersion?: number | null }): Promise<ActionResult> {
   return run(
     NextStepInput,
     input,
     ANY,
-    (rpc, tenantId, v) => rpc("lead_set_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_text: v.text, p_due: v.due }),
+    (rpc, tenantId, v) => rpc("lead_set_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_text: v.text, p_due: v.due, p_expected_version: v.expectedVersion }),
     done,
   );
 }
@@ -186,6 +194,7 @@ export async function saveJobDetails(input: {
   siteAddress?: string | null;
   timeline?: string | null;
   budgetNote?: string | null;
+  expectedVersion?: number | null;
 }): Promise<ActionResult> {
   return run(
     DetailsInput,
@@ -199,6 +208,7 @@ export async function saveJobDetails(input: {
         p_site_address: v.siteAddress,
         p_timeline: v.timeline,
         p_budget_note: v.budgetNote,
+        p_expected_version: v.expectedVersion,
       }),
     done,
   );

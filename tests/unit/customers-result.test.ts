@@ -27,3 +27,10 @@ describe("customers action results", () => {
     expect(JSON.stringify(r)).not.toContain("secret");
   });
 });
+
+describe("a save made against an older version", () => {
+  it("is a conflict, not a plain failure, and only for the stale_version answer", () => {
+    expect(codeFromRpcError({ code: "55006", message: "stale_version" })).toBe("conflict");
+    expect(codeFromRpcError({ code: "55006", message: "something else" })).toBe("failed");
+  });
+});
