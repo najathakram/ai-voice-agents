@@ -334,7 +334,7 @@ test("edit details: saved, undone, each validation message, number already in us
   await email.fill(`casey-${projectOf(info)}@example.test`);
   await phone.fill(f.phones.needs.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3"));
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog.getByText("Another customer already has that number. Merge them instead.")).toBeVisible();
+  await expect(dialog.getByText(`${f.names.needs} already has that number. Merge them instead.`)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Merge with another customer" })).toBeVisible();
   // A dialog hides the page behind it from the accessibility tree, so look for any status, hidden or not.
   await expect(page.getByRole("status", { includeHidden: true })).toBeEmpty();
@@ -516,7 +516,7 @@ test("staff cannot merge: no control, and the database refuses too", async ({ pa
   const dialog = page.getByRole("dialog", { name: "Edit details" });
   await dialog.getByLabel("Phone", { exact: true }).fill(f.phones.needs);
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog.getByText("Another customer already has that number. Ask an owner or manager to merge them.")).toBeVisible();
+  await expect(dialog.getByText(`${f.names.needs} already has that number. Ask an owner or manager to merge them.`)).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Merge with another customer" })).toHaveCount(0);
 
   const staff = await memberClient(world.staffA);
@@ -786,7 +786,7 @@ test("accessibility: list, detail and every dialog have no serious violations", 
   await edit.getByLabel("Phone", { exact: true }).fill(f.phones.needs);
   await edit.getByLabel("Email", { exact: true }).fill("");
   await edit.getByRole("button", { name: "Save" }).click();
-  await expect(edit.getByText("Another customer already has that number.")).toBeVisible();
+  await expect(edit.getByText(`${f.names.needs} already has that number.`)).toBeVisible();
   await expectNoSeriousA11yViolations(page);
   await page.keyboard.press("Escape");
   await expect(edit).toHaveCount(0);

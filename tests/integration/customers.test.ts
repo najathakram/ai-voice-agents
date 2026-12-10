@@ -74,7 +74,9 @@ describe("no silent overwrite: two sessions, one customer", () => {
 
     // Having read the current values, session two can save on purpose.
     const ok = await rpc(staff.client, "lead_save_details", { p_tenant_id: t, p_lead_id: leadId, p_scope: "Staff scope", p_site_address: null, p_timeline: null, p_budget_note: null, p_expected_version: after.leads[0]!.version });
-    expect(ok.data).toBe(true);
+    // A save answers with the version the row is at afterwards (C1): the form holds that from then on.
+    expect(ok.data).toBe(after.leads[0]!.version + 1);
+    expect((await getCustomer(owner.client, t, contactId))!.leads[0]!.version).toBe(ok.data);
   });
 });
 
@@ -112,6 +114,29 @@ describe("a merge keeps every number (A6)", () => {
   });
 });
 
+
+describe("a merged-away number stays taken (C3)", () => {
+  it("refuses it for a new customer and for an edit, names the kept customer, and gives it back on undo", async () => {
+    const t = a.tenantId;
+    const keep = (await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Kept Kim", p_phone_e164: "+15550180011", p_email: null, p_address: null })).data!;
+    const dup = (await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: null, p_phone_e164: "+15550180012", p_email: null, p_address: null })).data!;
+    const other = (await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Other Omar", p_phone_e164: "+15550180013", p_email: null, p_address: null })).data!;
+    expect((await rpc(owner.client, "contact_merge", { p_tenant_id: t, p_from_id: dup, p_into_id: keep })).data).toBe(true);
+
+    const fresh = await owner.client.rpc("contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Taker", p_phone_e164: "+15550180012", p_email: null, p_address: null });
+    expect(fresh.error).toMatchObject({ code: "23505", message: "phone_in_use", details: keep });
+    const edit = await owner.client.rpc("contact_save", { p_tenant_id: t, p_contact_id: other, p_name: "Other Omar", p_phone_e164: "+15550180012", p_email: null, p_address: null });
+    expect(edit.error).toMatchObject({ code: "23505", message: "phone_in_use", details: keep });
+    expect((await getCustomer(owner.client, t, keep))!.otherPhones).toEqual(["+15550180012"]);
+
+    // After the undo the number belongs to the restored customer again, and a new customer cannot have it either.
+    expect((await rpc(owner.client, "contact_unmerge", { p_tenant_id: t, p_from_id: dup })).data).toBe(true);
+    const again = await owner.client.rpc("contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Taker", p_phone_e164: "+15550180012", p_email: null, p_address: null });
+    expect(again.error).toMatchObject({ code: "23505", message: "phone_in_use", details: dup });
+    expect((await getCustomer(owner.client, t, dup))!.contact.phoneE164).toBe("+15550180012");
+  });
+});
+
 describe("one customer, start to finish, through the RPCs", () => {
   it("creates, works a job, takes notes, and the history tells it newest first", async () => {
     const t = a.tenantId;
@@ -124,13 +149,13 @@ describe("one customer, start to finish, through the RPCs", () => {
     expect(job.data).toBeTruthy();
 
     expect((await rpc(owner.client, "lead_set_stage", { p_tenant_id: t, p_lead_id: leadId, p_stage: "contacted" })).data).toBe(true);
-    expect((await rpc(owner.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: "Call back", p_due: TODAY })).data).toBe(true);
+    expect((await rpc(owner.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: "Call back", p_due: TODAY })).data).toEqual(expect.any(Number));
     expect((await rpc(owner.client, "lead_assign", { p_tenant_id: t, p_lead_id: leadId, p_user_id: staff.userId })).data).toBe(true);
-    expect((await rpc(owner.client, "lead_save_details", { p_tenant_id: t, p_lead_id: leadId, p_scope: "Fix the porch", p_site_address: "4 Test Lane", p_timeline: "This month", p_budget_note: null })).data).toBe(true);
+    expect((await rpc(owner.client, "lead_save_details", { p_tenant_id: t, p_lead_id: leadId, p_scope: "Fix the porch", p_site_address: "4 Test Lane", p_timeline: "This month", p_budget_note: null })).data).toEqual(expect.any(Number));
     const note = await rpc<string>(staff.client, "contact_note_add", { p_tenant_id: t, p_contact_id: contactId, p_lead_id: leadId, p_body: "Prefers mornings" });
     expect(note.data).toBeTruthy();
     expect((await rpc(staff.client, "contact_note_edit", { p_tenant_id: t, p_event_id: note.data, p_body: "Prefers early mornings" })).data).toBe(true);
-    expect((await rpc(owner.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId })).data).toEqual({ text: "Call back", due: TODAY });
+    expect((await rpc(owner.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId })).data).toEqual({ text: "Call back", due: TODAY, version: expect.any(Number) });
     const gone = await rpc<string>(staff.client, "contact_note_add", { p_tenant_id: t, p_contact_id: contactId, p_lead_id: null, p_body: "Wrong customer" });
     expect((await rpc(staff.client, "contact_note_delete", { p_tenant_id: t, p_event_id: gone.data })).data).toBe(true);
 

@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(19);
+select plan(20);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000a', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -110,6 +110,10 @@ select is((select count(*)::int from public.customer_list), 0, 'a non-member see
 reset role;
 
 select is((select reloptions::text from pg_class where oid = 'public.customer_list'::regclass), '{security_invoker=true}', 'the view is security_invoker');
+
+select is((select indexdef from pg_indexes where schemaname = 'public' and tablename = 'contacts' and indexname = 'contacts_merged_into_idx'),
+  'CREATE INDEX contacts_merged_into_idx ON public.contacts USING btree (tenant_id, merged_into_id) WHERE (merged_into_id IS NOT NULL)',
+  'C2: merged-away numbers are found by an index on (tenant_id, merged_into_id), not a tenant-wide scan per row');
 
 select * from finish();
 rollback;

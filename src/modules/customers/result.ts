@@ -1,11 +1,15 @@
 /** Result shape and error mapping shared by the Customers server actions. No raw database error ever leaves the server. */
 
 export type ActionCode = "invalid" | "phone_in_use" | "merge_order" | "conflict" | "forbidden" | "not_found" | "failed";
-export type ActionResult<T extends object = object> = ({ ok: true } & T) | { ok: false; code: ActionCode };
+/** `keptId` (phone_in_use only): the live customer holding the number, so the screen can name them. `kept` is their name, filled in by the action. */
+export type ActionResult<T extends object = object> = ({ ok: true } & T) | { ok: false; code: ActionCode; keptId?: string; kept?: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface RpcError {
   code?: string | null;
   message?: string | null;
+  details?: string | null;
 }
 
 /** 23505 phone_in_use, 55000 merge_order, 55006 conflict (the row changed since the form loaded), P0002 not_found, 22023 invalid input, 42501 not allowed; anything else is a plain failure. */
@@ -27,7 +31,11 @@ export function resultFromRpc<T extends object>(
   answer: { data: unknown; error: RpcError | null },
   onOk: (data: unknown) => T,
 ): ActionResult<T> {
-  if (answer.error) return { ok: false, code: codeFromRpcError(answer.error) };
+  if (answer.error) {
+    const code = codeFromRpcError(answer.error);
+    const keptId = code === "phone_in_use" && UUID.test(answer.error.details ?? "") ? answer.error.details! : null;
+    return keptId ? { ok: false, code, keptId } : { ok: false, code };
+  }
   if (answer.data === false || answer.data === null || answer.data === undefined) return { ok: false, code: "not_found" };
   return { ok: true, ...onOk(answer.data) };
 }

@@ -37,6 +37,8 @@ create table public.contacts (
 create unique index contacts_live_phone_uidx on public.contacts (tenant_id, phone_e164)
   where phone_e164 is not null and merged_into_id is null;
 create index contacts_tenant_activity_idx on public.contacts (tenant_id, last_activity_at desc);
+-- The merged-away numbers of a customer (customer_list.other_phones, the merge chain) are read by this key.
+create index contacts_merged_into_idx on public.contacts (tenant_id, merged_into_id) where merged_into_id is not null;
 create trigger contacts_updated_at before update on public.contacts
   for each row execute function private.set_updated_at();
 
@@ -307,6 +309,9 @@ declare
   v_old public.contacts;
   v_id uuid;
   v_fields text[] := '{}';
+  v_holder uuid;
+  v_next uuid;
+  v_hop integer;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -324,11 +329,20 @@ begin
     return null;
   end if;
 
-  if v_phone is not null and exists (
-    select 1 from public.contacts c
-    where c.tenant_id = p_tenant_id and c.phone_e164 = v_phone and c.merged_into_id is null
-      and c.id is distinct from p_contact_id) then
-    raise exception 'phone_in_use' using errcode = '23505';
+  -- A number is taken by a live customer and also by one merged into another (its number now belongs to the
+  -- customer it was merged into, and comes back to it on undo). The refusal names the live customer holding it.
+  if v_phone is not null then
+    select c.id into v_holder from public.contacts c
+    where c.tenant_id = p_tenant_id and c.phone_e164 = v_phone and c.id is distinct from p_contact_id
+    order by (c.merged_into_id is null) desc, c.merged_at desc nulls last, c.id desc limit 1;
+    if v_holder is not null then
+      for v_hop in 1..10 loop
+        select c.merged_into_id into v_next from public.contacts c where c.id = v_holder and c.tenant_id = p_tenant_id;
+        exit when v_next is null;
+        v_holder := v_next;
+      end loop;
+      raise exception 'phone_in_use' using errcode = '23505', detail = v_holder::text;
+    end if;
   end if;
 
   if p_contact_id is null then
@@ -385,6 +399,29 @@ begin
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'contact.updated', 'contact', p_contact_id,
     jsonb_build_object('fields', to_jsonb(v_fields)));
   return p_contact_id;
+end;
+$$;
+
+-- ---------------------------------------------------------------- contact_save_versioned
+-- contact_save plus the version the customer is at afterwards, read in the same transaction while contact_save
+-- still holds the row lock, so it is never a version someone else wrote. Runs as the caller (RLS applies).
+create or replace function public.contact_save_versioned(
+  p_tenant_id uuid, p_contact_id uuid, p_name text, p_phone_e164 text, p_email text, p_address text,
+  p_expected_version integer default null)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_version integer;
+begin
+  v_id := public.contact_save(p_tenant_id, p_contact_id, p_name, p_phone_e164, p_email, p_address, p_expected_version);
+  if v_id is null then
+    return null;
+  end if;
+  select version into v_version from public.contacts where id = v_id and tenant_id = p_tenant_id;
+  return jsonb_build_object('id', v_id, 'version', v_version);
 end;
 $$;
 
@@ -466,7 +503,7 @@ $$;
 
 -- ---------------------------------------------------------------- lead_set_next_step
 create or replace function public.lead_set_next_step(p_tenant_id uuid, p_lead_id uuid, p_text text, p_due date, p_expected_version integer default null)
-returns boolean
+returns integer
 language plpgsql
 security definer
 set search_path = ''
@@ -475,6 +512,7 @@ declare
   v_uid uuid := auth.uid();
   v_text text;
   v_lead public.leads;
+  v_new integer;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -484,26 +522,27 @@ begin
     raise exception 'a due date needs a next step' using errcode = '22023';
   end if;
   if not private.is_member(p_tenant_id) then
-    return false;
+    return null;
   end if;
   v_lead := private.lock_lead(p_tenant_id, p_lead_id);
   if v_lead.id is null then
-    return false;
+    return null;
   end if;
   if p_expected_version is not null and v_lead.version <> p_expected_version then
     raise exception 'stale_version' using errcode = '55006';
   end if;
   if v_lead.next_step is not distinct from v_text and v_lead.next_step_due is not distinct from p_due then
-    return true;
+    return v_lead.version; -- nothing changed: no write, no audit row
   end if;
 
   update public.leads set next_step = v_text, next_step_due = p_due
-  where id = p_lead_id and tenant_id = p_tenant_id;
+  where id = p_lead_id and tenant_id = p_tenant_id
+  returning version into v_new;
   perform private.add_event(p_tenant_id, v_lead.contact_id, p_lead_id, 'next_step_set', null,
     jsonb_build_object('due', p_due, 'cleared', v_text is null), v_uid);
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'lead.next_step_set', 'lead', p_lead_id,
     jsonb_build_object('due', p_due, 'cleared', v_text is null));
-  return true;
+  return v_new; -- the version after this save: the form holds it from now on
 end;
 $$;
 
@@ -517,6 +556,7 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_lead public.leads;
+  v_new integer;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -530,12 +570,13 @@ begin
   end if;
 
   update public.leads set next_step = null, next_step_due = null
-  where id = p_lead_id and tenant_id = p_tenant_id;
+  where id = p_lead_id and tenant_id = p_tenant_id
+  returning version into v_new;
   perform private.add_event(p_tenant_id, v_lead.contact_id, p_lead_id, 'next_step_done', null,
     jsonb_build_object('due', v_lead.next_step_due), v_uid);
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'lead.next_step_done', 'lead', p_lead_id,
     jsonb_build_object('due', v_lead.next_step_due));
-  return jsonb_build_object('text', v_lead.next_step, 'due', v_lead.next_step_due);
+  return jsonb_build_object('text', v_lead.next_step, 'due', v_lead.next_step_due, 'version', v_new);
 end;
 $$;
 
@@ -582,7 +623,7 @@ $$;
 create or replace function public.lead_save_details(
   p_tenant_id uuid, p_lead_id uuid, p_scope text, p_site_address text, p_timeline text, p_budget_note text,
   p_expected_version integer default null)
-returns boolean
+returns integer
 language plpgsql
 security definer
 set search_path = ''
@@ -595,6 +636,7 @@ declare
   v_budget text;
   v_lead public.leads;
   v_fields text[];
+  v_new integer;
 begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '42501';
@@ -604,11 +646,11 @@ begin
   v_timeline := private.clean_text(p_timeline, 200);
   v_budget := private.clean_text(p_budget_note, 200);
   if not private.is_member(p_tenant_id) then
-    return false;
+    return null;
   end if;
   v_lead := private.lock_lead(p_tenant_id, p_lead_id);
   if v_lead.id is null then
-    return false;
+    return null;
   end if;
 
   if p_expected_version is not null and v_lead.version <> p_expected_version then
@@ -621,17 +663,18 @@ begin
     case when v_lead.budget_note is distinct from v_budget then 'budget_note' end], null)
     into v_fields;
   if coalesce(array_length(v_fields, 1), 0) = 0 then
-    return true;
+    return v_lead.version; -- nothing changed: no write, no audit row
   end if;
 
   update public.leads
   set scope = v_scope, site_address = v_site, timeline = v_timeline, budget_note = v_budget
-  where id = p_lead_id and tenant_id = p_tenant_id;
+  where id = p_lead_id and tenant_id = p_tenant_id
+  returning version into v_new;
   perform private.add_event(p_tenant_id, v_lead.contact_id, p_lead_id, 'details_changed', null,
     jsonb_build_object('fields', to_jsonb(v_fields)), v_uid);
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'lead.details_saved', 'lead', p_lead_id,
     jsonb_build_object('fields', to_jsonb(v_fields)));
-  return true;
+  return v_new; -- the version after this save: the form holds it from now on
 end;
 $$;
 
@@ -1130,6 +1173,7 @@ $$;
 
 -- ---------------------------------------------------------------- grants
 revoke all on function public.contact_save(uuid, uuid, text, text, text, text, integer) from public, anon;
+revoke all on function public.contact_save_versioned(uuid, uuid, text, text, text, text, integer) from public, anon;
 revoke all on function public.lead_create(uuid, uuid, text) from public, anon;
 revoke all on function public.lead_set_stage(uuid, uuid, text) from public, anon;
 revoke all on function public.lead_set_next_step(uuid, uuid, text, date, integer) from public, anon;
@@ -1145,6 +1189,7 @@ revoke all on function public.contact_unmerge(uuid, uuid) from public, anon;
 revoke all on function public.lead_undo_create(uuid, uuid) from public, anon;
 revoke all on function public.tenant_member_names(uuid) from public, anon;
 grant execute on function public.contact_save(uuid, uuid, text, text, text, text, integer) to authenticated;
+grant execute on function public.contact_save_versioned(uuid, uuid, text, text, text, text, integer) to authenticated;
 grant execute on function public.lead_create(uuid, uuid, text) to authenticated;
 grant execute on function public.lead_set_stage(uuid, uuid, text) to authenticated;
 grant execute on function public.lead_set_next_step(uuid, uuid, text, date, integer) to authenticated;

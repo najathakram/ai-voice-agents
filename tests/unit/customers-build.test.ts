@@ -166,6 +166,14 @@ describe("a merge can be undone later from the history (A6)", () => {
     const vm = build({ history: [mergedEvent("e2", "d1"), mergedEvent("e1", "d1")], mergedStates: { d1: keep } });
     expect(vm.history.map((h) => h.undoMerge !== null)).toEqual([true, false]);
   });
+  it("C4: says undone, with no button, when the customer was merged into a different one afterwards", () => {
+    const vm = build({ history: [mergedEvent("e1", "d1")], mergedStates: { d1: "c9" } });
+    expect(vm.history[0]).toMatchObject({ undoMerge: null, mergeUndone: true });
+  });
+  it("C4: an older merge line of a customer who is merged into this one again says undone; only the newest has the button", () => {
+    const vm = build({ history: [mergedEvent("e2", "d1"), mergedEvent("e1", "d1")], mergedStates: { d1: keep } });
+    expect(vm.history.map((h) => [h.undoMerge !== null, h.mergeUndone])).toEqual([[true, false], [false, true]]);
+  });
   it("shows every number, the customer's own first", () => {
     const vm = build({ otherPhones: ["+15550100009"] });
     expect(vm.phones).toEqual([

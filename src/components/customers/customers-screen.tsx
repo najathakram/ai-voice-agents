@@ -128,13 +128,16 @@ export function CustomersScreen(props: CustomersScreenProps) {
     setToast({ key: toastKey.current, message, undo, kind, customer, named: named ?? message.replace(/\.$/, "") });
   }, []);
 
-  const [ownChanges, setOwnChanges] = useState(0);
+  const [ownVersions, setOwnVersions] = useState<Record<string, ReadonlySet<number>>>({});
+  const undoJobRef = useRef<string | null>(null);
+  const noteVersion = useCallback((job: string | undefined, result: object) => {
+    const v = (result as { version?: unknown }).version;
+    if (job && typeof v === "number") setOwnVersions((m) => ({ ...m, [job]: new Set([...(m[job] ?? []), v]) }));
+  }, []);
 
   const perform = useCallback(
     async function perform<T extends object>(op: () => Promise<ActionResult<T>>, opts: PerformOptions<T>): Promise<ActionResult<T>> {
       let result: ActionResult<T>;
-      // Counted before the change goes out, so a form sees it by the time the new version arrives.
-      setOwnChanges((n) => n + 1);
       try {
         result = await op();
       } catch {
@@ -148,6 +151,8 @@ export function CustomersScreen(props: CustomersScreenProps) {
         }
         return result;
       }
+      noteVersion(opts.job, result);
+      undoJobRef.current = opts.job ?? null;
       const back = opts.undo ? opts.undo(result) : null;
       undoRef.current = back;
       undoRefusedRef.current = opts.undoRefused;
@@ -155,7 +160,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
       showToast(typeof opts.success === "function" ? opts.success(result) : opts.success, back !== null, opts.customer ?? null, opts.named);
       return result;
     },
-    [showToast],
+    [showToast, noteVersion],
   );
 
   const openJob = useCallback(
@@ -168,7 +173,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
     [router, filter, q, selectedId],
   );
 
-  const actions = useMemo<CustomerActions>(() => ({ perform, openJob, ownChanges, focusHeading: () => headingRef.current?.focus() }), [perform, openJob, ownChanges]);
+  const actions = useMemo<CustomerActions>(() => ({ perform, openJob, ownVersions, focusHeading: () => headingRef.current?.focus() }), [perform, openJob, ownVersions]);
 
   function onUndo() {
     const back = undoRef.current;
@@ -179,13 +184,13 @@ export function CustomersScreen(props: CustomersScreenProps) {
     setToast(null);
     startTransition(async () => {
       let result: ActionResult;
-      setOwnChanges((n) => n + 1);
       try {
         result = await back();
       } catch {
         result = { ok: false, code: "failed" };
       }
       if (result.ok) {
+        noteVersion(undoJobRef.current ?? undefined, result);
         recordSignal("undo_used", "customers", "customer.undo");
         showToast("Undone.", false, subject);
       } else {

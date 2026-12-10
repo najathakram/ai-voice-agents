@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(24);
+select plan(26);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000c', 'staff-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -53,33 +53,39 @@ select is(public.contact_save('11111111-1111-4111-8111-111111111111', (select v 
 
 -- ------------------------------------------------------------ job details
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
-select is(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Session one work', null, null, null, 1), true, 'session one saves job details at version 1');
+select is(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Session one work', null, null, null, 1), 2, 'session one saves job details at version 1 and is told the new version');
 insert into seen select 'l', pg_temp.audit_count();
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000d","role":"authenticated"}';
 select throws_ok($$select public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Session two work', null, null, null, 1)$$,
   '55006', 'stale_version', 'session two saves job details against version 1: refused');
 select is((select scope from public.leads where id = (select v from ids where k = 'l')), 'Session one work', 'the refused job details changed nothing');
 select is(pg_temp.audit_count(), (select n from seen where k = 'l'), 'the refused job details wrote no audit row');
-select is(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Session two work', null, null, null, 2), true, 'with the current version it saves');
+select is(public.lead_save_details('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Session two work', null, null, null, 2), 3, 'with the current version it saves and is told the new version');
 
 -- ------------------------------------------------------------ next step
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
 select is((select version from public.leads where id = (select v from ids where k = 'l')), 3, 'job version is 3 now');
-select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Sam', '2026-12-20', 3), true, 'session one sets the next step at version 3');
+select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Sam', '2026-12-20', 3), 4, 'session one sets the next step at version 3 and is told the new version');
 insert into seen select 'n', pg_temp.audit_count();
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000d","role":"authenticated"}';
 select throws_ok($$select public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee', '2026-12-21', 3)$$,
   '55006', 'stale_version', 'session two sets the next step against version 3: refused');
 select is((select next_step from public.leads where id = (select v from ids where k = 'l')), 'Call Sam', 'the refused next step changed nothing');
 select is(pg_temp.audit_count(), (select n from seen where k = 'n'), 'the refused next step wrote no audit row');
-select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee', '2026-12-21', 4), true, 'with the current version it saves');
-select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee again', '2026-12-22'), true, 'an Undo sends no version and is last change wins');
+select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee', '2026-12-21', 4), 5, 'with the current version it saves and is told the new version');
+select is(public.lead_set_next_step('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'l'), 'Call Dee again', '2026-12-22'), 6, 'an Undo sends no version and is last change wins');
 
 -- ------------------------------------------------------------ what moves the version
 reset role;
 select is((select version from public.leads where id = (select v from ids where k = 'l')), 6, 'every saved change moved the job version on exactly once');
 update public.contacts set last_activity_at = now() where id = (select v from ids where k = 'c');
 select is((select version from public.contacts where id = (select v from ids where k = 'c')), 4, 'new activity on a customer (a call, a note) does not move its version');
+
+-- ------------------------------------------------------------ the versioned customer save (C1)
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
+select is((public.contact_save_versioned('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'c'), 'Stale Test', '+15550130001', null, '4 Fourth Street', 4)->>'version')::int, 5, 'the versioned customer save tells the new version');
+select is((public.contact_save_versioned('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'c'), 'Stale Test', '+15550130001', null, '4 Fourth Street', 5)->>'version')::int, 5, 'saving the same values again is a no-op and tells the same version');
 
 select * from finish();
 rollback;

@@ -79,12 +79,11 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
   const { perform } = useCustomerActions();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Errors>({});
-  const [phoneInUse, setPhoneInUse] = useState(false);
+  const [phoneInUse, setPhoneInUse] = useState<{ kept: string | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  // The form's boxes are uncontrolled, so "in step" is only known at the start: a newer version is adopted when
-  // what is saved did not change (a note, a call, the person's own other change).
-  const version = useLoadedVersion(d.version, JSON.stringify([d.name ?? "", d.phoneE164 ?? "", d.email ?? "", d.address ?? ""]), false);
+  // A newer version is adopted only after this form's own save, or when what it edits is unchanged (a note, a call).
+  const version = useLoadedVersion(d.version, JSON.stringify([d.name ?? "", d.phoneE164 ?? "", d.email ?? "", d.address ?? ""]));
   const formRef = useRef<HTMLFormElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -98,7 +97,7 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       email: String(data.get("email") ?? ""),
       address: String(data.get("address") ?? ""),
     };
-    setPhoneInUse(false);
+    setPhoneInUse(null);
     setFailed(null);
     const found = validateDetails(v);
     setErrors(found);
@@ -117,9 +116,12 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
         undo: () => () => saveContact(previous),
         quietFail: true,
       });
-      if (r.ok) return close();
+      if (r.ok) {
+        version.adopt(r.version, JSON.stringify([v.name.trim(), normalizePhone(v.phone) ?? "", v.email.trim(), v.address.trim()]));
+        return close();
+      }
       if (r.code === "phone_in_use") {
-        setPhoneInUse(true);
+        setPhoneInUse({ kept: r.kept ?? null });
         phoneRef.current?.focus();
       } else {
         setFailed(failureMessage(r.code));
@@ -145,7 +147,7 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       {phoneInUse && (
         <div id="phone-in-use" role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
           <p className="font-medium">
-            Another customer already has that number.{d.canMerge ? " Merge them instead." : " Ask an owner or manager to merge them."}
+            {phoneInUse.kept ? `${phoneInUse.kept} already has that number.` : "Another customer already has that number."}{d.canMerge ? " Merge them instead." : " Ask an owner or manager to merge them."}
           </p>
           {d.canMerge && (
             <Button type="button" variant="outline" className="min-h-11 bg-background" onClick={() => onMerge(phoneRef.current?.value ?? "", typed())}>

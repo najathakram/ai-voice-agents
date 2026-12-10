@@ -131,7 +131,8 @@ export function buildDetail(
       canChange: e.kind === "note" && (leadRole || e.actorUserId === opts.viewerId),
       callId: call ? callId : null,
       undoMerge: mergeFrom && mergeNewest && stillMerged && opts.canMerge ? { fromId: mergeFrom, label: opts.contactLabels[mergeFrom] ?? "the other customer" } : null,
-      mergeUndone: mergeFrom !== null && mergeNewest && mergeFrom in d.mergedStates && d.mergedStates[mergeFrom] === null,
+      // Undone: separate now, merged into a different customer since, or an older merge of one merged into this customer again.
+      mergeUndone: mergeFrom !== null && mergeFrom in d.mergedStates && (!mergeNewest || d.mergedStates[mergeFrom] !== d.contact.id),
     };
   });
 

@@ -95,19 +95,68 @@ test("A9: job details and customer details are refused the same way, and nothing
   await page.screenshot({ path: `factory/evidence/screenshots/BUGS-1/A9-customer-details-conflict-${projectOf(info)}.png`, fullPage: false });
 });
 
-test("A9: my own change on this screen does not make my typed next step stale", async ({ page }, info) => {
+test("C1: Bob saves a step, Alice changes the stage, Alice saves: Bob's step is not overwritten", async ({ page }, info) => {
   const c = ids(info);
   await signIn(page, world.ownerA);
   await openCustomer(page, c.needs);
-  await details(page).getByLabel("Change the next step").fill("Typed after my own change");
+  const step = details(page).getByLabel("Change the next step");
+  await step.fill("Alice typed step");
+  // Bob saves another next step (version moves on).
+  const { staff, leadId } = await jobOf(c.needs);
+  expect((await staff.rpc("lead_set_next_step", { p_tenant_id: world.alpha.tenantId, p_lead_id: leadId, p_text: "Bob's step", p_due: null })).error).toBeNull();
+  // Alice's own change on the screen (the page refreshes and shows Bob's step as saved).
   await details(page).getByRole("group", { name: "Stage" }).getByRole("button", { name: "Contacted", exact: true }).click();
   await expect(toast(page)).toContainText("Moved to Contacted.");
-  // The badge in the customer header is rendered by the server (the stage button is optimistic): with both on
-  // screen the page has the new version.
   await expect(details(page).getByText("Contacted", { exact: true })).toHaveCount(2);
   await dismissToast(page);
   await details(page).getByRole("button", { name: "Save next step" }).click();
+  await expect(details(page).getByRole("alert").filter({ hasText: CONFLICT })).toBeVisible();
+  await expect(details(page).getByTestId("saved-now").filter(visible)).toContainText("Bob's step");
+  await expect(step).toHaveValue("Alice typed step");
+});
+
+test("C1: two saves in a row from one form both succeed, also after a change to another field", async ({ page }, info) => {
+  const c = ids(info);
+  await signIn(page, world.ownerA);
+  await openCustomer(page, c.needs);
+  const step = details(page).getByLabel("Change the next step");
+  await step.fill("First save");
+  await details(page).getByRole("button", { name: "Save next step" }).click();
   await expect(toast(page)).toContainText("Next step saved.");
+  await step.fill("Second save");
+  await details(page).getByRole("button", { name: "Save next step" }).click();
+  await expect(toast(page)).toContainText("Next step saved.");
+  await expect(details(page).getByRole("alert").filter({ hasText: CONFLICT })).toHaveCount(0);
+
+  // A change to another field (the stage) refreshes the page: Alice's next save is still hers to make.
+  await dismissToast(page);
+  await details(page).getByRole("group", { name: "Stage" }).getByRole("button", { name: "Quoted", exact: true }).click();
+  await expect(toast(page)).toContainText("Moved to Quoted.");
+  await expect(details(page).getByText("Quoted", { exact: true })).toHaveCount(2);
+  await dismissToast(page);
+  await step.fill("Third save");
+  await details(page).getByRole("button", { name: "Save next step" }).click();
+  await expect(toast(page)).toContainText("Next step saved.");
+  await expect(details(page).getByRole("alert").filter({ hasText: CONFLICT })).toHaveCount(0);
+});
+
+test("C1: Bob saves job details, Alice presses Done on the next step, Alice saves her details: Bob's details are not overwritten", async ({ page }, info) => {
+  const c = ids(info);
+  await signIn(page, world.ownerA);
+  await openCustomer(page, c.needs);
+  const { staff, leadId } = await jobOf(c.needs);
+  await details(page).getByRole("button", { name: /^Edit/ }).filter({ hasText: "what they want" }).click();
+  const work = details(page).getByLabel("Work", { exact: true });
+  await work.fill("Alice typed work");
+  expect((await staff.rpc("lead_save_details", { p_tenant_id: world.alpha.tenantId, p_lead_id: leadId, p_scope: "Bob's work", p_site_address: null, p_timeline: null, p_budget_note: null })).error).toBeNull();
+  // Alice's own change to the same job (the version moves on again, and is hers).
+  await details(page).getByRole("button", { name: /^Done/ }).click();
+  await expect(toast(page)).toContainText("Next step done.");
+  await dismissToast(page);
+  await wants(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(details(page).getByRole("alert").filter({ hasText: CONFLICT })).toBeVisible();
+  await expect(details(page).getByTestId("saved-now").filter(visible)).toContainText("Bob's work");
+  await expect(work).toHaveValue("Alice typed work");
 });
 
 test("A9: a failure message stays until it is dismissed; a success message still fades", async ({ page }, info) => {
@@ -118,6 +167,9 @@ test("A9: a failure message stays until it is dismissed; a success message still
   await page.route(blocked, (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
   await details(page).getByRole("group", { name: "Stage" }).getByRole("button", { name: "Contacted", exact: true }).click();
   await expect(toast(page)).toContainText("That did not save. Try again.");
+  // C5: a failure is announced assertively, once: one alert holds the words, inside the always-mounted status region.
+  await expect(toast(page).getByRole("alert")).toHaveCount(1);
+  await expect(toast(page).getByRole("alert")).toContainText("That did not save. Try again.");
   await page.waitForTimeout(9_500);
   await expect(toast(page)).toContainText("That did not save. Try again.");
   await page.screenshot({ path: `factory/evidence/screenshots/BUGS-1/A9-failure-toast-after-9s-${projectOf(info)}.png`, fullPage: false });
@@ -126,6 +178,7 @@ test("A9: a failure message stays until it is dismissed; a success message still
   await page.unroute(blocked);
   await details(page).getByRole("group", { name: "Stage" }).getByRole("button", { name: "Contacted", exact: true }).click();
   await expect(toast(page)).toContainText("Moved to Contacted.");
+  await expect(toast(page).getByRole("alert")).toHaveCount(0);
   // A resting pointer holds a toast open, so move it away; a success message then leaves by itself.
   await page.mouse.move(0, 0);
   await expect(toast(page)).toBeEmpty({ timeout: 14_000 });

@@ -104,6 +104,12 @@ async function run<S extends z.ZodType, T extends object>(
     const result = resultFromRpc(answer, onOk);
     // A refused save also refreshes the page, so the person sees what is saved now.
     if (result.ok || result.code === "conflict") revalidatePath("/customers");
+    else if (result.code === "phone_in_use" && result.keptId) {
+      // Name the customer who holds the number (a row the caller can already read); the id itself goes no further.
+      const { data } = await supabase.from("contacts").select("name, phone_e164").eq("id", result.keptId).maybeSingle();
+      const kept = data ? (data.name ?? formatPhone(data.phone_e164)) : null;
+      return kept ? { ok: false, code: "phone_in_use", kept } : { ok: false, code: "phone_in_use" };
+    }
     else if (result.code === "not_found" && notAllowed && (await notAllowed(supabase, who, parsed.data))) return { ok: false, code: "forbidden" };
     return result;
   } catch {
@@ -112,6 +118,8 @@ async function run<S extends z.ZodType, T extends object>(
 }
 
 const done = () => ({});
+/** A save answers with the version the row is at after it (a form holds that from then on). */
+const versionOf = (data: unknown) => ({ version: Number(data) });
 
 export async function saveContact(input: {
   contactId?: string | null;
@@ -120,13 +128,13 @@ export async function saveContact(input: {
   email?: string | null;
   address?: string | null;
   expectedVersion?: number | null;
-}): Promise<ActionResult<{ contactId: string }>> {
+}): Promise<ActionResult<{ contactId: string; version: number }>> {
   return run(
     ContactInput,
     input,
     ANY,
     (rpc, tenantId, v) =>
-      rpc("contact_save", {
+      rpc("contact_save_versioned", {
         p_tenant_id: tenantId,
         p_contact_id: v.contactId ?? null,
         p_name: v.name,
@@ -135,7 +143,10 @@ export async function saveContact(input: {
         p_address: v.address,
         p_expected_version: v.expectedVersion,
       }),
-    (data) => ({ contactId: String(data) }),
+    (data) => {
+      const d = data as { id: string; version: number };
+      return { contactId: String(d.id), version: Number(d.version) };
+    },
   );
 }
 
@@ -158,28 +169,28 @@ export async function setStage(input: { leadId: string; stage: string }): Promis
   return run(StageInput, input, ANY, (rpc, tenantId, v) => rpc("lead_set_stage", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_stage: v.stage }), done);
 }
 
-export async function setNextStep(input: { leadId: string; text: string | null; due: string | null; expectedVersion?: number | null }): Promise<ActionResult> {
+export async function setNextStep(input: { leadId: string; text: string | null; due: string | null; expectedVersion?: number | null }): Promise<ActionResult<{ version: number }>> {
   return run(
     NextStepInput,
     input,
     ANY,
     (rpc, tenantId, v) => rpc("lead_set_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_text: v.text, p_due: v.due, p_expected_version: v.expectedVersion }),
-    done,
+    versionOf,
   );
 }
 
 /** Returns the completed step so the screen can offer Undo by setting it again. */
 export async function completeNextStep(input: {
   leadId: string;
-}): Promise<ActionResult<{ text: string | null; due: string | null }>> {
+}): Promise<ActionResult<{ text: string | null; due: string | null; version: number }>> {
   return run(
     LeadOnly,
     input,
     ANY,
     (rpc, tenantId, v) => rpc("lead_complete_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId }),
     (data) => {
-      const d = data as { text?: string | null; due?: string | null };
-      return { text: d.text ?? null, due: d.due ?? null };
+      const d = data as { text?: string | null; due?: string | null; version?: number };
+      return { text: d.text ?? null, due: d.due ?? null, version: Number(d.version) };
     },
   );
 }
@@ -195,7 +206,7 @@ export async function saveJobDetails(input: {
   timeline?: string | null;
   budgetNote?: string | null;
   expectedVersion?: number | null;
-}): Promise<ActionResult> {
+}): Promise<ActionResult<{ version: number }>> {
   return run(
     DetailsInput,
     input,
@@ -210,7 +221,7 @@ export async function saveJobDetails(input: {
         p_budget_note: v.budgetNote,
         p_expected_version: v.expectedVersion,
       }),
-    done,
+    versionOf,
   );
 }
 

@@ -182,6 +182,7 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
       await perform(() => completeNextStep({ leadId }), {
         success: "Next step done.",
         named: "Marked done",
+        job: leadId,
         undo: (r) => () => setNextStep({ leadId, text: r.text, due: r.due }),
       });
     });
@@ -307,8 +308,7 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const saved = JSON.stringify([job.scope ?? "", job.siteAddress ?? "", job.timeline ?? "", job.budgetNote ?? ""]);
-  const inStep = scope === (job.scope ?? "") && site === (job.siteAddress ?? "") && timeline === (job.timeline ?? "") && budget === (job.budgetNote ?? "");
-  const version = useLoadedVersion(job.version, saved, inStep);
+  const version = useLoadedVersion(job.version, saved, job.id);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -325,8 +325,10 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
         undo: () => () => saveJobDetails(prev),
         quietFail: true,
       });
-      if (r.ok) onDone();
-      else {
+      if (r.ok) {
+        version.adopt(r.version, JSON.stringify([scope.trim(), site.trim(), timeline.trim(), budget.trim()]));
+        onDone();
+      } else {
         setFailed(failureMessage(r.code));
         setConflict(!r.ok && r.code === "conflict");
       }
@@ -377,7 +379,7 @@ function NextStepForm({ job }: { job: JobVM }) {
   const [date, setDate] = useState(job.nextStepDue ?? "");
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const version = useLoadedVersion(job.version, `${job.nextStep ?? ""}|${job.nextStepDue ?? ""}`, text === (job.nextStep ?? "") && date === (job.nextStepDue ?? ""));
+  const version = useLoadedVersion(job.version, `${job.nextStep ?? ""}|${job.nextStepDue ?? ""}`, job.id);
   // When the saved step changes (a save, Done, Undo), the fields follow it. The input itself stays mounted, so focus stays put.
   // A field follows the saved value only when it still holds the previous saved value: what the person has typed stays.
   const savedText = job.nextStep ?? "";
@@ -415,7 +417,8 @@ function NextStepForm({ job }: { job: JobVM }) {
         undo: () => () => setNextStep(prev),
         quietFail: true,
       });
-      if (!r.ok) {
+      if (r.ok) version.adopt(r.version, `${text.trim()}|${text.trim() ? date : ""}`);
+      else {
         setError(failureMessage(r.code));
         setConflict(r.code === "conflict");
       }

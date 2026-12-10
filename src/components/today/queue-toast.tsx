@@ -113,6 +113,7 @@ export function QueueToast({
   return (
     <div
       ref={boxRef}
+      role={sticky ? "alert" : undefined}
       onMouseEnter={() => {
         held.current.hover = true;
         pause();
