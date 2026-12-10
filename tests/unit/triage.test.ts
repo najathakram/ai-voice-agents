@@ -17,7 +17,11 @@ const rows: Row[] = [
   ["in_progress", "unknown", "needs_action", "flagged"],
   ["completed", "abandoned", "none", "hung_up"],
   ["completed", "lead_captured", "none", "lead"],
-  ["completed", "transferred", "none", null],
+  ["completed", "transferred", "none", "transfer_check"],
+  ["completed", "transferred", "done", null],
+  ["completed", "transferred", "needs_action", "flagged"],
+  ["failed", "transferred", "none", "failed"],
+  ["in_progress", "transferred", "none", null],
   ["completed", "info_only", "none", null],
   ["completed", "spam", "none", null],
   ["completed", "booking_pending", "none", "booking_pending"],
@@ -42,6 +46,13 @@ describe("isHandled", () => {
   });
   it("waiting on a booking is not handled until the visit is confirmed", () => {
     expect(isHandled({ status: "completed", disposition: "booking_pending", followUpStatus: "none" })).toBe(false);
+  });
+  it("a transfer is not handled until a person marks it done", () => {
+    expect(isHandled({ status: "completed", disposition: "transferred", followUpStatus: "none" })).toBe(false);
+    expect(isHandled({ status: "completed", disposition: "transferred", followUpStatus: "done" })).toBe(true);
+  });
+  it("spam stays handled", () => {
+    expect(isHandled({ status: "completed", disposition: "spam", followUpStatus: "none" })).toBe(true);
   });
   it("in progress is not handled", () => {
     expect(isHandled({ status: "in_progress", disposition: "unknown", followUpStatus: "none" })).toBe(false);

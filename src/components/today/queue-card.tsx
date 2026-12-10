@@ -11,11 +11,20 @@ import type { CallDisposition, CallStatus, FollowUpStatus } from "@/modules/call
 
 /** Everything a card shows, already formatted on the server (no Intl or Date on the client). */
 export interface QueueItem {
+  /** The newest call of this caller: the card links to it and DOM ids use it. */
   id: string;
+  /** Every call the card stands for, newest first (the ids the page rendered). */
+  ids: string[];
+  /** The calls Done acts on: the ones that need a person, with the status each had when the page rendered. */
+  open: { id: string; followUpStatus: FollowUpStatus }[];
+  /** `tel:` link for the caller, null when the number is withheld or missing. */
+  telHref: string | null;
   number: string;
   time: string;
   reason: NeedReason | null;
   summary: string | null;
+  /** Calls from this caller on the card (1 for a single call). */
+  callCount: number;
   status: CallStatus;
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
@@ -68,7 +77,10 @@ export function QueueCard({
             >
               <span className="truncate">{item.number}</span>
             </Link>
-            <span className="tabular shrink-0 text-xs whitespace-nowrap text-muted-foreground">{item.time}</span>
+            <span className="tabular shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+              {item.callCount > 1 && <span className="mr-2 font-medium text-foreground">{item.callCount} calls</span>}
+              {item.time}
+            </span>
           </div>
           {item.reason && (
             <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-warning">
@@ -84,17 +96,24 @@ export function QueueCard({
               <DispositionBadge value={item.disposition} />
               <StatusBadge value={item.status} />
             </div>
-            {item.reason && (
-              <Button
-                type="button"
-                variant="outline"
-                className="relative z-10 min-h-11"
-                aria-label={`Mark call from ${item.number} done`}
-                onClick={() => onDone(item)}
-              >
-                Done
-              </Button>
-            )}
+            <div className="flex shrink-0 items-center gap-2">
+              {item.telHref && (
+                <Button asChild variant="outline" className="relative z-10 min-h-11">
+                  <a href={item.telHref} aria-label={`Call ${item.number}`}>Call</a>
+                </Button>
+              )}
+              {item.reason && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="relative z-10 min-h-11"
+                  aria-label={`Mark call from ${item.number} done`}
+                  onClick={() => onDone(item)}
+                >
+                  Done
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>

@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
-import { formatDateTime, formatDuration, formatPhone } from "@/lib/format";
+import { ScreenRefresh } from "@/components/refresh/screen-refresh";
+import { formatClock, formatDateTime, formatDuration, formatPhone } from "@/lib/format";
 import { listCalls } from "@/modules/calls/queries";
 import { OUTCOME_FILTERS, outcomeHelp, outcomeHref, outcomeLabel, parseOutcome } from "@/modules/calls/outcome-filter";
 import { needReason } from "@/modules/calls/triage";
@@ -18,7 +19,8 @@ export const metadata = { title: "Calls" };
 type Search = Promise<{ outcome?: string; needs?: string; followUp?: string; q?: string; cursor?: string }>;
 
 function RowFlag({ call }: { call: CallListItem }) {
-  if (needReason(call) !== null) return <NeedBadge />;
+  const reason = needReason(call);
+  if (reason !== null) return <NeedBadge transferNotChecked={reason === "transfer_check"} />;
   if (call.followUpStatus === "done") return <FollowUpBadge value="done" />;
   return null;
 }
@@ -37,6 +39,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} />
       <form role="search" className="flex flex-col gap-3 sm:flex-row sm:items-end" action="/calls">
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="q" className="text-sm font-medium">Search by caller number</label>
@@ -114,7 +117,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                       <div className="flex flex-wrap gap-1.5">
                         <RowFlag call={c} />
                         <StatusBadge value={c.status} />
-                        <DispositionBadge value={c.disposition} />
+                        {needReason(c) !== "transfer_check" && <DispositionBadge value={c.disposition} />}
                       </div>
                     </TableCell>
                     <TableCell className="tabular text-right">{formatDuration(c.durationSeconds)}</TableCell>
@@ -139,7 +142,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                   <div className="flex flex-wrap gap-1.5">
                     <RowFlag call={c} />
                     <StatusBadge value={c.status} />
-                    <DispositionBadge value={c.disposition} />
+                    {needReason(c) !== "transfer_check" && <DispositionBadge value={c.disposition} />}
                   </div>
                 </Link>
               </li>

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { countCallers } from "./group";
 import type { OutcomeFilter } from "./outcome-filter";
 import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
 import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
@@ -201,9 +202,14 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
 
 export type TodayTab = "needs" | "handled" | "all";
 export const TODAY_LIMIT = 50;
+/** Most rows the caller count looks at (the API returns at most 1000 anyway). */
+const NEEDS_SCAN_LIMIT = 1000;
 
 export interface TodayData {
+  /** Calls that need a person. */
   needsCount: number;
+  /** Callers behind those calls: one per number, withheld calls one each. This is what the headline says. */
+  needsCallers: number;
   answered7d: number;
   items: CallListItem[];
   truncated: boolean;
@@ -241,14 +247,23 @@ export async function queryToday(
   }
 
   const [needs, answered, rows] = await Promise.all([
-    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).or(NEEDS_OWNER_FILTER),
+    supabase
+      .from("calls")
+      .select("id, caller_e164, caller_withheld", { count: "exact" })
+      .eq("tenant_id", tenantId)
+      .or(NEEDS_OWNER_FILTER)
+      .limit(NEEDS_SCAN_LIMIT),
     supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "completed").neq("disposition", "spam").gte("sort_at", since),
     list,
   ]);
   if (needs.error || answered.error || rows.error) throw new Error("today_failed");
   const data = rows.data ?? [];
+  const needRows = (needs.data ?? []).map((r) => ({ id: r.id as string, callerE164: r.caller_e164 as string | null, callerWithheld: r.caller_withheld as boolean }));
+  const needsCount = needs.count ?? needRows.length;
   return {
-    needsCount: needs.count ?? 0,
+    needsCount,
+    // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.
+    needsCallers: countCallers(needRows) + Math.max(0, needsCount - needRows.length),
     answered7d: answered.count ?? 0,
     items: data.slice(0, TODAY_LIMIT).map(toListItem),
     truncated: data.length > TODAY_LIMIT,

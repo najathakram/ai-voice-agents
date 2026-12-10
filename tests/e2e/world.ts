@@ -149,6 +149,12 @@ export interface World {
   todayCallIds: Record<"desktop" | "mobile", string>;
   /** Today pane-race tests: one mutable call per project (never shared with todayCallIds or aCallIds). */
   raceCallIds: Record<"desktop" | "mobile", string>;
+  /** Today A1: one mutable transferred call per project (disposition transferred, nobody has checked it). */
+  transferCallIds: Record<"desktop" | "mobile", string>;
+  /** Screen refresh (A3): one mutable call per project, used only by refresh.spec.ts so it never races today.spec.ts. */
+  refreshCallIds: Record<"desktop" | "mobile", string>;
+  /** Today A2: per project one caller with two open calls, [older callback, newest unsorted], plus a second caller with one. */
+  groupCallIds: Record<"desktop" | "mobile", { older: string; newest: string; other: string; phone: string }>;
   /** Read-only: booked, from +15550100222. */
   bookedCallId: string;
   /** Read-only: caller ID withheld, no number. */

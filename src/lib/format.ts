@@ -20,6 +20,11 @@ export function formatTime(iso: string | null, timeZone: string): string {
   );
 }
 
+/** "11:02 AM" in the business time zone (the "Updated" line on screens that refresh themselves). */
+export function formatClock(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+}
+
 export function formatDuration(seconds: number | null): string {
   if (seconds == null) return "-";
   const m = Math.floor(seconds / 60);
