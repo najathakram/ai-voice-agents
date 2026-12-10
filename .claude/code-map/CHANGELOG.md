@@ -13,3 +13,4 @@
 - **2026-12-10** CI split: job verify keeps the non-browser checks; job e2e runs one runner per Playwright project (desktop, mobile). Map stamped to 73bd445.
 - **2026-12-10** queue-toast: pause is a stable callback (no signature change). CI job e2e caches the Playwright browser (actions/cache).
 - **2026-12-10** Customers: completeNextStep and lead_complete_next_step take the text and due date the screen showed; loaded-version gains startState (a draft keeps its loaded version).
+- **2026-12-10** c2aa477: customers startState entry; mappedSha at the merge of pull request 1.

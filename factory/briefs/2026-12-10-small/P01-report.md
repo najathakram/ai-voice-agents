@@ -13,6 +13,7 @@ Status: done, with the deviations below.
 4. A one-line node patch of that ledger row (see below).
 
 ## Measured totals (window above)
+Parts are rounded; totals come from unrounded figures.
 Lead session (398 messages, active 2:08:21, cache hit 97.4 percent before windowing; 7,700,538 ms active):
 - claude-fable-5-2: 24,993,593 tokens, output 124,406, $28.40
 - claude-opus-5-5: 17,099,348 tokens, output 61,883, $8.15
