@@ -25,6 +25,10 @@ for (const t of tasks) {
 for (const t of tasks) for (const d of t.depends_on.split(/\s+/).filter(Boolean)) if (!ids.has(d)) errors.push(`${t.id}: depends on unknown id ${d}`);
 const wip = tasks.filter((t) => t.status.startsWith("IN_PROGRESS"));
 if (wip.length > cfg.wipLimit) warnings.push(`${wip.length} tasks in progress, limit ${cfg.wipLimit}: ${wip.map((t) => t.id).join(" ")}`);
+if (process.argv.includes("--overdue")) {
+  const today = new Date().toISOString().slice(0, 10);
+  for (const t of tasks) if (!t.status.startsWith("DONE") && ETA.test(t.eta) && t.eta !== "owner" && t.eta < today) errors.push(`${t.id}: overdue since ${t.eta} (${t.title}). Do it, or move the date and say why in the row`);
+}
 for (const w of warnings) console.log(`  ⚠ ${w}`);
 if (errors.length) { console.error(`✖ factory/TASKS.csv:\n  - ${errors.join("\n  - ")}`); process.exit(1); }
 console.log(`✔ factory/TASKS.csv: ${tasks.length} tasks, ${wip.length} in progress (limit ${cfg.wipLimit}), ${tasks.filter((t) => t.status === "NOT_STARTED").length} not started`);

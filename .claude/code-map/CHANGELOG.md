@@ -8,3 +8,4 @@
 - **2026-12-09** Refreshed to 38f6202: new area files scheduling.md, measurement.md, google.md; INDEX row detail moved to core.md. Added scripts/validate-code-map.mjs to `pnpm check:docs` and a Stop hook that blocks when source changed after the mapped sha.
 - **2026-12-10** Recording player applies a renewed link that comes back identical (no signature change). Map stamped to f866467.
 - **2026-12-10** Task list gains does, estimate, eta; scripts/tasks-board.mjs writes factory/TASKS.md; resume calls out overdue tasks.
+- **2026-12-10** Task triggers: tasks-trigger.mjs (PostToolUse, UserPromptSubmit), Stop rule 5, check-tasks --overdue, tasks.yml; tasks-board exports renderBoard, syncBoard.

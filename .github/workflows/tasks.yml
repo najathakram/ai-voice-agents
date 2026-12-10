@@ -1,0 +1,26 @@
+# Task list watch: runs with no Claude session open. Fails (GitHub notifies the owner) when the list is broken or a
+# task's date has passed. The daily run starts once this file is on the default branch.
+name: Task list
+on:
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - factory/TASKS.csv
+      - factory/TASKS.md
+      - scripts/check-tasks.mjs
+      - scripts/tasks-board.mjs
+      - .github/workflows/tasks.yml
+permissions:
+  contents: read
+jobs:
+  tasks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The list is valid and no date has passed
+        run: node scripts/check-tasks.mjs --overdue
+      - name: The board matches the list
+        run: node scripts/tasks-board.mjs --check

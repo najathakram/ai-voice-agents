@@ -36,3 +36,4 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Customers DB | migration 0400 | per-row `version` (stale save 55006), `contact_save_versioned`, merged numbers in `customer_list.other_phones` (partial index), open-jobs-only tiers |
 | Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks |
 | Task board | scripts/tasks-board.mjs, factory/TASKS.md | Board generated from TASKS.csv (does, estimate, eta); `--check` in pre-commit and check:docs |
+| Task triggers | .claude/hooks/tasks-trigger.mjs, .github/workflows/tasks.yml | PostToolUse: check list, rewrite board; UserPromptSubmit: one status line; daily overdue watch |

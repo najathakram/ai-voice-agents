@@ -1,5 +1,5 @@
 #!/bin/sh
-# Proves the process gate (git hooks, task-ledger check, Stop hook, resume scan, run recorder) in a throwaway clone.
+# Proves the process gate (git hooks, task-ledger check, task triggers, Stop hook, resume scan, run recorder) in a throwaway clone.
 # Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,tasks-board,record-run}.mjs: pnpm test:gate
 # Local only (needs full history). Exit 1 if any case fails.
 ROOT=$(git rev-parse --show-toplevel) || exit 1
@@ -34,6 +34,13 @@ row 'Z01,P,t,,lead,DEFERRED,,,d,,owner'; expect "ledger: waiting on the owner ac
 expect "board: older than the list is caught" "$(node scripts/tasks-board.mjs --check >/dev/null 2>&1; echo $?)" 1
 node scripts/tasks-board.mjs >/dev/null; expect "board: regenerated board passes" "$(node scripts/tasks-board.mjs --check >/dev/null 2>&1; echo $?)" 0
 row 'Z01,P,t,,lead,NOT_STARTED,,,d,1h,2020-01-01'; node scripts/resume.mjs | grep -q "OVERDUE.*Z01" && ok "resume: a passed date is called out" || bad "resume: a passed date is called out"
+expect "overdue: fails only when asked" "$(chk)$(node scripts/check-tasks.mjs --overdue >/dev/null 2>&1; echo $?)" 01
+trig() { echo "{\"hook_event_name\":\"$1\"}" | node .claude/hooks/tasks-trigger.mjs 2>.err; }
+row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null; expect "trigger: a changed list rewrites the board" "$(grep -c '| Z02 |' factory/TASKS.md)" 1
+row 'Z02,P,auto,,lead,HALF_DONE,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null; expect "trigger: a broken list is reported at once" "$?" 2
+row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2020-01-01'; trig UserPromptSubmit | grep -q "OVERDUE.*Z02.*becomes a row" && ok "trigger: every request sees the list" || bad "trigger: every request sees the list"
+row 'Z03,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; git add factory/TASKS.csv; commit t5a >/dev/null; expect "commit: the board follows a staged list by itself" "$(git show HEAD:factory/TASKS.md | grep -c '| Z03 |')" 1
+row 'Z01,P,t,,lead,IN_PROGRESS,,,d,1h,2026-12-31'
 git add factory/TASKS.csv; expect "bad ledger blocks the commit" "$(commit t5)" 1
 sed 's/$/\r/' .t.bak > factory/TASKS.csv; expect "ledger: CRLF accepted" "$(chk)" 0
 cp .t.bak factory/TASKS.csv; node scripts/tasks-board.mjs >/dev/null; git add factory/TASKS.csv factory/TASKS.md
@@ -51,6 +58,8 @@ tail -1 factory/metrics.jsonl | grep -q '"tokens":100' && ok "recorder: numbers 
 git add factory/metrics.jsonl; git commit -q -m metrics >/dev/null 2>&1
 stop >/dev/null; grep -q "without a measured row" .err && bad "stop hook: metrics row clears the merge rule" || ok "stop hook: metrics row clears the merge rule"
 echo '{"stop_hook_active":true}' | node .claude/hooks/docs-sync.mjs 2>/dev/null; expect "stop hook: never blocks twice in a row" "$?" 0
+echo "// probe" >> scripts/record-run.mjs; git add scripts/record-run.mjs; git commit -q -m "chore: probe" >/dev/null 2>&1
+stop >/dev/null; grep -q "Task list is behind" .err && ok "stop hook: code committed without a task update" || bad "stop hook: code committed without a task update"
 
 echo z > zz-untracked.txt; i=0; while [ $i -lt 10 ]; do node scripts/record-run.mjs --task A01 --what "r$i" >/dev/null; i=$((i + 1)); done
 node scripts/resume.mjs > .out 2>&1

@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-42 tasks: 4 in progress; 2 waiting on the owner; 24 queued; 6 waiting for the merge; 6 done.
+43 tasks: 4 in progress; 2 waiting on the owner; 24 queued; 6 waiting for the merge; 7 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -27,7 +27,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
-| 1 | P17 | Confirm the session hooks and the plugin switch-off in a fresh session | Open a fresh session in this worktree and confirm the session-start scan prints, the stop hook fires and the seven switched-off plugins stay off. None of this has been seen in a real session yet. | NOT_STARTED | nothing | 15m | 2026-12-14 | hook commands tested by hand in bash; cmd and PowerShell only |
+| 1 | P17 | Confirm the session hooks and the plugin switch-off in a fresh session | Open a fresh session in this worktree and confirm all four hooks fire (session start scan, the line with each request, the board rewrite after a list edit, the stop hook) and the seven switched-off plugins stay off. None of this has been seen in a real session yet. | NOT_STARTED | nothing | 15m | 2026-12-14 | hook commands tested by hand in bash; cmd and PowerShell only |
 | 2 | P01 | Cost record and run log entry for the 2026-12-09 build-all run | Write the true cost of the 2026-12-09 run into the ledger and the run log, so later choices rest on numbers. | NOT_STARTED | nothing | 15m | 2026-12-14 | session 634065c4; closeout.mjs |
 | 3 | P11 | Scheduling spec first: states and safety rules; then fast-check model tests with the faults review 4 named; before F1 to F3 | One page that states the scheduling states and safety rules, then model tests that inject the faults review 4 named. The tests must fail on today's code before any fix is written. | NOT_STARTED | nothing | 3h | 2026-12-15 | metrics rows 39c5146 |
 | 4 | P10 | E2E test data per worker (Playwright worker fixtures) and one local database stack | Each browser-test worker gets its own data, and the two local databases become one. Ends tests breaking each other. | NOT_STARTED | nothing | 2h | 2026-12-15 | metrics row 79bad28 |
@@ -63,7 +63,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | B02-F1 | Today pane never shows another call than the selected one; E2E signs in once per role | The Today side pane never shows a different call from the selected one. Lands on main with pull request 1. | FIXTURE_VERIFIED_NOT_MERGED | B02 | none | 2026-12-14 | commit a4df917; tests/e2e/today-race.spec.ts failed before the fix; logs/38f6202-verify.txt |
 | 6 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule still needs P04. | FIXTURE_VERIFIED_NOT_MERGED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 
-## Done (6)
+## Done (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -73,3 +73,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | A04 | Foundation auth and tenant isolation | Sign-in, and the rule that one business can never see another's data. | DONE | A02 | none | none | pgTAP 55/55; integration isolation tests; commit 4f93d5d |
 | 5 | A05 | Dashboard design system and synthetic screen prototypes | The dashboard's look and its parts, with prototype screens. A person still has to look it over at E01. | DONE | A02 | none | none | ADR-002; independent UI review fixed in 32dbea4; human review pending at gate E |
 | 6 | P07 | Remove merged worktrees and their database stacks (m; polish; today-queue; agent-ab6d) | Removed four merged worktrees and their database stacks. | DONE | nothing | none | none | owner go-ahead 2026-12-10; worktrees m; polish; today-queue; agent-ab6d removed; database volumes for m and polish deleted; branches kept |
+| 7 | P18 | Task list with details; automatic hooks and triggers | Every task carries what it does, an estimate and a date. Hooks keep the board in step, show the list with every request, refuse work without a row, and a daily GitHub check flags passed dates. | DONE | nothing | none | none | commit e02788a (does; estimate; eta; board) and the triggers commit; pnpm test:gate all cases pass |

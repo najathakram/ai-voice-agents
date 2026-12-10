@@ -10,6 +10,8 @@
  *   4. metrics   - a merge commit after the last change to factory/metrics.jsonl -> scripts/record-run.mjs
  *   3. status     - source changed after the last commit that touched factory/CURRENT.md
  *                   -> update the status note (and factory/TASKS.csv when a task moved)
+ *   5. tasks      - code or tests (src/, supabase/, scripts/, tests/, .github/) changed after the last commit that
+ *                   touched factory/TASKS.csv -> update the task's status and evidence, or add the row
  * Uncommitted work is ignored on purpose: builders may be mid-change in the same worktree.
  * Never blocks twice in a row (stop_hook_active), never blocks outside a git repo or before the map exists.
  * Wired in .claude/settings.json. Validators: `pnpm check:docs`.
@@ -83,6 +85,17 @@ if (existsSync(path.join(root, statusPath))) {
     problems.push(
       `Status note is behind: ${statusDrift.length} source file(s) changed after ${statusPath} was last updated.\n` +
         "  Update factory/CURRENT.md (and factory/TASKS.csv if a task moved) in the same or the next commit.",
+    );
+  }
+}
+
+const tasksPath = "factory/TASKS.csv";
+if (existsSync(path.join(root, tasksPath))) {
+  const taskDrift = changedSince(lastTouch(tasksPath), ["src", "supabase", "scripts", "tests", ".github"]);
+  if (taskDrift.length) {
+    problems.push(
+      `Task list is behind: ${taskDrift.length} file(s) changed after ${tasksPath} was last updated, e.g. ${taskDrift[0]}\n` +
+        "  Update the task's status and evidence in factory/TASKS.csv, or add the row this work belongs to (pnpm tasks).",
     );
   }
 }
