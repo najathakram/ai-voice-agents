@@ -1089,10 +1089,12 @@ test("staff are told they may not change someone else's note, in the person's ow
   await expect(toast(page)).toContainText("Note saved.");
   await dismissToast(page);
 
-  // The page still offers Edit, but the note is now someone else's (a stale screen).
+  // The page still offers Edit, but the note is now someone else's (a stale screen). The screen must show Edit
+  // for the note before the hand-over: on a busy machine the refresh after Save can land after it.
+  const item = history(page).getByRole("listitem").filter({ hasText: text });
+  await expect(item.getByRole("button", { name: /^Edit note from/ })).toBeVisible();
   const handed = await db.from("contact_events").update({ actor_user_id: null }).eq("contact_id", c.calm).eq("kind", "note");
   expect(handed.error).toBeNull();
-  const item = history(page).getByRole("listitem").filter({ hasText: text });
   await item.getByRole("button", { name: /^Edit note from/ }).click();
   // While a note is being edited its text is in the box, so find the open form by its label, not by the note text.
   const editing = history(page).getByRole("listitem").filter({ has: page.getByLabel("Edit note") });

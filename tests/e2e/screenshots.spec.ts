@@ -12,7 +12,7 @@ const CAPTURE = process.env.CAPTURE_EVIDENCE === "1";
 
 test("capture today, calls and call detail at target widths", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "screenshots run once");
-  test.setTimeout(120_000); // 24 page loads (4 pages x 6 widths)
+  test.setTimeout(300_000); // 24 page loads (4 pages x 6 widths); 120 s was not enough with seven browsers on a shared machine
   if (CAPTURE) mkdirSync(OUT, { recursive: true });
   await signIn(page, world.ownerA);
 

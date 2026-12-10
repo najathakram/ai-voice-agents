@@ -6,6 +6,7 @@ import { createContext, useContext, useOptimistic, useRef, useState, useTransiti
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { setFollowUp } from "@/modules/calls/actions";
 import type { TodayTab } from "@/modules/calls/queries";
@@ -28,6 +29,35 @@ const TodayActionsContext = createContext<TodayActions | null>(null);
 /** Null outside Today (the standalone call page), where the caller handles its own save. */
 export function useTodayActions(): TodayActions | null {
   return useContext(TodayActionsContext);
+}
+
+/** The call the highlighted card names (updates the moment a card is chosen, before the page data arrives). */
+const SelectedCallContext = createContext<string | null | undefined>(undefined);
+
+function DetailLoading() {
+  return (
+    <div className="flex flex-col gap-4" aria-label="Loading call">
+      <Skeleton className="h-10 w-64 max-w-full" />
+      <Skeleton className="h-40 w-full" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+/**
+ * Wraps the server-rendered detail of ONE call. It shows that call only while it is the call the highlighted
+ * card names; in any other moment (the next call's data is still on its way, or an older page is still on
+ * screen) it shows a loading state, so the pane can never sit on a call other than the selected one and its
+ * buttons can never act on a call the person did not pick. `data-call-id` is the call the pane shows.
+ */
+export function DetailFrame({ callId, children }: { callId: string; children: React.ReactNode }) {
+  const selected = useContext(SelectedCallContext);
+  if (selected !== undefined && selected !== callId) return <DetailLoading />;
+  return (
+    <div data-call-id={callId} className="min-w-0">
+      {children}
+    </div>
+  );
 }
 
 const FAILED = "That change could not be saved. Try again.";
@@ -279,10 +309,13 @@ export function TodayQueue(props: TodayQueueProps) {
   }
 
   const hasDetail = selectedId !== null;
+  // A card was chosen but its page data has not arrived: the pane on screen is still the previous call's.
+  const paneLoading = optimisticSelected !== selectedId;
   const searchCount = items.length;
 
   return (
     <TodayActionsContext.Provider value={{ change, changingIds }}>
+      <SelectedCallContext.Provider value={optimisticSelected}>
       <div className="flex flex-col gap-6">
         <CountHeadline count={needsCount} answered7d={answered7d} headingRef={headingRef} />
 
@@ -407,10 +440,12 @@ export function TodayQueue(props: TodayQueueProps) {
                 tabIndex={0}
                 role="region"
                 aria-label="Call details"
-                aria-busy={optimisticSelected !== selectedId}
+                aria-busy={paneLoading}
                 className="min-w-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring lg:max-h-[calc(100svh-6.5rem)] lg:overflow-y-auto"
               >
-                {children}
+                {paneLoading && <DetailLoading />}
+                {/* Hidden by this component (not by the streamed child, which can still be hydrating): never another call. */}
+                <div hidden={paneLoading}>{children}</div>
               </div>
             </section>
           )}
@@ -420,6 +455,7 @@ export function TodayQueue(props: TodayQueueProps) {
       <div ref={toastWrapRef} role="status" className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 md:bottom-6">
         {toast && <QueueToast key={toast.key} toast={toast} onUndo={onUndo} onDismiss={dismissToast} />}
       </div>
+      </SelectedCallContext.Provider>
     </TodayActionsContext.Provider>
   );
 }

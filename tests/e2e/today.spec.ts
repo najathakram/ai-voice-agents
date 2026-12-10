@@ -17,6 +17,27 @@ const toast = (page: Page) => page.getByRole("status");
 const focusIsBody = (page: Page) => page.evaluate(() => document.activeElement === document.body);
 const tabLink = (page: Page, name: RegExp) => page.getByRole("navigation", { name: "Show calls" }).getByRole("link", { name });
 
+/** The id of the call the Call details pane shows (empty while it is loading) and of the highlighted card. */
+const paneCallId = (page: Page) =>
+  page.evaluate(
+    () =>
+      [...document.querySelectorAll<HTMLElement>('[role="region"][aria-label="Call details"] [data-call-id]')]
+        .find((el) => !el.closest("[hidden]"))
+        ?.getAttribute("data-call-id") ?? "",
+  );
+const selectedCardId = (page: Page) =>
+  page.evaluate(() => document.querySelector('[data-queue-card] a[aria-current="true"]')?.id.replace("queue-link-", "") ?? "");
+
+/** The pane shows the call the highlighted card names, and the URL agrees when it names one. Waits out loading. */
+async function expectPaneMatchesSelection(page: Page, id?: string) {
+  await expect.poll(() => paneCallId(page)).not.toBe("");
+  const pane = await paneCallId(page);
+  expect(pane).toBe(await selectedCardId(page));
+  if (id) expect(pane).toBe(id);
+  const urlCall = new URL(page.url()).searchParams.get("call");
+  if (urlCall) expect(pane).toBe(urlCall);
+}
+
 test.beforeEach(async ({ page }, info) => {
   await resetFollowUp(own(info));
   await signIn(page, world.ownerA);
@@ -53,8 +74,10 @@ test("today flow: done, undo, handled, reopen", async ({ page }, info) => {
   await tabLink(page, /^Handled/).click();
   await expect(page).toHaveURL(/tab=handled/);
   await expect(card(page, id)).toBeVisible();
+  await expectPaneMatchesSelection(page);
   await page.locator(`#queue-link-${id}`).filter(visible).click();
   await expect(page).toHaveURL(new RegExp(`call=${id}`));
+  await expectPaneMatchesSelection(page, id);
   const details = page.getByRole("region", { name: "Call details" });
   await details.getByRole("button", { name: "Reopen" }).click();
   await expect(toast(page)).toContainText("Moved to Needs you.");
@@ -103,6 +126,7 @@ test("detail: desktop shows it beside the list, mobile replaces the list", async
   await expect(page.getByRole("heading", { level: 1, name: HEADLINE })).toBeVisible();
   await page.locator(`#queue-link-${id}`).filter(visible).click();
   await expect(page).toHaveURL(new RegExp(`call=${id}`));
+  await expectPaneMatchesSelection(page, id);
   const details = page.getByRole("region", { name: "Call details" });
   await expect(details.getByText("Hi, my roof is leaking.").filter(visible)).toBeVisible();
   if (info.project.name === "desktop") {

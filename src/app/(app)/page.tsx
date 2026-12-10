@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CallDetailView } from "@/components/calls/call-detail-view";
 import { parseTab } from "@/components/today/href";
 import type { QueueItem } from "@/components/today/queue-card";
-import { TodayQueue } from "@/components/today/today-queue";
+import { DetailFrame, TodayQueue } from "@/components/today/today-queue";
 import { formatDateTime, formatPhone } from "@/lib/format";
 import { getCall, getToday } from "@/modules/calls/queries";
 import { needReason } from "@/modules/calls/triage";
@@ -22,8 +22,18 @@ function first(v: string | string[] | undefined): string {
 async function TodayDetail({ callId }: { callId: string }) {
   const ctx = await requireMembership();
   const call = await getCall(ctx.active.tenantId, callId);
-  if (!call) return <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This call could not be found.</p>;
-  return <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday />;
+  if (!call) {
+    return (
+      <DetailFrame callId={callId}>
+        <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This call could not be found.</p>
+      </DetailFrame>
+    );
+  }
+  return (
+    <DetailFrame callId={call.id}>
+      <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday />
+    </DetailFrame>
+  );
 }
 
 function DetailSkeleton() {

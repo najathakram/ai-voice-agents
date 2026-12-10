@@ -147,6 +147,8 @@ export interface World {
   aCallIds: Record<"desktop" | "mobile", string>;
   /** Today queue: one mutable call per project (never shared with aCallIds). */
   todayCallIds: Record<"desktop" | "mobile", string>;
+  /** Today pane-race tests: one mutable call per project (never shared with todayCallIds or aCallIds). */
+  raceCallIds: Record<"desktop" | "mobile", string>;
   /** Read-only: booked, from +15550100222. */
   bookedCallId: string;
   /** Read-only: caller ID withheld, no number. */

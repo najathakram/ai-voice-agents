@@ -1,19 +1,57 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { loadWorld, seedCustomers, serviceClient, type Project } from "./world";
 
-/** Signs in and waits for the Today page (level 1 heading, URL "/"), whatever its wording. */
-export async function signIn(page: Page, creds: { email: string; password: string }) {
+/** Who the tests sign in as. Each role is signed in once per Playwright project by `auth.setup.ts`. */
+export const ROLES = ["ownerA", "staffA", "ownerB", "ownerC", "ownerBrokenClock"] as const;
+export type Role = (typeof ROLES)[number];
+export const PROJECTS = ["desktop", "mobile"] as const;
+
+/** Where `auth.setup.ts` saves the signed-in browser state (cookies) for one role in one project. Ignored by git. */
+export function authFile(project: string, role: Role): string {
+  return `local-data/auth/${project}-${role}.json`;
+}
+
+/**
+ * Signs in through the form and waits for the Today page (level 1 heading, URL "/"), whatever its wording.
+ * Only the setup step and the sign-in test use this: every other test reuses the saved state through `signIn`,
+ * because local Supabase Auth allows only 30 sign-ins per 5 minutes per IP.
+ */
+export async function signInWithForm(page: Page, creds: { email: string; password: string }) {
   await page.goto("/auth/login");
+  // A submit before React has attached to the form is a plain browser submit: the page reloads and the
+  // fields are empty again. On a busy machine hydration can lag, so wait for it before typing.
+  await page.waitForFunction(() => {
+    const form = document.querySelector("form");
+    return form !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$"));
+  });
   await page.getByLabel("Email").fill(creds.email);
   await page.getByLabel("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/**
+ * Opens Today as the given person without touching the sign-in form: loads the browser state that
+ * `auth.setup.ts` saved for this role and this project (Playwright's storageState), then waits for Today.
+ */
+export async function signIn(page: Page, creds: { email: string; password: string }) {
+  const world = loadWorld();
+  const role = ROLES.find((r) => world[r].email === creds.email);
+  if (!role) throw new Error("signIn: these credentials are not one of the seeded roles");
+  const state = JSON.parse(readFileSync(authFile(test.info().project.name, role), "utf8")) as { cookies: Parameters<BrowserContext["addCookies"]>[0] };
+  await page.context().addCookies(state.cookies);
+  await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
 export async function expectNoSeriousA11yViolations(page: Page) {
+  // The page title streams in after the first content; check the finished document, not a half-streamed one.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s), first: ${v.nodes[0]?.html.slice(0, 160)}`)).toEqual([]);

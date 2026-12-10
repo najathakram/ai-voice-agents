@@ -43,6 +43,13 @@ export default async function globalSetup() {
     todayCalls.push(conv);
     events.push(endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: `+1555010030${i + 1}` }));
   }
+  // The pane-race tests (today-race.spec.ts) change follow-up status too: their own mutable call per project.
+  const raceCalls: string[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    const conv = conversationId();
+    raceCalls.push(conv);
+    events.push(endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: `+1555010031${i + 1}` }));
+  }
   const bookedConv = conversationId();
   events.push(endedPayload({ conversationId: bookedConv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId, from: "+15550100222" }));
   const withheldConv = conversationId();
@@ -62,15 +69,22 @@ export default async function globalSetup() {
     const res = await fetch(`${base}/api/webhooks/phonic`, { method: "POST", body, headers: signedHeaders(body, secret) });
     if (res.status !== 200) throw new Error(`webhook route returned ${res.status}`);
   }
-  for (let i = 0; i < 5; i += 1) {
+  // Run the real job route until every call we need exists. Another session on the same local database can claim
+  // some of these events (the inbox is shared), so the route may report nothing left to claim while that session is
+  // still processing them: wait for the calls themselves.
+  const wanted = [...aCalls, ...todayCalls, ...raceCalls, bookedConv, withheldConv, linkedConv];
+  let rows: { id: string; provider_conversation_id: string }[] = [];
+  for (let i = 0; i < 60; i += 1) {
     const res = await fetch(`${base}/api/jobs/process-inbox`, { method: "POST", headers: { authorization: `Bearer ${process.env.JOB_RUNNER_SECRET}` } });
     if (res.status !== 200) throw new Error(`job route returned ${res.status}`);
     const r = (await res.json()) as { claimed: number };
-    if (r.claimed === 0) break;
+    const { data } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", wanted);
+    rows = data ?? [];
+    if (rows.length === wanted.length && r.claimed === 0) break;
+    if (r.claimed === 0) await new Promise((resolve) => setTimeout(resolve, 1000));
   }
-
-  const { data: rows } = await db.from("calls").select("id, provider_conversation_id").in("provider_conversation_id", [...aCalls, ...todayCalls, bookedConv, withheldConv, linkedConv]);
-  const idFor = (conv: string) => rows!.find((r) => r.provider_conversation_id === conv)!.id as string;
+  if (rows.length !== wanted.length) throw new Error(`only ${rows.length} of ${wanted.length} seeded calls were created`);
+  const idFor = (conv: string) => rows.find((r) => r.provider_conversation_id === conv)!.id as string;
   // Evidence state: one needs-follow-up call so the banner and list show it (not aCalls[0] or [1], used per project).
   const { error: flagError } = await db.from("calls").update({ follow_up_status: "needs_action" }).eq("id", idFor(aCalls[2]!));
   if (flagError) throw new Error(`could not flag evidence call: ${flagError.message}`);
@@ -101,6 +115,7 @@ export default async function globalSetup() {
     "local-data/e2e-world.json",
     JSON.stringify({ alpha, bravo, ownerA, ownerB, staffA, ownerC, ownerBrokenClock, customers, linkedCallId: idFor(linkedConv), linkedContactId, bravoCustomerId, aCallIds: { desktop: idFor(aCalls[0]!), mobile: idFor(aCalls[1]!) },
         todayCallIds: { desktop: idFor(todayCalls[0]!), mobile: idFor(todayCalls[1]!) },
+        raceCallIds: { desktop: idFor(raceCalls[0]!), mobile: idFor(raceCalls[1]!) },
         bookedCallId: idFor(bookedConv),
         withheldCallId: idFor(withheldConv),
       }, null, 2),
