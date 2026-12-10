@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { gsap, prefersReducedMotion, useGSAP } from "./motion";
 
@@ -48,6 +48,19 @@ export function QueueToast({
     dismissRef.current = onDismiss;
   }, [onDismiss]);
 
+  const pause = useCallback(() => {
+    if (sticky) return;
+    if (tweenRef.current) {
+      tweenRef.current.pause();
+      return;
+    }
+    const t = timerRef.current;
+    if (t.id === null) return;
+    window.clearTimeout(t.id);
+    t.id = null;
+    t.remaining = Math.max(500, t.remaining - (Date.now() - t.startedAt));
+  }, [sticky]);
+
   // Reduced motion: timeout timer (pause and resume by remaining time).
   useEffect(() => {
     if (animated || sticky) return;
@@ -62,7 +75,7 @@ export function QueueToast({
       if (t.id !== null) window.clearTimeout(t.id);
       t.id = null;
     };
-  }, [animated, sticky]);
+  }, [animated, sticky, pause]);
 
   useGSAP(
     () => {
@@ -83,19 +96,6 @@ export function QueueToast({
     },
     { scope: boxRef, dependencies: [animated, sticky] },
   );
-
-  function pause() {
-    if (sticky) return;
-    if (tweenRef.current) {
-      tweenRef.current.pause();
-      return;
-    }
-    const t = timerRef.current;
-    if (t.id === null) return;
-    window.clearTimeout(t.id);
-    t.id = null;
-    t.remaining = Math.max(500, t.remaining - (Date.now() - t.startedAt));
-  }
 
   function resume() {
     if (sticky) return;

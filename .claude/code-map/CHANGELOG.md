@@ -11,3 +11,4 @@
 - **2026-12-10** Task triggers: tasks-trigger.mjs (PostToolUse, UserPromptSubmit), Stop rule 5, check-tasks --overdue, tasks.yml; tasks-board exports renderBoard, syncBoard.
 - **2026-12-10** Unattended runs: AUTOPILOT.md, next-task.mjs, autopilot.mjs (lock), nextTask() in lib/tasks.mjs; owner column: group and owner rows are never picked.
 - **2026-12-10** CI split: job verify keeps the non-browser checks; job e2e runs one runner per Playwright project (desktop, mobile). Map stamped to 73bd445.
+- **2026-12-10** queue-toast: pause is a stable callback (no signature change). CI job e2e caches the Playwright browser (actions/cache).
