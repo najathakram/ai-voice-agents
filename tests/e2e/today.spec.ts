@@ -290,3 +290,21 @@ test("A2: one card per caller; Done and Undo act on every call the card showed; 
   await resetFollowUp(g.older);
   await resetFollowUp(g.newest);
 });
+
+test("R2: Undo puts back what Done changed and leaves a call someone else changed since", async ({ page }, info) => {
+  const g = ownGroup(info);
+  await resetFollowUp(g.older);
+  await resetFollowUp(g.newest);
+  await page.goto("/");
+  await expect(card(page, g.newest)).toContainText("2 calls");
+  await card(page, g.newest).getByRole("button", { name: /^Mark call from .* done$/ }).click();
+  await expect(toast(page)).toContainText("Marked done.");
+  expect(await followUp([g.older, g.newest])).toEqual({ [g.older]: "done", [g.newest]: "done" });
+  // Someone else reopens the older call before Undo.
+  await serviceClient().from("calls").update({ follow_up_status: "needs_action" }).eq("id", g.older);
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page)).toContainText("Put back. 1 call was changed by someone else and was left as it is.");
+  expect(await followUp([g.older, g.newest])).toEqual({ [g.older]: "needs_action", [g.newest]: "none" });
+  await resetFollowUp(g.older);
+  await resetFollowUp(g.newest);
+});
