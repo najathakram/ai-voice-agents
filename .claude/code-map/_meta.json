@@ -1,5 +1,5 @@
 {
-  "mappedSha": "845a55a7d1bd14d027dda41e307377b24cdcb126",
+  "mappedSha": "c2aa477c9b7b528c05f595213f418842c95b8838",
   "updatedAt": "2026-12-10",
-  "note": "CI split into verify and e2e (per project); earlier notes in CHANGELOG"
+  "note": "pull request 1 merged into main; customers Done sends what the screen showed; earlier notes in CHANGELOG"
 }
