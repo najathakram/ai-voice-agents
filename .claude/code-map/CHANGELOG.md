@@ -10,3 +10,4 @@
 - **2026-12-10** Task list gains does, estimate, eta; scripts/tasks-board.mjs writes factory/TASKS.md; resume calls out overdue tasks.
 - **2026-12-10** Task triggers: tasks-trigger.mjs (PostToolUse, UserPromptSubmit), Stop rule 5, check-tasks --overdue, tasks.yml; tasks-board exports renderBoard, syncBoard.
 - **2026-12-10** Unattended runs: AUTOPILOT.md, next-task.mjs, autopilot.mjs (lock), nextTask() in lib/tasks.mjs; owner column: group and owner rows are never picked.
+- **2026-12-10** CI split: job verify keeps the non-browser checks; job e2e runs one runner per Playwright project (desktop, mobile). Map stamped to 73bd445.

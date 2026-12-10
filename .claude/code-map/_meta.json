@@ -1,5 +1,5 @@
 {
-  "mappedSha": "f866467549ae3d9e112199faec029e1e48276daa",
+  "mappedSha": "73bd4453e7aebb85836b4bbd50b49f33e2ec9cd9",
   "updatedAt": "2026-12-10",
-  "note": "Adds scheduling, measurement, google area files; other modules via drift to 38f6202"
+  "note": "CI split into verify and e2e (per project); earlier notes in CHANGELOG"
 }

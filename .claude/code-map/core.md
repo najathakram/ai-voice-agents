@@ -16,7 +16,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | DB | supabase/migrations/ | 0100 tenancy/RLS/storage/audit; 0200 agents/calls/turns/inbox + inbox_* and apply_call_snapshot; 0300 hardening: set_follow_up_status RPC (audited), inbox_enqueue (requeue dead), dead-letter scrub, SELECT-only clients; 0400 customers: contacts, leads, contact_events, `calls.contact_id`, view `customer_list`, contact_* and lead_* RPCs, merge/unmerge (reverse order only), `link_call_contact` (service), `private.lock_lead` |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
-| CI | .github/workflows/ci.yml | lint/type/unit, local Supabase, build+env exposure, pgTAP, integration, E2E (pinned Chromium) |
+| CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
 
 ## Added 2026-12-09 (audit bug batch 1; see git log for detail)
 | Area | Path | What |

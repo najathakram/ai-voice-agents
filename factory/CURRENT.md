@@ -13,3 +13,4 @@ Slice status (2026-12-09, feat/product-build, local only): merged and fixture-ve
 Needs owner: BLK-02 Phonic account, test DID and spending cap; BLK-04 customer facts.
 Local setup: README "Local development".
 CI (2026-12-10): run 48498033273 on f866467 green: static, build, pgTAP, integration 219, browser 189 passed, 1 flaky (recording renewal). Cause found and fixed in the player (L-032). PR 1 not merged: the customers version rule still needs its re-review (P04).
+CI (2026-12-10, second session): run 48617806538 on 73bd445 red on one browser test (recording panel, phone): the test matched a hidden streamed copy of the player; the page was correct. Test fixed (L-034) and the workflow split into verify and e2e (one runner per Playwright project), task P09, review 1 PASS. The session hooks did not fire because the app opened the session in the main checkout (P17 still open).
