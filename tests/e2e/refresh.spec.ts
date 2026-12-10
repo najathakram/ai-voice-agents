@@ -106,7 +106,7 @@ test("a refresh never closes an open form in the call pane", async ({ page }, in
 
 test("Calls and Customers show the update line and keep typed text through a refresh", async ({ page }) => {
   await page.clock.install();
-  for (const [url, label] of [["/calls", "Search by caller number"], ["/customers", "Name or number"]] as const) {
+  for (const [url, label] of [["/calls", "Name or number"], ["/customers", "Name or number"]] as const) {
     await page.goto(url);
     await waitForTimers(page);
     const input = page.getByLabel(label).filter(visible);

@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { SignedOutNotice } from "@/components/session/signed-out-notice";
 import { recordSignal } from "@/lib/signals";
+import { sessionEnded } from "@/lib/session";
 import { setFollowUp } from "@/modules/calls/actions";
 import type { TodayTab } from "@/modules/calls/queries";
 import type { FollowUpStatus } from "@/modules/calls/types";
@@ -117,6 +119,7 @@ export function TodayQueue(props: TodayQueueProps) {
   const [leaving, markLeaving] = useOptimistic<string[], string>([], (state, id) => [...state, id]);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [changingIds, setChangingIds] = useState<string[]>([]);
+  const [signedOut, setSignedOut] = useState(false);
 
   const headingRef = useRef<HTMLHeadingElement>(null);
   const toastWrapRef = useRef<HTMLDivElement>(null);
@@ -257,11 +260,15 @@ export function TodayQueue(props: TodayQueueProps) {
     setChangingIds((cur) => [...cur, ...ids]);
     startTransition(async () => {
       if (leave && card) markLeaving(card.id);
+      let ended = false;
       const saved = await Promise.all(
         targets.map(async (t) => {
           try {
-            return (await setFollowUp(t.id, next)).ok;
+            const r = await setFollowUp(t.id, next);
+            if (r.signedOut) ended = true;
+            return r.ok;
           } catch {
+            if (await sessionEnded()) ended = true;
             return false;
           }
         }),
@@ -272,7 +279,10 @@ export function TodayQueue(props: TodayQueueProps) {
         await Promise.all(targets.filter((_, i) => saved[i]).map((t) => setFollowUp(t.id, t.previous).catch(() => null)));
         undoRef.current = null;
         recordSignal("save_failed", "today", "call.follow_up");
-        showToast(FAILED, false);
+        if (ended) {
+          setToast(null);
+          setSignedOut(true);
+        } else showToast(FAILED, false);
         return;
       }
       undoRef.current = {
@@ -350,6 +360,7 @@ export function TodayQueue(props: TodayQueueProps) {
     <TodayActionsContext.Provider value={{ change, open: openCall, changingIds, notify }}>
       <SelectedCallContext.Provider value={optimisticSelected}>
       <div className="flex flex-col gap-6">
+        {signedOut && <SignedOutNotice />}
         <CountHeadline count={needsCount} answered7d={answered7d} updated={updated} headingRef={headingRef} />
 
         <div className={cn("flex-col gap-3", explicit ? "hidden lg:flex" : "flex")}>

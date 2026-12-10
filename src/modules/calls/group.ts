@@ -48,3 +48,20 @@ export function mostUrgentReason(reasons: readonly (NeedReason | null)[]): NeedR
   }
   return best;
 }
+
+/**
+ * The reason the Today pane gives for the call it shows: the caller's most urgent reason, the same one the card
+ * shows (T1). `from` is the clock time of the call it comes from, or null when it is the shown call's own.
+ */
+export function paneReason(
+  own: NeedReason | null,
+  others: readonly { reason: NeedReason; clock: string }[],
+): { reason: NeedReason | null; from: string | null } {
+  let best: { reason: NeedReason | null; from: string | null } = { reason: own, from: null };
+  for (const o of others) {
+    if (best.reason === null || NEED_URGENCY.indexOf(o.reason) < NEED_URGENCY.indexOf(best.reason)) {
+      best = { reason: o.reason, from: o.clock };
+    }
+  }
+  return best;
+}

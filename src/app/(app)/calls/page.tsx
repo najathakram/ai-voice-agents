@@ -6,10 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
+import { OutcomeChips } from "@/components/calls/outcome-chips";
 import { ScreenRefresh } from "@/components/refresh/screen-refresh";
-import { formatClock, formatDateTime, formatDuration, formatPhone } from "@/lib/format";
+import { formatClock, formatDateTime, formatDuration, formatPhone, timeAndDuration } from "@/lib/format";
 import { listCalls } from "@/modules/calls/queries";
 import { OUTCOME_FILTERS, outcomeHelp, outcomeHref, outcomeLabel, parseOutcome } from "@/modules/calls/outcome-filter";
+import { parseCallSearch, SEARCH_MAX, SEARCH_TOO_SHORT } from "@/modules/calls/search";
 import { needReason } from "@/modules/calls/triage";
 import type { CallListItem } from "@/modules/calls/queries";
 import { requireMembership } from "@/modules/tenancy/context";
@@ -30,8 +32,10 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
   const sp = await searchParams;
   // needs=1 and followUp=needs_action are the old URLs for outcome=needs.
   const outcome = parseOutcome(sp);
-  const q = (sp.q ?? "").slice(0, 30);
-  const page = await listCalls(ctx.active.tenantId, { outcome, q, cursor: sp.cursor });
+  const q = (sp.q ?? "").slice(0, SEARCH_MAX);
+  const search = parseCallSearch(q);
+  // Too short to search: say so, and do not show the whole list as if it were a result.
+  const page = search.kind === "short" ? { items: [], nextCursor: null } : await listCalls(ctx.active.tenantId, { outcome, q, cursor: sp.cursor });
   const tz = ctx.active.tenant.timezone;
   const filtered = Boolean(outcome !== "all" || q || sp.cursor);
   const baseParams = new URLSearchParams({ ...(outcome !== "all" ? { outcome } : {}), ...(q ? { q } : {}) });
@@ -42,38 +46,40 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
       <ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} />
       <form role="search" className="flex flex-col gap-3 sm:flex-row sm:items-end" action="/calls">
         <div className="flex flex-1 flex-col gap-1.5">
-          <label htmlFor="q" className="text-sm font-medium">Search by caller number</label>
-          <Input id="q" name="q" defaultValue={q} inputMode="tel" placeholder="e.g. 555 0100" className="h-11 sm:max-w-xs" />
+          <label htmlFor="q" className="text-sm font-medium">Name or number</label>
+          <Input id="q" name="q" defaultValue={q} placeholder="e.g. Pat or 555 0100" maxLength={SEARCH_MAX} className="h-11 sm:max-w-xs" aria-describedby={search.kind === "short" ? "q-hint" : undefined} />
         </div>
         {outcome !== "all" && <input type="hidden" name="outcome" value={outcome} />}
         <Button type="submit" variant="outline" className="min-h-11">Search</Button>
       </form>
 
+      {search.kind === "short" && (
+        <p id="q-hint" className="text-sm text-muted-foreground">{SEARCH_TOO_SHORT}.</p>
+      )}
+      {search.kind === "search" && (
+        <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+          <span>
+            {page.nextCursor || sp.cursor
+              ? `Calls matching "${search.shown}"`
+              : `${page.items.length} ${page.items.length === 1 ? "call" : "calls"} matching "${search.shown}"`}
+          </span>
+          <Link href={outcomeHref(outcome, "")} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            Clear search
+          </Link>
+        </p>
+      )}
+
       <div className="flex flex-col gap-2">
-        <nav aria-label="Filter calls by outcome" className="flex flex-wrap gap-2">
-          {OUTCOME_FILTERS.map((f) => {
-            const active = f.value === outcome;
-            return (
-              <Link
-                key={f.value}
-                href={outcomeHref(f.value, q)}
-                aria-current={active ? "page" : undefined}
-                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${active ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground"}`}
-              >
-                {f.label}
-              </Link>
-            );
-          })}
-        </nav>
+        <OutcomeChips chips={OUTCOME_FILTERS.map((f) => ({ value: f.value, label: f.label, href: outcomeHref(f.value, q), active: f.value === outcome }))} />
         {help && <p className="text-sm text-muted-foreground">{help}</p>}
       </div>
 
-      {page.items.length === 0 ? (
+      {search.kind === "short" ? null : page.items.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card px-6 py-14 text-center">
           <PhoneIncoming className="size-6 text-muted-foreground" aria-hidden="true" />
           <p className="font-medium">
             {outcome !== "all"
-              ? `No calls under "${outcomeLabel(outcome)}"${q ? " for that number" : ""}`
+              ? `No calls under "${outcomeLabel(outcome)}"${q ? " for that search" : ""}`
               : filtered
                 ? "No calls match these filters"
                 : "No calls yet"}
@@ -82,7 +88,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
             {outcome !== "all"
               ? `The "${outcomeLabel(outcome)}" filter is on. Show all calls to see everything.`
               : filtered
-                ? "Try a different number or clear the filter."
+                ? "Try a different name or number, or clear the filter."
                 : "Calls your virtual receptionist answers will appear here a few seconds after each call ends."}
           </p>
           {filtered && (
@@ -135,7 +141,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="font-medium">{formatPhone(c.callerE164, c.callerWithheld)}</span>
                     <span className="tabular text-xs whitespace-nowrap text-muted-foreground">
-                      {formatDateTime(c.startedAt ?? c.sortAt, tz)} · {formatDuration(c.durationSeconds)}
+                      {timeAndDuration(formatDateTime(c.startedAt ?? c.sortAt, tz), c.durationSeconds)}
                     </span>
                   </div>
                   <p className="line-clamp-2 text-sm text-muted-foreground">{c.summary ?? "No summary yet"}</p>

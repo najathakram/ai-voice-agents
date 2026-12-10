@@ -6,7 +6,7 @@ const world = loadWorld();
 
 test("unauthenticated visitors are sent to sign in", async ({ page }) => {
   await page.goto("/calls");
-  await expect(page).toHaveURL(/\/auth\/login$/);
+  await expect(page).toHaveURL(/\/auth\/login\?next=%2Fcalls$/);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 });

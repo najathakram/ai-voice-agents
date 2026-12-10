@@ -94,6 +94,8 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       id: c.id,
       time: formatDateTime(c.startedAt ?? c.sortAt, tz),
       note: NEED_REASON_LABEL[c.reason!],
+      reason: c.reason!,
+      clock: formatClock(c.startedAt ?? c.sortAt, tz),
       href: todayHref({ tab, q, call: c.id }),
     }));
 

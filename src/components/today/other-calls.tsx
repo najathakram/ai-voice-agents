@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { NeedReason } from "@/modules/calls/triage";
 import { useTodayActions } from "./today-queue";
 
 export interface OtherCall {
@@ -9,6 +10,10 @@ export interface OtherCall {
   time: string;
   /** What this call needs, in words. */
   note: string;
+  /** The same need, as a code, so the pane can show the caller's most urgent one. */
+  reason: NeedReason;
+  /** Clock time only ("8:18 PM"), formatted on the server in the business time zone. */
+  clock: string;
   href: string;
 }
 

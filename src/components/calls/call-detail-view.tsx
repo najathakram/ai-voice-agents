@@ -4,33 +4,25 @@ import { CallActions } from "@/components/calls/call-actions";
 import { CallFeedback } from "@/components/calls/call-feedback";
 import { OtherCalls, type OtherCall } from "@/components/today/other-calls";
 import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
-import { formatDateTime, formatDuration, formatPhone, offsetLabel } from "@/lib/format";
+import { formatDateTime, formatPhone, offsetLabel, timeAndDuration } from "@/lib/format";
 import type { CallDetail } from "@/modules/calls/queries";
 import type { CallFeedbackView } from "@/modules/calls/feedback-queries";
+import { RecordingPlayer } from "@/components/calls/recording-player";
+import { recordingPanel } from "@/modules/calls/recording";
 import { feedbackNeedLine } from "@/modules/calls/feedback";
+import { paneReason } from "@/modules/calls/group";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
 
-const RECORDING_COPY: Record<CallDetail["recordingState"], string> = {
-  none: "No recording exists for this call.",
-  pending: "The recording has not been stored yet. It appears here once it has been copied to secure storage.",
-  available: "",
-  failed: "The recording could not be retrieved.",
-  deleted: "The recording was deleted under your retention policy.",
-  withheld: "This call was not recorded because the caller declined recording.",
-};
-
 function Recording({ call }: { call: CallDetail }) {
-  if (call.consentState === "refused") {
-    return <p className="text-sm text-muted-foreground">{RECORDING_COPY.withheld}</p>;
-  }
-  if (call.recordingState === "available" && call.audioUrl) {
-    return (
-      <audio controls preload="none" src={call.audioUrl} className="w-full" aria-label="Call recording">
-        Your browser cannot play this recording.
-      </audio>
-    );
-  }
-  return <p className="text-sm text-muted-foreground">{RECORDING_COPY[call.recordingState] || RECORDING_COPY.none}</p>;
+  const panel = recordingPanel({ consentState: call.consentState, recordingState: call.recordingState, hasUrl: Boolean(call.audioUrl) });
+  if (panel.kind === "message") return <p className="text-sm text-muted-foreground">{panel.text}</p>;
+  return (
+    <RecordingPlayer
+      callId={call.id}
+      initialUrl={panel.kind === "player" ? call.audioUrl : null}
+      unavailableText={panel.kind === "unavailable" ? panel.text : ""}
+    />
+  );
 }
 
 /**
@@ -56,6 +48,8 @@ export function CallDetailView({
   const Heading = headingLevel;
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
   const reason = needReason(call);
+  // The pane shows the newest call but gives the caller's most urgent reason, the same one the card shows (T1).
+  const why = paneReason(reason, others);
   const number = formatPhone(call.callerE164, call.callerWithheld);
 
   return (
@@ -65,7 +59,7 @@ export function CallDetailView({
           <div className="min-w-0">
             <Heading tabIndex={-1} data-call-heading className="text-2xl font-semibold tracking-tight break-words outline-none">{number}</Heading>
             <p className="tabular text-sm text-muted-foreground">
-              {formatDateTime(call.startedAt ?? call.sortAt, timeZone)} · {formatDuration(call.durationSeconds)}
+              {timeAndDuration(formatDateTime(call.startedAt ?? call.sortAt, timeZone), call.durationSeconds)}
             </p>
             {call.customer && (
               <p className="text-sm">
@@ -93,9 +87,10 @@ export function CallDetailView({
           <StatusBadge value={call.status} />
           <DispositionBadge value={call.disposition} />
         </div>
-        {reason && (
+        {why.reason && (
           <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
-            Why it is here: {reason === "flagged" && feedback.latest ? feedbackNeedLine(feedback.latest) : NEED_REASON_LABEL[reason]}
+            Why it is here: {why.reason === "flagged" && why.from === null && feedback.latest ? feedbackNeedLine(feedback.latest) : NEED_REASON_LABEL[why.reason]}
+            {why.from !== null && ` (from the ${why.from} call)`}
           </p>
         )}
         <OtherCalls calls={others} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatDuration, formatPhone, normalizePhone, offsetLabel, timeZoneLabel } from "@/lib/format";
+import { formatDateTime, formatDuration, formatPhone, normalizePhone, offsetLabel, timeAndDuration, timeZoneLabel } from "@/lib/format";
 
 describe("format", () => {
   it("renders UTC instants in the tenant time zone, across DST", () => {
@@ -71,5 +71,14 @@ describe("normalizePhone", () => {
   });
   it.each([["+1 555 020 0001"], ["+1 999 555 0242"], ["(555) 100-0001"]])("does not widen the allowance: %s", (input) => {
     expect(normalizePhone(input)).toBeNull();
+  });
+});
+
+describe("timeAndDuration (T1: no stray dash when a call has no duration)", () => {
+  it("joins the time and the length", () => {
+    expect(timeAndDuration("Dec 9, 8:18 PM", 75)).toBe("Dec 9, 8:18 PM · 1m 15s");
+  });
+  it("leaves the length out when there is none", () => {
+    expect(timeAndDuration("Dec 9, 8:18 PM", null)).toBe("Dec 9, 8:18 PM");
   });
 });

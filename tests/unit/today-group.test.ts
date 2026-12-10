@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callerKey, countCallers, groupByCaller, mostUrgentReason } from "@/modules/calls/group";
+import { callerKey, countCallers, groupByCaller, mostUrgentReason, paneReason } from "@/modules/calls/group";
 import type { NeedReason } from "@/modules/calls/triage";
 
 const call = (id: string, callerE164: string | null, callerWithheld = false) => ({ id, callerE164, callerWithheld });
@@ -43,5 +43,22 @@ describe("mostUrgentReason", () => {
   it("ignores calls that are not open and is null when none is open", () => {
     expect(pick(null, "unsorted")).toBe("unsorted");
     expect(pick(null, null)).toBeNull();
+  });
+});
+
+describe("paneReason (T1: the pane agrees with the card)", () => {
+  it("shows the pane call's own reason when nothing else is more urgent", () => {
+    expect(paneReason("unsorted", [])).toEqual({ reason: "unsorted", from: null });
+    expect(paneReason("callback", [{ reason: "unsorted", clock: "8:18 PM" }])).toEqual({ reason: "callback", from: null });
+  });
+  it("shows the caller's most urgent reason and which call it comes from", () => {
+    expect(paneReason("unsorted", [{ reason: "callback", clock: "8:18 PM" }, { reason: "hung_up", clock: "7:00 PM" }])).toEqual({
+      reason: "callback",
+      from: "8:18 PM",
+    });
+  });
+  it("works when the shown call needs nobody", () => {
+    expect(paneReason(null, [{ reason: "lead", clock: "9:02 AM" }])).toEqual({ reason: "lead", from: "9:02 AM" });
+    expect(paneReason(null, [])).toEqual({ reason: null, from: null });
   });
 });

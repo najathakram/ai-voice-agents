@@ -175,7 +175,7 @@ test("calls outcome filter: chips, URL, one outcome each, help text, empty state
   await expect(page).toHaveURL(/outcome=abandoned/);
   expect(await focusIsBody(page)).toBe(false);
   // A number search keeps the chip.
-  await page.getByLabel("Search by caller number").fill("010 2106");
+  await page.getByLabel("Name or number").fill("010 2106");
   await page.getByRole("button", { name: "Search" }).click();
   await expect(page).toHaveURL(/outcome=abandoned/);
   await expect(num("(555) 010-2106")).toBeVisible();

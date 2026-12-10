@@ -11,10 +11,11 @@ const Input = z.object({
   status: z.enum(["none", "needs_action", "done"]),
 });
 
-export type FollowUpActionState = { ok: boolean; message: string } | null;
+export type FollowUpResult = { ok: boolean; message: string; signedOut?: true };
+export type FollowUpActionState = FollowUpResult | null;
 
 /** SRS-10: any member may set follow-up status on their tenant's calls. Audited. */
-async function applyFollowUp(callId: unknown, status: unknown): Promise<{ ok: boolean; message: string }> {
+async function applyFollowUp(callId: unknown, status: unknown): Promise<FollowUpResult> {
   const parsed = Input.safeParse({ callId, status });
   if (!parsed.success) return { ok: false, message: "That change could not be saved." };
 
@@ -22,6 +23,9 @@ async function applyFollowUp(callId: unknown, status: unknown): Promise<{ ok: bo
   try {
     ctx = await requireRole(["owner", "manager", "staff"]);
   } catch (e) {
+    if (e instanceof AuthorizationError && e.reason === "unauthenticated") {
+      return { ok: false, message: "You have been signed out. Sign in to continue.", signedOut: true };
+    }
     if (e instanceof AuthorizationError) return { ok: false, message: "You no longer have access to this business." };
     throw e;
   }
@@ -46,6 +50,6 @@ export async function setFollowUpStatus(_prev: FollowUpActionState, form: FormDa
 }
 
 /** Programmatic entry for client components (Today queue). Same validation, role check and RPC. */
-export async function setFollowUp(callId: string, status: FollowUpStatus): Promise<{ ok: boolean; message: string }> {
+export async function setFollowUp(callId: string, status: FollowUpStatus): Promise<FollowUpResult> {
   return applyFollowUp(callId, status);
 }

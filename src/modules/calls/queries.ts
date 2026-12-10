@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { countCallers } from "./group";
 import type { OutcomeFilter } from "./outcome-filter";
+import { SIGNED_URL_SECONDS } from "./recording";
+import { parseCallSearch } from "./search";
 import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
 import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
 
@@ -100,8 +102,27 @@ export async function listCalls(tenantId: string, filters: CallFilters): Promise
   const outcome = filters.outcome ?? (filters.needs ? "needs" : "all");
   if (outcome === "needs") query = query.or(NEEDS_OWNER_FILTER);
   else if (outcome !== "all") query = query.eq("disposition", outcome);
-  const digits = (filters.q ?? "").replace(/\D/g, "").slice(0, 15);
-  if (digits.length >= 3) query = query.like("caller_e164", `%${digits}%`);
+  const search = parseCallSearch(filters.q);
+  // Too short to search: the page says so and never calls this; an empty answer keeps a direct caller honest too.
+  if (search.kind === "short") return { items: [], nextCursor: null };
+  if (search.kind === "search") {
+    const clauses: string[] = [];
+    if (search.digits) clauses.push(`caller_e164.like.*${search.digits}*`);
+    if (search.text) {
+      // The caller's name lives on the customer record the call is linked to.
+      const { data: people, error: peopleError } = await supabase
+        .from("contacts")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .ilike("name", `%${search.text}%`)
+        .limit(200);
+      if (peopleError) throw new Error("calls_search_failed");
+      const ids = (people ?? []).map((c) => c.id as string).filter((id) => /^[0-9a-f-]{36}$/.test(id));
+      if (ids.length > 0) clauses.push(`contact_id.in.(${ids.join(",")})`);
+    }
+    if (clauses.length === 0) return { items: [], nextCursor: null };
+    query = query.or(clauses.join(","));
+  }
   const cursor = decodeCursor(filters.cursor);
   if (cursor) query = query.or(`sort_at.lt.${cursor.s},and(sort_at.eq.${cursor.s},id.lt.${cursor.i})`);
 
@@ -160,7 +181,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
   let audioUrl: string | null = null;
   if (r.recording_state === "available" && r.audio_object_key && r.consent_state !== "refused") {
     // Signed with the USER's client: storage RLS re-checks membership. Short-lived by design.
-    const { data: signed } = await supabase.storage.from("recordings").createSignedUrl(r.audio_object_key, 300);
+    const { data: signed } = await supabase.storage.from("recordings").createSignedUrl(r.audio_object_key, SIGNED_URL_SECONDS);
     audioUrl = signed?.signedUrl ?? null;
   }
 

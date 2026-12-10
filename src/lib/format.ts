@@ -32,6 +32,11 @@ export function formatDuration(seconds: number | null): string {
   return m > 0 ? `${m}m ${s.toString().padStart(2, "0")}s` : `${s}s`;
 }
 
+/** "Dec 9, 8:18 PM · 1m 15s", or just the time when the call has no length (never a stray dash). */
+export function timeAndDuration(when: string, seconds: number | null): string {
+  return seconds == null ? when : `${when} · ${formatDuration(seconds)}`;
+}
+
 /** North American numbers as (555) 010-0001; others stay E.164. */
 export function formatPhone(e164: string | null, withheld = false): string {
   if (withheld) return "Caller ID withheld";
