@@ -69,7 +69,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: the guard hook refused a branch switch in the shared checkout; then a builder agent stopped without building because it was boxed into its own empty worktree (no node_modules, no .env.local).
 - Root cause: the shared checkout stays on main by design, and this repo's agent definitions set `isolation: worktree`, which gives each agent a private tree it cannot leave.
 - Lesson: create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
-- Guard: the brief names the worktree path; the lead checks `git worktree list` and `git status --short` in it after every builder.
+- Guard: the brief names the worktree path and the agent type to spawn (`general-purpose`; the named types isolate), see factory/templates/BRIEF.md; the lead checks `git worktree list` and `git status --short` in it after every builder.
 
 ## L-013 tooling: run the pinned pnpm through corepack
 - Symptom: `pnpm install` failed with "install the required pnpm version" (host has 9.x, the repo pins 10.34.9).
@@ -162,3 +162,30 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: the new hooks depended on a shell variable and on being run from the repository root; from a subfolder or another shell they did nothing, silently. The work branch that most needed the commit guard had no hooks at all.
 - Lesson: a hook or process script resolves its root itself (project folder, else git top level), is written so no shell has to expand anything, and fails loudly or not at all by design. Prove every change to the gate in a throwaway clone, and sync the gate into every long-lived branch the day it lands.
 - Guard: scripts/test-process-gate.sh (pnpm test:gate); repoRoot() in scripts/lib/tasks.mjs.
+
+## L-031 testing: the suite is green only in the browser CI uses
+- Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
+- Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
+- Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
+
+## L-032 domain: setting state to the value it already holds does nothing
+- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
+- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
+- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
+
+## L-033 testing: the browser suite runs the last build, not the working tree
+- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
+- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
+- Guard: CI builds before the browser suite; this entry.
+
+## L-034 testing: only role locators skip the hidden copy a streamed page holds
+- Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
+- Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
+- Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
+- Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
+
+## L-035 domain: a one-click action that destroys a value says what it saw
+- Symptom: Done on a next step cleared a step a colleague had just saved; the screen was up to 60 s old and Done sent nothing to compare. A second path: a form coming back from a picker saved old text at a newer version.
+- Root cause: only forms carried a version. A button with no form sent no evidence of what the person was looking at, and a draft was re-created from fresh props.
+- Lesson: every write that replaces or clears a value sends what the screen showed (the value or the version), the database compares after locking the parent, and a draft keeps the version it was loaded at for its whole life.
+- Guard: `lead_complete_next_step` expected text and due; pgTAP 004c; tests/unit/customers-loaded-version.test.ts; tests/e2e/customers-bugs1.spec.ts.

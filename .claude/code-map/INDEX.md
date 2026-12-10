@@ -17,6 +17,6 @@
 | DB | supabase/migrations/ | 0100 tenancy; 0200 calls/inbox; 0300 hardening; 0400 customers; 0500 scheduling (scheduling.md); 0600 measurement (measurement.md) |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
-| CI | .github/workflows/ci.yml | lint/type/unit, local Supabase, build+env exposure, pgTAP, integration, E2E (pinned Chromium) |
+| CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
 
 Detail for the rows above (query params, RPC names, exports): `core.md`.

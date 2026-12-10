@@ -176,10 +176,12 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
 
   function done() {
     if (busy || !job.nextStep) return;
+    // Done clears the step this screen showed. If a colleague saved a different step since, the database refuses.
+    const shown = { text: job.nextStep, due: job.nextStepDue };
     document.getElementById("next-step-text")?.focus();
     startTransition(async () => {
       patch({ nextStep: null, nextStepDue: null });
-      await perform(() => completeNextStep({ leadId }), {
+      await perform(() => completeNextStep({ leadId, expectedText: shown.text, expectedDue: shown.due }), {
         success: "Next step done.",
         named: "Marked done",
         job: leadId,

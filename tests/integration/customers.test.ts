@@ -80,6 +80,36 @@ describe("no silent overwrite: two sessions, one customer", () => {
   });
 });
 
+describe("Done clears only the step the person saw (F1)", () => {
+  it("refuses a stale Done, keeps the colleague's step, and lets the Done and its Undo work on the current step", async () => {
+    const t = a.tenantId;
+    const contactId = (await rpc<string>(owner.client, "contact_save", { p_tenant_id: t, p_contact_id: null, p_name: "Stale Done", p_phone_e164: "+15550140089", p_email: null, p_address: null })).data!;
+    const leadId = (await rpc<string>(owner.client, "lead_create", { p_tenant_id: t, p_contact_id: contactId, p_scope: "Done scope" })).data!;
+    // Alice (staff) loads the screen: the next step reads "Call back", due today.
+    expect((await rpc(owner.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: "Call back", p_due: TODAY })).error).toBeNull();
+    // Bob (owner) saves a different step. Alice's screen has not refreshed.
+    expect((await rpc(owner.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: "Send quote Friday", p_due: null })).error).toBeNull();
+
+    const before = (await getCustomer(owner.client, t, contactId))!.leads[0]!;
+    const stale = await rpc(staff.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId, p_expected_text: "Call back", p_expected_due: TODAY });
+    expect(stale.error).toMatchObject({ code: "55006", message: "stale_version" });
+    const same = await rpc(staff.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId, p_expected_text: "Send quote Friday", p_expected_due: TODAY });
+    expect(same.error).toMatchObject({ code: "55006", message: "stale_version" });
+    // Bob's step is still there and the refused Done moved nothing.
+    const after = (await getCustomer(owner.client, t, contactId))!.leads[0]!;
+    expect(after).toMatchObject({ nextStep: "Send quote Friday", nextStepDue: null });
+    expect(after.version).toBe(before.version);
+
+    // Done on the step it shows works, and its Undo (set again, no version) still works.
+    const done = await rpc<{ text: string; due: string | null; version: number }>(staff.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId, p_expected_text: "Send quote Friday", p_expected_due: null });
+    expect(done.error).toBeNull();
+    expect(done.data).toMatchObject({ text: "Send quote Friday", due: null });
+    expect((await getCustomer(owner.client, t, contactId))!.leads[0]).toMatchObject({ nextStep: null, nextStepDue: null });
+    expect((await rpc(staff.client, "lead_set_next_step", { p_tenant_id: t, p_lead_id: leadId, p_text: done.data!.text, p_due: done.data!.due })).error).toBeNull();
+    expect((await getCustomer(owner.client, t, contactId))!.leads[0]).toMatchObject({ nextStep: "Send quote Friday", nextStepDue: null });
+  });
+});
+
 describe("a merge keeps every number (A6)", () => {
   it("shows both numbers on the kept customer, finds it by either, matches a call from either, and a separate undoes it", async () => {
     const t = a.tenantId;
@@ -155,7 +185,7 @@ describe("one customer, start to finish, through the RPCs", () => {
     const note = await rpc<string>(staff.client, "contact_note_add", { p_tenant_id: t, p_contact_id: contactId, p_lead_id: leadId, p_body: "Prefers mornings" });
     expect(note.data).toBeTruthy();
     expect((await rpc(staff.client, "contact_note_edit", { p_tenant_id: t, p_event_id: note.data, p_body: "Prefers early mornings" })).data).toBe(true);
-    expect((await rpc(owner.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId })).data).toEqual({ text: "Call back", due: TODAY, version: expect.any(Number) });
+    expect((await rpc(owner.client, "lead_complete_next_step", { p_tenant_id: t, p_lead_id: leadId, p_expected_text: "Call back", p_expected_due: TODAY })).data).toEqual({ text: "Call back", due: TODAY, version: expect.any(Number) });
     const gone = await rpc<string>(staff.client, "contact_note_add", { p_tenant_id: t, p_contact_id: contactId, p_lead_id: null, p_body: "Wrong customer" });
     expect((await rpc(staff.client, "contact_note_delete", { p_tenant_id: t, p_event_id: gone.data })).data).toBe(true);
 

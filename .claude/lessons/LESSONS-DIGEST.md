@@ -9,7 +9,7 @@
 - L-009 security: re-validate redirect targets after URL normalization; reject dot segments
 - L-010 security: audited writes = one SECURITY DEFINER RPC (check, write, audit); clients SELECT only; scrub dead-letter payloads
 - L-011 tooling: edit prose with the Edit tool; a sed delimiter inside the replacement turns text into flags (w = write file)
-- L-012 process: one git worktree per feature branch; builders that share it run without worktree isolation; never override the guard hook
+- L-012 process: one git worktree per feature branch; builders that share it are spawned as general-purpose (the named agent types isolate); never override the guard hook
 - L-013 tooling: always `corepack pnpm` (host pnpm is 9.x, repo pins 10.34.9)
 - L-014 testing: overflow check is not a layout check; breakpoints follow content width after the sidebar; lead opens every evidence screenshot
 - L-015 testing: one always-mounted `role="status"` wrapper per screen; never on the element that mounts with its text
@@ -28,3 +28,8 @@
 - L-028 tooling: Python on this machine needs PYTHONUTF8=1 (prefer Node helpers)
 - L-029 tooling: no pnpm global virtual store (Turbopack refuses packages outside the project); the default store already shares
 - L-030 tooling: hooks resolve their own root, need no shell expansion, are proven in a clone (pnpm test:gate)
+- L-031 testing: CI's browser is the judge; no autoplay-policy, mid-animation or shared-list dependence in tests
+- L-032 domain: setState with the same value is a no-op; handle "same value back" where the result arrives
+- L-033 testing: local E2E serves the last build; `pnpm build` after product edits; `--repeat-each` to expose flakes
+- L-034 testing: on streamed pages only role locators skip the hidden copy; filter visible on getByLabel/getByText/getByTestId/CSS
+- L-035 domain: a one-click write that clears a value sends what the screen showed; the database compares after the parent lock; a draft keeps its loaded version

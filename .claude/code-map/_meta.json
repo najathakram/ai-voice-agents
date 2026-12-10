@@ -1,5 +1,5 @@
 {
-  "mappedSha": "01909af37c7c7d4fd5f50a5bd13015acecdef5d3",
+  "mappedSha": "c2aa477c9b7b528c05f595213f418842c95b8838",
   "updatedAt": "2026-12-10",
-  "note": "Adds scheduling, measurement, google area files; other modules via drift to 38f6202"
+  "note": "pull request 1 merged into main; customers Done sends what the screen showed; earlier notes in CHANGELOG"
 }

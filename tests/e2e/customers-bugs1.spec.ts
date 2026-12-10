@@ -159,6 +159,78 @@ test("C1: Bob saves job details, Alice presses Done on the next step, Alice save
   await expect(work).toHaveValue("Alice typed work");
 });
 
+test("F1: Bob saves a next step, Alice presses Done on the one she saw: refused, and Bob's step is still there", async ({ page }, info) => {
+  const c = ids(info);
+  await signIn(page, world.ownerA);
+  await openCustomer(page, c.needs);
+  // Alice's screen shows "Call back about the roof". Bob saves a different step before her screen refreshes.
+  const done = details(page).getByRole("button", { name: /^Done/ });
+  await expect(done).toContainText("Call back about the roof");
+  const { staff, leadId } = await jobOf(c.needs);
+  expect((await staff.rpc("lead_set_next_step", { p_tenant_id: world.alpha.tenantId, p_lead_id: leadId, p_text: "Bob's quote step", p_due: null })).error).toBeNull();
+
+  await done.click();
+  await expect(toast(page)).toContainText(CONFLICT);
+  await expect(toast(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  // Nothing was cleared: the database still holds Bob's step, and the screen now shows it.
+  const saved = await staff.from("leads").select("next_step").eq("id", leadId).single();
+  expect(saved.data?.next_step).toBe("Bob's quote step");
+  await expect(details(page).getByRole("button", { name: /^Done/ })).toContainText("Bob's quote step");
+  await page.screenshot({ path: `factory/evidence/screenshots/BUGS-1/F1-done-refused-${projectOf(info)}.png`, fullPage: false });
+
+  // Having seen Bob's step, Done on it works, and Undo puts it back.
+  await dismissToast(page);
+  await details(page).getByRole("button", { name: /^Done/ }).click();
+  await expect(toast(page)).toContainText("Next step done.");
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page)).toContainText("Undone.");
+  await expect(details(page).getByRole("button", { name: /^Done/ })).toContainText("Bob's quote step");
+});
+
+test("F2: Edit details, out to Merge and back after Bob saved: Save is refused and Bob's address stays", async ({ page }, info) => {
+  const c = ids(info);
+  const f = facts(info);
+  await signIn(page, world.ownerA);
+  await openCustomer(page, c.needs);
+  await details(page).getByRole("button", { name: "Edit details" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit details" });
+  // Alice types an address and a number another customer holds; Save points her to Merge.
+  await dialog.getByLabel("Address").fill("1 Alice Typed Road");
+  await dialog.getByLabel("Phone", { exact: true }).fill(f.phones.calm);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await dialog.getByRole("button", { name: "Merge with another customer" }).click();
+  const merge = page.getByRole("dialog", { name: "Merge with another customer" });
+  await expect(merge).toBeVisible();
+
+  // Bob saves another address, and Alice's screen refreshes while she is in the merge picker.
+  const { staff } = await jobOf(c.needs);
+  const bob = await staff.rpc("contact_save", {
+    p_tenant_id: world.alpha.tenantId, p_contact_id: c.needs, p_name: f.names.needs, p_phone_e164: f.phones.needs, p_email: null, p_address: "9 Bob Road",
+  });
+  expect(bob.error).toBeNull();
+  const refreshed = page.waitForRequest((r) => r.method() === "GET" && r.headers()["rsc"] === "1");
+  await page.evaluate(() => {
+    for (const state of ["hidden", "visible"]) {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+  await refreshed;
+  await page.waitForLoadState("networkidle");
+
+  // She cancels the merge. Her typed address is back, and her version is the one she typed against.
+  await merge.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Address")).toHaveValue("1 Alice Typed Road");
+  await dialog.getByLabel("Phone", { exact: true }).fill(f.phones.needs);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByRole("alert").filter({ hasText: CONFLICT })).toBeVisible();
+  await expect(dialog.getByTestId("saved-now")).toContainText("9 Bob Road");
+  const saved = await staff.from("contacts").select("address").eq("id", c.needs).single();
+  expect(saved.data?.address).toBe("9 Bob Road");
+  await page.screenshot({ path: `factory/evidence/screenshots/BUGS-1/F2-merge-roundtrip-conflict-${projectOf(info)}.png`, fullPage: false });
+});
+
 test("A9: a failure message stays until it is dismissed; a success message still fades", async ({ page }, info) => {
   const c = ids(info);
   await signIn(page, world.ownerA);

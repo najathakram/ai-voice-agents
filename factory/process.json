@@ -1,5 +1,5 @@
 {
-  "integrationBranch": "feat/product-build",
+  "integrationBranch": "main",
   "mainBranch": "main",
   "expectedRemote": "najathakram/ai-voice-agents",
   "wipLimit": 3,

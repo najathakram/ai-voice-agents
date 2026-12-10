@@ -16,7 +16,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | DB | supabase/migrations/ | 0100 tenancy/RLS/storage/audit; 0200 agents/calls/turns/inbox + inbox_* and apply_call_snapshot; 0300 hardening: set_follow_up_status RPC (audited), inbox_enqueue (requeue dead), dead-letter scrub, SELECT-only clients; 0400 customers: contacts, leads, contact_events, `calls.contact_id`, view `customer_list`, contact_* and lead_* RPCs, merge/unmerge (reverse order only), `link_call_contact` (service), `private.lock_lead` |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
-| CI | .github/workflows/ci.yml | lint/type/unit, local Supabase, build+env exposure, pgTAP, integration, E2E (pinned Chromium) |
+| CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
 
 ## Added 2026-12-09 (audit bug batch 1; see git log for detail)
 | Area | Path | What |
@@ -30,8 +30,11 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
 | Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
 | Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status |
-| Customers versions | src/components/customers/loaded-version.ts, saved-now.tsx | `reconcile` (adopt own save, unchanged-field refresh, or own-version steps only), conflict panel "Saved now" |
+| Customers versions | src/components/customers/loaded-version.ts, saved-now.tsx | `startState` (a draft keeps the version it was loaded at), `reconcile` (adopt own save, unchanged-field refresh, or own-version steps only), conflict panel "Saved now" |
 | Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |
 | Consent label | src/components/calls/consent.ts | "Not recorded" until a real yes or no |
 | Customers DB | migration 0400 | per-row `version` (stale save 55006), `contact_save_versioned`, merged numbers in `customer_list.other_phones` (partial index), open-jobs-only tiers |
 | Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks |
+| Task board | scripts/tasks-board.mjs, factory/TASKS.md | Board generated from TASKS.csv (does, estimate, eta); `--check` in pre-commit and check:docs |
+| Task triggers | .claude/hooks/tasks-trigger.mjs, .github/workflows/tasks.yml | PostToolUse: check list, rewrite board; UserPromptSubmit: one status line; daily overdue watch |
+| Unattended runs | factory/AUTOPILOT.md, scripts/next-task.mjs, scripts/autopilot.mjs | nextTask(tasks) in lib/tasks.mjs picks; `autopilot start/end` holds a 6 hour lock in .scratch/ |

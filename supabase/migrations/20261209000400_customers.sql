@@ -547,7 +547,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------- lead_complete_next_step
-create or replace function public.lead_complete_next_step(p_tenant_id uuid, p_lead_id uuid)
+create or replace function public.lead_complete_next_step(p_tenant_id uuid, p_lead_id uuid, p_expected_text text, p_expected_due date)
 returns jsonb
 language plpgsql
 security definer
@@ -567,6 +567,10 @@ begin
   v_lead := private.lock_lead(p_tenant_id, p_lead_id);
   if v_lead.id is null or v_lead.next_step is null then
     return null;
+  end if;
+  -- Done clears what the person saw. If a colleague saved another step (or another date) since, it is theirs: refuse.
+  if v_lead.next_step is distinct from p_expected_text or v_lead.next_step_due is distinct from p_expected_due then
+    raise exception 'stale_version' using errcode = '55006';
   end if;
 
   update public.leads set next_step = null, next_step_due = null
@@ -1177,7 +1181,7 @@ revoke all on function public.contact_save_versioned(uuid, uuid, text, text, tex
 revoke all on function public.lead_create(uuid, uuid, text) from public, anon;
 revoke all on function public.lead_set_stage(uuid, uuid, text) from public, anon;
 revoke all on function public.lead_set_next_step(uuid, uuid, text, date, integer) from public, anon;
-revoke all on function public.lead_complete_next_step(uuid, uuid) from public, anon;
+revoke all on function public.lead_complete_next_step(uuid, uuid, text, date) from public, anon;
 revoke all on function public.lead_assign(uuid, uuid, uuid) from public, anon;
 revoke all on function public.lead_save_details(uuid, uuid, text, text, text, text, integer) from public, anon;
 revoke all on function public.contact_note_add(uuid, uuid, uuid, text) from public, anon;
@@ -1193,7 +1197,7 @@ grant execute on function public.contact_save_versioned(uuid, uuid, text, text, 
 grant execute on function public.lead_create(uuid, uuid, text) to authenticated;
 grant execute on function public.lead_set_stage(uuid, uuid, text) to authenticated;
 grant execute on function public.lead_set_next_step(uuid, uuid, text, date, integer) to authenticated;
-grant execute on function public.lead_complete_next_step(uuid, uuid) to authenticated;
+grant execute on function public.lead_complete_next_step(uuid, uuid, text, date) to authenticated;
 grant execute on function public.lead_assign(uuid, uuid, uuid) to authenticated;
 grant execute on function public.lead_save_details(uuid, uuid, text, text, text, text, integer) to authenticated;
 grant execute on function public.contact_note_add(uuid, uuid, uuid, text) to authenticated;

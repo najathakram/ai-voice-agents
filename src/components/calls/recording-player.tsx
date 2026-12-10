@@ -49,7 +49,17 @@ export function RecordingPlayer({ callId, initialUrl, unavailableText }: { callI
     }
     renewing.current = false;
     setBusy(false);
-    if (next) {
+    if (next && next === url) {
+      // A link signed in the same second is the same text: the state does not change, so nothing would re-run.
+      // Put it on the player here, or a failed play would sit there with no retry and no message.
+      setFailed(false);
+      const audio = audioRef.current;
+      if (audio) {
+        audio.src = next;
+        audio.load();
+        if (thenPlay) void audio.play().catch(() => undefined);
+      }
+    } else if (next) {
       playNext.current = thenPlay;
       setFailed(false);
       setUrl(next);

@@ -4,4 +4,6 @@ bad=$(git diff --cached --name-only | grep -E "(^|/)supabase/config\.jsonc$|(^|/
 if [ -n "$bad" ] && [ -z "$ALLOW_CONFIG" ]; then echo "pre-commit: refusing to commit: $bad (set ALLOW_CONFIG=1 only for a reviewed config change)"; exit 1; fi
 [ -f scripts/check-tasks.mjs ] || exit 0
 node scripts/check-tasks.mjs >/dev/null || { node scripts/check-tasks.mjs; exit 1; }
+if [ -f scripts/tasks-board.mjs ] && git diff --cached --name-only | grep -q "^factory/TASKS.csv$"; then node scripts/tasks-board.mjs >/dev/null && git add factory/TASKS.md; fi
+[ ! -f scripts/tasks-board.mjs ] || node scripts/tasks-board.mjs --check >/dev/null || { node scripts/tasks-board.mjs --check; exit 1; }
 node scripts/validate-code-map.mjs >/dev/null && node scripts/validate-lessons.mjs >/dev/null || { echo "pre-commit: docs check failed, run: pnpm check:docs"; exit 1; }

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Proves the process gate (git hooks, task-ledger check, Stop hook, resume scan, run recorder) in a throwaway clone.
-# Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,record-run}.mjs: pnpm test:gate
+# Proves the process gate (git hooks, task-ledger check, task triggers, Stop hook, resume scan, run recorder) in a throwaway clone.
+# Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,tasks-board,record-run}.mjs: pnpm test:gate
 # Local only (needs full history). Exit 1 if any case fails.
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 INTEG=$(node -e "console.log(require('$ROOT/factory/process.json').integrationBranch)")
@@ -21,16 +21,35 @@ expect "config allowed on purpose (ALLOW_CONFIG=1)" "$(ALLOW_CONFIG=1 git commit
 
 cp factory/TASKS.csv .t.bak
 row() { cp .t.bak factory/TASKS.csv; echo "$1" >> factory/TASKS.csv; }
-row 'A01,P,dup,,lead,NOT_STARTED,,'; expect "ledger: duplicate id" "$(chk)" 1
-row 'Z01,P,t,,lead,HALF_DONE,,'; expect "ledger: unknown status" "$(chk)" 1
-row 'Z01,P,t,NOPE,lead,NOT_STARTED,,'; expect "ledger: unknown dependency" "$(chk)" 1
-row 'Z01,P,t,,lead,NOT_STARTED,,a, b'; expect "ledger: unquoted comma" "$(chk)" 1
-row 'Z01,P,t,,lead,NOT_STARTED,,"a, b ""q"""'; expect "ledger: quoted comma accepted" "$(chk)" 0
-row 'Z01,P,t,,lead,IN_PROGRESS,,'; expect "ledger: in progress needs evidence" "$(chk)" 1
+row 'A01,P,dup,,lead,NOT_STARTED,,,d,1h,2026-12-31'; expect "ledger: duplicate id" "$(chk)" 1
+row 'Z01,P,t,,lead,HALF_DONE,,,d,1h,2026-12-31'; expect "ledger: unknown status" "$(chk)" 1
+row 'Z01,P,t,NOPE,lead,NOT_STARTED,,,d,1h,2026-12-31'; expect "ledger: unknown dependency" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,a, b,d,1h,2026-12-31'; expect "ledger: unquoted comma" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,"a, b ""q""",d,1h,2026-12-31'; expect "ledger: quoted comma accepted" "$(chk)" 0
+row 'Z01,P,t,,lead,IN_PROGRESS,,,d,1h,2026-12-31'; expect "ledger: in progress needs evidence" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,,,1h,2026-12-31'; expect "ledger: a task must say what it does" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,,d,1h,soon'; expect "ledger: eta must be a date or owner" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,,d,,2026-12-31'; expect "ledger: an open task needs an estimate" "$(chk)" 1
+row 'Z01,P,t,,lead,DEFERRED,,,d,,owner'; expect "ledger: waiting on the owner accepted" "$(chk)" 0
+expect "board: older than the list is caught" "$(node scripts/tasks-board.mjs --check >/dev/null 2>&1; echo $?)" 1
+node scripts/tasks-board.mjs >/dev/null; expect "board: regenerated board passes" "$(node scripts/tasks-board.mjs --check >/dev/null 2>&1; echo $?)" 0
+row 'Z01,P,t,,lead,NOT_STARTED,,,d,1h,2020-01-01'; node scripts/resume.mjs | grep -q "OVERDUE.*Z01" && ok "resume: a passed date is called out" || bad "resume: a passed date is called out"
+expect "overdue: fails only when asked" "$(chk)$(node scripts/check-tasks.mjs --overdue >/dev/null 2>&1; echo $?)" 01
+trig() { echo "{\"hook_event_name\":\"$1\"}" | node .claude/hooks/tasks-trigger.mjs 2>.err; }
+row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null; expect "trigger: a changed list rewrites the board" "$(grep -c '| Z02 |' factory/TASKS.md)" 1
+row 'Z02,P,auto,,lead,HALF_DONE,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null; expect "trigger: a broken list is reported at once" "$?" 2
+row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2020-01-01'; trig UserPromptSubmit | grep -q "OVERDUE.*Z02.*becomes a row" && ok "trigger: every request sees the list" || bad "trigger: every request sees the list"
+row 'Z03,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; git add factory/TASKS.csv; commit t5a >/dev/null; expect "commit: the board follows a staged list by itself" "$(git show HEAD:factory/TASKS.md | grep -c '| Z03 |')" 1
+row 'Z01,P,t,,lead,IN_PROGRESS,,,d,1h,2026-12-31'
 git add factory/TASKS.csv; expect "bad ledger blocks the commit" "$(commit t5)" 1
 sed 's/$/\r/' .t.bak > factory/TASKS.csv; expect "ledger: CRLF accepted" "$(chk)" 0
-cp .t.bak factory/TASKS.csv; git add factory/TASKS.csv
+cp .t.bak factory/TASKS.csv; node scripts/tasks-board.mjs >/dev/null; git add factory/TASKS.csv factory/TASKS.md
 
+node --input-type=module -e "import {nextTask} from './scripts/lib/tasks.mjs'; const t=(id,status,dep='',owner='lead')=>({id,status,depends_on:dep,owner}); const r=nextTask([t('A','DONE'),t('G','IN_PROGRESS','','group'),t('B','NOT_STARTED','X'),t('X','NOT_STARTED'),t('C','IN_PROGRESS','A'),t('O','NOT_STARTED','','owner')]); process.exit(r.next.id==='C'&&r.waiting.map(x=>x.id).join()==='G,B,O'?0:1)"; expect "picker: started work first; headings, owner rows and unmet needs wait" "$?" 0
+node scripts/autopilot.mjs start >/dev/null 2>&1; expect "unattended: first run takes the lock" "$?" 0
+node scripts/autopilot.mjs start >/dev/null 2>&1; expect "unattended: a second run is refused" "$?" 3
+node scripts/autopilot.mjs end >/dev/null; node scripts/autopilot.mjs start | grep -q "^NEXT" && ok "unattended: after the end a run starts and names the task" || bad "unattended: after the end a run starts and names the task"
+node scripts/autopilot.mjs end >/dev/null
 node scripts/resume.mjs --check-remote >/dev/null 2>&1; expect "wrong remote blocks a push" "$?" 1
 node scripts/record-run.mjs --task X >/dev/null 2>&1; expect "recorder: a run needs --what" "$?" 1
 node scripts/record-run.mjs --retro >/dev/null 2>&1; expect "recorder: a retro needs --note" "$?" 1
@@ -44,6 +63,8 @@ tail -1 factory/metrics.jsonl | grep -q '"tokens":100' && ok "recorder: numbers 
 git add factory/metrics.jsonl; git commit -q -m metrics >/dev/null 2>&1
 stop >/dev/null; grep -q "without a measured row" .err && bad "stop hook: metrics row clears the merge rule" || ok "stop hook: metrics row clears the merge rule"
 echo '{"stop_hook_active":true}' | node .claude/hooks/docs-sync.mjs 2>/dev/null; expect "stop hook: never blocks twice in a row" "$?" 0
+echo "// probe" >> scripts/record-run.mjs; git add scripts/record-run.mjs; git commit -q -m "chore: probe" >/dev/null 2>&1
+stop >/dev/null; grep -q "Task list is behind" .err && ok "stop hook: code committed without a task update" || bad "stop hook: code committed without a task update"
 
 echo z > zz-untracked.txt; i=0; while [ $i -lt 10 ]; do node scripts/record-run.mjs --task A01 --what "r$i" >/dev/null; i=$((i + 1)); done
 node scripts/resume.mjs > .out 2>&1

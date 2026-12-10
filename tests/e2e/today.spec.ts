@@ -192,7 +192,8 @@ test("A1: a transferred call stays on Today until a person marks it done, and th
   const c = card(page, id);
   await expect(c).toContainText("Transferred. Check it connected.");
 
-  await page.goto("/calls");
+  // The list shows the newest 25 calls of a business other specs add to: find this call by its own number (L-026).
+  await page.goto(`/calls?q=${phone.replace(/[^0-9]/g, "")}`);
   const row = page.locator("tr, li").filter({ hasText: phone }).filter(visible);
   await expect(row.getByText("Transferred, not checked")).toBeVisible();
 

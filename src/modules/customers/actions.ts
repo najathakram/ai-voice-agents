@@ -49,6 +49,8 @@ const JobInput = z.object({ contactId: id, scope: optionalText(2000) });
 const StageInput = z.object({ leadId: id, stage: z.enum(STAGES) });
 const NextStepInput = z.object({ leadId: id, text: optionalText(200), due: isoDate.nullish().transform((v) => v ?? null), expectedVersion: version });
 const LeadOnly = z.object({ leadId: id });
+/** Done names the step the person saw (text exactly as shown, and its due date); the database refuses if either changed. */
+const CompleteInput = z.object({ leadId: id, expectedText: z.string().min(1).max(200), expectedDue: isoDate.nullish().transform((v) => v ?? null) });
 const AssignInput = z.object({ leadId: id, userId: id.nullish().transform((v) => v ?? null) });
 const DetailsInput = z.object({
   leadId: id,
@@ -179,15 +181,21 @@ export async function setNextStep(input: { leadId: string; text: string | null; 
   );
 }
 
-/** Returns the completed step so the screen can offer Undo by setting it again. */
+/**
+ * Returns the completed step so the screen can offer Undo by setting it again. Done clears only the step the person
+ * saw: `expectedText` and `expectedDue` are what the screen showed, and a colleague's newer step answers `conflict`.
+ */
 export async function completeNextStep(input: {
   leadId: string;
+  expectedText: string;
+  expectedDue: string | null;
 }): Promise<ActionResult<{ text: string | null; due: string | null; version: number }>> {
   return run(
-    LeadOnly,
+    CompleteInput,
     input,
     ANY,
-    (rpc, tenantId, v) => rpc("lead_complete_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId }),
+    (rpc, tenantId, v) =>
+      rpc("lead_complete_next_step", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_expected_text: v.expectedText, p_expected_due: v.expectedDue }),
     (data) => {
       const d = data as { text?: string | null; due?: string | null; version?: number };
       return { text: d.text ?? null, due: d.due ?? null, version: Number(d.version) };

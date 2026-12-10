@@ -1,6 +1,7 @@
 # Brief: <task id> <title>
 
 PHASE: <Build | Fix | Review> · LABEL: <short> · Model and effort: <set by the lead, never inherited>
+Spawn as: `general-purpose` with the model and effort above (the named agent types force a private worktree on main and cannot enter the branch worktree, L-012).
 Worktree: <path>, branch <name>, stack <name and ports>. Read `.claude/CONTEXT.md` first, then only what this brief names.
 
 1. Goal: one paragraph, in the user's terms. What done looks like.

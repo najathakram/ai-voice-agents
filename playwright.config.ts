@@ -22,6 +22,9 @@ export default defineConfig({
     // Optional: use an installed branded browser (e.g. PW_CHANNEL=msedge) instead of the
     // downloaded pinned Chromium build. CI uses the pinned build.
     ...(process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}),
+    // A test presses play from script, with no real click. The pinned Chromium blocks that by default (Edge does
+    // not), so the recording test passed locally and failed in CI. Treat scripted play like a person's click.
+    launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
   },
   projects: [
     // Signs every seeded role in once per project and saves the state the tests reuse (tests/e2e/auth.setup.ts).

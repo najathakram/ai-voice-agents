@@ -152,11 +152,11 @@ test.describe("A8: recording panel", () => {
 
     // The record says there is none: only then does the page say so.
     await page.goto(`/calls/${none}`);
-    await expect(page.getByText("No recording exists for this call.")).toBeVisible();
+    await expect(page.getByText("No recording exists for this call.").filter(visible)).toBeVisible();
 
     // A recording exists but its file cannot be linked: not "no recording".
     await page.goto(`/calls/${lost}`);
-    await expect(page.getByText("The recording could not be loaded.")).toBeVisible();
+    await expect(page.getByText("The recording could not be loaded.").filter(visible)).toBeVisible();
     await expect(page.getByText("No recording exists for this call.")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
     await expectNoSeriousA11yViolations(page);
@@ -165,15 +165,19 @@ test.describe("A8: recording panel", () => {
     const up2 = await o.db.storage.from("recordings").upload(key(lost), silentWav(), { upsert: true, contentType: "audio/wav" });
     expect(up2.error).toBeNull();
     await page.getByRole("button", { name: "Try again" }).click();
-    await expect(page.getByLabel("Call recording")).toBeVisible();
+    await expect(page.getByLabel("Call recording").filter(visible)).toBeVisible();
 
     // An expired link: play fetches a fresh one and plays, without a page reload.
     await page.goto(`/calls/${good}`);
-    const audio = page.getByLabel("Call recording");
+    const audio = page.getByLabel("Call recording").filter(visible);
     await expect(audio).toBeVisible();
+    // The server sends the player before the page has attached its handlers; a play pressed in that gap fails
+    // with nobody listening. Wait until the player is wired up, as a person's click after load would be.
+    await expect.poll(async () => audio.evaluate((a) => Object.keys(a).some((k) => k.startsWith("__reactProps")))).toBe(true);
     await page.evaluate(() => {
       (window as unknown as { __kept: boolean }).__kept = true;
-      const a = document.querySelector("audio")!;
+    });
+    await audio.evaluate((a: HTMLAudioElement) => {
       a.src = a.src.replace(/token=[^&]+/, "token=expired");
     });
     const expiredSrc = await audio.evaluate((a: HTMLAudioElement) => a.src);
