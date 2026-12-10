@@ -29,7 +29,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Session | src/lib/session.ts | `sessionEnded()` (true only when auth says no session) |
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
 | Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
-| Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status |
+| Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs, scripts/lib/unmeasured-merges.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status; unmeasuredMerges(root, file): merges after the last metrics change that added no row (one git log, numstat) |
 | Customers versions | src/components/customers/loaded-version.ts, saved-now.tsx | `startState` (a draft keeps the version it was loaded at), `reconcile` (adopt own save, unchanged-field refresh, or own-version steps only), conflict panel "Saved now" |
 | Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |
 | Consent label | src/components/calls/consent.ts | "Not recorded" until a real yes or no |
