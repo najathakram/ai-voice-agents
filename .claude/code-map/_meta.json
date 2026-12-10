@@ -1,1 +1,1 @@
-{"mappedSha":"ed81f47","updatedAt":"2026-12-09","note":"Customers module, routes, UI and DB rows added (branch feat/product-build); other rows as of 7220ee0"}
+{"mappedSha": "38f6202442fa96503c6c1256afed40a0fa9df4e3", "updatedAt": "2026-12-09", "note": "Adds scheduling, measurement, google area files; other modules via drift to 38f6202"}
