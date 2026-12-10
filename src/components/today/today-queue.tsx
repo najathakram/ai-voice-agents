@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { recordSignal } from "@/lib/signals";
 import { setFollowUp } from "@/modules/calls/actions";
 import type { TodayTab } from "@/modules/calls/queries";
 import type { FollowUpStatus } from "@/modules/calls/types";
@@ -22,6 +23,8 @@ export interface TodayActions {
   change: (callId: string, next: FollowUpStatus, previous: FollowUpStatus, label: string) => void;
   /** Ids of the calls whose change is being saved. */
   changingIds: string[];
+  /** Say something in the screen's one status region, with an Undo when `undo` is given (true when it worked). */
+  notify: (message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void }) => void;
 }
 
 const TodayActionsContext = createContext<TodayActions | null>(null);
@@ -117,7 +120,7 @@ export function TodayQueue(props: TodayQueueProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const toastKey = useRef(0);
-  const undoRef = useRef<{ callId: string; previous: FollowUpStatus } | null>(null);
+  const undoRef = useRef<{ run: () => Promise<boolean>; focusAfter?: () => void } | null>(null);
   const placedOnce = useRef(false);
   const listKey = useRef(`${tab}|${q}`);
   const paneKey = useRef(selectedId);
@@ -255,10 +258,11 @@ export function TodayQueue(props: TodayQueueProps) {
       setChangingIds((ids) => ids.filter((id) => id !== callId));
       if (!ok) {
         undoRef.current = null;
+        recordSignal("save_failed", "today", "call.follow_up");
         showToast(FAILED, false);
         return;
       }
-      undoRef.current = { callId, previous };
+      undoRef.current = { run: async () => (await setFollowUp(callId, previous)).ok };
       showToast(next === "done" ? "Marked done." : "Moved to Needs you.", true);
       if (fromDetail && leave) headingRef.current?.focus();
       if (explicit && selectedId === callId) router.replace(todayHref({ tab, q }), { scroll: false });
@@ -275,22 +279,29 @@ export function TodayQueue(props: TodayQueueProps) {
     const u = undoRef.current;
     if (!u) return;
     undoRef.current = null;
-    headingRef.current?.focus();
+    (u.focusAfter ?? (() => headingRef.current?.focus()))();
     setToast(null);
     startTransition(async () => {
       let ok = false;
       try {
-        ok = (await setFollowUp(u.callId, u.previous)).ok;
+        ok = await u.run();
       } catch {
         ok = false;
       }
       if (ok) {
+        recordSignal("undo_used", "today", "call.undo");
         showToast("Put back.", false);
       } else {
+        recordSignal("undo_refused", "today", "call.undo");
         undoRef.current = u;
         showToast(FAILED, true);
       }
     });
+  }
+
+  function notify(message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void }) {
+    undoRef.current = opts?.undo ? { run: opts.undo, focusAfter: opts.focusAfter } : null;
+    showToast(message, Boolean(opts?.undo));
   }
 
   function dismissToast() {
@@ -314,7 +325,7 @@ export function TodayQueue(props: TodayQueueProps) {
   const searchCount = items.length;
 
   return (
-    <TodayActionsContext.Provider value={{ change, changingIds }}>
+    <TodayActionsContext.Provider value={{ change, changingIds, notify }}>
       <SelectedCallContext.Provider value={optimisticSelected}>
       <div className="flex flex-col gap-6">
         <CountHeadline count={needsCount} answered7d={answered7d} headingRef={headingRef} />

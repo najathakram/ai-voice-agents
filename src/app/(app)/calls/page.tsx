@@ -8,13 +8,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
 import { formatDateTime, formatDuration, formatPhone } from "@/lib/format";
 import { listCalls } from "@/modules/calls/queries";
+import { OUTCOME_FILTERS, outcomeHelp, outcomeHref, outcomeLabel, parseOutcome } from "@/modules/calls/outcome-filter";
 import { needReason } from "@/modules/calls/triage";
 import type { CallListItem } from "@/modules/calls/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 
 export const metadata = { title: "Calls" };
 
-type Search = Promise<{ needs?: string; followUp?: string; q?: string; cursor?: string }>;
+type Search = Promise<{ outcome?: string; needs?: string; followUp?: string; q?: string; cursor?: string }>;
 
 function RowFlag({ call }: { call: CallListItem }) {
   if (needReason(call) !== null) return <NeedBadge />;
@@ -25,13 +26,14 @@ function RowFlag({ call }: { call: CallListItem }) {
 async function CallsContent({ searchParams }: { searchParams: Search }) {
   const ctx = await requireMembership();
   const sp = await searchParams;
-  // followUp=needs_action is the old URL for the same filter.
-  const needs = sp.needs === "1" || sp.followUp === "needs_action";
+  // needs=1 and followUp=needs_action are the old URLs for outcome=needs.
+  const outcome = parseOutcome(sp);
   const q = (sp.q ?? "").slice(0, 30);
-  const page = await listCalls(ctx.active.tenantId, { needs, q, cursor: sp.cursor });
+  const page = await listCalls(ctx.active.tenantId, { outcome, q, cursor: sp.cursor });
   const tz = ctx.active.tenant.timezone;
-  const filtered = Boolean(needs || q || sp.cursor);
-  const baseParams = new URLSearchParams({ ...(needs ? { needs: "1" } : {}), ...(q ? { q } : {}) });
+  const filtered = Boolean(outcome !== "all" || q || sp.cursor);
+  const baseParams = new URLSearchParams({ ...(outcome !== "all" ? { outcome } : {}), ...(q ? { q } : {}) });
+  const help = outcomeHelp(outcome);
 
   return (
     <div className="flex flex-col gap-4">
@@ -40,37 +42,48 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
           <label htmlFor="q" className="text-sm font-medium">Search by caller number</label>
           <Input id="q" name="q" defaultValue={q} inputMode="tel" placeholder="e.g. 555 0100" className="h-11 sm:max-w-xs" />
         </div>
-        {needs && <input type="hidden" name="needs" value="1" />}
+        {outcome !== "all" && <input type="hidden" name="outcome" value={outcome} />}
         <Button type="submit" variant="outline" className="min-h-11">Search</Button>
       </form>
 
-      <nav aria-label="Filter calls" className="inline-flex w-fit rounded-lg border bg-card p-1">
-        {[
-          { label: "All calls", href: `/calls${q ? `?${new URLSearchParams({ q })}` : ""}`, active: !needs },
-          { label: "Needs you", href: `/calls?${new URLSearchParams({ needs: "1", ...(q ? { q } : {}) })}`, active: needs },
-        ].map((f) => (
-          <Link
-            key={f.label}
-            href={f.href}
-            aria-current={f.active ? "page" : undefined}
-            className={`inline-flex min-h-11 items-center rounded-md px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${f.active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-          >
-            {f.label}
-          </Link>
-        ))}
-      </nav>
+      <div className="flex flex-col gap-2">
+        <nav aria-label="Filter calls by outcome" className="flex flex-wrap gap-2">
+          {OUTCOME_FILTERS.map((f) => {
+            const active = f.value === outcome;
+            return (
+              <Link
+                key={f.value}
+                href={outcomeHref(f.value, q)}
+                aria-current={active ? "page" : undefined}
+                className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${active ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground"}`}
+              >
+                {f.label}
+              </Link>
+            );
+          })}
+        </nav>
+        {help && <p className="text-sm text-muted-foreground">{help}</p>}
+      </div>
 
       {page.items.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed bg-card px-6 py-14 text-center">
           <PhoneIncoming className="size-6 text-muted-foreground" aria-hidden="true" />
-          <p className="font-medium">{filtered ? "No calls match these filters" : "No calls yet"}</p>
+          <p className="font-medium">
+            {outcome !== "all"
+              ? `No calls under "${outcomeLabel(outcome)}"${q ? " for that number" : ""}`
+              : filtered
+                ? "No calls match these filters"
+                : "No calls yet"}
+          </p>
           <p className="max-w-sm text-sm text-muted-foreground">
-            {filtered
-              ? "Try a different number or clear the filter."
-              : "Calls your virtual receptionist answers will appear here a few seconds after each call ends."}
+            {outcome !== "all"
+              ? `The "${outcomeLabel(outcome)}" filter is on. Show all calls to see everything.`
+              : filtered
+                ? "Try a different number or clear the filter."
+                : "Calls your virtual receptionist answers will appear here a few seconds after each call ends."}
           </p>
           {filtered && (
-            <Button asChild variant="link"><Link href="/calls">Clear filters</Link></Button>
+            <Button asChild variant="link" className="min-h-11"><Link href="/calls">{outcome !== "all" ? "Show all calls" : "Clear filters"}</Link></Button>
           )}
         </div>
       ) : (

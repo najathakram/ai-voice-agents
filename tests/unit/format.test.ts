@@ -51,4 +51,25 @@ describe("normalizePhone", () => {
     expect(normalizePhone(null)).toBeNull();
     expect(normalizePhone(undefined)).toBeNull();
   });
+  it.each([["+1 212 000 0000"], ["(212) 000-0000"], ["+44 20 7946 09"], ["+1 512 555 0142;ext=4"], ["512 555 0142#4"]])(
+    "rejects what libphonenumber says cannot be a real number: %j",
+    (input) => {
+      expect(normalizePhone(input)).toBeNull();
+    },
+  );
+  // libphonenumber calls the synthetic 555 numbers invalid (555 is not an area code); the explicit allowance keeps them.
+  it.each([
+    ["+15550100001", "+15550100001"],
+    ["(555) 010-0001", "+15550100001"],
+    ["555 011 0001", "+15550110001"],
+    ["+1 555 012 0199", "+15550120199"],
+    ["(512) 555-0100", "+15125550100"],
+    ["(512) 555-0199", "+15125550199"],
+    ["+1 999 555 0142", "+19995550142"],
+  ])("keeps accepting the fictional 555-01xx numbers: %s", (input, expected) => {
+    expect(normalizePhone(input)).toBe(expected);
+  });
+  it.each([["+1 555 020 0001"], ["+1 999 555 0242"], ["(555) 100-0001"]])("does not widen the allowance: %s", (input) => {
+    expect(normalizePhone(input)).toBeNull();
+  });
 });

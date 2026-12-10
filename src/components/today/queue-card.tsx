@@ -5,6 +5,7 @@ import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
 import { cn } from "@/lib/utils";
+import { type FeedbackReason, feedbackNeedLine } from "@/modules/calls/feedback";
 import { NEED_REASON_LABEL, type NeedReason } from "@/modules/calls/triage";
 import type { CallDisposition, CallStatus, FollowUpStatus } from "@/modules/calls/types";
 
@@ -18,6 +19,8 @@ export interface QueueItem {
   status: CallStatus;
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
+  /** Someone in the business said this call went wrong (shown as the need line). */
+  feedbackReason?: FeedbackReason | null;
 }
 
 export function queueLinkId(id: string): string {
@@ -70,7 +73,9 @@ export function QueueCard({
           {item.reason && (
             <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-warning">
               <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0">{NEED_REASON_LABEL[item.reason]}</span>
+              <span className="min-w-0">
+                {item.reason === "flagged" && item.feedbackReason ? feedbackNeedLine(item.feedbackReason) : NEED_REASON_LABEL[item.reason]}
+              </span>
             </p>
           )}
           <p className="line-clamp-2 min-w-0 text-sm break-words text-muted-foreground">{item.summary ?? "No summary yet"}</p>

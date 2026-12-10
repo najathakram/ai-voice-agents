@@ -81,3 +81,25 @@ export async function memberClient(creds: { email: string; password: string }): 
   if (error) throw new Error(`member sign-in failed: ${error.message}`);
   return client;
 }
+
+/** Puts a measurement call back to "no feedback, no follow-up" (L-006: own rows only). */
+export async function resetFeedback(callId: string) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const db = serviceClient();
+  const gone = await db.from("call_feedback").delete().eq("call_id", callId);
+  if (gone.error) throw new Error(`could not reset feedback: ${gone.error.message}`);
+  const { error } = await db.from("calls").update({ follow_up_status: "none" }).eq("id", callId);
+  if (error) throw new Error(`could not reset call: ${error.message}`);
+}
+
+/** Signals one member recorded since `since` (service client: members cannot read the table). */
+export async function signalsSince(userId: string, since: Date) {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  const { data, error } = await serviceClient()
+    .from("usage_signals")
+    .select("signal, area, action")
+    .eq("user_id", userId)
+    .gte("created_at", since.toISOString());
+  if (error) throw new Error(`could not read signals: ${error.message}`);
+  return data ?? [];
+}

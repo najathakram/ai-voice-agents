@@ -110,6 +110,44 @@ export default async function globalSetup() {
   const bravoCustomerId = randomUUID();
   const bravoInsert = await db.from("contacts").insert({ id: bravoCustomerId, tenant_id: bravo.tenantId, name: "Bruno Bravo", phone_e164: "+15550101999" });
   if (bravoInsert.error) throw new Error(`could not seed business B customer: ${bravoInsert.error.message}`);
+  // Measurement business: one member and one mutable call per project, one read-only call per outcome.
+  const measureTenant = await createTenant(db, "echo");
+  const measureUsers = {
+    desktop: await createMemberSessionCreds(db, measureTenant.tenantId, "owner", "Mia Desktop"),
+    mobile: await createMemberSessionCreds(db, measureTenant.tenantId, "owner", "Max Mobile"),
+    shots: await createMemberSessionCreds(db, measureTenant.tenantId, "owner", "Sky Shots"),
+  };
+  const measureCall = async (n: number, over: Record<string, unknown>) => {
+    const { data, error } = await db
+      .from("calls")
+      .insert({
+        tenant_id: measureTenant.tenantId,
+        provider_conversation_id: `e2e-measure-${randomUUID()}`,
+        caller_e164: `+155501021${String(n).padStart(2, "0")}`,
+        status: "completed",
+        disposition: "info_only",
+        follow_up_status: "none",
+        summary: "Asked about opening hours. Synthetic call.",
+        started_at: new Date(Date.now() - n * 60_000).toISOString(),
+        ...over,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(`could not seed measurement call: ${error.message}`);
+    return data.id as string;
+  };
+  const feedbackCallIds = { desktop: await measureCall(11, {}), mobile: await measureCall(12, {}), shots: await measureCall(13, {}) };
+  const outcomeCallIds = {
+    booked: await measureCall(1, { disposition: "booked" }),
+    lead_captured: await measureCall(2, { disposition: "lead_captured" }),
+    callback_requested: await measureCall(3, { disposition: "callback_requested" }),
+    transferred: await measureCall(4, { disposition: "transferred", transferred_to_e164: "+15550102999" }),
+    info_only: await measureCall(5, { disposition: "info_only" }),
+    abandoned: await measureCall(6, { disposition: "abandoned" }),
+    spam: await measureCall(7, { disposition: "spam" }),
+    unknown: await measureCall(8, { disposition: "unknown" }),
+  };
+
   mkdirSync("local-data", { recursive: true });
   writeFileSync(
     "local-data/e2e-world.json",
@@ -118,6 +156,7 @@ export default async function globalSetup() {
         raceCallIds: { desktop: idFor(raceCalls[0]!), mobile: idFor(raceCalls[1]!) },
         bookedCallId: idFor(bookedConv),
         withheldCallId: idFor(withheldConv),
+        measure: { tenantId: measureTenant.tenantId, users: measureUsers, feedbackCallIds, outcomeCallIds },
       }, null, 2),
   );
 }

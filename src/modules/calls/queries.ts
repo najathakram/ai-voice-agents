@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import type { OutcomeFilter } from "./outcome-filter";
 import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
 import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
 
@@ -76,7 +77,10 @@ function toListItem(r: ListRow): CallListItem {
 }
 
 export interface CallFilters {
+  /** Calls that need the owner (the older way to ask; the same as outcome "needs"). */
   needs?: boolean;
+  /** One outcome chip. "needs" is the triage rule; any other value is one disposition. */
+  outcome?: OutcomeFilter;
   q?: string;
   cursor?: string | null;
 }
@@ -92,7 +96,9 @@ export async function listCalls(tenantId: string, filters: CallFilters): Promise
     .order("id", { ascending: false })
     .limit(CALL_PAGE_SIZE + 1);
 
-  if (filters.needs) query = query.or(NEEDS_OWNER_FILTER);
+  const outcome = filters.outcome ?? (filters.needs ? "needs" : "all");
+  if (outcome === "needs") query = query.or(NEEDS_OWNER_FILTER);
+  else if (outcome !== "all") query = query.eq("disposition", outcome);
   const digits = (filters.q ?? "").replace(/\D/g, "").slice(0, 15);
   if (digits.length >= 3) query = query.like("caller_e164", `%${digits}%`);
   const cursor = decodeCursor(filters.cursor);
