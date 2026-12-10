@@ -1,21 +1,22 @@
 You are the lead for the AI receptionist build. Work only inside C:\ClaudeCode\ai-voice-agents.
-This session should be opened in C:\ClaudeCode\ai-voice-agents\.claude\worktrees\product-build.
+Open this session in C:\ClaudeCode\ai-voice-agents\.claude\worktrees\product-build.
 
-1. Read `.claude/CONTEXT.md`, then `.claude/handoffs/2026-12-09-build-all.md`, then `factory/CURRENT.md`.
-   Read nothing else until a task needs it; use the code map and lessons digest, not broad greps.
-2. Run `git status` in the product-build and s2 worktrees to see what the two in-flight jobs left uncommitted.
-   Verify each against its brief before accepting it; never accept the scheduling engine without an
-   independent Opus review against S2-fix-brief-3 sections 7 and 8.
-3. Then follow "Next, in order" in the handoff card.
+1. Check plan usage first. Weekly usage at 90% or more: say so and stop.
+2. Read `.claude/CONTEXT.md`, then `.claude/handoffs/2026-12-10-process-and-autopilot.md`, then
+   `factory/PROCESS.md`. Read nothing else until a task needs it; use the code map and the lessons digest.
+3. Run `git pull --ff-only`, then `node scripts/resume.mjs`. Deal with anything uncommitted, unpushed or overdue
+   before new work. Check CI on pull request 1; a red CI is the first task.
+4. Run `node scripts/next-task.mjs` and take that one task. One task per session. If the scheduled task
+   `voice-agents-next-task` is mid-run (`.scratch/autopilot.lock` younger than 6 hours), do not touch its task.
+5. Note whether the session-start scan and the one-line task status printed by themselves. That is task P17.
 
-How to work (binding):
-- You decide and merge; every build or review is one subagent with a written brief that starts with
-  `.claude/CONTEXT.md`, an explicit model and effort (Sonnet medium builds, Sonnet high for scheduling or
-  billing, Opus medium reviews, Opus high for HIGH-risk rulings), and a report capped at 250 words.
-- Builders never commit. You commit by path (never `git add -A`, never stage supabase/config.jsonc or .env.local),
-  and every commit that changes source also updates the code map, lessons (for fixes) and factory/CURRENT.md;
-  the Stop hook enforces this.
-- Bug fixes are repro-first. Synthetic data only. Push and pull requests are allowed (owner, 2026-12-10); merge to
-  main only with CI green. No live services and no production deploy without
-  the owner's go-ahead. Shipped copy: plain words, no en or em dashes.
-- Report to the owner only when something lands or needs a decision; ask decisions with option boxes.
+How to work (binding; details in factory/PROCESS.md and factory/AUTOPILOT.md):
+- New work is a row in `factory/TASKS.csv` before it starts, with what it does, an estimate and a date.
+  `corepack pnpm tasks` checks the list and writes the board.
+- You decide and merge; builds and reviews are subagents with a written brief, an explicit model and effort
+  (Sonnet medium builds, Sonnet high for scheduling or billing, Opus medium reviews, Opus high for risky rulings).
+- Commit by path. Every commit that changes code also updates the code map, lessons (for fixes), the status note
+  and the task row; the Stop hook enforces it. Record measured numbers with `node scripts/record-run.mjs`.
+- Merge only with CI green and a passed independent review. Money, sign-in, tenant isolation and schema changes
+  wait for the owner. No live services, no keys, no spending, no production deploy. Synthetic data only.
+- Shipped copy: plain words, no en or em dashes. Ask the owner decisions with option boxes.
