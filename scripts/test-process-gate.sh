@@ -1,6 +1,6 @@
 #!/bin/sh
 # Proves the process gate (git hooks, task-ledger check, Stop hook, resume scan, run recorder) in a throwaway clone.
-# Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,record-run}.mjs: pnpm test:gate
+# Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,tasks-board,record-run}.mjs: pnpm test:gate
 # Local only (needs full history). Exit 1 if any case fails.
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 INTEG=$(node -e "console.log(require('$ROOT/factory/process.json').integrationBranch)")
@@ -21,15 +21,22 @@ expect "config allowed on purpose (ALLOW_CONFIG=1)" "$(ALLOW_CONFIG=1 git commit
 
 cp factory/TASKS.csv .t.bak
 row() { cp .t.bak factory/TASKS.csv; echo "$1" >> factory/TASKS.csv; }
-row 'A01,P,dup,,lead,NOT_STARTED,,'; expect "ledger: duplicate id" "$(chk)" 1
-row 'Z01,P,t,,lead,HALF_DONE,,'; expect "ledger: unknown status" "$(chk)" 1
-row 'Z01,P,t,NOPE,lead,NOT_STARTED,,'; expect "ledger: unknown dependency" "$(chk)" 1
-row 'Z01,P,t,,lead,NOT_STARTED,,a, b'; expect "ledger: unquoted comma" "$(chk)" 1
-row 'Z01,P,t,,lead,NOT_STARTED,,"a, b ""q"""'; expect "ledger: quoted comma accepted" "$(chk)" 0
-row 'Z01,P,t,,lead,IN_PROGRESS,,'; expect "ledger: in progress needs evidence" "$(chk)" 1
+row 'A01,P,dup,,lead,NOT_STARTED,,,d,1h,2026-12-31'; expect "ledger: duplicate id" "$(chk)" 1
+row 'Z01,P,t,,lead,HALF_DONE,,,d,1h,2026-12-31'; expect "ledger: unknown status" "$(chk)" 1
+row 'Z01,P,t,NOPE,lead,NOT_STARTED,,,d,1h,2026-12-31'; expect "ledger: unknown dependency" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,a, b,d,1h,2026-12-31'; expect "ledger: unquoted comma" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,"a, b ""q""",d,1h,2026-12-31'; expect "ledger: quoted comma accepted" "$(chk)" 0
+row 'Z01,P,t,,lead,IN_PROGRESS,,,d,1h,2026-12-31'; expect "ledger: in progress needs evidence" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,,,1h,2026-12-31'; expect "ledger: a task must say what it does" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,,d,1h,soon'; expect "ledger: eta must be a date or owner" "$(chk)" 1
+row 'Z01,P,t,,lead,NOT_STARTED,,,d,,2026-12-31'; expect "ledger: an open task needs an estimate" "$(chk)" 1
+row 'Z01,P,t,,lead,DEFERRED,,,d,,owner'; expect "ledger: waiting on the owner accepted" "$(chk)" 0
+expect "board: older than the list is caught" "$(node scripts/tasks-board.mjs --check >/dev/null 2>&1; echo $?)" 1
+node scripts/tasks-board.mjs >/dev/null; expect "board: regenerated board passes" "$(node scripts/tasks-board.mjs --check >/dev/null 2>&1; echo $?)" 0
+row 'Z01,P,t,,lead,NOT_STARTED,,,d,1h,2020-01-01'; node scripts/resume.mjs | grep -q "OVERDUE.*Z01" && ok "resume: a passed date is called out" || bad "resume: a passed date is called out"
 git add factory/TASKS.csv; expect "bad ledger blocks the commit" "$(commit t5)" 1
 sed 's/$/\r/' .t.bak > factory/TASKS.csv; expect "ledger: CRLF accepted" "$(chk)" 0
-cp .t.bak factory/TASKS.csv; git add factory/TASKS.csv
+cp .t.bak factory/TASKS.csv; node scripts/tasks-board.mjs >/dev/null; git add factory/TASKS.csv factory/TASKS.md
 
 node scripts/resume.mjs --check-remote >/dev/null 2>&1; expect "wrong remote blocks a push" "$?" 1
 node scripts/record-run.mjs --task X >/dev/null 2>&1; expect "recorder: a run needs --what" "$?" 1

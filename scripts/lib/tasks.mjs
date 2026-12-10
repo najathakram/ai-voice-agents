@@ -7,7 +7,10 @@ export const STATUSES = [
   "NOT_STARTED", "IN_PROGRESS", "IN_PROGRESS_REVIEW_FAILED", "BLOCKED_OWNER", "DEFERRED",
   "FIXTURE_VERIFIED_NOT_MERGED", "FIXTURE_VERIFIED_LIVE_BLOCKED", "DONE", "DONE_DOCS_ONLY",
 ];
-export const HEADER = ["id", "gate", "title", "depends_on", "owner", "status", "requirements", "evidence"];
+// does = what the task will do, in plain words; estimate = working time; eta = YYYY-MM-DD, or "owner" when it waits on the owner.
+export const HEADER = ["id", "gate", "title", "depends_on", "owner", "status", "requirements", "evidence", "does", "estimate", "eta"];
+export const ETA = /^(\d{4}-\d{2}-\d{2}|owner)$/;
+export const toCsv = (rows) => `${rows.map((r) => r.map((c) => (/[",\r\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(",")).join("\n")}\n`;
 export const isOpen = (s) => /^(NOT_STARTED|IN_PROGRESS|BLOCKED_OWNER)/.test(s);
 
 export function parseCsv(text) {

@@ -71,7 +71,10 @@ try {
   out.push(`TASKS (factory/TASKS.csv is the only list): ${active.length} active, ${queued.length} queued`);
   for (const t of active) out.push(`  ${t.id} ${t.status}: ${t.title.slice(0, 70)}`);
   for (const t of queued.slice(0, 6)) out.push(`  ${t.id} next: ${t.title.slice(0, 70)}`);
-  if (queued.length > 6) out.push(`  +${queued.length - 6} more queued`);
+  if (queued.length > 6) out.push(`  +${queued.length - 6} more queued (all of them: factory/TASKS.md)`);
+  const today = new Date().toISOString().slice(0, 10);
+  const late = tasks.filter((t) => !t.status.startsWith("DONE") && /^\d{4}-/.test(t.eta) && t.eta < today);
+  if (late.length) out.push(`OVERDUE (do it, or move the date and say why in the row): ${late.map((t) => `${t.id} ${t.eta}`).join(", ")}`);
 } catch (e) { out.push(`! factory/TASKS.csv unreadable: ${e.message}`); }
 
 const hDir = path.join(root, ".claude", "handoffs");

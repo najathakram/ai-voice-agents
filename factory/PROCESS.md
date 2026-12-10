@@ -8,6 +8,10 @@ worktrees or branches, spending money, live services, production. Never weakened
 security rules, and any gate that has caught a real defect.
 
 ## 1. One list
+Every row says what the task will do (`does`), how long it should take (`estimate`) and when (`eta`: a date, or
+`owner` when it waits on the owner). `pnpm tasks` checks the list and writes the readable board,
+`factory/TASKS.md`; a commit is refused when the board is older than the list or a row lacks these fields. The
+session-start scan calls out every task whose date has passed: do it, or move the date and say why in the row.
 `factory/TASKS.csv` is the only task list. Every job, review finding, half-done branch and idea is a row before
 work starts. `factory/CURRENT.md` says where things stand; handoff cards are optional summaries. Briefs live in
 `factory/briefs/` (in git). Nothing that matters lives only in a chat or outside git.
