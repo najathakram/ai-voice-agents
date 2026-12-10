@@ -20,6 +20,8 @@ export function RecordingPlayer({ callId, initialUrl, unavailableText }: { callI
   const playNext = useRef(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const renewing = useRef(false);
+  // An automatic renewal happens at most once per link: a file that cannot play must not renew for ever.
+  const autoRenewed = useRef(false);
 
   useEffect(() => {
     issuedAt.current = Date.now();
@@ -60,7 +62,10 @@ export function RecordingPlayer({ callId, initialUrl, unavailableText }: { callI
     return (
       <div className="flex flex-wrap items-center gap-3">
         <p className="min-w-0 text-sm text-muted-foreground">{unavailableText}</p>
-        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void renew(false)}>
+        <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => {
+            autoRenewed.current = false;
+            void renew(false);
+          }}>
           {busy ? "Trying…" : "Try again"}
         </Button>
       </div>
@@ -74,7 +79,17 @@ export function RecordingPlayer({ callId, initialUrl, unavailableText }: { callI
       src={url}
       className="w-full"
       aria-label="Call recording"
-      onError={() => void renew(true)}
+      onError={() => {
+        if (autoRenewed.current) {
+          setFailed(true);
+          return;
+        }
+        autoRenewed.current = true;
+        void renew(true);
+      }}
+      onPlaying={() => {
+        autoRenewed.current = false;
+      }}
       onPlay={(e) => {
         if (Date.now() - issuedAt.current > RENEW_AFTER_MS) {
           e.currentTarget.pause();

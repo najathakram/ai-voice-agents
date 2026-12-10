@@ -300,6 +300,7 @@ export function TodayQueue(props: TodayQueueProps) {
         } else showToast(FAILED, false);
         return;
       }
+      setSignedOut(false);
       // Undo sends back exactly the calls this save changed, and only those still in the state it left them in.
       const changed = result.changed;
       undoRef.current = { run: () => undoFollowUpMany(changed, next) };

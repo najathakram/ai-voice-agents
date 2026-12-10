@@ -75,3 +75,14 @@ describe("signInPathFor (A7)", () => {
     expect(signInPathFor("/%2F%2Fevil.example", "")).toBe("/auth/login");
   });
 });
+
+describe("safeRedirectPath never returns into the auth pages (review of 9b59f5a)", () => {
+  it("sends /auth targets to the fallback", () => {
+    for (const p of ["/auth/login", "/auth/login?next=/calls", "/auth/error?reason=no_membership", "/AUTH/error", "/auth"]) {
+      expect(safeRedirectPath(p)).toBe("/");
+    }
+  });
+  it("still allows a page whose name only starts with auth", () => {
+    expect(safeRedirectPath("/authors")).toBe("/authors");
+  });
+});

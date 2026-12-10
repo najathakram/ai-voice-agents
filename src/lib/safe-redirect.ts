@@ -16,6 +16,8 @@ export function safeRedirectPath(
   if (!candidate.startsWith("/")) return fallback;
   if (candidate.startsWith("//") || candidate.startsWith("/\\")) return fallback;
   if (/[\u0000-\u001f\\]/.test(candidate)) return fallback;
+  // Never send someone back into the sign-in or error pages (a crafted link could show a false "no access").
+  if (/^\/auth(\/|\?|#|$)/i.test(candidate)) return fallback;
   // An encoded slash or backslash in the path part is never needed ("/%2F%2Fevil"); in a query value it is fine.
   if (/%(2f|5c)/i.test((candidate.split(/[?#]/, 1)[0] ?? ""))) return fallback;
   // "." / ".." segments, raw or percent-encoded, are never needed in an app redirect.
