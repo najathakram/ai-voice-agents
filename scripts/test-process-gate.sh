@@ -45,6 +45,11 @@ git add factory/TASKS.csv; expect "bad ledger blocks the commit" "$(commit t5)" 
 sed 's/$/\r/' .t.bak > factory/TASKS.csv; expect "ledger: CRLF accepted" "$(chk)" 0
 cp .t.bak factory/TASKS.csv; node scripts/tasks-board.mjs >/dev/null; git add factory/TASKS.csv factory/TASKS.md
 
+node --input-type=module -e "import {nextTask} from './scripts/lib/tasks.mjs'; const t=(id,status,dep='',owner='lead')=>({id,status,depends_on:dep,owner}); const r=nextTask([t('A','DONE'),t('G','IN_PROGRESS','','group'),t('B','NOT_STARTED','X'),t('X','NOT_STARTED'),t('C','IN_PROGRESS','A'),t('O','NOT_STARTED','','owner')]); process.exit(r.next.id==='C'&&r.waiting.map(x=>x.id).join()==='G,B,O'?0:1)"; expect "picker: started work first; headings, owner rows and unmet needs wait" "$?" 0
+node scripts/autopilot.mjs start >/dev/null 2>&1; expect "unattended: first run takes the lock" "$?" 0
+node scripts/autopilot.mjs start >/dev/null 2>&1; expect "unattended: a second run is refused" "$?" 3
+node scripts/autopilot.mjs end >/dev/null; node scripts/autopilot.mjs start | grep -q "^NEXT" && ok "unattended: after the end a run starts and names the task" || bad "unattended: after the end a run starts and names the task"
+node scripts/autopilot.mjs end >/dev/null
 node scripts/resume.mjs --check-remote >/dev/null 2>&1; expect "wrong remote blocks a push" "$?" 1
 node scripts/record-run.mjs --task X >/dev/null 2>&1; expect "recorder: a run needs --what" "$?" 1
 node scripts/record-run.mjs --retro >/dev/null 2>&1; expect "recorder: a retro needs --note" "$?" 1

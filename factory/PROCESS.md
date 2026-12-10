@@ -41,6 +41,7 @@ nothing, because the scan reads the repository, not a conversation. Before switc
 | Every request is weighed against the list | UserPromptSubmit trigger (one line: counts, overdue, "a row before it starts") |
 | Work never lands without its task row | Stop hook rule 5 (code or tests committed after the last task-list change) |
 | Dates are watched with no session open | `.github/workflows/tasks.yml`, daily and on every list change (daily run starts once on main) |
+| Work goes on with nobody watching | Scheduled task `voice-agents-next-task` (every 4 hours) follows `factory/AUTOPILOT.md`; `scripts/next-task.mjs` picks; `scripts/autopilot.mjs` allows one run at a time |
 | Docs, lessons and status follow the code | Stop hook `.claude/hooks/docs-sync.mjs`, `pnpm check:docs` |
 | Nothing half-done is forgotten | SessionStart hook `scripts/resume.mjs` |
 | No secrets or local config committed | `.githooks/pre-commit` |

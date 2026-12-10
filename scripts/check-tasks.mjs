@@ -16,6 +16,7 @@ for (const t of tasks) {
   ids.add(t.id);
   if (!STATUSES.includes(t.status)) errors.push(`${t.id}: unknown status "${t.status}"`);
   if (!t.title.trim()) errors.push(`${t.id}: empty title`);
+  if (!t.owner.trim()) errors.push(`${t.id}: owner is empty (a lane such as lead or ui; "group" for a heading; "owner" when only the owner can do it)`);
   if (!t.does.trim()) errors.push(`${t.id}: "does" is empty (say in plain words what the task will do)`);
   const finished = t.status.startsWith("DONE");
   if (!finished && !ETA.test(t.eta)) errors.push(`${t.id}: eta must be YYYY-MM-DD, or "owner" when it waits on the owner (got "${t.eta}")`);

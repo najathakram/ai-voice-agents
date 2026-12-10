@@ -50,3 +50,19 @@ export function repoRoot(marker = path.join("factory", "process.json")) {
   for (const d of [process.env.CLAUDE_PROJECT_DIR, top, process.cwd()]) if (d && existsSync(path.join(d, marker))) return d;
   return null;
 }
+
+// owner column: the lane that does the work (lead, ui, voice, platform...). Two values are never taken by automation:
+// "group" = a heading over other rows; "owner" = only the owner can do it.
+export const NOT_AUTOMATED = ["group", "owner"];
+const BUILT = /^(DONE|FIXTURE_VERIFIED)/;
+/**
+ * The one task to take next: started work before new work, then the queue in file order. Never rows owned by "group" or "owner";
+ * only rows whose dependencies are all built. `waiting` lists the open rows that cannot be taken yet.
+ */
+export function nextTask(tasks) {
+  const by = new Map(tasks.map((t) => [t.id, t]));
+  const ready = (t) => !NOT_AUTOMATED.includes(t.owner) && t.depends_on.split(/\s+/).filter(Boolean).every((d) => BUILT.test(by.get(d)?.status ?? ""));
+  const open = tasks.filter((t) => /^(IN_PROGRESS|NOT_STARTED)/.test(t.status));
+  const next = open.filter((t) => t.status.startsWith("IN_PROGRESS")).find(ready) ?? open.filter((t) => t.status === "NOT_STARTED").find(ready) ?? null;
+  return { next, waiting: open.filter((t) => !ready(t)) };
+}
