@@ -30,3 +30,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
 | Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
 | Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status |
+| Customers versions | src/components/customers/loaded-version.ts, saved-now.tsx | `reconcile` (adopt own save, unchanged-field refresh, or own-version steps only), conflict panel "Saved now" |
+| Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |
+| Consent label | src/components/calls/consent.ts | "Not recorded" until a real yes or no |
+| Customers DB | migration 0400 | per-row `version` (stale save 55006), `contact_save_versioned`, merged numbers in `customer_list.other_phones` (partial index), open-jobs-only tiers |

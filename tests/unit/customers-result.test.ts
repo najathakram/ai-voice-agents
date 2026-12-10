@@ -22,8 +22,20 @@ describe("customers action results", () => {
     expect(resultFromRpc({ data: "abc", error: null }, (d) => ({ id: String(d) }))).toEqual({ ok: true, id: "abc" });
     expect(resultFromRpc({ data: null, error: { code: "22023" } }, () => ({}))).toEqual({ ok: false, code: "invalid" });
   });
+  it("C3: a phone_in_use refusal carries the id of the live customer holding the number, and nothing else from the error", () => {
+    const kept = "799552d1-d77e-4ef3-9bb5-908bdf2f5877";
+    expect(resultFromRpc({ data: null, error: { code: "23505", message: "phone_in_use", details: kept } }, () => ({}))).toEqual({ ok: false, code: "phone_in_use", keptId: kept });
+    expect(resultFromRpc({ data: null, error: { code: "23505", message: "phone_in_use", details: "not an id" } }, () => ({}))).toEqual({ ok: false, code: "phone_in_use" });
+  });
   it("never carries the raw error message", () => {
     const r = resultFromRpc({ data: null, error: { code: "XX000", message: "secret" } }, () => ({}));
     expect(JSON.stringify(r)).not.toContain("secret");
+  });
+});
+
+describe("a save made against an older version", () => {
+  it("is a conflict, not a plain failure, and only for the stale_version answer", () => {
+    expect(codeFromRpcError({ code: "55006", message: "stale_version" })).toBe("conflict");
+    expect(codeFromRpcError({ code: "55006", message: "something else" })).toBe("failed");
   });
 });

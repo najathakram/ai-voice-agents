@@ -258,9 +258,10 @@ export function TodayQueue(props: TodayQueueProps) {
     router.replace(todayHref({ tab, q, pane: selectedId }), { scroll: false });
   }, [explicit, pinned, selectedId, tab, q, router]);
 
-  function showToast(message: string, undo: boolean) {
+  function showToast(message: string, undo: boolean, kind: "success" | "failure" = "success") {
     toastKey.current += 1;
-    setToast({ key: toastKey.current, message, undo });
+    // A failure stays until dismissed and is announced assertively (A9, C5); success keeps its timing.
+    setToast({ key: toastKey.current, message, undo, kind });
   }
 
   function focusAfter(id: string) {
@@ -297,7 +298,7 @@ export function TodayQueue(props: TodayQueueProps) {
         if (ended) {
           setToast(null);
           setSignedOut(true);
-        } else showToast(FAILED, false);
+        } else showToast(FAILED, false, "failure");
         return;
       }
       setSignedOut(false);
@@ -337,7 +338,7 @@ export function TodayQueue(props: TodayQueueProps) {
       } else {
         recordSignal("undo_refused", "today", "call.undo");
         undoRef.current = u;
-        showToast(FAILED, true);
+        showToast(FAILED, true, "failure");
       }
     });
   }

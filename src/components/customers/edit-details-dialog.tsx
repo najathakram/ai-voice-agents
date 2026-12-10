@@ -8,8 +8,10 @@ import { normalizePhone } from "@/lib/format";
 import { saveContact } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
 import { EDIT_DETAILS_BUTTON_ID, restoreFocusTo } from "./focus";
+import { useLoadedVersion } from "./loaded-version";
 import { failureMessage } from "./messages";
 import type { DetailVM } from "./model";
+import { SavedNow } from "./saved-now";
 
 type Field = "name" | "phone" | "email" | "address";
 /** What is typed in the four boxes, as typed. */
@@ -77,8 +79,11 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
   const { perform } = useCustomerActions();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Errors>({});
-  const [phoneInUse, setPhoneInUse] = useState(false);
+  const [phoneInUse, setPhoneInUse] = useState<{ kept: string | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  // A newer version is adopted only after this form's own save, or when what it edits is unchanged (a note, a call).
+  const version = useLoadedVersion(d.version, JSON.stringify([d.name ?? "", d.phoneE164 ?? "", d.email ?? "", d.address ?? ""]));
   const formRef = useRef<HTMLFormElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
@@ -92,7 +97,7 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       email: String(data.get("email") ?? ""),
       address: String(data.get("address") ?? ""),
     };
-    setPhoneInUse(false);
+    setPhoneInUse(null);
     setFailed(null);
     const found = validateDetails(v);
     setErrors(found);
@@ -101,19 +106,26 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       formRef.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus();
       return;
     }
+    const expectedVersion = conflict ? d.version : version.loaded;
+    if (conflict) version.acknowledge();
+    setConflict(false);
     const previous = { contactId: d.id, name: d.name, phone: d.phoneE164, email: d.email, address: d.address };
     startTransition(async () => {
-      const r = await perform(() => saveContact({ contactId: d.id, ...v }), {
+      const r = await perform(() => saveContact({ contactId: d.id, ...v, expectedVersion }), {
         success: "Details saved.",
         undo: () => () => saveContact(previous),
         quietFail: true,
       });
-      if (r.ok) return close();
+      if (r.ok) {
+        version.adopt(r.version, JSON.stringify([v.name.trim(), normalizePhone(v.phone) ?? "", v.email.trim(), v.address.trim()]));
+        return close();
+      }
       if (r.code === "phone_in_use") {
-        setPhoneInUse(true);
+        setPhoneInUse({ kept: r.kept ?? null });
         phoneRef.current?.focus();
       } else {
         setFailed(failureMessage(r.code));
+        setConflict(r.code === "conflict");
       }
     });
   }
@@ -135,7 +147,7 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       {phoneInUse && (
         <div id="phone-in-use" role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
           <p className="font-medium">
-            Another customer already has that number.{d.canMerge ? " Merge them instead." : " Ask an owner or manager to merge them."}
+            {phoneInUse.kept ? `${phoneInUse.kept} already has that number.` : "Another customer already has that number."}{d.canMerge ? " Merge them instead." : " Ask an owner or manager to merge them."}
           </p>
           {d.canMerge && (
             <Button type="button" variant="outline" className="min-h-11 bg-background" onClick={() => onMerge(phoneRef.current?.value ?? "", typed())}>
@@ -152,6 +164,16 @@ function DetailsForm({ d, draft, close, onMerge }: { d: DetailVM; draft: Details
       </Row>
       {failed && (
         <p role="alert" className="text-sm text-danger">{failed}</p>
+      )}
+      {conflict && (
+        <SavedNow
+          rows={[
+            { label: "Name", value: d.name },
+            { label: "Phone", value: d.phone },
+            { label: "Email", value: d.email },
+            { label: "Address", value: d.address },
+          ]}
+        />
       )}
       <DialogFooter>
         <Button type="button" variant="outline" className="min-h-11" onClick={close}>Cancel</Button>

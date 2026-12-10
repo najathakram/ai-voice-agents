@@ -10,6 +10,7 @@ import { gsap, prefersReducedMotion, useGSAP } from "@/components/today/motion";
 import { QueueToast, type ToastState } from "@/components/today/queue-toast";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/modules/customers/result";
+import { searchSummary } from "@/modules/customers/search";
 import { recordSignal } from "@/lib/signals";
 import { failureMessage, undoFailure } from "./messages";
 import { CustomerActionsProvider, type CustomerActions, type PerformOptions } from "./context";
@@ -122,9 +123,16 @@ export function CustomersScreen(props: CustomersScreenProps) {
     (document.getElementById(rowLinkId(id)) ?? headingRef.current)?.focus();
   }, [explicit]);
 
-  const showToast = useCallback((message: string, undo: boolean, customer: Subject | null = null, named?: string) => {
+  const showToast = useCallback((message: string, undo: boolean, customer: Subject | null = null, named?: string, kind: ToastState["kind"] = "success") => {
     toastKey.current += 1;
-    setToast({ key: toastKey.current, message, undo, customer, named: named ?? message.replace(/\.$/, "") });
+    setToast({ key: toastKey.current, message, undo, kind, customer, named: named ?? message.replace(/\.$/, "") });
+  }, []);
+
+  const [ownVersions, setOwnVersions] = useState<Record<string, ReadonlySet<number>>>({});
+  const undoJobRef = useRef<string | null>(null);
+  const noteVersion = useCallback((job: string | undefined, result: object) => {
+    const v = (result as { version?: unknown }).version;
+    if (job && typeof v === "number") setOwnVersions((m) => ({ ...m, [job]: new Set([...(m[job] ?? []), v]) }));
   }, []);
 
   const perform = useCallback(
@@ -139,10 +147,12 @@ export function CustomersScreen(props: CustomersScreenProps) {
         recordSignal("save_failed", "customers", "customer.change");
         if (!opts.quietFail) {
           undoRef.current = null;
-          showToast(failureMessage(result.code), false);
+          showToast(failureMessage(result.code), false, null, undefined, "failure");
         }
         return result;
       }
+      noteVersion(opts.job, result);
+      undoJobRef.current = opts.job ?? null;
       const back = opts.undo ? opts.undo(result) : null;
       undoRef.current = back;
       undoRefusedRef.current = opts.undoRefused;
@@ -150,7 +160,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
       showToast(typeof opts.success === "function" ? opts.success(result) : opts.success, back !== null, opts.customer ?? null, opts.named);
       return result;
     },
-    [showToast],
+    [showToast, noteVersion],
   );
 
   const openJob = useCallback(
@@ -163,7 +173,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
     [router, filter, q, selectedId],
   );
 
-  const actions = useMemo<CustomerActions>(() => ({ perform, openJob, focusHeading: () => headingRef.current?.focus() }), [perform, openJob]);
+  const actions = useMemo<CustomerActions>(() => ({ perform, openJob, ownVersions, focusHeading: () => headingRef.current?.focus() }), [perform, openJob, ownVersions]);
 
   function onUndo() {
     const back = undoRef.current;
@@ -180,13 +190,14 @@ export function CustomersScreen(props: CustomersScreenProps) {
         result = { ok: false, code: "failed" };
       }
       if (result.ok) {
+        noteVersion(undoJobRef.current ?? undefined, result);
         recordSignal("undo_used", "customers", "customer.undo");
         showToast("Undone.", false, subject);
       } else {
         const failure = undoFailure(result.code, undoRefusedRef.current);
         recordSignal(failure.retry ? "save_failed" : "undo_refused", "customers", "customer.undo");
         undoRef.current = failure.retry ? back : null;
-        showToast(failure.message, failure.retry);
+        showToast(failure.message, failure.retry, null, undefined, "failure");
       }
     });
   }
@@ -271,9 +282,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
           {searching && matchCount > 0 && (
             <p className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
               <span>
-                {truncated
-                  ? "More than 50 matches in all customers"
-                  : `${matchCount} ${matchCount === 1 ? "match" : "matches"} in all customers`}
+                {searchSummary(matchCount, truncated, q)}
               </span>
               <Link href={customersHref({ filter })} className={link}>Clear search</Link>
             </p>
@@ -340,7 +349,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
       </div>
 
       <div ref={toastWrapRef} role="status" className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-4 md:bottom-6">
-        {toast && <QueueToast key={toast.key} toast={{ key: toast.key, message: toastText ?? toast.message, undo: toast.undo }} onUndo={onUndo} onDismiss={dismissToast} />}
+        {toast && <QueueToast key={toast.key} toast={{ key: toast.key, message: toastText ?? toast.message, undo: toast.undo, kind: toast.kind }} onUndo={onUndo} onDismiss={dismissToast} />}
       </div>
     </CustomerActionsProvider>
   );

@@ -2,8 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatPhone } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { searchClauses } from "./search";
 import { needsFilter } from "./triage";
 import type {
+  Authorship,
   ContactRow,
   CustomerDetail,
   CustomerListItem,
@@ -58,19 +60,6 @@ function toItem(r: ViewRow): CustomerListItem {
         ? { id: r.lead_id, stage: r.stage, nextStep: r.next_step, nextStepDue: r.next_step_due, assignedUserId: r.assigned_user_id }
         : null,
   };
-}
-
-/** Turns typed search text into the `or=` clauses: name (case-insensitive) and 3 or more phone digits. */
-function searchClauses(q: string): string | null {
-  const digits = q.replace(/\D/g, "").slice(0, 15);
-  // PostgREST reserved characters and LIKE wildcards are dropped from the name part.
-  const term = q.replace(/[,()*%_\\"':]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
-  const clauses: string[] = [];
-  if (/\p{L}/u.test(term) || digits.length < 3) {
-    if (term) clauses.push(`name.ilike.*${term}*`);
-  }
-  if (digits.length >= 3) clauses.push(`phone_e164.like.*${digits}*`);
-  return clauses.length ? clauses.join(",") : null;
 }
 
 /**
@@ -128,17 +117,17 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
   if (!UUID.test(contactId)) return null;
   const { data: c, error } = await client
     .from("contacts")
-    .select("id, name, phone_e164, email, address, merged_into_id, last_activity_at, created_at")
+    .select("id, name, phone_e164, email, address, merged_into_id, last_activity_at, created_at, version")
     .eq("tenant_id", tenantId)
     .eq("id", contactId)
     .maybeSingle();
   if (error) throw new Error("customer_lookup_failed");
   if (!c) return null;
 
-  const [leads, events, calls, members] = await Promise.all([
+  const [leads, events, calls, members, authorship, others] = await Promise.all([
     client
       .from("leads")
-      .select("id, contact_id, source_call_id, stage, scope, site_address, timeline, budget_note, assigned_user_id, next_step, next_step_due, closed_at, created_at")
+      .select("id, contact_id, source_call_id, stage, scope, site_address, timeline, budget_note, assigned_user_id, next_step, next_step_due, closed_at, created_at, version")
       .eq("tenant_id", tenantId)
       .eq("contact_id", contactId)
       .order("created_at", { ascending: false })
@@ -161,8 +150,18 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
       .order("id", { ascending: false })
       .limit(CALLS_LIMIT),
     listMembers(client, tenantId),
+    client
+      .from("contact_events")
+      .select("lead_id, kind, actor_user_id, meta, created_at")
+      .eq("tenant_id", tenantId)
+      .eq("contact_id", contactId)
+      .in("kind", ["job_created", "details_changed"])
+      .not("lead_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1000),
+    client.from("customer_list").select("other_phones").eq("tenant_id", tenantId).eq("id", contactId).maybeSingle(),
   ]);
-  if (leads.error || events.error || calls.error) throw new Error("customer_lookup_failed");
+  if (leads.error || events.error || calls.error || authorship.error || others.error) throw new Error("customer_lookup_failed");
 
   const contact: ContactRow = {
     id: c.id,
@@ -173,9 +172,28 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
     mergedIntoId: c.merged_into_id,
     lastActivityAt: c.last_activity_at,
     createdAt: c.created_at,
+    version: c.version,
   };
+  // Who each merge line is about, and whether they are still merged into this customer (the Undo merge button).
+  const fromIds = [
+    ...new Set(
+      (events.data ?? [])
+        .filter((e) => e.kind === "merged" && typeof (e.meta as { from_id?: unknown } | null)?.from_id === "string")
+        .map((e) => (e.meta as { from_id: string }).from_id)
+        .filter((v) => UUID.test(v)),
+    ),
+  ];
+  const mergedStates: Record<string, string | null> = {};
+  if (fromIds.length > 0) {
+    const { data: states, error: statesError } = await client.from("contacts").select("id, merged_into_id").eq("tenant_id", tenantId).in("id", fromIds);
+    if (statesError) throw new Error("customer_lookup_failed");
+    for (const s of states ?? []) mergedStates[s.id as string] = (s.merged_into_id as string | null) ?? null;
+  }
+  const otherPhones = ((others.data as { other_phones: string | null } | null)?.other_phones ?? "").split(" ").filter(Boolean);
   return {
     contact,
+    otherPhones,
+    mergedStates,
     leads: (leads.data ?? []).map(
       (l): LeadRow => ({
         id: l.id,
@@ -191,6 +209,7 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
         nextStepDue: l.next_step_due,
         closedAt: l.closed_at,
         createdAt: l.created_at,
+        version: l.version,
       }),
     ),
     history: (events.data ?? []).map(
@@ -216,6 +235,15 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
       }),
     ),
     members,
+    authorship: (authorship.data ?? []).map(
+      (e): Authorship => ({
+        leadId: e.lead_id as string,
+        kind: e.kind as Authorship["kind"],
+        actorUserId: e.actor_user_id,
+        fields: Array.isArray((e.meta as { fields?: unknown } | null)?.fields) ? ((e.meta as { fields: unknown[] }).fields.filter((f) => typeof f === "string") as string[]) : [],
+        at: e.created_at,
+      }),
+    ),
   };
 }
 
