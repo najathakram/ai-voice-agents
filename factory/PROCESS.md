@@ -2,7 +2,8 @@
 
 Owner's standing order, 2026-12-10: these methods stay, and they improve without asking. The lead may change
 any rule here, any hook and any script when a measured row in `factory/metrics.jsonl` supports it, and records
-the change with `record-run.mjs --retro`. Still needs the owner: push, pull requests, merging to main, deleting
+the change with `record-run.mjs --retro`. Allowed by the owner since 2026-12-10: pushing branches and
+opening pull requests; a merge to main only with CI green and its review passed. Still needs the owner: deleting
 worktrees or branches, spending money, live services, production. Never weakened: permissions, the guard hook,
 security rules, and any gate that has caught a real defect.
 
@@ -42,7 +43,8 @@ nothing, because the scan reads the repository, not a conversation. Before switc
 ## 5. Cost rules
 One slice per lead session. Reports go to files; chat gets one message when something lands or needs a
 decision. Sonnet builds, Opus rules and reviews, Haiku does mechanics. One local database stack unless two
-builders truly need two. Full suites run once per merge, never per builder. Check plan usage at session start
+builders truly need two. A new worktree installs with `pnpm install --frozen-lockfile`: packages link from the one
+store on this machine, with no download and no extra disk (`.npmrc`). Remove a worktree when its branch merges. Full suites run once per merge, never per builder. Check plan usage at session start
 and at each merge; at 85% context or 90% weekly: commit, update CURRENT.md, stop.
 
 ## 6. Improve (automatic)

@@ -152,3 +152,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: a Python helper failed on non-ASCII characters with a cp1252 encoding error.
 - Lesson: run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
 - Guard: none; helpers in this repo are Node.
+
+## L-029 tooling: pnpm's global virtual store breaks this stack
+- Symptom: with enable-global-virtual-store, packages are symlinked from outside the project; the Next build failed ("Could not find the Next.js package", files outside the workspace root are not compiled) and vitest could not resolve a dependency.
+- Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
+- Guard: comment in .npmrc; PROCESS.md section 5.
