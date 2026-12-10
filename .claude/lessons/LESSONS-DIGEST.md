@@ -28,3 +28,4 @@
 - L-028 tooling: Python on this machine needs PYTHONUTF8=1 (prefer Node helpers)
 - L-029 tooling: no pnpm global virtual store (Turbopack refuses packages outside the project); the default store already shares
 - L-030 tooling: hooks resolve their own root, need no shell expansion, are proven in a clone (pnpm test:gate)
+- L-031 testing: CI's browser is the judge; no autoplay-policy, mid-animation or shared-list dependence in tests
