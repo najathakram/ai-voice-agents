@@ -167,3 +167,13 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
 - Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
 - Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
+
+## L-032 domain: setting state to the value it already holds does nothing
+- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
+- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
+- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
+
+## L-033 testing: the browser suite runs the last build, not the working tree
+- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
+- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
+- Guard: CI builds before the browser suite; this entry.

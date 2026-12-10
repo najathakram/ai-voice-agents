@@ -29,3 +29,5 @@
 - L-029 tooling: no pnpm global virtual store (Turbopack refuses packages outside the project); the default store already shares
 - L-030 tooling: hooks resolve their own root, need no shell expansion, are proven in a clone (pnpm test:gate)
 - L-031 testing: CI's browser is the judge; no autoplay-policy, mid-animation or shared-list dependence in tests
+- L-032 domain: setState with the same value is a no-op; handle "same value back" where the result arrives
+- L-033 testing: local E2E serves the last build; `pnpm build` after product edits; `--repeat-each` to expose flakes

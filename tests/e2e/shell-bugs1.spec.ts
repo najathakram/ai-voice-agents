@@ -171,6 +171,9 @@ test.describe("A8: recording panel", () => {
     await page.goto(`/calls/${good}`);
     const audio = page.getByLabel("Call recording");
     await expect(audio).toBeVisible();
+    // The server sends the player before the page has attached its handlers; a play pressed in that gap fails
+    // with nobody listening. Wait until the player is wired up, as a person's click after load would be.
+    await expect.poll(async () => audio.evaluate((a) => Object.keys(a).some((k) => k.startsWith("__reactProps")))).toBe(true);
     await page.evaluate(() => {
       (window as unknown as { __kept: boolean }).__kept = true;
       const a = document.querySelector("audio")!;
