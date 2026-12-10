@@ -7,10 +7,14 @@ import { gsap, prefersReducedMotion, useGSAP } from "./motion";
 export function CountHeadline({
   count,
   answered7d,
+  updated,
   headingRef,
 }: {
+  /** Callers who need you (one per number; withheld calls count one each). */
   count: number;
   answered7d: number;
+  /** The "Updated 11:02" line, rendered by the shared refresh component. */
+  updated?: React.ReactNode;
   headingRef: React.Ref<HTMLHeadingElement>;
 }) {
   const numRef = useRef<HTMLSpanElement>(null);
@@ -41,6 +45,7 @@ export function CountHeadline({
       <p className="text-sm text-muted-foreground">
         {answered7d} {answered7d === 1 ? "call" : "calls"} answered in the last 7 days.
       </p>
+      {updated}
     </div>
   );
 }

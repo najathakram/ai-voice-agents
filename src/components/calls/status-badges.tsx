@@ -41,8 +41,8 @@ export function StatusBadge({ value }: { value: CallStatus }) {
 }
 
 /** Shown on a call that needs the owner (see needReason in modules/calls/triage). */
-export function NeedBadge() {
-  return <Pill t="warning">Needs you</Pill>;
+export function NeedBadge({ transferNotChecked = false }: { transferNotChecked?: boolean }) {
+  return <Pill t="warning">{transferNotChecked ? "Transferred, not checked" : "Needs you"}</Pill>;
 }
 
 export function FollowUpBadge({ value }: { value: FollowUpStatus }) {

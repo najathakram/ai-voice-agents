@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CallActions } from "@/components/calls/call-actions";
 import { CallFeedback } from "@/components/calls/call-feedback";
+import { OtherCalls, type OtherCall } from "@/components/today/other-calls";
 import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
 import { formatDateTime, formatDuration, formatPhone, offsetLabel } from "@/lib/format";
 import type { CallDetail } from "@/modules/calls/queries";
@@ -42,12 +43,15 @@ export function CallDetailView({
   headingLevel,
   inToday = false,
   feedback = { mine: null, latest: null },
+  others = [],
 }: {
   call: CallDetail;
   timeZone: string;
   headingLevel: "h1" | "h2";
   inToday?: boolean;
   feedback?: CallFeedbackView;
+  /** The caller's other open calls (Today only). */
+  others?: OtherCall[];
 }) {
   const Heading = headingLevel;
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
@@ -94,6 +98,7 @@ export function CallDetailView({
             Why it is here: {reason === "flagged" && feedback.latest ? feedbackNeedLine(feedback.latest) : NEED_REASON_LABEL[reason]}
           </p>
         )}
+        <OtherCalls calls={others} />
         <CallActions
           callId={call.id}
           followUpStatus={call.followUpStatus}

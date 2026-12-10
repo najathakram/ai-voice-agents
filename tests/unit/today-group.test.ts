@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { callerKey, countCallers, groupByCaller, mostUrgentReason } from "@/modules/calls/group";
+import type { NeedReason } from "@/modules/calls/triage";
+
+const call = (id: string, callerE164: string | null, callerWithheld = false) => ({ id, callerE164, callerWithheld });
+
+describe("callerKey", () => {
+  it("normalises to digits so the same number written two ways is one caller", () => {
+    expect(callerKey(call("a", "+15550100411"))).toBe("15550100411");
+    expect(callerKey(call("b", "+1 (555) 010-0411"))).toBe("15550100411");
+  });
+  it("is null for a withheld or missing number", () => {
+    expect(callerKey(call("a", null, true))).toBeNull();
+    expect(callerKey(call("b", "+15550100411", true))).toBeNull();
+    expect(callerKey(call("c", null))).toBeNull();
+    expect(callerKey(call("d", ""))).toBeNull();
+  });
+});
+
+describe("groupByCaller", () => {
+  it("groups by number, keeps newest-first order and first-seen group order", () => {
+    const rows = [call("1", "+15550100411"), call("2", "+15550100412"), call("3", "+15550100411"), call("4", "+15550100411")];
+    expect(groupByCaller(rows).map((g) => g.map((c) => c.id))).toEqual([["1", "3", "4"], ["2"]]);
+  });
+  it("never groups withheld or missing numbers", () => {
+    const rows = [call("1", null, true), call("2", null, true), call("3", null), call("4", null)];
+    expect(groupByCaller(rows)).toHaveLength(4);
+  });
+  it("counts callers, not calls", () => {
+    const rows = [call("1", "+15550100411"), call("2", "+15550100411"), call("3", null, true), call("4", null, true)];
+    expect(countCallers(rows)).toBe(3);
+  });
+});
+
+describe("mostUrgentReason", () => {
+  const pick = (...r: (NeedReason | null)[]) => mostUrgentReason(r);
+  it("takes the most urgent open call's reason", () => {
+    expect(pick("unsorted", "callback")).toBe("callback");
+    expect(pick("hung_up", "transfer_check", "lead")).toBe("lead");
+    expect(pick("unsorted", "failed", "callback")).toBe("failed");
+    expect(pick("callback", "flagged")).toBe("flagged");
+  });
+  it("ignores calls that are not open and is null when none is open", () => {
+    expect(pick(null, "unsorted")).toBe("unsorted");
+    expect(pick(null, null)).toBeNull();
+  });
+});

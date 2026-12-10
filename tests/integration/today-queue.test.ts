@@ -55,14 +55,14 @@ describe("triage filters match the rule", () => {
     const expected = [...all].filter(([, v]) => needsOwner(v)).map(([id]) => id).sort();
     const got = await ids(NEEDS_OWNER_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(41);
+    expect(got).toHaveLength(42);
   });
 
   it("HANDLED_FILTER equals isHandled()", async () => {
     const expected = [...all].filter(([, v]) => isHandled(v)).map(([id]) => id).sort();
     const got = await ids(HANDLED_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(31);
+    expect(got).toHaveLength(30);
   });
 
   it("the two sets are disjoint", async () => {
@@ -169,6 +169,26 @@ describe("queryToday under a member session", () => {
     expect(cross.items).toHaveLength(0);
     expect(cross.needsCount).toBe(0);
     expect(cross.answered7d).toBe(0);
+  });
+
+  it("needsCallers counts callers, not calls: one number is one caller, withheld calls never merge", async () => {
+    await clear(a);
+    await clear(b);
+    await insert(a, [
+      { status: "completed", disposition: "callback_requested", caller_e164: "+15550142101", caller_withheld: false },
+      { status: "completed", disposition: "unknown", caller_e164: "+15550142101", caller_withheld: false },
+      { status: "completed", disposition: "unknown", caller_e164: "+15550142102", caller_withheld: false },
+      { status: "completed", disposition: "unknown", caller_withheld: true, caller_e164: null },
+      { status: "completed", disposition: "unknown", caller_withheld: true, caller_e164: null },
+      { status: "completed", disposition: "transferred", caller_e164: "+15550142103", caller_withheld: false },
+      { status: "completed", disposition: "spam", caller_e164: "+15550142104", caller_withheld: false },
+    ]);
+    await insert(b, [{ status: "completed", disposition: "unknown", caller_e164: "+15550142101", caller_withheld: false }]);
+    const r = await queryToday(member.client, a.tenantId, { tab: "needs" });
+    expect(r.needsCount).toBe(6);
+    expect(r.needsCallers).toBe(5);
+    const other = await queryToday(member.client, b.tenantId, { tab: "needs" });
+    expect(other.needsCallers).toBe(0);
   });
 
   it("answered7d counts completed calls in the window only, and not spam", async () => {

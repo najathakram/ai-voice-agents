@@ -19,8 +19,10 @@ import { QueueCard, queueLinkId, type QueueItem } from "./queue-card";
 import { QueueToast, type ToastState } from "./queue-toast";
 
 export interface TodayActions {
-  /** Change a call's follow-up status with the queue's optimistic removal, toast and undo. */
-  change: (callId: string, next: FollowUpStatus, previous: FollowUpStatus, label: string) => void;
+  /** Change the follow-up status of one or more calls with the queue's optimistic removal, toast and undo. */
+  change: (targets: { id: string; previous: FollowUpStatus }[], next: FollowUpStatus, label: string) => void;
+  /** Show another call in the pane (the same as choosing its card). */
+  open: (callId: string, href: string) => void;
   /** Ids of the calls whose change is being saved. */
   changingIds: string[];
   /** Say something in the screen's one status region, with an Undo when `undo` is given (true when it worked). */
@@ -77,8 +79,11 @@ export interface TodayQueueProps {
   searching: boolean;
   /** q is non-empty but has fewer than 3 digits. */
   shortQuery: boolean;
+  /** Callers who need you. */
   needsCount: number;
   answered7d: number;
+  /** The shared "Updated 11:02" line. */
+  updated?: React.ReactNode;
   items: QueueItem[];
   truncated: boolean;
   selectedId: string | null;
@@ -105,7 +110,7 @@ function CheckDraw() {
 }
 
 export function TodayQueue(props: TodayQueueProps) {
-  const { tab, q, searching, shortQuery, needsCount, answered7d, items, truncated, selectedId, explicit, children } = props;
+  const { tab, q, searching, shortQuery, needsCount, answered7d, updated, items, truncated, selectedId, explicit, children } = props;
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [optimisticSelected, setOptimisticSelected] = useOptimistic(selectedId);
@@ -242,37 +247,50 @@ export function TodayQueue(props: TodayQueueProps) {
     target?.focus();
   }
 
-  function change(callId: string, next: FollowUpStatus, previous: FollowUpStatus, label: string) {
+  function change(targets: { id: string; previous: FollowUpStatus }[], next: FollowUpStatus, label: string) {
     void label;
-    const leave = willLeave(next);
+    const ids = targets.map((t) => t.id);
+    const card = items.find((i) => i.ids.some((id) => ids.includes(id)));
+    // The card goes only when every call it stands for is changing.
+    const leave = willLeave(next) && card !== undefined && card.ids.every((id) => ids.includes(id));
     const fromDetail = Boolean(paneRef.current?.contains(document.activeElement));
-    setChangingIds((ids) => [...ids, callId]);
+    setChangingIds((cur) => [...cur, ...ids]);
     startTransition(async () => {
-      if (leave) markLeaving(callId);
-      let ok = false;
-      try {
-        ok = (await setFollowUp(callId, next)).ok;
-      } catch {
-        ok = false;
-      }
-      setChangingIds((ids) => ids.filter((id) => id !== callId));
-      if (!ok) {
+      if (leave && card) markLeaving(card.id);
+      const saved = await Promise.all(
+        targets.map(async (t) => {
+          try {
+            return (await setFollowUp(t.id, next)).ok;
+          } catch {
+            return false;
+          }
+        }),
+      );
+      setChangingIds((cur) => cur.filter((id) => !ids.includes(id)));
+      if (saved.some((ok) => !ok)) {
+        // All or nothing for the person: put back whatever did save.
+        await Promise.all(targets.filter((_, i) => saved[i]).map((t) => setFollowUp(t.id, t.previous).catch(() => null)));
         undoRef.current = null;
         recordSignal("save_failed", "today", "call.follow_up");
         showToast(FAILED, false);
         return;
       }
-      undoRef.current = { run: async () => (await setFollowUp(callId, previous)).ok };
+      undoRef.current = {
+        run: async () => {
+          const back = await Promise.all(targets.map((t) => setFollowUp(t.id, t.previous).then((r) => r.ok).catch(() => false)));
+          return back.every(Boolean);
+        },
+      };
       showToast(next === "done" ? "Marked done." : "Moved to Needs you.", true);
       if (fromDetail && leave) headingRef.current?.focus();
-      if (explicit && selectedId === callId) router.replace(todayHref({ tab, q }), { scroll: false });
+      if (explicit && selectedId !== null && ids.includes(selectedId)) router.replace(todayHref({ tab, q }), { scroll: false });
     });
   }
 
   function onCardDone(item: QueueItem) {
     if (willLeave("done")) focusAfter(item.id);
     else document.getElementById(queueLinkId(item.id))?.focus();
-    change(item.id, "done", item.followUpStatus, item.number);
+    change(item.open.map((c) => ({ id: c.id, previous: c.followUpStatus })), "done", item.number);
   }
 
   function onUndo() {
@@ -309,14 +327,18 @@ export function TodayQueue(props: TodayQueueProps) {
     setToast(null);
   }
 
+  function openCall(callId: string, href: string) {
+    const desktop = window.matchMedia("(min-width: 1024px)").matches;
+    startTransition(() => {
+      setOptimisticSelected(callId);
+      router.push(href, { scroll: !desktop });
+    });
+  }
+
   function onSelect(e: React.MouseEvent<HTMLAnchorElement>, item: QueueItem, href: string) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    const desktop = window.matchMedia("(min-width: 1024px)").matches;
-    startTransition(() => {
-      setOptimisticSelected(item.id);
-      router.push(href, { scroll: !desktop });
-    });
+    openCall(item.id, href);
   }
 
   const hasDetail = selectedId !== null;
@@ -325,10 +347,10 @@ export function TodayQueue(props: TodayQueueProps) {
   const searchCount = items.length;
 
   return (
-    <TodayActionsContext.Provider value={{ change, changingIds, notify }}>
+    <TodayActionsContext.Provider value={{ change, open: openCall, changingIds, notify }}>
       <SelectedCallContext.Provider value={optimisticSelected}>
       <div className="flex flex-col gap-6">
-        <CountHeadline count={needsCount} answered7d={answered7d} headingRef={headingRef} />
+        <CountHeadline count={needsCount} answered7d={answered7d} updated={updated} headingRef={headingRef} />
 
         <div className={cn("flex-col gap-3", explicit ? "hidden lg:flex" : "flex")}>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -420,7 +442,7 @@ export function TodayQueue(props: TodayQueueProps) {
                     key={item.id}
                     item={item}
                     href={todayHref({ tab, q, call: item.id })}
-                    selected={item.id === optimisticSelected}
+                    selected={optimisticSelected !== null && item.ids.includes(optimisticSelected)}
                     leaving={leaving.includes(item.id)}
                     onSelect={onSelect}
                     onDone={onCardDone}

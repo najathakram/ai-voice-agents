@@ -38,7 +38,7 @@ export function CallActions({
 
   function apply(to: FollowUpStatus) {
     if (today) {
-      today.change(callId, to, followUpStatus, label);
+      today.change([{ id: callId, previous: followUpStatus }], to, label);
       return;
     }
     startTransition(async () => {
@@ -89,9 +89,10 @@ export function CallActions({
               Yes, mark done
             </Button>
             <Button type="button" variant="outline" className="min-h-11" onClick={() => setCalled(false)}>
-              Not yet
+              Keep on Today
             </Button>
           </div>
+          <p className="w-full text-sm text-muted-foreground">Keep on Today closes this question. Nothing is recorded.</p>
         </div>
       )}
     </div>

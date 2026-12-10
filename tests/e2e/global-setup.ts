@@ -96,6 +96,49 @@ export default async function globalSetup() {
     .eq("id", idFor(withheldConv));
   if (withheldError) throw new Error(`could not set withheld call: ${withheldError.message}`);
 
+  // Today A1 and A2: own mutable calls per project (transfer to check; a caller with two open calls).
+  const todayRow = async (phone: string, minutesAgo: number, over: Record<string, unknown>) => {
+    const { data, error } = await db
+      .from("calls")
+      .insert({
+        tenant_id: alpha.tenantId,
+        provider_conversation_id: `e2e-today-${randomUUID()}`,
+        caller_e164: phone,
+        status: "completed",
+        disposition: "unknown",
+        follow_up_status: "none",
+        summary: "Synthetic call for the Today checks.",
+        started_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+        ...over,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(`could not seed a Today call: ${error.message}`);
+    return data.id as string;
+  };
+  const transferCallIds = {
+    desktop: await todayRow("+15550100401", 30, { disposition: "transferred", transferred_to_e164: "+15550100999" }),
+    mobile: await todayRow("+15550100402", 31, { disposition: "transferred", transferred_to_e164: "+15550100999" }),
+  };
+  const refreshCallIds = {
+    desktop: await todayRow("+15550100421", 40, {}),
+    mobile: await todayRow("+15550100422", 41, {}),
+  };
+  const groupCallIds = {
+    desktop: {
+      older: await todayRow("+15550100411", 50, { disposition: "callback_requested", summary: "Asked for a call back about a quote." }),
+      newest: await todayRow("+15550100411", 20, { summary: "Called again, nobody had rung back." }),
+      other: await todayRow("+15550100413", 52, { disposition: "lead_captured" }),
+      phone: "(555) 010-0411",
+    },
+    mobile: {
+      older: await todayRow("+15550100412", 51, { disposition: "callback_requested", summary: "Asked for a call back about a quote." }),
+      newest: await todayRow("+15550100412", 21, { summary: "Called again, nobody had rung back." }),
+      other: await todayRow("+15550100414", 53, { disposition: "lead_captured" }),
+      phone: "(555) 010-0412",
+    },
+  };
+
   // Customers: own rows per project (never shared), seeded with fixed ids so they can be reset.
   const customers = {} as Record<Project, CustomerIds>;
   for (const project of ["desktop", "mobile", "shots"] as const) {
@@ -154,6 +197,9 @@ export default async function globalSetup() {
     JSON.stringify({ alpha, bravo, ownerA, ownerB, staffA, ownerC, ownerBrokenClock, customers, linkedCallId: idFor(linkedConv), linkedContactId, bravoCustomerId, aCallIds: { desktop: idFor(aCalls[0]!), mobile: idFor(aCalls[1]!) },
         todayCallIds: { desktop: idFor(todayCalls[0]!), mobile: idFor(todayCalls[1]!) },
         raceCallIds: { desktop: idFor(raceCalls[0]!), mobile: idFor(raceCalls[1]!) },
+        transferCallIds,
+        refreshCallIds,
+        groupCallIds,
         bookedCallId: idFor(bookedConv),
         withheldCallId: idFor(withheldConv),
         measure: { tenantId: measureTenant.tenantId, users: measureUsers, feedbackCallIds, outcomeCallIds },
