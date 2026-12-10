@@ -15,7 +15,7 @@ import { requireMembership } from "@/modules/tenancy/context";
 
 export const metadata = { title: "Today" };
 
-type Search = Promise<{ tab?: string | string[]; q?: string | string[]; call?: string | string[] }>;
+type Search = Promise<{ tab?: string | string[]; q?: string | string[]; call?: string | string[]; pane?: string | string[] }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -57,6 +57,10 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
   const q = first(sp.q).slice(0, 30);
   const callParam = first(sp.call);
   const explicitId = UUID.test(callParam) ? callParam.toLowerCase() : null;
+  // The call the pane was showing when the page was last chosen: it stays until the person picks another, even when
+  // a newer call has arrived on top or this one has left the list (R1).
+  const paneParam = first(sp.pane);
+  const pinnedId = explicitId === null && UUID.test(paneParam) ? paneParam.toLowerCase() : null;
 
   const data = await getToday(ctx.active.tenantId, { tab, q });
   const tz = ctx.active.tenant.timezone;
@@ -84,7 +88,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       feedbackReason: feedback.get(urgent.id)?.latest ?? null,
     };
   });
-  const selectedId = explicitId ?? items[0]?.id ?? null;
+  const selectedId = explicitId ?? pinnedId ?? items[0]?.id ?? null;
   const shortQuery = q.trim() !== "" && !data.searching;
   // The caller's other open calls, listed in the pane next to the call it shows.
   const selectedGroup = groups.find((g) => g.some((c) => c.id === selectedId)) ?? [];
@@ -112,6 +116,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       truncated={data.truncated}
       selectedId={selectedId}
       explicit={explicitId !== null}
+      pinned={pinnedId !== null}
     >
       {selectedId && (
         <Suspense key={selectedId} fallback={<DetailSkeleton />}>

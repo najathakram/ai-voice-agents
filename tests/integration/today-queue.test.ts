@@ -203,4 +203,35 @@ describe("queryToday under a member session", () => {
     const r = await queryToday(member.client, a.tenantId, { tab: "all" });
     expect(r.answered7d).toBe(1);
   });
+
+  it("set_follow_up_status_many: two overlapping lists in opposite order never deadlock, and undo only touches what it changed (20 rounds)", async () => {
+    await clear(a);
+    const three = await insert(a, [
+      { status: "completed", disposition: "unknown", follow_up_status: "none" },
+      { status: "completed", disposition: "unknown", follow_up_status: "needs_action" },
+      { status: "completed", disposition: "unknown", follow_up_status: "none" },
+    ]);
+    const forward = three;
+    const backward = [...three].reverse();
+    const save = (ids: string[], statuses: string[], onlyIf: string | null) =>
+      member.client.rpc("set_follow_up_status_many", { p_tenant_id: a.tenantId, p_call_ids: ids, p_statuses: statuses, ...(onlyIf ? { p_only_if: onlyIf } : {}) });
+    for (let round = 0; round < 20; round += 1) {
+      const [x, y] = await Promise.all([
+        save(forward, forward.map(() => "done"), null),
+        save(backward, backward.map(() => "done"), null),
+      ]);
+      expect(x.error).toBeNull();
+      expect(y.error).toBeNull();
+      // Between them they changed each call exactly once.
+      const changed = [...(x.data as { id: string }[]), ...(y.data as { id: string }[])].map((c) => c.id).sort();
+      expect(changed).toEqual([...three].sort());
+      // Undo from the record of what was changed.
+      const record = (x.data as { id: string; from: string }[]).concat(y.data as { id: string; from: string }[]);
+      const undo = await save(record.map((c) => c.id), record.map((c) => c.from), "done");
+      expect(undo.error).toBeNull();
+      expect((undo.data as unknown[]).length).toBe(3);
+    }
+    const { data } = await db.from("calls").select("id, follow_up_status").in("id", three);
+    expect(Object.fromEntries((data ?? []).map((r) => [r.id, r.follow_up_status]))).toEqual({ [three[0]!]: "none", [three[1]!]: "needs_action", [three[2]!]: "none" });
+  });
 });

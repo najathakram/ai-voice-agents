@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useOptimistic, useRef, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { SignedOutNotice } from "@/components/session/signed-out-notice";
 import { recordSignal } from "@/lib/signals";
 import { sessionEnded } from "@/lib/session";
-import { setFollowUp } from "@/modules/calls/actions";
+import { setFollowUpMany, undoFollowUpMany } from "@/modules/calls/actions";
 import type { TodayTab } from "@/modules/calls/queries";
 import type { FollowUpStatus } from "@/modules/calls/types";
 import { CountHeadline } from "./count-headline";
@@ -69,6 +69,17 @@ export function DetailFrame({ callId, children }: { callId: string; children: Re
 
 const FAILED = "That change could not be saved. Try again.";
 
+/** What an Undo that goes through the list save reports: how many calls went back and how many were left as they are. */
+interface UndoOutcome {
+  ok: boolean;
+  restored: number;
+  skipped: number;
+}
+
+function skippedMessage(n: number): string {
+  return n === 1 ? "1 call was changed by someone else and was left as it is." : `${n} calls were changed by someone else and were left as they are.`;
+}
+
 const TABS: { tab: TodayTab; label: string }[] = [
   { tab: "needs", label: "Needs you" },
   { tab: "handled", label: "Handled" },
@@ -89,8 +100,10 @@ export interface TodayQueueProps {
   items: QueueItem[];
   truncated: boolean;
   selectedId: string | null;
-  /** The URL names a call (as opposed to defaulting to the first card). */
+  /** The URL names a call with `call=` (opens the detail view on a phone). */
   explicit: boolean;
+  /** The URL names the call the desktop pane shows with `pane=` (does not open the detail view on a phone). */
+  pinned: boolean;
   /** The detail pane content, rendered on the server. */
   children: React.ReactNode;
 }
@@ -112,7 +125,7 @@ function CheckDraw() {
 }
 
 export function TodayQueue(props: TodayQueueProps) {
-  const { tab, q, searching, shortQuery, needsCount, answered7d, updated, items, truncated, selectedId, explicit, children } = props;
+  const { tab, q, searching, shortQuery, needsCount, answered7d, updated, items, truncated, selectedId, explicit, pinned, children } = props;
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [optimisticSelected, setOptimisticSelected] = useOptimistic(selectedId);
@@ -128,7 +141,7 @@ export function TodayQueue(props: TodayQueueProps) {
   const listRef = useRef<HTMLUListElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const toastKey = useRef(0);
-  const undoRef = useRef<{ run: () => Promise<boolean>; focusAfter?: () => void } | null>(null);
+  const undoRef = useRef<{ run: () => Promise<boolean | UndoOutcome>; focusAfter?: () => void } | null>(null);
   const placedOnce = useRef(false);
   const listKey = useRef(`${tab}|${q}`);
   const paneKey = useRef(selectedId);
@@ -237,6 +250,14 @@ export function TodayQueue(props: TodayQueueProps) {
     { dependencies: [selectedId] },
   );
 
+  // R1: a pane that shows a call the URL does not name records it in the URL (replace: no history entry, no scroll,
+  // no focus move), so a refresh re-renders that call even when a newer one has arrived on top. `pane=` pins the
+  // desktop pane only; `call=` would also open the detail view on a phone.
+  useEffect(() => {
+    if (explicit || pinned || selectedId === null) return;
+    router.replace(todayHref({ tab, q, pane: selectedId }), { scroll: false });
+  }, [explicit, pinned, selectedId, tab, q, router]);
+
   function showToast(message: string, undo: boolean) {
     toastKey.current += 1;
     setToast({ key: toastKey.current, message, undo });
@@ -260,23 +281,17 @@ export function TodayQueue(props: TodayQueueProps) {
     setChangingIds((cur) => [...cur, ...ids]);
     startTransition(async () => {
       if (leave && card) markLeaving(card.id);
+      // One save for the whole card: every call changes or none does, so there is nothing to put back by hand.
       let ended = false;
-      const saved = await Promise.all(
-        targets.map(async (t) => {
-          try {
-            const r = await setFollowUp(t.id, next);
-            if (r.signedOut) ended = true;
-            return r.ok;
-          } catch {
-            if (await sessionEnded()) ended = true;
-            return false;
-          }
-        }),
-      );
+      let result: Awaited<ReturnType<typeof setFollowUpMany>> = { ok: false, changed: [] };
+      try {
+        result = await setFollowUpMany(ids, next);
+      } catch {
+        result = { ok: false, changed: [] };
+      }
+      if (!result.ok && (await sessionEnded())) ended = true;
       setChangingIds((cur) => cur.filter((id) => !ids.includes(id)));
-      if (saved.some((ok) => !ok)) {
-        // All or nothing for the person: put back whatever did save.
-        await Promise.all(targets.filter((_, i) => saved[i]).map((t) => setFollowUp(t.id, t.previous).catch(() => null)));
+      if (!result.ok) {
         undoRef.current = null;
         recordSignal("save_failed", "today", "call.follow_up");
         if (ended) {
@@ -285,15 +300,13 @@ export function TodayQueue(props: TodayQueueProps) {
         } else showToast(FAILED, false);
         return;
       }
-      undoRef.current = {
-        run: async () => {
-          const back = await Promise.all(targets.map((t) => setFollowUp(t.id, t.previous).then((r) => r.ok).catch(() => false)));
-          return back.every(Boolean);
-        },
-      };
+      // Undo sends back exactly the calls this save changed, and only those still in the state it left them in.
+      const changed = result.changed;
+      undoRef.current = { run: () => undoFollowUpMany(changed, next) };
       showToast(next === "done" ? "Marked done." : "Moved to Needs you.", true);
       if (fromDetail && leave) headingRef.current?.focus();
-      if (explicit && selectedId !== null && ids.includes(selectedId)) router.replace(todayHref({ tab, q }), { scroll: false });
+      // The pane showed a call that has just been dealt with: let the choice go back to the top of the list.
+      if ((explicit || pinned) && selectedId !== null && ids.includes(selectedId)) router.replace(todayHref({ tab, q }), { scroll: false });
     });
   }
 
@@ -310,15 +323,16 @@ export function TodayQueue(props: TodayQueueProps) {
     (u.focusAfter ?? (() => headingRef.current?.focus()))();
     setToast(null);
     startTransition(async () => {
-      let ok = false;
+      let outcome: UndoOutcome = { ok: false, restored: 0, skipped: 0 };
       try {
-        ok = await u.run();
+        const r = await u.run();
+        outcome = typeof r === "boolean" ? { ok: r, restored: 0, skipped: 0 } : r;
       } catch {
-        ok = false;
+        outcome = { ok: false, restored: 0, skipped: 0 };
       }
-      if (ok) {
+      if (outcome.ok) {
         recordSignal("undo_used", "today", "call.undo");
-        showToast("Put back.", false);
+        showToast(outcome.skipped === 0 ? "Put back." : outcome.restored > 0 ? `Put back. ${skippedMessage(outcome.skipped)}` : skippedMessage(outcome.skipped), false);
       } else {
         recordSignal("undo_refused", "today", "call.undo");
         undoRef.current = u;
