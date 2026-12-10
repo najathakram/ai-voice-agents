@@ -7,9 +7,9 @@ const key = () => randomBytes(32).toString("base64");
 describe("token encryption (AES-256-GCM)", () => {
   it("round-trips, and the stored form never contains the plaintext", () => {
     const k = key();
-    const blob = encryptToken('{"refreshToken":"1//SYNTHETIC-refresh-token"}', k, "tenant:staff");
+    const blob = encryptToken('{"refreshToken":"1//SYNTHETIC-refresh-token"}', k, "tenant:connection");
     expect(JSON.stringify(blob)).not.toContain("SYNTHETIC");
-    expect(decryptToken(blob, k, "tenant:staff")).toBe('{"refreshToken":"1//SYNTHETIC-refresh-token"}');
+    expect(decryptToken(blob, k, "tenant:connection")).toBe('{"refreshToken":"1//SYNTHETIC-refresh-token"}');
   });
 
   it("uses a fresh iv every time", () => {

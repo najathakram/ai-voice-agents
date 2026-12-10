@@ -20,6 +20,7 @@ function Pill({ t, children }: { t: keyof typeof tone; children: React.ReactNode
 const DISPOSITION: Record<Exclude<CallDisposition, "unknown">, { label: string; t: keyof typeof tone }> = {
   lead_captured: { label: "Lead captured", t: "info" },
   booked: { label: "Booked", t: "success" },
+  booking_pending: { label: "Waiting on a booking", t: "warning" },
   callback_requested: { label: "Callback requested", t: "warning" },
   transferred: { label: "Transferred", t: "info" },
   info_only: { label: "Information only", t: "neutral" },

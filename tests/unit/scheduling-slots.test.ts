@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { Temporal } from "temporal-polyfill";
-import { computeSlots, explainConflict, insideOpeningHours, nextFreeSlots, type BusyBlock, type SlotInput } from "@/modules/scheduling/slots";
+import {
+  computeSlots,
+  computeSlotsReport,
+  explainConflict,
+  hoursProblems,
+  insideOpeningHours,
+  nextFreeSlots,
+  nextFreeSlotsReport,
+  type BusyBlock,
+  type SlotInput,
+} from "@/modules/scheduling/slots";
 
 const TZ = "America/New_York";
 const weekdays = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, opens: "08:00", closes: "17:00" }));
@@ -179,5 +189,44 @@ describe("next free times and why a time is taken", () => {
     expect(why.nextForStaff).toHaveLength(2);
     expect(why.nextForStaff.every((x) => Date.parse(x) > Date.parse("2026-12-10T15:30:00Z"))).toBe(true);
     expect(why.freeAtThatTime).toEqual([B]);
+  });
+});
+
+describe("H11: bad stored hours never throw and are reported", () => {
+  const bad = [
+    { weekday: 4, opens: "10:00", closes: "09:00" },
+    { weekday: 4, opens: "nonsense", closes: "17:00" },
+    { weekday: 9, opens: "08:00", closes: "17:00" },
+    { weekday: 3, opens: "00:00", closes: "23:59:30" },
+  ];
+
+  it("skips the bad rows, keeps the good ones, and says why", () => {
+    const hours = [...weekdays.filter((h) => h.weekday !== 3 && h.weekday !== 4), ...bad];
+    expect(() => computeSlots(input({ hours }))).not.toThrow();
+    expect(computeSlots(input({ hours }))[A]).toEqual([]); // Thursday 2026-12-10 has only bad rows
+    expect(hoursProblems(hours).map((p) => p.reason).sort()).toEqual(["bad_weekday", "closes_after_2359", "not_before_close", "unreadable"]);
+  });
+
+  it("a day that closes at 23:59 is usable; one that closes later is not", () => {
+    const late = [{ weekday: 4, opens: "10:00", closes: "23:59" }];
+    expect(computeSlots(input({ hours: late }))[A]!.length).toBeGreaterThan(0);
+    expect(hoursProblems(late)).toEqual([]);
+  });
+
+  it("the reports carry the problems and whether an outside calendar could not be read", () => {
+    const r = computeSlotsReport(input({ hours: bad, externalUnavailable: true }));
+    expect(r.externalUnavailable).toBe(true);
+    expect(r.hoursProblems).toHaveLength(4);
+    expect(computeSlotsReport(input()).externalUnavailable).toBe(false);
+    const n = nextFreeSlotsReport(input({ externalUnavailable: true }), 2);
+    expect(n.externalUnavailable).toBe(true);
+    expect(n.slots).toHaveLength(2);
+  });
+
+  it("explainConflict repeats externalUnavailable", () => {
+    const { from: _f, to: _t, ...rest } = input({ externalUnavailable: true });
+    void _f;
+    void _t;
+    expect(explainConflict(rest, { staffId: A, start: "2026-12-10T15:30:00.000Z", suggestions: 1 }).externalUnavailable).toBe(true);
   });
 });

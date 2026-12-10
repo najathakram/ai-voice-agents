@@ -20,6 +20,10 @@ const rows: Row[] = [
   ["completed", "transferred", "none", null],
   ["completed", "info_only", "none", null],
   ["completed", "spam", "none", null],
+  ["completed", "booking_pending", "none", "booking_pending"],
+  ["completed", "booking_pending", "done", null],
+  ["completed", "booking_pending", "needs_action", "flagged"],
+  ["failed", "booking_pending", "none", "failed"],
 ];
 
 describe("needReason", () => {
@@ -35,6 +39,9 @@ describe("isHandled", () => {
   });
   it("completed booked with no follow-up is handled", () => {
     expect(isHandled({ status: "completed", disposition: "booked", followUpStatus: "none" })).toBe(true);
+  });
+  it("waiting on a booking is not handled until the visit is confirmed", () => {
+    expect(isHandled({ status: "completed", disposition: "booking_pending", followUpStatus: "none" })).toBe(false);
   });
   it("in progress is not handled", () => {
     expect(isHandled({ status: "in_progress", disposition: "unknown", followUpStatus: "none" })).toBe(false);

@@ -58,6 +58,23 @@ export interface SlotInput {
   stepMinutes?: number;
   /** false for a member booking (same day is fine), true for the receptionist. */
   applyLeadTime: boolean;
+  /** Set by the reader when some person's outside calendar could not be read: their busy times are missing. */
+  externalUnavailable?: boolean;
+}
+
+/** Free times plus what the caller must say about them. */
+export interface SlotsReport {
+  slots: SlotsByStaff;
+  /** An outside calendar could not be read: these times were checked against our own records only. */
+  externalUnavailable: boolean;
+  /** Stored hours rows that were skipped as unusable. */
+  hoursProblems: HoursProblem[];
+}
+
+export interface NextSlotsReport {
+  slots: StaffSlot[];
+  externalUnavailable: boolean;
+  hoursProblems: HoursProblem[];
 }
 
 export type SlotsByStaff = Record<string, string[]>;
@@ -76,10 +93,58 @@ function iso(valueMs: number): string {
   return new Date(valueMs).toISOString();
 }
 
+/** Overnight hours are not supported: a day must close by this time and open before it closes (same as the database). */
+const LATEST_CLOSE = Temporal.PlainTime.from("23:59");
+
+export interface HoursProblem {
+  weekday: number;
+  opens: string;
+  closes: string;
+  reason: "unreadable" | "not_before_close" | "closes_after_2359" | "bad_weekday";
+}
+
+/** Splits stored hours into usable rows and problems. Never throws: a bad row is skipped and reported. */
+function readHours(hours: readonly HoursRow[]): {
+  good: Map<number, { opens: Temporal.PlainTime; closes: Temporal.PlainTime }>;
+  problems: HoursProblem[];
+} {
+  const good = new Map<number, { opens: Temporal.PlainTime; closes: Temporal.PlainTime }>();
+  const problems: HoursProblem[] = [];
+  for (const h of hours) {
+    const problem = (reason: HoursProblem["reason"]) => problems.push({ weekday: h.weekday, opens: String(h.opens), closes: String(h.closes), reason });
+    if (!Number.isInteger(h.weekday) || h.weekday < 0 || h.weekday > 6) {
+      problem("bad_weekday");
+      continue;
+    }
+    let opens: Temporal.PlainTime;
+    let closes: Temporal.PlainTime;
+    try {
+      opens = Temporal.PlainTime.from(h.opens);
+      closes = Temporal.PlainTime.from(h.closes);
+    } catch {
+      problem("unreadable");
+      continue;
+    }
+    if (Temporal.PlainTime.compare(opens, closes) >= 0) {
+      problem("not_before_close");
+      continue;
+    }
+    if (Temporal.PlainTime.compare(closes, LATEST_CLOSE) > 0) {
+      problem("closes_after_2359");
+      continue;
+    }
+    good.set(h.weekday, { opens, closes });
+  }
+  return { good, problems };
+}
+
 function hoursByWeekday(hours: readonly HoursRow[]): Map<number, { opens: Temporal.PlainTime; closes: Temporal.PlainTime }> {
-  const map = new Map<number, { opens: Temporal.PlainTime; closes: Temporal.PlainTime }>();
-  for (const h of hours) map.set(h.weekday, { opens: Temporal.PlainTime.from(h.opens), closes: Temporal.PlainTime.from(h.closes) });
-  return map;
+  return readHours(hours).good;
+}
+
+/** Stored hours rows the slot math cannot use (it skips them): for the settings screen to show. */
+export function hoursProblems(hours: readonly HoursRow[]): HoursProblem[] {
+  return readHours(hours).problems;
 }
 
 /** Sunday = 0 (Temporal counts Monday = 1 .. Sunday = 7). */
@@ -163,6 +228,14 @@ export function computeSlots(input: SlotInput): SlotsByStaff {
   return result;
 }
 
+export function computeSlotsReport(input: SlotInput): SlotsReport {
+  return { slots: computeSlots(input), externalUnavailable: input.externalUnavailable === true, hoursProblems: hoursProblems(input.hours) };
+}
+
+export function nextFreeSlotsReport(input: SlotInput, count: number): NextSlotsReport {
+  return { slots: nextFreeSlots(input, count), externalUnavailable: input.externalUnavailable === true, hoursProblems: hoursProblems(input.hours) };
+}
+
 /** The earliest `count` free times across everyone, soonest first (ties in the order of `input.staff`). */
 export function nextFreeSlots(input: SlotInput, count: number): StaffSlot[] {
   const out: StaffSlot[] = [];
@@ -188,6 +261,8 @@ export interface ConflictExplanation {
   nextForStaff: string[];
   /** Other people who are free at exactly the requested start. */
   freeAtThatTime: string[];
+  /** An outside calendar could not be read, so the suggestions come from our own records only. */
+  externalUnavailable: boolean;
 }
 
 /**
@@ -218,7 +293,7 @@ export function explainConflict(
       if (isFree(busyFor(input.busy, id), block)) freeAtThatTime.push(id);
     }
   }
-  return { conflicts, nextForStaff, freeAtThatTime };
+  return { conflicts, nextForStaff, freeAtThatTime, externalUnavailable: input.externalUnavailable === true };
 }
 
 /**

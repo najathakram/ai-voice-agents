@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { withCallBudget, type CalendarProvider } from "@/modules/scheduling/provider";
 import { createGoogleCalendar, type AccessTokenSource } from "@/integrations/google/calendar";
 
-/** Adapter contract tests: a scripted fetch, no network. Shapes follow docs/contracts/provider-contracts.md 4.1, 4.2, 6. */
+/** Adapter contract tests: a scripted fetch, no network. Shapes follow docs/contracts/provider-contracts.md 4.1, 4.2, 6 and 13; anything those sections do not record is `unknown`. */
 
 interface Call {
   method: string;
@@ -29,7 +30,9 @@ function script(...responses: Array<Response | "throw">) {
 }
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const rate403 = () => json(403, { error: { code: 403, errors: [{ domain: "usageLimits", reason: "rateLimitExceeded" }] } });
+const envelope = (status: number, reason: string) => json(status, { error: { code: status, message: "m", errors: [{ domain: "global", reason, message: "m" }] } });
+const rate403 = () => envelope(403, "rateLimitExceeded");
+const backend500 = () => envelope(500, "backendError");
 
 function tokens(): AccessTokenSource & { invalidated: number } {
   let n = 0;
@@ -63,36 +66,54 @@ describe("events.insert", () => {
     expect(Object.keys(c.body as object)).not.toContain("attendees");
   });
 
-  it("409 means an event with this id already exists", async () => {
-    const { fetchStub } = script(json(409, { error: { errors: [{ reason: "duplicate" }] } }));
-    expect(await make(fetchStub).createEvent("primary", event)).toEqual({ kind: "duplicate" });
+  it("accepts any 2xx whose body is the event we sent (the success code is not recorded)", async () => {
+    expect((await make(script(json(201, { id: event.id })).fetchStub).createEvent("primary", event)).kind).toBe("ok");
   });
 
-  it("a dropped connection or timeout is `timeout` and is never retried by the adapter", async () => {
+  it("H2: a 2xx whose body is not our event is `unknown`, not success", async () => {
+    expect(await make(script(json(200, { id: "someotherid" })).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(json(200, {})).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(new Response("<html>", { status: 200 })).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+  });
+
+  it("409 duplicate means an event with this id already exists; a 409 with another reason is `unknown`", async () => {
+    expect(await make(script(envelope(409, "duplicate")).fetchStub).createEvent("primary", event)).toEqual({ kind: "duplicate" });
+    expect(await make(script(envelope(409, "conflict")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+  });
+
+  it("H2: a dropped connection or timeout is `unknown` and is never retried by the adapter", async () => {
     const { fetchStub, calls } = script("throw", json(200, {}));
-    expect(await make(fetchStub).createEvent("primary", event)).toEqual({ kind: "timeout" });
+    expect(await make(fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown", timedOut: true });
     expect(calls).toHaveLength(1);
   });
 
-  it("retries a rate limit with backoff up to the bound, then reports rate_limited", async () => {
-    const { fetchStub, calls } = script(json(429, {}), rate403(), rate403());
-    expect(await make(fetchStub).createEvent("primary", event)).toEqual({ kind: "rate_limited" });
-    expect(calls).toHaveLength(3);
+  it("H2: ANY 5xx on a write is `unknown` (the event may have been written), with or without the documented envelope, and never retried", async () => {
+    for (const res of [backend500(), envelope(500, "somethingElse"), json(502, {}), new Response("Bad gateway", { status: 503 }), json(500, { weird: true })]) {
+      const { fetchStub, calls } = script(res, json(200, { id: event.id }));
+      expect(await make(fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+      expect(calls).toHaveLength(1);
+    }
   });
 
-  it("recovers when a retry succeeds; 500 backendError is retried, other 500s are not", async () => {
-    const backend = () => json(500, { error: { errors: [{ reason: "backendError" }] } });
-    const a = script(backend(), json(200, { id: event.id }));
-    expect((await make(a.fetchStub).createEvent("primary", event)).kind).toBe("ok");
-    expect(a.calls).toHaveLength(2);
-    const b = script(json(500, { error: { errors: [{ reason: "other" }] } }), json(200, {}));
-    expect(await make(b.fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 500, reason: "other" });
-    expect(b.calls).toHaveLength(1);
+  it("H6: a 4xx the contracts do not record is `unknown`; a recorded refusal is `failed`", async () => {
+    expect(await make(script(json(418, {})).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(envelope(403, "forbidden")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(envelope(400, "invalid")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(envelope(400, "timeRangeEmpty")).fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 400, reason: "timeRangeEmpty" });
+    expect(await make(script(envelope(403, "forbiddenForNonOrganizer")).fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 403, reason: "forbiddenForNonOrganizer" });
+  });
+
+  it("retries a rate limit (403 or 429 rateLimitExceeded) with backoff up to the bound, then reports rate_limited", async () => {
+    const { fetchStub, calls } = script(envelope(429, "rateLimitExceeded"), rate403(), rate403());
+    expect(await make(fetchStub).createEvent("primary", event)).toEqual({ kind: "rate_limited" });
+    expect(calls).toHaveLength(3);
+    const quota = script(envelope(403, "quotaExceeded"), envelope(403, "userRateLimitExceeded"), json(200, { id: event.id }));
+    expect((await make(quota.fetchStub).createEvent("primary", event)).kind).toBe("ok");
   });
 
   it("401 refreshes the token once, then reports auth_revoked", async () => {
     const t = tokens();
-    const ok = script(json(401, {}), json(200, { id: event.id }));
+    const ok = script(envelope(401, "authError"), json(200, { id: event.id }));
     expect((await createGoogleCalendar({ tokens: t, fetch: ok.fetchStub, sleep: async () => {} }).createEvent("primary", event)).kind).toBe("ok");
     expect(ok.calls.map((c) => c.auth)).toEqual(["Bearer tok-0", "Bearer tok-1"]);
     const dead = script(json(401, {}), json(401, {}));
@@ -100,19 +121,35 @@ describe("events.insert", () => {
     expect(dead.calls).toHaveLength(2);
   });
 
-  it("a token source that cannot give a token ends the call without a request", async () => {
-    const { fetchStub, calls } = script();
-    const cal = createGoogleCalendar({ tokens: { get: async () => ({ ok: false, kind: "auth_revoked" }), invalidate: () => {} }, fetch: fetchStub });
-    expect(await cal.createEvent("primary", event)).toEqual({ kind: "auth_revoked" });
-    expect(calls).toHaveLength(0);
+  it("H3: a token source that cannot give a token ends the call without a request, with the kind it gave", async () => {
+    for (const kind of ["auth_revoked", "unavailable", "rate_limited"] as const) {
+      const { fetchStub, calls } = script();
+      const cal = createGoogleCalendar({ tokens: { get: async () => ({ ok: false, kind }), invalidate: () => {} }, fetch: fetchStub });
+      expect(await cal.createEvent("primary", event)).toEqual({ kind });
+      expect(calls).toHaveLength(0);
+    }
   });
 });
 
 describe("events.get, patch, delete", () => {
-  it("get: 404 and 410 are not_found; a cancelled event is not_found too", async () => {
-    expect(await make(script(json(404, {})).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found" });
-    expect(await make(script(json(410, {})).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found" });
+  it("get: 404 notFound and a cancelled event are not_found; nothing else is", async () => {
+    expect(await make(script(envelope(404, "notFound")).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found" });
     expect(await make(script(json(200, { id: event.id, status: "cancelled" })).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found" });
+    // A 404 or 410 with no recorded envelope is not a recorded fact.
+    expect(await make(script(json(404, {})).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "unknown" });
+    expect(await make(script(envelope(410, "deleted")).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "unknown" });
+  });
+
+  it("get: a live event with the times is ok; another id is unknown; a 500 is retried (a read) then unknown", async () => {
+    const live = { id: event.id, start: { dateTime: "2026-12-10T10:00:00-05:00" }, end: { dateTime: "2026-12-10T11:00:00-05:00" } };
+    expect(await make(script(json(200, live)).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "ok", value: { eventId: event.id, startsAt: event.startsAt, endsAt: event.endsAt } });
+    expect(await make(script(json(200, { ...live, id: "other" })).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "unknown" });
+    const flaky = script(backend500(), json(200, live));
+    expect((await make(flaky.fetchStub).getEvent("primary", event.id)).kind).toBe("ok");
+    expect(flaky.calls).toHaveLength(2);
+    const down = script(backend500(), backend500(), backend500());
+    expect(await make(down.fetchStub).getEvent("primary", event.id)).toEqual({ kind: "unknown" });
+    expect(down.calls).toHaveLength(3);
   });
 
   it("patch changes start and end only, with no notifications and no If-Match", async () => {
@@ -125,11 +162,26 @@ describe("events.get, patch, delete", () => {
     expect(Object.keys(c.body as object).sort()).toEqual(["end", "start"]);
   });
 
-  it("delete: success, an already-deleted event (410) and a rate limit are told apart", async () => {
+  it("H6: a patch answer for a cancelled event is not success; a 5xx on a patch is unknown and not retried; 404 notFound is not_found", async () => {
+    const change = { startsAt: "2026-12-10T16:00:00.000Z", endsAt: "2026-12-10T17:00:00.000Z", timeZone: "UTC" };
+    expect(await make(script(json(200, { id: event.id, status: "cancelled" })).fetchStub).patchEvent("primary", event.id, change)).toEqual({ kind: "unknown" });
+    const five = script(json(503, {}), json(200, { id: event.id }));
+    expect(await make(five.fetchStub).patchEvent("primary", event.id, change)).toEqual({ kind: "unknown" });
+    expect(five.calls).toHaveLength(1);
+    expect(await make(script(envelope(404, "notFound")).fetchStub).patchEvent("primary", event.id, change)).toEqual({ kind: "not_found" });
+    expect(await make(script(envelope(412, "conditionNotMet")).fetchStub).patchEvent("primary", event.id, change)).toEqual({ kind: "failed", status: 412, reason: "conditionNotMet" });
+  });
+
+  it("delete: success, an already-deleted event (410 deleted), not found and a rate limit are told apart; a 5xx is unknown and not retried", async () => {
     expect(await make(script(new Response(null, { status: 204 })).fetchStub).deleteEvent("primary", event.id)).toEqual({ kind: "ok", value: null });
-    expect(await make(script(json(410, { error: { errors: [{ reason: "deleted" }] } })).fetchStub).deleteEvent("primary", event.id)).toEqual({ kind: "ok", value: null });
-    expect((await make(script(json(404, {})).fetchStub).deleteEvent("primary", event.id)).kind).toBe("not_found");
+    expect(await make(script(envelope(410, "deleted")).fetchStub).deleteEvent("primary", event.id)).toEqual({ kind: "ok", value: null });
+    expect((await make(script(envelope(404, "notFound")).fetchStub).deleteEvent("primary", event.id)).kind).toBe("not_found");
     expect(await make(script(json(429, {}), json(429, {}), json(429, {})).fetchStub).deleteEvent("primary", event.id)).toEqual({ kind: "rate_limited" });
+    const five = script(backend500(), new Response(null, { status: 204 }));
+    expect(await make(five.fetchStub).deleteEvent("primary", event.id)).toEqual({ kind: "unknown" });
+    expect(five.calls).toHaveLength(1);
+    // A bare 410 with no recorded reason is not a recorded fact.
+    expect(await make(script(json(410, {})).fetchStub).deleteEvent("primary", event.id)).toEqual({ kind: "unknown" });
   });
 });
 
@@ -149,7 +201,91 @@ describe("freeBusy.query", () => {
     expect(await make(fetchStub).freeBusy("primary", range, "UTC")).toEqual({ kind: "failed", status: 200, reason: "notFound" });
   });
 
-  it("a missing calendar in the answer is a failure too", async () => {
-    expect((await make(script(json(200, { calendars: {} })).fetchStub).freeBusy("primary", range, "UTC")).kind).toBe("failed");
+  it("a missing calendar in the answer is `unknown`, and a 5xx is retried (a read) then `unknown`", async () => {
+    expect((await make(script(json(200, { calendars: {} })).fetchStub).freeBusy("primary", range, "UTC")).kind).toBe("unknown");
+    expect((await make(script(backend500(), backend500(), backend500()).fetchStub).freeBusy("primary", range, "UTC")).kind).toBe("unknown");
+  });
+});
+
+describe("J1: the abort signal is checked before every send", () => {
+  const range = { from: "2026-12-10T00:00:00Z", to: "2026-12-11T00:00:00Z" };
+  const change = { startsAt: event.startsAt, endsAt: event.endsAt, timeZone: "UTC" };
+
+  it("a signal that fires while the token is being fetched or refreshed: nothing is sent", async () => {
+    const controller = new AbortController();
+    const slow: AccessTokenSource = {
+      get: async () => {
+        controller.abort(); // the budget ran out during a slow refresh
+        return { ok: true as const, accessToken: "tok" };
+      },
+      invalidate: () => {},
+    };
+    const { fetchStub, calls } = script(json(200, { id: event.id }));
+    const out = await make(fetchStub, { tokens: slow }).createEvent("primary", event, controller.signal);
+    expect(out).toEqual({ kind: "unknown", timedOut: true });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a signal that is already fired: not even a token is asked for", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let asked = 0;
+    const t: AccessTokenSource = { get: async () => ((asked += 1), { ok: true as const, accessToken: "t" }), invalidate: () => {} };
+    const { fetchStub, calls } = script(json(200, {}));
+    expect(await make(fetchStub, { tokens: t }).getEvent("primary", event.id, controller.signal)).toEqual({ kind: "unknown", timedOut: true });
+    expect(asked).toBe(0);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("after a 401 the retry is not sent once the signal has fired", async () => {
+    const controller = new AbortController();
+    const t = tokens();
+    const original = t.invalidate;
+    t.invalidate = () => {
+      original();
+      controller.abort(); // the refresh after the 401 took too long
+    };
+    const { fetchStub, calls } = script(envelope(401, "authError"), json(200, { id: event.id }));
+    const out = await make(fetchStub, { tokens: t }).patchEvent("primary", event.id, change, controller.signal);
+    expect(out).toEqual({ kind: "unknown", timedOut: true });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("after a rate limit the retry is not sent once the signal has fired", async () => {
+    const controller = new AbortController();
+    const { fetchStub, calls } = script(rate403(), json(200, { calendars: {} }));
+    const out = await make(fetchStub, { sleep: async () => controller.abort() }).freeBusy("primary", range, "UTC", controller.signal);
+    expect(out).toEqual({ kind: "unknown", timedOut: true });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("a request already on the wire is aborted with the signal", async () => {
+    const controller = new AbortController();
+    let aborted = false;
+    const hang = (async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true;
+          reject(new DOMException("aborted", "AbortError"));
+        });
+      })) as typeof fetch;
+    const pending = make(hang).deleteEvent("primary", event.id, controller.signal);
+    await new Promise((r) => setTimeout(r, 10)); // the request is out
+    controller.abort();
+    expect(await pending).toEqual({ kind: "unknown", timedOut: true });
+    expect(aborted).toBe(true);
+  });
+
+  it("withCallBudget fires the signal when the call runs out of time, and answers `unknown` with timedOut", async () => {
+    let seen: AbortSignal | undefined;
+    const slow = {
+      createEvent: (_c: string, _e: unknown, signal?: AbortSignal) => {
+        seen = signal;
+        return new Promise(() => {});
+      },
+    } as unknown as CalendarProvider;
+    const out = await withCallBudget(slow, 30).createEvent("primary", event);
+    expect(out).toEqual({ kind: "unknown", timedOut: true });
+    expect(seen?.aborted).toBe(true);
   });
 });
