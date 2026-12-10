@@ -102,3 +102,28 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
 - Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
 - Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
+
+## L-019 domain: never overwrite what you know about an outside system; append it
+- Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost a calendar event (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
+- Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path.
+- Guard: S2-fix-brief-3 invariants and property tests (random timeouts, 5xx, disconnects, owner actions; every event that may exist is findable). Pending: round 3 build and its review.
+
+## L-020 domain: a timeout is not a cancellation
+- Symptom: a calendar write abandoned at the 8 second budget could still be sent after a slow token refresh, creating an event after the visit was marked failed and its slot freed.
+- Lesson: every budgeted outside call carries an abort signal that is checked before each send, including after refresh and retry waits; after a timeout the result is unknown and no lookup started inside the settle window may conclude "absent".
+- Guard: tests/integration/scheduling-fixes2.test.ts ("slow refresh, then a late create").
+
+## L-021 testing: sign in once per role in browser tests; local auth has a rate limit
+- Symptom: full parallel E2E runs redirected to the sign-in page at random; the local auth service allows 30 sign-ins per 5 minutes per address.
+- Lesson: a setup project signs in once per role and project and saves the state; specs load it. Users a spec seeds for itself fall back to the form. Never raise the limit to make tests pass.
+- Guard: tests/e2e/auth.setup.ts; `signIn` in tests/e2e/helpers.ts.
+
+## L-022 ui: an optimistic selection must not sit next to stale server content with live buttons
+- Symptom: on Today the clicked card highlighted at once while the pane still showed the previous call until navigation committed; its buttons acted on the wrong call.
+- Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
+- Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
+
+## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
+- Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
+- Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
+- Guard: SWARM.md gates; verification record in commit 38f6202.

@@ -16,3 +16,8 @@
 - L-016 domain: undo of a bulk move (merge) runs in reverse order only, moves only rows still on the target, and carries rows hanging off a moved parent
 - L-017 domain: lock the parent row first in every function (`private.lock_lead`); prove with a parallel-rounds test
 - L-018 testing: programmatic dialogs set `onCloseAutoFocus`; never animate a focus target with `autoAlpha`/visibility
+- L-019 domain: never overwrite what you know about an outside system; append it, and derive what should exist from our own row
+- L-020 domain: a timeout is not a cancellation; abort before every send, and trust no lookup inside the settle window
+- L-021 testing: sign in once per role in browser tests (local auth allows 30 sign-ins per 5 minutes)
+- L-022 ui: hide stale server content while an optimistic selection differs from it
+- L-023 process: parallel builders run their own tests; the full suite runs once on the merged tree

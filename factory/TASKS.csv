@@ -8,6 +8,11 @@ B01,B,Call to dashboard slice with verified integration,A03 A04,lead,FIXTURE_VER
 B02,B,Today queue: Home becomes the list of calls that need the owner,B01,lead,FIXTURE_VERIFIED_NOT_MERGED,SRS-16 SRS-17 docs/24 ADR-003,commit 7220ee0 on feat/today-queue (local only); logs/7220ee0-verify.txt all exit 0; unit 70/70; integration 24/24; E2E 25 passed 1 skipped; pgTAP 77; screenshots/B02 at 6 widths; independent review 1 round 12 fixes; synthetic data only
 C01,C,Product UI PWA and operational workflows,B01 A05,ui,IN_PROGRESS,SRS-11 to SRS-17,slices S1 to S8 on feat/product-build; S1 done (row C01-S1)
 C01-S1,C,Customers: contacts jobs stages next steps notes merge and automatic call links,B02,lead,FIXTURE_VERIFIED_NOT_MERGED,SRS-11 SRS-12 UC13 ADR-004,commit ed81f47 on feat/product-build (local only); logs/ed81f47-verify.txt all exit 0: unit 135; integration 38; E2E 76 passed 2 skipped; pgTAP 215; screenshots/C01-customers 48 images at 6 widths; independent backend review 8 findings + 1 UI ruling all fixed; synthetic data only
+C01-S1b,C,Customers review round 2 and UI polish,C01-S1,lead,FIXTURE_VERIFIED_NOT_MERGED,SRS-11 SRS-12 ADR-004,commits 2413bb7 and 253d5c8 (merged in 0370eb7); logs/38f6202-verify.txt
+C01-M,C,Measurement: call feedback usage signals outcome filter phone parsing,B02,lead,FIXTURE_VERIFIED_NOT_MERGED,docs/26-measurement,commit 567d7a3 (merged in fdb698f); independent review applied; logs/38f6202-verify.txt
+B02-F1,B,Today pane never shows another call than the selected one; E2E signs in once per role,B02,lead,FIXTURE_VERIFIED_NOT_MERGED,L-021 L-022,commit a4df917; tests/e2e/today-race.spec.ts failed before the fix; logs/38f6202-verify.txt
+C01-S2-P1,C,Scheduling engine (visits holds Google adapter on fixtures),C01-S1,lead,IN_PROGRESS_REVIEW_FAILED,SRS-13 UC05 L-019 L-020,commit 44d38f2 merged in c1bedef but NOT accepted: three independent reviews failed; redesign per pipeline S2-fix-brief-3 on fix/s2; never run against Google
+C01-BUGS1,C,UX audit bug batch 1 (A1 to A12),C01-S1b C01-M,lead,IN_PROGRESS,ux-audit RANKED section A,branches fix/bugs-today and fix/bugs-customers
 C02,C,Booking billing notifications and admin,A03 A04,platform,NOT_STARTED,,
 C03,C,Voice tools construction knowledge and evaluations,A03 A04,voice,NOT_STARTED,,
 D01,D,Integrate and independently verify release gates,C01 C02 C03 B01,lead,NOT_STARTED,,
