@@ -7,7 +7,9 @@
  *                   touched .claude/code-map/  -> update the area entries, _meta.json and CHANGELOG.md
  *   2. lessons    - a `fix:` / `fix(...)` commit after the last commit that touched .claude/lessons/
  *                   -> record the lesson, or bump _meta.json updatedAt when there is no transferable lesson
- *   4. metrics   - a merge commit after the last change to factory/metrics.jsonl -> scripts/record-run.mjs
+ *   4. metrics   - a merge commit after the last change to factory/metrics.jsonl, unless the merge itself
+ *                   added lines to that file (merges into main are merge commits
+ *                   only, owner decision 2026-12-10) -> scripts/record-run.mjs
  *   3. status     - source changed after the last commit that touched factory/CURRENT.md
  *                   -> update the status note (and factory/TASKS.csv when a task moved)
  *   5. tasks      - code or tests (src/, supabase/, scripts/, tests/, .github/) changed after the last commit that
@@ -19,6 +21,15 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+
+// The merge check lives in a library; if it cannot load it is reported as a problem below, never skipped silently.
+let unmeasuredMerges = () => [];
+let mergeCheckError = null;
+try {
+  ({ unmeasuredMerges } = await import("../../scripts/lib/unmeasured-merges.mjs"));
+} catch (e) {
+  mergeCheckError = e;
+}
 
 let input = {};
 try {
@@ -108,8 +119,13 @@ try {
   integration = "";
 }
 if (existsSync(path.join(root, metricsPath)) && git("rev-parse", "--abbrev-ref", "HEAD") === integration) {
-  const mSha = lastTouch(metricsPath);
-  const merges = mSha ? (git("log", "--merges", "--format=%h %s", `${mSha}..HEAD`) || "").split(/\r?\n/).filter(Boolean) : [];
+  let merges = [];
+  try {
+    if (mergeCheckError) throw mergeCheckError;
+    merges = unmeasuredMerges(root, metricsPath);
+  } catch (e) {
+    problems.push(`The merge check could not run (${e instanceof Error ? e.message : String(e)}); fix scripts/lib/unmeasured-merges.mjs.`);
+  }
   if (merges.length) {
     problems.push(
       `${merges.length} merge(s) without a measured row, e.g. ${merges[0]}\n` +
