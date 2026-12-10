@@ -41,7 +41,8 @@ export async function signInWithForm(page: Page, creds: { email: string; passwor
 export async function signIn(page: Page, creds: { email: string; password: string }) {
   const world = loadWorld();
   const role = ROLES.find((r) => world[r].email === creds.email);
-  if (!role) throw new Error("signIn: these credentials are not one of the seeded roles");
+  // A user a spec seeds for itself (not one of the shared roles) has no saved state: sign in through the form.
+  if (!role) return signInWithForm(page, creds);
   const state = JSON.parse(readFileSync(authFile(test.info().project.name, role), "utf8")) as { cookies: Parameters<BrowserContext["addCookies"]>[0] };
   await page.context().addCookies(state.cookies);
   await page.goto("/");

@@ -219,7 +219,7 @@ test("capture the something-was-wrong flow and the calls outcome filter", async 
     await page.getByRole("button", { name: "It gave a wrong price" }).click();
     await expect(page.getByText("You said:")).toBeVisible();
     await expect(page.getByRole("status")).toContainText("Saved");
-    await expect(page.getByText("Why it is here: Marked wrong: It gave a wrong price")).toBeVisible(); // the page has refreshed
+    await expect(page.getByText("Why it is here: Marked wrong: It gave a wrong price").filter({ visible: true }).first()).toBeVisible(); // the page has refreshed
     await shot("feedback-3-saved");
     await page.getByRole("button", { name: "Remove" }).click();
     await expect(page.getByRole("status")).toContainText("Feedback removed.");
@@ -230,7 +230,7 @@ test("capture the something-was-wrong flow and the calls outcome filter", async 
     await expect(page.getByText("You said:")).toBeVisible();
     await page.goto(`/?call=${callId}`);
     if (width >= 768) await expect(page.locator(`[data-queue-card="${callId}"]`).filter({ visible: true })).toContainText("Marked wrong: It gave a wrong price");
-    else await expect(page.getByText("Why it is here: Marked wrong: It gave a wrong price")).toBeVisible(); // the detail replaces the list on a phone
+    else await expect(page.getByText("Why it is here: Marked wrong: It gave a wrong price").filter({ visible: true }).first()).toBeVisible(); // the detail replaces the list on a phone
     await shot("feedback-5-today");
 
     await page.goto("/calls");
