@@ -30,3 +30,10 @@ briefs. Owner-only: B01, H01, P21, E01.
 ## Traps
 - Never spawn `qa-engineer`, `platform-engineer`, `product-ui` or `voice-engineer` for branch work: they isolate.
 - Weekly usage went from 3% to 22% in one evening. Stop at 90%.
+
+## Update, late evening
+- P04 is DONE (fix c79516a, review 2 PASS, CI green after one rerun). P08: ask the owner, then merge pull request 1
+  per AUTOPILOT section 4. Open note: strengthen the F2 browser test (check the refresh landed before Cancel).
+- S2-spec.md failed page reviews 1 and 2; revision 2 was running. Next: review 3 (a fresh Opus-high reader), then
+  commit the page and its reviews on fix/s2, then step B. All uncommitted in worktree .
+- The scheduling deadlock (P19) reddened CI 3 times today; rerun the failed job, never weaken the test.
