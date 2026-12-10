@@ -7,6 +7,7 @@
  *                   touched .claude/code-map/  -> update the area entries, _meta.json and CHANGELOG.md
  *   2. lessons    - a `fix:` / `fix(...)` commit after the last commit that touched .claude/lessons/
  *                   -> record the lesson, or bump _meta.json updatedAt when there is no transferable lesson
+ *   4. metrics   - a merge commit after the last change to factory/metrics.jsonl -> scripts/record-run.mjs
  *   3. status     - source changed after the last commit that touched factory/CURRENT.md
  *                   -> update the status note (and factory/TASKS.csv when a task moved)
  * Uncommitted work is ignored on purpose: builders may be mid-change in the same worktree.
@@ -74,6 +75,18 @@ if (existsSync(path.join(root, statusPath))) {
     problems.push(
       `Status note is behind: ${statusDrift.length} source file(s) changed after ${statusPath} was last updated.\n` +
         "  Update factory/CURRENT.md (and factory/TASKS.csv if a task moved) in the same or the next commit.",
+    );
+  }
+}
+
+const metricsPath = "factory/metrics.jsonl";
+if (existsSync(path.join(root, metricsPath))) {
+  const mSha = lastTouch(metricsPath);
+  const merges = mSha ? (git("log", "--merges", "--format=%h %s", `${mSha}..HEAD`) || "").split(/\r?\n/).filter(Boolean) : [];
+  if (merges.length) {
+    problems.push(
+      `${merges.length} merge(s) without a measured row, e.g. ${merges[0]}\n` +
+        '  Run: node scripts/record-run.mjs --task <id> --what "<text>" --agents n --tokens n --minutes n --reviewRounds n --result merged',
     );
   }
 }

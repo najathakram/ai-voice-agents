@@ -137,3 +137,18 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
 - Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
 - Guard: tests/e2e/customers-bugs1.spec.ts (Bob saves, Alice changes stage or presses Done, Alice saves: conflict shown); tests/unit/customers-loaded-version.test.ts; recording-player one renewal per link.
+
+## L-026 testing: specs that run in parallel own their data
+- Symptom: 8 browser tests failed only on the merged tree: two specs reset and edited the same seeded customers, and a list test lost its row to newer rows from other specs.
+- Lesson: every spec (better: every worker) seeds rows no other spec touches, and finds its own rows by a value it owns, never by position in a shared list. A spec that passes alone proves nothing about the suite.
+- Guard: tests/e2e/world.ts per-spec projects; task P10 moves this to worker fixtures.
+
+## L-027 integrations: a write whose answer was never recorded is unknown, not absent
+- Symptom: a calendar create was begun, the step that records its outcome never ran, and the next pass looked the event up, got "not found" and freed the slot while the create could still land.
+- Lesson: persist "a write has begun" before sending it, and treat any begun write without a recorded outcome as timed out: wait, then look up. Never conclude "absent" from a lookup made before the write's deadline has passed.
+- Guard: S2-fix-brief-4 F1 (pgTAP per op, late-landing create whose record is never sent). Not merged yet.
+
+## L-028 tooling: Python on this Windows machine needs UTF-8 mode
+- Symptom: a Python helper failed on non-ASCII characters with a cp1252 encoding error.
+- Lesson: run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
+- Guard: none; helpers in this repo are Node.

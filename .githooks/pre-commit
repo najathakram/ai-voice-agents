@@ -1,0 +1,7 @@
+#!/bin/sh
+# Tracked git hook (core.hooksPath=.githooks). Fast checks only; the full suite runs in CI.
+bad=$(git diff --cached --name-only | grep -E "(^|/)supabase/config\.jsonc$|(^|/)\.env(\.[^/]*)?$" | grep -v "\.env\.example$")
+if [ -n "$bad" ] && [ -z "$ALLOW_CONFIG" ]; then echo "pre-commit: refusing to commit: $bad (set ALLOW_CONFIG=1 only for a reviewed config change)"; exit 1; fi
+[ -f scripts/check-tasks.mjs ] || exit 0
+node scripts/check-tasks.mjs >/dev/null || { node scripts/check-tasks.mjs; exit 1; }
+node scripts/validate-code-map.mjs >/dev/null && node scripts/validate-lessons.mjs >/dev/null || { echo "pre-commit: docs check failed, run: pnpm check:docs"; exit 1; }

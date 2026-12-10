@@ -33,6 +33,7 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm test
+          pnpm check:docs
       - name: Start local Supabase (synthetic data only)
         run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
       - name: Write .env.local for the local stack

@@ -23,3 +23,6 @@
 - L-023 process: parallel builders run their own tests; the full suite runs once on the merged tree
 - L-024 ui: a self-refreshing screen names every selection in the URL before it refreshes
 - L-025 domain: a form adopts only a version it loaded or wrote; bounded retries are once per input
+- L-026 testing: parallel specs own their data; passing alone proves nothing about the suite
+- L-027 integrations: a begun write with no recorded outcome is unknown: wait, then look up
+- L-028 tooling: Python on this machine needs PYTHONUTF8=1 (prefer Node helpers)
