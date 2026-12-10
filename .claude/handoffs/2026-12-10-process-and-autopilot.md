@@ -4,7 +4,9 @@ Open the next session IN `C:\ClaudeCode\ai-voice-agents\.claude\worktrees\produc
 Weekly plan usage was 98% (resets 2026-12-14 08:00 UTC). At 90% or more: commit, push, stop.
 
 ## State
-- `feat/product-build` c2035a6, pushed, clean. CI green on c2035a6. Pull request 1 into main is open:
+- `feat/product-build`: see `git log`; CI green on 845a55a (three jobs: verify, e2e desktop, e2e mobile). P09 is done;
+  the picker gives the next task. P17 is still open: open the session in the worktree folder itself, or the hooks
+  do not load. Pull request 1 into main is open:
   https://github.com/najathakram/ai-voice-agents/pull/1 (Auto-fix is off; only the owner can switch it on).
 - `fix/s2` 51c031b, pushed, clean. Scheduling engine failed review 4; not accepted. It is behind the build branch.
 - Task list: `factory/TASKS.csv` (47 rows), board `factory/TASKS.md`. `node scripts/next-task.mjs` names the task.

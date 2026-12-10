@@ -1,5 +1,5 @@
 {
-  "mappedSha": "73bd4453e7aebb85836b4bbd50b49f33e2ec9cd9",
+  "mappedSha": "845a55a7d1bd14d027dda41e307377b24cdcb126",
   "updatedAt": "2026-12-10",
   "note": "CI split into verify and e2e (per project); earlier notes in CHANGELOG"
 }
