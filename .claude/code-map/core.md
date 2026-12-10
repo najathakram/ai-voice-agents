@@ -17,3 +17,16 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
 | CI | .github/workflows/ci.yml | lint/type/unit, local Supabase, build+env exposure, pgTAP, integration, E2E (pinned Chromium) |
+
+## Added 2026-12-09 (audit bug batch 1; see git log for detail)
+| Area | Path | What |
+|---|---|---|
+| Calls grouping | src/modules/calls/group.ts | `groupByCaller` (normalised number; withheld never grouped), `paneReason` (most urgent reason and its call) |
+| Calls search | src/modules/calls/search.ts | name (via linked customer, `.ilike` value only) or digits; under 3 characters returns nothing |
+| Recording | src/modules/calls/recording.ts, recording-actions.ts | honest state (none / unavailable / ready); `renewRecordingLink` server action, tenant and role scoped, 300 s links |
+| Follow-up many | src/modules/calls/actions.ts | `setFollowUpMany`, `undoFollowUpMany` over RPC `set_follow_up_status_many` (migration 0300; all-or-nothing, returns changed ids) |
+| Refresh | src/components/refresh/screen-refresh.tsx | refresh on tab visible and every 60 s while visible; "Updated <time>" |
+| Session | src/lib/session.ts | `sessionEnded()` (true only when auth says no session) |
+| Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
+| Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
+| Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status |

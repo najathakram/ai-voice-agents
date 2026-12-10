@@ -21,3 +21,5 @@
 - L-021 testing: sign in once per role in browser tests (local auth allows 30 sign-ins per 5 minutes)
 - L-022 ui: hide stale server content while an optimistic selection differs from it
 - L-023 process: parallel builders run their own tests; the full suite runs once on the merged tree
+- L-024 ui: a self-refreshing screen names every selection in the URL before it refreshes
+- L-025 domain: a form adopts only a version it loaded or wrote; bounded retries are once per input

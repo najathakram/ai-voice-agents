@@ -1,0 +1,4 @@
+# Code map changelog (newest first; at most 30 entries, 40 KB)
+
+- **2026-12-09** Audit bug batch 1 (Today, shell): calls group/search/recording modules, refresh component, session and redirect helpers, root pages; docs gate (validators, Stop hook). Rows in core.md.
+- **2026-12-09** Refreshed to 38f6202: new area files scheduling.md, measurement.md, google.md; INDEX row detail moved to core.md. Added scripts/validate-code-map.mjs to `pnpm check:docs` and a Stop hook that blocks when source changed after the mapped sha.

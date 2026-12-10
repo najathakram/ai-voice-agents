@@ -1,1 +1,5 @@
-{"mappedSha": "38f6202442fa96503c6c1256afed40a0fa9df4e3", "updatedAt": "2026-12-09", "note": "Adds scheduling, measurement, google area files; other modules via drift to 38f6202"}
+{
+  "mappedSha": "963d99404e8acc2097cba6e65f4d7e511b1a855a",
+  "updatedAt": "2026-12-09",
+  "note": "Adds scheduling, measurement, google area files; other modules via drift to 38f6202"
+}

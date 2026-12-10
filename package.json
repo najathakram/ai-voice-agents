@@ -17,14 +17,15 @@
     "test:integration": "vitest run --project integration",
     "test:rls": "supabase test db",
     "test:e2e": "playwright test",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:env-exposure",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm check:env-exposure && pnpm check:docs",
     "check:env-exposure": "node scripts/check-env-exposure.mjs",
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "node scripts/db-reset-local.mjs",
     "db:types": "supabase gen types typescript --local --schema public > src/lib/database.types.ts",
     "db:seed-users": "node --env-file=.env.local scripts/seed-local-users.mjs",
-    "env:local": "node scripts/write-local-env.mjs"
+    "env:local": "node scripts/write-local-env.mjs",
+    "check:docs": "node scripts/validate-code-map.mjs && node scripts/validate-lessons.mjs"
   },
   "dependencies": {
     "@googleapis/calendar": "20.2.0",

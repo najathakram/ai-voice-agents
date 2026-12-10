@@ -127,3 +127,13 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
 - Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
 - Guard: SWARM.md gates; verification record in commit 38f6202.
+
+## L-024 ui: pin an implicit selection before anything refreshes the page
+- Symptom: Today showed the top card in the pane when no call was chosen; an automatic refresh after a new call arrived moved the pane to the new call, closed an open form, and Done then marked the wrong call.
+- Lesson: whenever a screen refreshes itself, every selection it shows must be named in the URL (replace, no history entry); a refresh only re-renders what the URL names. Test with "new data arrives during an open form".
+- Guard: tests/e2e/refresh.spec.ts (pane on A, form open, B arrives, refresh: still A).
+
+## L-025 domain: a form only trusts a version it loaded or wrote
+- Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
+- Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
+- Guard: tests/e2e/customers-bugs1.spec.ts two-session scenario (pending in fix/bugs-customers review round); recording-player one renewal per link.
