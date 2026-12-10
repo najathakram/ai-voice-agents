@@ -1,5 +1,5 @@
 {
-  "mappedSha": "c2aa477c9b7b528c05f595213f418842c95b8838",
+  "mappedSha": "1f9edaa1c723ac142ce02ed0c684a59ad48161c6",
   "updatedAt": "2026-12-10",
-  "note": "pull request 1 merged into main; customers Done sends what the screen showed; earlier notes in CHANGELOG"
+  "note": "P24 merged (stop check, GIT_* stripping); earlier notes in CHANGELOG"
 }
