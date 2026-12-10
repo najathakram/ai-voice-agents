@@ -30,7 +30,8 @@
     "resume": "node scripts/resume.mjs",
     "test:changed": "vitest run --project unit --changed --passWithNoTests",
     "test:e2e:changed": "playwright test --only-changed --pass-with-no-tests",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "test:gate": "sh scripts/test-process-gate.sh"
   },
   "dependencies": {
     "@googleapis/calendar": "20.2.0",

@@ -27,3 +27,4 @@
 - L-027 integrations: a begun write with no recorded outcome is unknown: wait, then look up
 - L-028 tooling: Python on this machine needs PYTHONUTF8=1 (prefer Node helpers)
 - L-029 tooling: no pnpm global virtual store (Turbopack refuses packages outside the project); the default store already shares
+- L-030 tooling: hooks resolve their own root, need no shell expansion, are proven in a clone (pnpm test:gate)

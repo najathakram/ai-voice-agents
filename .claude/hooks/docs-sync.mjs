@@ -88,7 +88,13 @@ if (existsSync(path.join(root, statusPath))) {
 }
 
 const metricsPath = "factory/metrics.jsonl";
-if (existsSync(path.join(root, metricsPath))) {
+let integration = "";
+try {
+  integration = JSON.parse(readFileSync(path.join(root, "factory", "process.json"), "utf8")).integrationBranch;
+} catch {
+  integration = "";
+}
+if (existsSync(path.join(root, metricsPath)) && git("rev-parse", "--abbrev-ref", "HEAD") === integration) {
   const mSha = lastTouch(metricsPath);
   const merges = mSha ? (git("log", "--merges", "--format=%h %s", `${mSha}..HEAD`) || "").split(/\r?\n/).filter(Boolean) : [];
   if (merges.length) {

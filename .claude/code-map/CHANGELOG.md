@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-10** scripts/test-process-gate.sh (pnpm test:gate): 28 cases for hooks and process scripts in a throwaway clone.
 - **2026-12-10** Process gate hardening: repoRoot() in scripts/lib/tasks.mjs, unpushed-work lines in resume scan, shell-independent hook commands, status rule limited to product code.
 - **2026-12-10** Process gate: resume scan, task ledger check, metrics recorder, git hooks, briefs moved to factory/briefs. Row in core.md.
 - **2026-12-09** Customers bug batch 1 merged (versions, merged numbers, search, consent); Today failure toasts sticky. Rows in core.md.

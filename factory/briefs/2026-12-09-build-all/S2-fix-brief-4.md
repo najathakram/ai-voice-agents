@@ -1,3 +1,17 @@
+# Order of work (added 2026-12-10; factory/PROCESS.md 3.2 applies: this task has had 4 failed reviews)
+
+A. Spec first (Opus, no code): one page, `S2-spec.md` in this folder. The states of an event row, every step the
+   database may answer, what each outcome proves, and the safety rules INV-1 to INV-7 from brief 3 section 7,
+   corrected by review 4. An independent read-only review of the page before step B.
+B. Model tests (task P11, Sonnet high): `fast-check` (add as a dev dependency) with `fc.commands` over the fake
+   calendar: actions book, move, cancel, release, keep, finish, undo finish, job pass; faults timeout, 5xx,
+   401, 403, late landing write, record never lands, claim lapse. The rules of step A are the checks. This
+   replaces the hand written harness and F4 below. It must fail on 39c5146 with a shrunk sequence for F1.
+C. F1 to F3 below, each made green against step B.
+D. Fifth independent review limited to the spec, F1 to F3 and the model tests. Then one full integration run by
+   the lead, a pull request into the integration branch, and a metrics row.
+While building run only `pnpm test:changed` and the scheduling test files; the lead runs the full suite once.
+
 # S2 fix brief 4 (from review 4, FAIL; read S2-review-4.md for line numbers)
 
 Worktree `s2`, branch fix/s2 at 39c5146, stack ai-receptionist-s2 (544xx). Read `.claude/CONTEXT.md`, RULES.md,

@@ -38,6 +38,7 @@ nothing, because the scan reads the repository, not a conversation. Before switc
 | No secrets or local config committed | `.githooks/pre-commit` |
 | Right repository, green build before a push | `.githooks/pre-push` |
 | Every merge is measured | Stop hook (merge without a metrics row) |
+| The gate itself keeps working | `pnpm test:gate` (hooks and scripts proven in a throwaway clone) after any change to them |
 | Full suite on clean machines | `.github/workflows/ci.yml` (not yet proven: nothing has been pushed) |
 
 ## 5. Cost rules
