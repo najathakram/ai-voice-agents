@@ -32,7 +32,7 @@ P13,P,Saved swarm workflow for one slice (build; review; fix) with explicit mode
 P14,P,ADR: Supabase Queues (pgmq and pg_cron) against the hand built claim and retry job,C01-S2-P1,lead,NOT_STARTED,reuse before build,
 P15,P,Recorded contract fixtures for the Google; Twilio and Stripe adapters,,lead,NOT_STARTED,reuse before build,
 P07,P,Remove merged worktrees and their database stacks (m; polish; today-queue; agent-ab6d),,lead,DONE,PROCESS.md,owner go-ahead 2026-12-10; worktrees m; polish; today-queue; agent-ab6d removed; database volumes for m and polish deleted; branches kept
-P08,P,Push; pull request flow with CI; merge the integration branch into main,,lead,IN_PROGRESS,PROCESS.md 4,owner approved push; PRs and CI on 2026-12-10; first PR is feat/product-build into main; merge only with CI green
+P08,P,Push; pull request flow with CI; merge the integration branch into main,,lead,IN_PROGRESS,PROCESS.md 4,owner approved push; PRs and CI on 2026-12-10; first PR is feat/product-build into main; merge only with CI green; PR https://github.com/najathakram/ai-voice-agents/pull/1
 P09,P,First CI run proves ci.yml; then shard the browser suite,P08,lead,NOT_STARTED,.github/workflows/ci.yml,never run: nothing pushed
 H01,E,Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections,,owner,DEFERRED,owner instruction,after hosting on Railway or Vercel
 C02,C,Booking billing notifications and admin,A03 A04,platform,NOT_STARTED,,

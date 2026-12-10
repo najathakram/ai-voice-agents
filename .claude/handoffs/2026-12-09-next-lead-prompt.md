@@ -15,6 +15,7 @@ How to work (binding):
 - Builders never commit. You commit by path (never `git add -A`, never stage supabase/config.jsonc or .env.local),
   and every commit that changes source also updates the code map, lessons (for fixes) and factory/CURRENT.md;
   the Stop hook enforces this.
-- Bug fixes are repro-first. Synthetic data only. No live services, no push, no PR, no production deploy without
+- Bug fixes are repro-first. Synthetic data only. Push and pull requests are allowed (owner, 2026-12-10); merge to
+  main only with CI green. No live services and no production deploy without
   the owner's go-ahead. Shipped copy: plain words, no en or em dashes.
 - Report to the owner only when something lands or needs a decision; ask decisions with option boxes.
