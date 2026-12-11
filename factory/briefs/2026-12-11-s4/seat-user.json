@@ -1,0 +1,38 @@
+{
+  "seat": "User advocate",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "OWNER-DECISIONS.md L5 (D1) makes urgent_call and caller_confirmation SENT; with O0 the owner in the van gets no urgent text and p26/decision.md L39-40/L66 already has the receptionist tell callers \"we'll text you when it's confirmed\" with nothing behind it."
+    },
+    "O1": {
+      "score": 1,
+      "evidence": "One shared Messaging Service: a caller who texts STOP to one plumber silently loses texts from every other business (twilio-docs.md s3, 21610 is per service), and a STOP from a non-contact is not recorded, so the owner cannot see why a text was not sent; Compliance Toolkit is English only (twilio-docs.md s6), so a Spanish caller can be texted at night."
+    },
+    "O2": {
+      "score": 4,
+      "evidence": "Ordered gate with a skip reason enum shown in plain words (\"Text not sent: no consent / opted out / sender not set up / waiting until 8 am\"), held_until visible, \"Customer texted\" only at sent or delivered, caller_text_promise_allowed() makes the receptionist say \"we'll call you\" when a text cannot go (keeps p26/decision.md L40 true), quiet hours in code for both languages (twilio-docs.md 'Code must respect')."
+    },
+    "O3": {
+      "score": 3,
+      "evidence": "Same caller and owner experience as O2 (same gate, ledger, senders, honest states), so users see no difference; one point off because mixing member own-rows and caller phone rows in one table (options.md O3 Trade) raises the chance a member screen lists caller phone rows, which a user would read as a privacy slip."
+    }
+  },
+  "top": "O2",
+  "giveUp": "Per-kind SMS switches and owner quiet hours in v1: one switch \"Text me about urgent calls\" (on by default for owners, Undo toast 8 s per RULES.md) is enough; urgent texts should wake the owner, so no owner quiet hours.",
+  "veto": {
+    "option": "O0",
+    "reason": "breaks an owner decision (OWNER-DECISIONS.md D1 or the 2026-12-10 ruling or a CLAUDE.md never rule) and leaves a customer-facing claim the code does not prove (P26 \"we'll text you when it's confirmed\", p26/decision.md L39-40)."
+  },
+  "risks": [
+    "Consent question too long for a stressed caller: keep it to the 5 short sentences in notes, ask it AFTER the booking or callback is set (not at call start), accept yes/si/ok/sure, treat silence or unclear as no; the exact words must match the campaign message flow (twilio-docs.md addendum, error 30979), so version it (script_version) and never paraphrase.",
+    "Spanish STOP: Advanced Opt-Out keywords are English by default (twilio-docs.md s3, s8); add a Spanish set (PARAR, ALTO, CANCELAR) or a Spanish caller who replies PARAR keeps getting texts. Templates still say STOP, which always works.",
+    "Spanish accents force UCS-2, 70 chars per segment: keep caller templates to 2 segments max and test segment count per template in both languages.",
+    "Owner urgent text: the reason must be a fixed triage label, never summary or transcript text (OWNER-DECISIONS.md D1 rules); withheld caller number means the text must carry the callback number the caller gave, or say \"No number left, see the app\" with the link.",
+    "A text stuck in unknown after a timeout (L-027): the in-app urgent alert must fire regardless (options.md O2 'Owner urgent text failures raise the in-app alert anyway'); the \"Try again\" button on unknown must warn \"This may send a second text\".",
+    "Owner-facing jargon: tenant_text_senders states (not_set_up, pending, ready, suspended) need plain labels: \"Texts not set up yet\", \"Waiting for carrier approval, usually up to 5 business days\", \"Texts on\", \"Texts paused by the carrier, contact us\". Never show 10DLC, Messaging Service, campaign or brand to the owner.",
+    "Caller confirmation must name the business, day and time only; first text adds \"Msg and data rates may apply. HELP for help\" (twilio-docs.md 'Code must respect'). Pending visit gets caller_pending (\"we got your request, we will text when it is confirmed\"), never wording that implies booked."
+  ],
+  "bundle": [],
+  "notes": "Consent, asked only after a booking or callback is set, read word for word: EN \"Can {Business} text you about this visit? About 1 to 3 texts. Message and data rates may apply. Reply STOP to stop. Is that OK?\" ES \"¿Puede {Negocio} enviarle mensajes sobre esta visita? De 1 a 3 mensajes. Pueden aplicar tarifas de mensajes y datos. Responda STOP para cancelar. ¿Está bien?\" Owner urgent text: \"{Business}: urgent call from {First name}, {number}, {time}. Reason: {fixed triage label}. Tap the number to call back. Reply STOP to opt out.\""
+}

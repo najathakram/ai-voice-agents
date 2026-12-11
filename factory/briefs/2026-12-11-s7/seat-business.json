@@ -1,0 +1,52 @@
+{
+"seat":"business",
+"scores":{
+"O0":{"score":0,"evidence":"src/modules/calls/recording.ts:5-12 @4d04470 tells the customer audio 'appears here once it has been copied', but nothing on main writes audio_object_key (0200:264); provider URL dies in 1 day (provider-contracts.md:146). No reconcile: SRS-17 P0 unmet (13-srs.md:22)."},
+"O1":{"score":3,"evidence":"Smallest diff (about 1,700 lines) so best for the 3 day limit, and it fixes recordings and reconcile; loses a point for a second retry engine (0300 inbox_fail vs new recording_* columns on calls) that doubles support debugging, and retry error text on a member-readable table (0200:33-66)."},
+"O2":{"score":4,"evidence":"One retry path already tested (0300:140-220, L-010), about 200 lines more than O1, disjoint builder files, tenant status shows only a status word (options.md Ops); sweep turns stale pending into failed so the panel never promises forever; keeps 'checked against the voice provider' wording (no SLA, 13-srs.md:30)."},
+"O3":{"score":1,"evidence":"About 3,200 lines plus data migration for no customer-visible gain; Queues labelled Public Alpha and hosted pgmq version vs GHSA-mwqf-p4r3-798v unknown (reuse-audit.md:38 @wt); would not fit 3 days and puts tested persist-before-ACK at risk (CLAUDE.md)."}
+},
+"top":"O2",
+"giveUp":"I would give up the 200 lines of saved time and the 'ship the quickest thing' feel of O1; also the Twilio side (calls that never reach Phonic stay invisible) and a tool-call timing figure until S3 lands. Both are shown as 'Not measured yet' rather than guessed.",
+"veto":{"option":"O0","reason":"A customer-facing claim the code does not prove: the recording panel says audio 'appears here once it has been copied to secure storage' (recording.ts:5-12) while no code copies anything, so every call shows a promise that is never kept."},
+"risks":[
+"Strongest: first real webhook (BLK-06) may not carry audio_url as expected, or the 1 day presigned URL expires before copy and re-mint is UNVERIFIED (provider-contracts.md:146). The customer sees 'failed' on early calls, so the failed copy must be plain words and visible on the status line, and the first live call must be checked by hand.",
+"Sample rate and WAV size per minute are UNVERIFIED (BLK-06); the 100 MB bucket cap per file (0100:214) is safe for any normal call but must be tested with a long fixture.",
+"Status page wording must stay 'checked against the voice provider'; the website must not say 'every call recorded', 'never miss a call' or give an uptime number (no SLA, 13-srs.md:30). Say 'recordings are kept for the retention period you agree with us' only after BLK-04 is set.",
+"Retention period is not decided (BLK-04 OPEN): without it we cannot answer a customer who asks how long recordings stay or how to delete one (docs/07-security.md:5).",
+"Delayed threshold false alarms would create support noise; thresholds in one tested constant file is the right guard."
+],
+"bundle":["A8 recording panel tells the truth and link renewal (BUGS-brief-1.md:71-73)","P16 mobile double text match in recording test (TASKS.csv:25)","P27 unused phonic SDK (touches src/integrations/phonic)","BLK-06 audio_url behaviour check"],
+"changes":[
+"Panel copy for pending/failed/deleted/withheld stays plain: failed shows 'The recording could not be copied. Our team has been alerted' only if an alert really exists; otherwise just 'could not be copied'.",
+"Sweep marks recordings pending older than 26 h with no live job as failed (as in options.md) and the call detail shows it.",
+"Status page never shows 'Up to date' on no evidence: 'Not checked yet' until a reconcile run and a Phonic key exist.",
+"No SLA, uptime or 'every call' wording on status page, site or sales deck; add the word 'checked against the voice provider'.",
+"Record the first real webhook shape and the real audio size per minute in the contract file before any website recording claim.",
+"Money boxes below go to the owner before any paid-plan change; nothing is provisioned by the builders."
+],
+"moneyBoxes":[
+{"question":"1. Recording storage volume and Supabase plan","recommended":"A: stay on Supabase Pro ($25/month, already in docs/10-economics.md); no change","options":{
+"A":"Pro $25/month. Volume estimate for the first customer: 600 minutes/month (10-economics.md table) at WAV about 1 to 3 MB per minute (UNVERIFIED: 8 kHz is about 1 MB/min, 16 kHz about 2 MB/min, 24 kHz about 3 MB/min) = about 0.6 to 1.8 GB per month. 12 months = about 7 to 22 GB. Pro storage allowance (I recall 100 GB, UNVERIFIED; check supabase.com/pricing) covers it. Extra cost about $0.",
+"B":"Same plan, but keep only wav.gz compressed if the bucket allowed gzip: changes the mime list and playback, not recommended.",
+"C":"Move to a Team plan: not needed at this volume; price UNVERIFIED."}},
+{"question":"2. How long recordings are kept (also BLK-04)","recommended":"A: 90 days default, configurable per customer, owner to confirm","options":{
+"A":"90 days: about 2 to 5 GB held for one customer, effectively free on Pro; limits privacy exposure.",
+"B":"12 months: about 7 to 22 GB for one customer; still inside Pro allowance (UNVERIFIED); at 25 customers about 175 to 550 GB, which may cost extra storage (price UNVERIFIED).",
+"C":"Keep forever: grows without limit, worst for privacy and deletion duty (07-security.md:5); not recommended."}},
+{"question":"3. Phonic's own retention tier (provider-contracts.md:237-244)","recommended":"A: Standard tier, keep our own copy (BLK-05 already says no dependency on Enterprise)","options":{
+"A":"Standard: Phonic keeps indefinitely, no extra fee known; we copy audio to our bucket and may call DELETE on the provider side after copy. Cost $0 extra. Note: provider copy then exists in two places, so deletion must hit both.",
+"B":"Custom retention or zero data retention (Enterprise only, 403 data_retention_not_allowed): price not in repo, UNVERIFIED; a sales contact is needed. Only if a customer demands it.",
+"C":"Delete the Phonic copy right after our copy lands: cost $0, but risky until copy is proven live (L-027)."}},
+{"question":"4. Bandwidth for replay (egress)","recommended":"A: signed 5 minute links as built (recording.ts:3), no CDN","options":{
+"A":"Each play streams one file, about 1 to 3 MB per call minute. A customer replaying 100 calls of 2 minutes is about 0.2 to 0.6 GB. Supabase Pro egress allowance (UNVERIFIED, I recall 250 GB) covers it. Cost about $0.",
+"B":"Add a CDN: needless at this size, price UNVERIFIED."}},
+{"question":"5. Paid monitoring for 'Delayed' and failed copies","recommended":"A: no new paid tool; status line plus the existing JSON route polled by free uptime ping or Vercel cron","options":{
+"A":"$0. The ops-metrics route behind JOB_RUNNER_SECRET plus owner email alert from a free monitor. Gives us 'where is my call' answers before the customer asks.",
+"B":"Paid alerting such as PagerDuty or Datadog: cost UNVERIFIED (not in repo), likely $20+ per month; only after 3 or more customers.",
+"C":"Nothing: status page only; support learns of problems from the customer. Not recommended."}},
+{"question":"6. Job schedule and Vercel plan","recommended":"A: Supabase pg_cron plus pg_net every minute as already ruled (P26 decision.md:126)","options":{
+"A":"$0 extra (extensions are in the Supabase plan; Vercel Pro already $20+ per 10-economics.md). Needs the owner dry-run rule if S7 is first to enable the extensions.",
+"B":"Vercel cron every minute: needs a plan that allows it (UNVERIFIED), possible extra cost; already rejected by the owner for P26."}}
+]
+}

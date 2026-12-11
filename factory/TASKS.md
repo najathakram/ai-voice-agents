@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-54 tasks: 18 in progress; 8 waiting on the owner; 11 queued; 0 waiting for the merge; 17 done.
+54 tasks: 16 in progress; 8 waiting on the owner; 11 queued; 0 waiting for the merge; 19 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (18)
+## In progress (16)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -26,9 +26,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 13 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | IN_PROGRESS | S5 | 16h, rough | 2026-12-31 | S6 and S7 Full panels running, S8 spec running 2026-12-10 (factory/briefs/2026-12-11-s6, -s7, -specs); briefs not written yet |
 | 14 | P14 | ADR: Supabase Queues (pgmq and pg_cron) against the hand built claim and retry job | A written decision: keep our hand-built retry job or move to the queues Supabase already provides. | IN_PROGRESS | C01-S2-P1 | 1h | 2026-12-22 | in the S7 panel 2026-12-10; |
 | 15 | P26 | Scheduling redesign: the Google Calendar copy is repaired within minutes (one job per visit and a reconcile pass) in place of the exact write protocol | The visit rules; slots; settings; OAuth and the no double booking guard stay; the event record and step protocol go; tests restate timing as repaired within N minutes. | IN_PROGRESS | P25 | 1d | 2026-12-14 | Panel ruling O2 (decision.md); owner answered all 5 boxes 2026-12-11 (migration 0700 approved). Build on fix/s2; model tests kept as acceptance tests. |
-| 16 | P27 | Unused packages phonic and next-themes: use the Phonic SDK webhook types if it has them or remove both | Package list matches the imports. | IN_PROGRESS | P25 | 30m | 2026-12-14 | builder on chore/cleanup 2026-12-10; |
-| 17 | P28 | Port the small RouteFlow pieces: cents redact html-escape strict-fake test-tamper-check; dependency audit gate and migration lint in CI | Each piece copied with its tests and a reuse-register row. | IN_PROGRESS | P25 | 2h | 2026-12-16 | builder on chore/cleanup 2026-12-10; factory/briefs/2026-12-10-reuse-audit/routeflow.md |
-| 18 | P29 | Market scan: competitors with prices; open-source repos that already do the whole product | A list of businesses selling an AI receptionist for small service businesses with their public prices, and any open-source project we could plug in instead of building. | IN_PROGRESS | nothing | 1h | 2026-12-11 | two researchers running 2026-12-11 (factory/briefs/2026-12-11-market) |
+| 16 | P29 | Market scan: competitors with prices; open-source repos that already do the whole product | A list of businesses selling an AI receptionist for small service businesses with their public prices, and any open-source project we could plug in instead of building. | IN_PROGRESS | nothing | 1h | 2026-12-11 | two researchers running 2026-12-11 (factory/briefs/2026-12-11-market) |
 
 ## Waiting on the owner (8)
 
@@ -59,7 +57,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 10 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | NOT_STARTED | C01 C02 C03 B01 | 1d | 2027-01-05 | not started |
 | 11 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 
-## Done (17)
+## Done (19)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -80,3 +78,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 15 | P20 | Unattended runs: picker; rules; lock; 4-hourly schedule | A scheduled session takes the next task from this list every 4 hours, inside written limits, and merges its own work when CI is green and a review passed. | DONE | nothing | none | none | owner answers 2026-12-10 (every 4 hours; merge on green CI and passed review; PR 1 after P04); scripts/next-task.mjs; scripts/autopilot.mjs; scheduled task voice-agents-next-task; no unattended run has happened yet |
 | 16 | P08 | Push; pull request flow with CI; merge the integration branch into main | Merge the build branch into main through pull request 1. Owner decision 2026-12-10: after P04 passes and CI is green, the unattended run makes main the integration branch in factory/process.json and merges (factory/AUTOPILOT.md section 4). | DONE | P04 | none | none | owner approved push; PRs and CI on 2026-12-10; first PR is feat/product-build into main; merge only with CI green; PR https://github.com/najathakram/ai-voice-agents/pull/1; owner 2026-12-10: merge after P04 passes; merged 2026-12-10 21:34 UTC as c2aa477 on ... |
 | 17 | P25 | Reuse audit: what we built by hand against public packages and repos and RouteFlow | A table per hand-built part: keep or replace with a named package or repo or port from RouteFlow with licence and cost; the remaining backlog re-planned on it. | DONE | nothing | 2h | 2026-12-11 | factory/briefs/2026-12-10-reuse-audit/AUDIT.md (inventory.md public-options.md routeflow.md). Owner 2026-12-11: calendar copy repaired within minutes (P26). |
+| 18 | P27 | Unused packages phonic and next-themes: use the Phonic SDK webhook types if it has them or remove both | Package list matches the imports. | DONE | P25 | 30m | 2026-12-14 | PR #5 merged 183059f 2026-12-11 (review 2 PASS; CI green); |
+| 19 | P28 | Port the small RouteFlow pieces: cents redact html-escape strict-fake test-tamper-check; dependency audit gate and migration lint in CI | Each piece copied with its tests and a reuse-register row. | DONE | P25 | 2h | 2026-12-16 | PR #5 merged 183059f 2026-12-11 (review 2 PASS; CI green); factory/briefs/2026-12-10-reuse-audit/routeflow.md |

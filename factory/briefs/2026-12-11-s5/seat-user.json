@@ -1,0 +1,54 @@
+{
+  "seat": "user",
+  "scores": {
+    "O0": {
+      "score": 1,
+      "evidence": "No Billing page, no invoices, no meter, D4 tracked in a diary so the owner never learns whether their refund promise was kept; fails FR09 P0 'plan, invoice history, payment method via Stripe portal, usage and overages' docs/01-product.md:17 @4d04470"
+    },
+    "O1": {
+      "score": 2,
+      "evidence": "Pay and cancel are fine (hosted Checkout and Portal, docs/26-measurement.md:48,78 @4d04470) but no 80/100 alerts (M-measurement.md:77-80 @wt), overage hand-copied by a person so the bill can surprise the owner, and D4 is a day 12/14 admin reminder with no owner-facing state (options.md:26)"
+    },
+    "O2": {
+      "score": 4,
+      "evidence": "One number for meter, alerts and invoice (our ledger), threshold alerts via S4, refund states the page can show (proposed, submitted, succeeded, failed), never writes tenants.status so the owner is never locked out of their own calls (0100_tenancy.sql:92 @4d04470 makes suspended = no read access)"
+    },
+    "O3": {
+      "score": 1,
+      "evidence": "Two homes for one number: the page meter comes from our ledger while the bill comes from Stripe's meter aggregation, whose formula enum is not fully listed (contract-register.csv:26); the page could state a rounding rule the bill does not apply. Portal cannot update usage-based subscriptions (stripe-facts.md:5)"
+    }
+  },
+  "top": "O2",
+  "giveUp": "The 'auto' refund mode. A platform admin approval that adds a day is fine for the owner, as long as the Billing page shows 'refund on its way' the same day the window closes and the owner gets an email when the money is sent.",
+  "veto": null,
+  "risks": [
+    "First real call too broad: during go-live a staff member rings the business number from a personal mobile not on the test-caller list (docs/18-release.md:9 @4d04470 says 'make test calls from external networks'); that call ends refund eligibility and the owner, who never had a customer call, loses the setup fee. The test-caller list must be filled at forwarding setup, and the go-live checklist must show the owner which numbers are excluded.",
+    "First real call counts a 12 second robocall: O2's predicate (completed, >= 10 s, forwarded DID) has no disposition filter, so a spam call on day 3 ends eligibility. An owner would not call that 'you took a real call for me'. Exclude disposition 'spam' and 'abandoned' or ask the owner.",
+    "Owner never told: refund_mode defaults to dry_run and 'unknown' never refunds automatically until S3/S8 feed forwarding_verified_at; if S8 slips, every D4 row sits at 'proposed' visible only to a platform admin. The Billing page must show the owner 'refund due, being processed' for proposed/approved/submitted, not nothing.",
+    "Refund failed is silent to the owner: O2 (e) alerts only the platform admin on refund.failed. The owner sees 'refunded' nowhere and 'pending' forever. The page needs a refund-failed state in plain words with 'we are fixing this, no action needed' and a support contact.",
+    "Alerts go to the wrong people: S4 private.notify fans out to owners AND managers (S4-notifications.md:57-62 @wt) but billing is owner-only (docs/01-product.md:5). usage_80, usage_100 and payment_failed sent to a manager leak plan and money state. Decide per kind; my default: owner only for payment_failed and refunds, owner plus manager for usage minutes only (no money).",
+    "Paying twice: owner opens Checkout on phone, abandons, pays on desktop; the phone tab later completes. Checkout refusing when a non-terminal subscription exists covers it only if 'incomplete' counts as non-terminal; the button must turn into 'Finish payment' or 'Manage billing', never a second 'Subscribe'.",
+    "Incomplete expires in 23 hours (stripe-facts.md:8): the owner who closes the card prompt sees a generic state the next day. Show 'Your payment did not finish' with one button, and say plainly that nothing was charged once incomplete_expired.",
+    "Transferred calls bill full duration including the minutes after transfer to the owner's own phone (pack section 4, no split exists). An owner who sees 'Mike transferred, 18 min' charged against allowance will feel billed for talking to their own customer. The definition sentence must say it, and it is an owner decision.",
+    "Nav is not role-aware (nav.ts:12-15 @4d04470): adding Billing to NAV_ITEMS shows it to staff, who then hit a 403. Billing must be hidden for manager and staff, not shown and refused (ui-quality: visible controls must work).",
+    "No banner slot: the app header has only 'Times in tz' (layout.tsx:24-30 @4d04470). Payment failure and grace need a banner on every page (not only Billing), and D3 pause also needs one on Today. Build one shared status banner, one message at a time, payment problems first.",
+    "Mobile: the bottom bar is capped at 5 (nav.ts:8) and planned as Home, Calls, Bookings, Leads, More. Billing lives under More; the payment-failed banner is the only way an owner on a phone finds it, so the banner must link straight to the portal or the Billing page.",
+    "Lapsed: if grace ends and the platform admin is slow, routing behaviour is undefined to the owner. The page must say what happens to calls right now ('calls still go to your receptionist' or 'calls now go to your voicemail'), and only what the routing actually does."
+  ],
+  "copy": [
+    "OWNER: Your plan includes {allowance} receptionist minutes a month for {monthly_price}. Each extra minute is {overage_rate}.",
+    "OWNER: A minute counts while our receptionist is on a completed call for you, from answer to hang up, including after it transfers a caller to you. Test calls and calls before you paid do not count.",
+    "OWNER: We add up the seconds for the whole month and round the total up to the next minute.",
+    "{used} of {allowance} minutes used. Your minutes reset on {period_end}. We email you at {threshold_1}% and {threshold_2}%, and your receptionist keeps answering after 100%.",
+    "OWNER: If our receptionist has not answered a real customer call for you within 14 days of your payment on {paid_date}, we refund your full {setup_fee} setup fee. This offer ends on {window_end}.",
+    "OWNER: A real customer call is the first call to your business number that our receptionist answers after your call forwarding is on. Calls from you or your team while testing do not count.",
+    "OWNER: Your first real customer call came in on {first_call_date}, so the setup fee refund no longer applies.",
+    "OWNER: We refunded your {amount} setup fee on {refund_date}. Your monthly plan keeps running. Banks usually show refunds within 5 to 10 business days.",
+    "OWNER: Your last payment did not go through. Your receptionist keeps answering until {grace_end}. Update your card to keep it running.",
+    "Billing is not connected yet, so you cannot pay here. We will let you know when it is ready."
+  ],
+  "bundle": [
+    "nav.ts: role-aware NAV_ITEMS (owner-only Billing entry) so staff never see a control that refuses them",
+    "(app)/layout.tsx: one shared status banner slot (payment failed, grace, lapsed; later D3 pause), one always-mounted role=status per L-015"
+  ]
+}
