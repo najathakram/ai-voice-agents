@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "@playwright/test";
-import { expectNoSeriousA11yViolations, resetFollowUp, signIn } from "./helpers";
+import { expect, test } from "./fixtures";
+import { expectNoSeriousA11yViolations, signIn } from "./helpers";
 import { loadWorld, serviceClient } from "./world";
 
 /**
@@ -10,30 +10,10 @@ import { loadWorld, serviceClient } from "./world";
 const world = loadWorld();
 const visible = { visible: true } as const;
 
-type Own = { project: "desktop" | "mobile"; alpha: string; db: ReturnType<typeof serviceClient> };
-function own(info: { project: { name: string } }): Own {
+const db = () => {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
-  return { project: info.project.name as "desktop" | "mobile", alpha: world.alpha.tenantId, db: serviceClient() };
-}
-
-async function insertCall(o: Own, over: Record<string, unknown>) {
-  const { data, error } = await o.db
-    .from("calls")
-    .insert({
-      tenant_id: o.alpha,
-      provider_conversation_id: `e2e-shell-${randomUUID()}`,
-      status: "completed",
-      disposition: "unknown",
-      follow_up_status: "none",
-      summary: "Synthetic call for the shell checks.",
-      started_at: new Date(Date.now() - 5 * 60_000).toISOString(),
-      ...over,
-    })
-    .select("id")
-    .single();
-  if (error) throw new Error(`could not seed a call: ${error.message}`);
-  return data.id as string;
-}
+  return serviceClient();
+};
 
 /** Half a second of silence as a WAV file (8 kHz, 8-bit, mono). */
 function silentWav(): Blob {
@@ -55,9 +35,8 @@ function silentWav(): Blob {
 }
 
 test.describe("A7 and A11: signed out", () => {
-  test("a signed-out visit carries the path through sign-in and lands there", async ({ page }, info) => {
-    const o = own(info);
-    const callId = await insertCall(o, { caller_e164: `+1555010${o.project === "desktop" ? "5101" : "5102"}` });
+  test("a signed-out visit carries the path through sign-in and lands there", async ({ page, mine }) => {
+    const callId = await mine.call({ caller_e164: mine.phone(0) });
     await page.goto(`/calls/${callId}?x=1`);
     await expect(page).toHaveURL(new RegExp(`/auth/login\\?next=${encodeURIComponent(`/calls/${callId}?x=1`).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
     await page.waitForFunction(() => {
@@ -83,9 +62,8 @@ test.describe("A7 and A11: signed out", () => {
     await expect(page).toHaveURL(/localhost:\d+\/$/, { timeout: 15_000 });
   });
 
-  test("a save after the session ended says so and the link returns to the same page", async ({ page }, info) => {
-    const o = own(info);
-    const callId = await insertCall(o, { caller_e164: `+1555010${o.project === "desktop" ? "5111" : "5112"}` });
+  test("a save after the session ended says so and the link returns to the same page", async ({ page, mine }) => {
+    const callId = await mine.call({ caller_e164: mine.phone(1) });
     await signIn(page, world.ownerA);
     await page.goto(`/calls/${callId}`);
     const mark = page.getByRole("button", { name: "Mark done" });
@@ -106,14 +84,15 @@ test.describe("A11: dead ends", () => {
     await signIn(page, world.ownerA);
     await page.goto("/this-page-does-not-exist");
     await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
-    await expect(page.getByText("This page does not exist, or the link is out of date.")).toBeVisible();
+    await expect(page.getByText("This page does not exist, or the link is out of date.").filter(visible)).toBeVisible();
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
-    await expect(page).toHaveURL(/\/$/);
+    // Today records the call its pane shows in the URL (?pane=), so the path alone is what must be Today.
+    await expect(page).toHaveURL(/\/(\?pane=[\w-]+)?$/);
   });
 
-  test("a signed-in person with no business sees the no-access page with Sign out, not a loop", async ({ page }, info) => {
-    const o = own(info);
+  test("a signed-in person with no business sees the no-access page with Sign out, not a loop", async ({ page }) => {
+    const o = { db: db() };
     const email = `e2e-noaccess-${randomUUID().slice(0, 8)}@synthetic.test`;
     const password = `Syn-${randomUUID()}9a`;
     const { error } = await o.db.auth.admin.createUser({ email, password, email_confirm: true });
@@ -136,11 +115,11 @@ test.describe("A11: dead ends", () => {
 });
 
 test.describe("A8: recording panel", () => {
-  test("says the truth for each state, and a played-after-expiry link is renewed without a reload", async ({ page }, info) => {
-    const o = own(info);
-    const none = await insertCall(o, { caller_e164: "+15550105201", recording_state: "none" });
-    const lost = await insertCall(o, { caller_e164: "+15550105202", recording_state: "available" });
-    const good = await insertCall(o, { caller_e164: "+15550105203", recording_state: "available" });
+  test("says the truth for each state, and a played-after-expiry link is renewed without a reload", async ({ page, mine }) => {
+    const o = { alpha: world.alpha.tenantId, db: db() };
+    const none = await mine.call({ caller_e164: mine.phone(2), recording_state: "none" });
+    const lost = await mine.call({ caller_e164: mine.phone(3), recording_state: "available" });
+    const good = await mine.call({ caller_e164: mine.phone(4), recording_state: "available" });
     const key = (id: string) => `${o.alpha}/${id}/audio.wav`;
     const up = await o.db.storage.from("recordings").upload(key(good), silentWav(), { upsert: true, contentType: "audio/wav" });
     expect(up.error).toBeNull();
@@ -191,38 +170,35 @@ test.describe("A8: recording panel", () => {
 });
 
 test.describe("A5 (calls): name search", () => {
-  test("finds a call by the caller's name, and says when the input is too short", async ({ page }, info) => {
-    const o = own(info);
-    const name = `Zelda Quillon ${o.project}`;
-    const contactId = randomUUID();
-    const phone = o.project === "desktop" ? "+15550105301" : "+15550105302";
-    const { error } = await o.db.from("contacts").insert({ id: contactId, tenant_id: o.alpha, name, phone_e164: phone });
-    expect(error).toBeNull();
-    const callId = await insertCall(o, { caller_e164: phone, contact_id: contactId, disposition: "info_only" });
+  test("finds a call by the caller's name, and says when the input is too short", async ({ page, mine }) => {
+    const name = `Zelda Quillon w${mine.slot}`;
+    const phone = mine.phone(5);
+    const contactId = await mine.customer(name, phone);
+    const callId = await mine.call({ caller_e164: phone, contact_id: contactId, disposition: "info_only" });
     await signIn(page, world.ownerA);
 
     await page.goto("/calls?q=quillon");
     const main = page.locator("main");
-    await expect(main.getByText(/matching "quillon"/)).toBeVisible();
+    await expect(main.getByText(/matching "quillon"/).filter(visible)).toBeVisible();
     await expect(main.locator(`a[href="/calls/${callId}"]`).filter(visible).first()).toBeVisible();
     await expect(main.getByText("(555) 010-0100")).toHaveCount(0);
 
     // Typing it in the box does the same, case does not matter.
     await page.goto("/calls");
-    await page.getByLabel("Name or number").fill(`QUILLON ${o.project}`);
+    await page.getByLabel("Name or number").fill(`QUILLON w${mine.slot}`);
     await page.getByRole("button", { name: "Search" }).click();
     await expect(main.locator(`a[href="/calls/${callId}"]`).filter(visible).first()).toBeVisible();
 
     // Too short: say so, do not show the whole list as if it were a result.
     await page.goto("/calls?q=zq");
-    await expect(main.getByText("Type at least 3 digits or letters")).toBeVisible();
+    await expect(main.getByText("Type at least 3 digits or letters").filter(visible)).toBeVisible();
     await expect(main.locator('a[href^="/calls/"]')).toHaveCount(0);
     await expect(main.getByText("No calls yet")).toHaveCount(0);
 
     // A name that matches nothing says what was searched.
     await page.goto("/calls?q=nobodyherexyz");
-    await expect(main.getByText("No calls match these filters")).toBeVisible();
-    await expect(main.getByText(/matching "nobodyherexyz"/)).toBeVisible();
+    await expect(main.getByText("No calls match these filters").filter(visible)).toBeVisible();
+    await expect(main.getByText(/matching "nobodyherexyz"/).filter(visible)).toBeVisible();
   });
 });
 
@@ -255,10 +231,8 @@ test.describe("Chips: outcome filter", () => {
 });
 
 test.describe("T1: the pane agrees with the card", () => {
-  test("shows the caller's most urgent reason and which call it comes from; no stray dash", async ({ page }, info) => {
-    const g = world.groupCallIds[info.project.name as "desktop" | "mobile"];
-    await resetFollowUp(g.older);
-    await resetFollowUp(g.newest);
+  test("shows the caller's most urgent reason and which call it comes from; no stray dash", async ({ page, mine }) => {
+    const g = await mine.group();
     await signIn(page, world.ownerA);
     await page.goto(`/?call=${g.newest}`);
     const why = page.getByText(/Why it is here:/).filter(visible);
@@ -266,7 +240,7 @@ test.describe("T1: the pane agrees with the card", () => {
     await expect(why).toContainText(/call\)$/);
     await expect(why).not.toContainText("Not sorted yet");
     // A call without a length shows the time alone.
-    const noLength = await insertCall(own(info), { caller_e164: "+15550105401", duration_seconds: null });
+    const noLength = await mine.call({ caller_e164: mine.phone(6), duration_seconds: null });
     await page.goto(`/calls/${noLength}`);
     const meta = page.locator("main p.tabular").first();
     await expect(meta).toBeVisible();
