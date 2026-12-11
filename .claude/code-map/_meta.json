@@ -1,5 +1,5 @@
 {
   "mappedSha": "183059f0923ed45173ff04329a2c0aa56da30d97",
   "updatedAt": "2026-12-11",
-  "note": "S7 ops area (ops.md) on feat/s7, merged with P27/P28 cleanup; earlier notes in CHANGELOG"
+  "note": "flakes (e2e worker fixture, digest parser) on top of S8 pwa, S7 ops and P27/P28; notes in CHANGELOG"
 }
