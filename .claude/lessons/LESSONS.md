@@ -201,3 +201,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: git sets GIT_DIR (and GIT_WORK_TREE, GIT_INDEX_FILE and others) when it runs a hook. Child git processes inherit them, and `-C <dir>` does not override GIT_DIR, so every "temp repo" command hit the real one.
 - Lesson: any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
 - Guard: tests/unit/unmeasured-merges.test.ts "ignores a GIT_DIR inherited from a git hook" (decoy repository left unchanged); cleanEnv in scripts/lib/unmeasured-merges.mjs and the hook.
+
+## L-038 testing: data a spec changes belongs to the Playwright worker, not to the project name
+- Symptom: with `--repeat-each=10` on mobile, 14 of 100 runs of tests/e2e/shell-bugs1.spec.ts failed (duplicate phone number 23505 in the name-search test, the pane showing "Not sorted yet" instead of the older call's reason, an unexpected `?pane=` in the URL). In CI the same shapes appear as rare one-off reds.
+- Root cause: rows were keyed by project ("desktop" or "mobile") and by fixed phone numbers. Two workers running the same test, or two specs sharing the Today group rows, changed each other's data, so a pass alone proved nothing (L-026 was applied per spec, not per worker).
+- Lesson: a spec that creates or changes rows takes them from the worker-scoped `mine` fixture (tests/e2e/fixtures.ts): phone numbers come from the worker's own slot, every row is removed when the worker ends, and stale rows of a crashed worker are cleared at start. Name and phone assertions use `mine`, never a literal number.
+- Guard: tests/e2e/fixtures.ts; tests/e2e/shell-bugs1.spec.ts passes `--repeat-each=3` on both projects with 2 workers. Pending: the other specs (today, today-race, refresh, customers, measurement, shots) still use project-keyed rows from `world`.
+
+## L-039 testing: axe reads document.title once, and the title is briefly absent while a screen refreshes
+- Symptom: CI on 6eac152: axe reported `document-title` on /customers right after `toHaveTitle` had passed.
+- Root cause: measured with a MutationObserver on a 4x CPU-throttled browser: after `router.refresh()` (the screen's own refresh) or a soft URL change, React deletes the old `<title>` and adds the new one in a later commit; `document.title` is empty for 1 to 120 ms. Static metadata, `htmlLimitedBots: /.*/` (blocking metadata) made no difference. Not caused by a streamed title being moved: the title is in `<head>` from the first byte.
+- Lesson: a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
+- Guard: waitForSettledTitle in tests/e2e/helpers.ts; tests/e2e/helpers-title.spec.ts proves a page with no title still fails. The page itself still has the one-commit gap (framework behaviour, open).

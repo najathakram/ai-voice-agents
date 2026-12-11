@@ -35,3 +35,5 @@
 - L-035 domain: a one-click write that clears a value sends what the screen showed; the database compares after the parent lock; a draft keeps its loaded version
 - L-036 tooling: a check for a record newer than the event never passes when the record travels with the event; compare what the merge brought in
 - L-037 testing: a test that runs git strips every GIT_* variable from the child env; a git hook sets GIT_DIR and -C does not override it
+- L-038 testing: data a spec changes belongs to the Playwright worker (`mine` fixture), not to the project name or a fixed phone number
+- L-039 testing: axe reads document.title once and the title is briefly absent while a screen refreshes; wait for a title stable 250 ms, never drop the rule
