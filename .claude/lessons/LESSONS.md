@@ -13,12 +13,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
 - Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
 
-## L-004 ui: flex children need min-w-0 next to a fixed sidebar
-- Symptom: 240 px horizontal overflow at 768 px (the sidebar width).
-- Root cause: SidebarInset is a flex item with min-width:auto, so it never shrinks below its content.
-- Lesson: any flex/grid child that holds tables or nowrap text gets `min-w-0`.
-- Guard: tests/e2e/screenshots.spec.ts asserts zero overflow at 360-1440.
-
 ## L-005 testing: streamed pages cannot return 404 after the shell flushes
 - Symptom: `notFound()` for a cross-tenant call returned HTTP 200.
 - Root cause: with Cache Components/PPR the 200 status is committed before the Suspense boundary resolves.
@@ -42,12 +36,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: count(*) under service/admin roles sees every row in the shared local DB.
 - Lesson: under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
 - Guard: 001/002 pgTAP scoped counts; verify chain runs pgTAP after integration/E2E.
-
-## L-009 security: validate a redirect target AFTER URL normalization
-- Symptom: `/.//evil.com` (and `..`, `%2e` variants) passed safeRedirectPath and became `Location: //evil.com`.
-- Root cause: checks ran on the raw string; WHATWG URL normalization then produced a protocol-relative path.
-- Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
-- Guard: tests/unit/safe-redirect.test.ts normalization cases.
 
 ## L-010 security: an audit row must be in the same transaction as the change it records
 - Symptom: column UPDATE grant let members change follow-up via PostgREST with no audit; the app's separate audit insert was unchecked.
@@ -223,3 +211,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: each FakeEmail and FakeSms instance counted its ids from 1 (`em_1`, `SM000...1`), and `provider_message_id` has a unique index. Another test file in the same database already held `em_1`, so the finish call hit a unique violation and the worker left the row as it was.
 - Lesson: a fake that stands in for an outside system mints ids the way the system does (random, unique across instances and test files), never from a per-instance counter, whenever our column for that id is unique.
 - Guard: randomUUID ids in tests/support/fake-email.ts and tests/support/fake-sms.ts; tests/integration/notifications-deliver.test.ts.
+
+## L-046 integrations: a retry of a failed money call never adopts the failed object
+- Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
+- Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
+- Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
+- Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
+
+## L-047 integrations: an alert dedupe key names the episode, not only the subject
+- Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
+- Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
+- Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
+- Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).

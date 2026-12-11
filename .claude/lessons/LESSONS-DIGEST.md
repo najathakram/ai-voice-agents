@@ -4,12 +4,10 @@
 
 - L-001 · tooling · after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
 - L-003 · domain · verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
-- L-004 · ui · any flex/grid child that holds tables or nowrap text gets `min-w-0`.
 - L-005 · testing · assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
 - L-006 · testing · give each project its own seeded record for any test that writes.
 - L-007 · tooling · Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
 - L-008 · testing · under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
-- L-009 · security · re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
 - L-010 · security · audited writes go through one SECURITY DEFINER RPC (check membership, update, insert audit); clients get SELECT only. Dead-lettered payloads are scrubbed and redelivery requeues them.
 - L-011 · tooling · for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
 - L-012 · process · create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
@@ -42,3 +40,5 @@
 - L-043 · testing · a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
 - L-044 · testing · every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
 - L-045 · testing · a fake that stands in for an outside system mints ids the way the system does (random, unique across instances and test files), never from a per-instance counter, whenever our column for that id is unique.
+- L-046 · integrations · list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
+- L-047 · integrations · a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.

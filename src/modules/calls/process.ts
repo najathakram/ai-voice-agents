@@ -7,6 +7,7 @@ import {
   isFullReconciledSnapshot,
 } from "@/integrations/phonic/reconciled";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
+import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
 import type { NormalizedCallEvent } from "./types";
@@ -50,6 +51,18 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
   return { agentId: data.id as string, tenantId: data.tenant_id as string };
 }
 
+/** Applies a Stripe row through the billing handlers; returns the tenant (or null for an event that is not ours). */
+async function applyStripeEvent(_db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
+  try {
+    const tenantId = await handleStripeInboxRow(row);
+    ctx.tenantId = tenantId;
+    return tenantId;
+  } catch (err) {
+    if (err instanceof BillingPermanentError) throw new PermanentError(err.message);
+    throw err;
+  }
+}
+
 /**
  * A wire event normalizes as it is. A `conversation.reconciled` row (our own read of the conversation) normalizes as an
  * ended conversation, but lands as a FULL snapshot only when the post-call pass is done (isFullReconciledSnapshot);
@@ -69,9 +82,7 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
   return normalizePhonicEvent(parsed.data);
 }
 
-async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
-  if (row.provider === "twilio") return applyTwilioInboxRow(db, row);
-  if (row.provider !== "phonic") throw new PermanentError("unsupported_provider");
+async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string> {
   const ev = parseEvent(row);
   const { agentId, tenantId } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
@@ -129,6 +140,20 @@ async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: st
 
   if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
   return tenantId;
+}
+
+/** One handler per provider. A provider not named here is a PermanentError (dead-lettered, never retried). */
+type ProviderHandler = (db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }) => Promise<string | null>;
+const PROVIDER_HANDLERS: Record<string, ProviderHandler> = {
+  phonic: applyPhonicEvent,
+  stripe: applyStripeEvent,
+  twilio: (db, row) => applyTwilioInboxRow(db, row),
+};
+
+async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
+  const handler = Object.hasOwn(PROVIDER_HANDLERS, row.provider) ? PROVIDER_HANDLERS[row.provider] : undefined;
+  if (!handler) throw new PermanentError("unsupported_provider");
+  return handler(db, row, ctx);
 }
 
 /**

@@ -14,9 +14,10 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { NotificationBell } from "@/components/notifications/notification-bell";
-import { NAV_ITEMS, isActive } from "./nav";
+import type { MemberRole } from "@/modules/tenancy/model";
+import { isActive, navItemsFor } from "./nav";
 
-export function AppSidebar({ tenantName, footer }: { tenantName: string; footer: React.ReactNode }) {
+export function AppSidebar({ tenantName, role, footer }: { tenantName: string; role: MemberRole; footer: React.ReactNode }) {
   const pathname = usePathname();
   return (
     <Sidebar collapsible="icon" aria-label="Primary">
@@ -34,7 +35,7 @@ export function AppSidebar({ tenantName, footer }: { tenantName: string; footer:
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {NAV_ITEMS.map((item) => {
+              {navItemsFor(role).map((item) => {
                 const active = isActive(pathname, item.href);
                 return (
                   <SidebarMenuItem key={item.href}>
