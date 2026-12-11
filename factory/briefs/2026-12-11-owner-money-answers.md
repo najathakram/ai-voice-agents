@@ -17,6 +17,12 @@ Owner ruling 2026-12-10: the architect panel decides every non-money question; m
 | S7 storage | Recordings on the Supabase Pro plan (25 USD a month). |
 | S3 M4 | Email Phonic to confirm Spanish adds no per-minute charge before the first Spanish release. |
 
+| Pricing panel P1 | Keep 599 / 299 / 1,000 / 0.25 (overage off); no trial, no entry tier. |
+| Pricing panel P2 | Founding-customer setup fee 299 USD for customer one only; plan row reverted the same day. |
+| Pricing panel P3 | Demo line: yes, monthly spending cap 25 USD; set up after the Phonic account (BLK-02). |
+| Pricing panel P4 | Guarantee: "Live in 14 days or your setup fee back. If you are not taking calls through oiee 14 days after you pay, we review and refund your setup fee within 5 business days." |
+| Pricing panel P5 | Not asked: matches S5 M2 (the whole call counts; transferred minutes labeled). |
+
 Area codes for the Twilio test number: 281, 713 or 832 (Houston).
 
 Branding (2026-12-10): product name oiee, "On It, Every Inquiry"; domain oiee.io; hosting Vercel plus Supabase.
