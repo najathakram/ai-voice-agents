@@ -22,6 +22,8 @@ const ServerEnvSchema = z.object({
   /** 32 random bytes, base64. Encrypts calendar OAuth tokens (AES-256-GCM) before they reach the database. */
   TOKEN_ENCRYPTION_KEY: optionalSecret,
   RESEND_API_KEY: optionalSecret,
+  /** Public origin of this app (no trailing slash). Builds the link inside invitation and sign-in emails. */
+  APP_BASE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.url().optional()),
   JOB_RUNNER_SECRET: optionalSecret,
   /** Vercel Cron sends `Authorization: Bearer $CRON_SECRET` on GET. */
   CRON_SECRET: optionalSecret,
