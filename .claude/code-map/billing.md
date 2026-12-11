@@ -17,7 +17,7 @@ Ruling: factory/briefs/2026-12-11-s5/decision.md (O2, "our ledger is the truth")
 - overage.ts: `runOverage` (close periods with p_next_state null, one pending invoice item keyed `overage:<period_id>`, list before create)
 - refund.ts: D4 state machine steps `stepEligible` `stepAutoApprove` `stepSubmit` (adopts live refunds only; key `refundIdempotencyKey`) `stepAnnounce`
 - notifier.ts: `createBillingNotifier` (S4 `notify_service`), `audienceFor`, `createBillingAlert`, `countUndeliveredAlerts`; undelivered alerts kept in `billing_alerts`. wire.ts: `ensureBillingAlertWired` (called by stripe/phonic webhooks, process-inbox, billing-reconcile)
-- job.ts: `runBillingJob` (usage, alerts, overage, refunds, lapse alerts, heartbeat); route api/jobs/billing. reconcile.ts: `runBillingReconcile` (sweep + heartbeat cross-check); route api/jobs/billing-reconcile
+- job.ts: `runBillingJob` (usage, alerts, overage, refunds, lapse alerts, heartbeat); route api/jobs/billing (cron `oiee-billing` every 15 min). reconcile.ts: `runBillingReconcile` (sweep + heartbeat cross-check); route api/jobs/billing-reconcile (cron `oiee-billing-reconcile` hourly :37)
 - queries.ts: `loadBillingPage`, `isBillingConnected`; copy.ts: all shipped billing text. UI: src/app/(app)/billing/, src/components/billing/* (owner only; nav role filter)
 
 ## DB (20261212050000_billing.sql)

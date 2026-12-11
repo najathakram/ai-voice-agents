@@ -1,5 +1,5 @@
 {
   "mappedSha": "b46f18ac6b033f4c8b3d7783e4646e10681367c5",
   "updatedAt": "2026-12-11",
-  "note": "S7 schedules (ops.md; contracts section 18) merged with S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings), P2 calendar, S3 receptionist, S4 texts, P26, S5, S8, P32 (first-listing jitter note in scheduling.md, test helper w.listIn); B4 and B7 wait on feat/s6-admin"
+  "note": "S5-F2 billing job schedules (migration 20261212110000, test 024, ops.md cron row); S7 schedules (ops.md; contracts section 18) merged with S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings), P2 calendar, S3 receptionist, S4 texts, P26, S5, S8, P32 (first-listing jitter note in scheduling.md, test helper w.listIn); B4 and B7 wait on feat/s6-admin"
 }
