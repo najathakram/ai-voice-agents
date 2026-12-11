@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-65 tasks: 13 in progress; 8 waiting on the owner; 12 queued; 0 waiting for the merge; 32 done.
+65 tasks: 14 in progress; 8 waiting on the owner; 11 queued; 0 waiting for the merge; 32 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (13)
+## In progress (14)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -20,10 +20,11 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | P26-F1 | Scheduling sync: recheck the connection before a no-calendar delete (generation 255 edge); INV-7b also covers completed and no_show | A visit at generation 255 cannot take a new generation, so a stale pass could remove its event; needs about 255 calendar changes. The property check skips two live states. | IN_PROGRESS | P26 | 1h | 2026-12-31 | Review 3 of PR #12 (PASS, minors) |
 | 8 | P26-F2 | Scheduling sync: a person who first connects a calendar gets their existing confirmed visits copied | Reconnect re-points only visits that already had a calendar; visits booked before the first connect never reach Google. | IN_PROGRESS | P26 | 2h | 2026-12-31 | Review 3 of PR #12; gap existed before P26 |
 | 9 | S5-F1 | Browser test: Billing appears in the phone More sheet for owners only | The nav unit test covers roles; no browser test opens the phone More sheet and checks Billing is there for an owner and absent for staff. | IN_PROGRESS | S5 | 30m | 2026-12-31 | Candidate from the S6 review of the S5 merge (factory/briefs/2026-12-11-s6/review-merge-s5.md, PR #11) |
-| 10 | P30 | Losing the connection just after Today loads shows the offline page instead of the offline bar | Write the pane with history.replaceState (no server fetch), then add a browser test that goes offline during that first second and keeps the page. | IN_PROGRESS | S6-9 | 2h | 2026-12-31 | Found by S4 on PR #8: Today writes its pane into the URL with router.replace (a server fetch); cut off offline, Next falls back to a full load and the service worker answers /offline. pwa.spec.ts now waits for a quiet page, so no test covers it. |
-| 11 | S6-F2 | Pause history: undoing a resume can overlap two manual pauses; times can show out of order under a race | History display only; the receptionist state itself is correct. Needs a pgTAP case for each and a fix that keeps manual pauses non-overlapping. | IN_PROGRESS | S6-9 | 1h | 2026-12-31 | Minors from the Opus review of the pause race fix in PR #11; both predate the fix |
-| 12 | S4-F3 | notification_pref_set: the text-alert switch is enforced on the server for owner and manager only | Match the database function to the action rule in a forward migration, with a pgTAP case. | IN_PROGRESS | S4 | 30m | 2026-12-31 | Pre-existing minor found in the PR #11 review; own row only, no cross-user reach |
-| 13 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | IN_PROGRESS | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
+| 10 | S5-F2 | Schedule the billing jobs (pg_cron) through job_invoke | Add the billing job routes to job_invoke's allowlist and their cron cadence in one forward migration, with pgTAP. | IN_PROGRESS | S5 | 1h | 2026-12-31 | S7 schedules PR #14 leaves billing routes unscheduled; S5 owns the cadence |
+| 11 | P30 | Losing the connection just after Today loads shows the offline page instead of the offline bar | Write the pane with history.replaceState (no server fetch), then add a browser test that goes offline during that first second and keeps the page. | IN_PROGRESS | S6-9 | 2h | 2026-12-31 | Found by S4 on PR #8: Today writes its pane into the URL with router.replace (a server fetch); cut off offline, Next falls back to a full load and the service worker answers /offline. pwa.spec.ts now waits for a quiet page, so no test covers it. |
+| 12 | S6-F2 | Pause history: undoing a resume can overlap two manual pauses; times can show out of order under a race | History display only; the receptionist state itself is correct. Needs a pgTAP case for each and a fix that keeps manual pauses non-overlapping. | IN_PROGRESS | S6-9 | 1h | 2026-12-31 | Minors from the Opus review of the pause race fix in PR #11; both predate the fix |
+| 13 | S4-F3 | notification_pref_set: the text-alert switch is enforced on the server for owner and manager only | Match the database function to the action rule in a forward migration, with a pgTAP case. | IN_PROGRESS | S4 | 30m | 2026-12-31 | Pre-existing minor found in the PR #11 review; own row only, no cross-user reach |
+| 14 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | IN_PROGRESS | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
 
 ## Waiting on the owner (8)
 
@@ -38,7 +39,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (12)
+## Queue, in the order it will be done (11)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -53,7 +54,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 9 | C03 | Voice tools construction knowledge and evaluations | Umbrella for voice tools, trade knowledge and evaluations. Delivered by S3 and the later slices. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-31 | not started |
 | 10 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | NOT_STARTED | C01 C02 C03 B01 | 1d | 2027-01-05 | not started |
 | 11 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
-| 12 | S5-F2 | Schedule the billing jobs (pg_cron) through job_invoke | Add the billing job routes to job_invoke's allowlist and their cron cadence in one forward migration, with pgTAP. | NOT_STARTED | S5 | 1h | 2026-12-31 | S7 schedules PR #14 leaves billing routes unscheduled; S5 owns the cadence |
 
 ## Done (32)
 
