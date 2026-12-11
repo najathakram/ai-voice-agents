@@ -120,3 +120,11 @@ Dropped (invariant gone): model INV-10 original and revised (replaced above), pr
 ## Builder brief
 role: builder
 Item P26, decision `factory/briefs/2026-12-11-p26/decision.md`. Start only after owner box 1 is answered yes. Order: (1) add the events.list and extended-properties section to `docs/contracts/provider-contracts.md` from the facts above; (2) extend `tests/support/fake-calendar.ts` (paging, OR-ed private filters, list lag, id-only cancelled events, undetected duplicate ids); (3) write every test under "Failing tests" and show each red on 8a12705 with command, exit code and the wrong value; (4) write migration 0700 and the src files named under "Decision" within the expected diff; (5) run unit, integration and pgTAP, record command, exit code and commit. Synthetic data only; no live Google call. Do not change the design; a blocker goes to the lead, who decides whether it is worth the one amendment. Update the code map and lessons in the same PR.
+
+## Owner answers (2026-12-11, in chat)
+
+1. Schema: new forward migration 0700 (recommended), after an export of the old table and a dry run.
+2. A person's edit or delete in Google: ask first with a card; unanswered 60 minutes before the visit, put it back and notify.
+3. Job trigger: Supabase pg_cron plus pg_net every minute to the existing route.
+4. Words: "booked" or "moved" only after the calendar write; otherwise the honest pending words; website: "Bookings sync to Google Calendar and are checked and repaired every few minutes", never "instant".
+5. Shared calendars: allowed, under the per-calendar ownership rules.
