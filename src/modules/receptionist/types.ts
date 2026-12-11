@@ -196,7 +196,7 @@ export const RPC = {
 export const SERVICE_RPC = {
   toolCredentialLookup: "tool_credential_lookup_service", // (p_agent_id uuid) -> table(tenant_id uuid, secret_hash text, revoked boolean), newest first
   toolCredentialRotate: "tool_credential_rotate_service", // (p_tenant_id uuid, p_agent_id uuid, p_secret_hash text, p_actor uuid) revokes older rows in the same tx
-  toolCallBegin: "tool_call_begin_service", // (p_tenant_id, p_conversation_id, p_tool, p_request_key, p_lang, p_topic) -> table(id uuid, existing_result jsonb)
+  toolCallBegin: "tool_call_begin_service", // (p_tenant_id, p_conversation_id, p_tool, p_request_key, p_lang, p_topic) -> table(id uuid, existing_result jsonb, is_new boolean)
   toolCallFinish: "tool_call_finish_service", // (p_tenant_id, p_id uuid, p_status text, p_reason text, p_result jsonb, p_duration_ms int)
   conversationLang: "tool_conversation_lang_service", // (p_tenant_id, p_conversation_id) -> 'es' | null (sticky Spanish)
   leadUpsertForConversation: "lead_upsert_for_conversation_service", // (p_tenant_id, p_conversation_id, p_caller_e164 text, p_fields jsonb) -> lead id; never nulls a value
@@ -204,6 +204,7 @@ export const SERVICE_RPC = {
   urgentIntent: "urgent_intent_service", // (p_tenant_id, p_conversation_id, p_reason text) -> boolean (true when new)
   agentReleaseCreate: "agent_release_create_service", // (p_tenant_id, p_agent_id, p_knowledge_version_id, p_config jsonb, p_fixed_lines_sha256 text, p_fixed_lines jsonb, p_spanish_coverage jsonb, p_additional_languages text[]) -> id
   linkConversationArtifacts: "link_conversation_artifacts_service", // (p_tenant_id, p_call_id) sets language, urgency, disposition, attaches intents and leads
+  callTransferChecks: "call_transfer_checks_service", // (p_tenant_id, p_call_id) transfer follow-up and loop audit (S3-L7)
 } as const;
 
 /** The 4.5 s overall budget for one tool call (contracts: endpoint_timeout_ms default 5000). */

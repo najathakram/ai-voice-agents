@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { NormalizedCallEvent } from "./types";
 
@@ -95,6 +96,12 @@ async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string> {
   }
   const { error: linkError } = await db.rpc("link_call_contact", { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (linkError) throw new Error("link_failed");
+  // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
+  const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (artifactError) throw new Error("artifacts_link_failed");
+  // Transfer follow-up and loop alert (S3 L7). Idempotent, so a retry of the inbox row is safe.
+  const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (transferError) throw new Error("transfer_checks_failed");
   return tenantId;
 }
 

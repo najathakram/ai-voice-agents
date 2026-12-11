@@ -9,6 +9,7 @@
  *
  * Plain words, no en or em dashes. Builders never edit this file.
  */
+import { createHash } from "node:crypto";
 import type { Lang, PriceUnit } from "./types";
 
 type Pair = Record<Lang, string>;
@@ -21,6 +22,10 @@ export const FIXED_LINES = {
   safety_co: {
     en: "If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.",
     es: "Si suena una alarma de monóxido de carbono o se siente mal, salga del edificio ahora y llame al 911 desde afuera.",
+  },
+  safety_other: {
+    en: "If anyone is in danger, call 911 now. I will ask someone to call you back right away.",
+    es: "Si alguien está en peligro, llame al 911 ahora. Voy a pedir que alguien le llame enseguida.",
   },
   fallback: {
     en: "I don't have that confirmed. I can ask someone to call you back.",
@@ -84,7 +89,7 @@ export const PROMPT_SWITCH =
 
 /** System prompt instruction for the safety lines (not spoken). Always compiled in. */
 export const PROMPT_SAFETY =
-  "If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. Never give repair advice.";
+  "If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. For any other danger to someone (fire, flooding near power, an injury), call it with kind other. Never give repair advice.";
 
 /**
  * The person who reviewed every `es` value above, and sha256 (lowercase hex) of the canonical
@@ -106,6 +111,19 @@ export function spanishCanonical(): string {
   DAY_NAMES.es.forEach((d, i) => (es[`day.${i}`] = d));
   for (const [k, v] of Object.entries(TIME_SUFFIX.es)) es[`time.${k}`] = v;
   return JSON.stringify(Object.fromEntries(Object.entries(es).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
+/**
+ * The one gate for speaking fixed Spanish text: a named reviewer and a hash that matches the
+ * Spanish text as it is now. Every tool and the compiler check this; false means English lines only.
+ * `review` defaults to SPANISH_REVIEW; pass a release snapshot's review to check that snapshot.
+ */
+export function spanishLinesReviewed(
+  review: { reviewedBy: string | null; sha256: string | null } = SPANISH_REVIEW,
+  canonical: string = spanishCanonical(),
+): boolean {
+  if (!review.reviewedBy || !review.sha256) return false;
+  return createHash("sha256").update(canonical, "utf8").digest("hex") === review.sha256;
 }
 
 /** Snapshot stored on every agent release (`agent_releases.fixed_lines`). */

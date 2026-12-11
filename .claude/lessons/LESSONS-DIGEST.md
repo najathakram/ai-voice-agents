@@ -35,3 +35,4 @@
 - L-035 domain: a one-click write that clears a value sends what the screen showed; the database compares after the parent lock; a draft keeps its loaded version
 - L-036 tooling: a check for a record newer than the event never passes when the record travels with the event; compare what the merge brought in
 - L-037 testing: a test that runs git strips every GIT_* variable from the child env; a git hook sets GIT_DIR and -C does not override it
+- L-051 domain: a language or feature gate is one function called at every output path, tested per path with the gate off; fixtures reach the state they assert on
