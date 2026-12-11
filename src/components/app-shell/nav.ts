@@ -1,23 +1,31 @@
 import type { LucideIcon } from "lucide-react";
-import { House, PhoneIncoming, Users } from "lucide-react";
+import { House, PhoneIncoming, Settings, Users } from "lucide-react";
+import type { MemberRole } from "@/modules/tenancy/model";
 
 export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Shown in the mobile bottom bar (max 5: Home, Calls, Bookings, Leads, More). */
+  /** Shown in the mobile bottom bar (max 4 here, plus More). Items that are not in the bar are listed in the More sheet. */
   mobile: boolean;
+  /** Roles that see the item. Absent means every member. A hidden item is a courtesy: the page checks the role itself. */
+  roles?: readonly MemberRole[];
 }
 
 /**
- * Only routes that exist are listed (docs/24: no dead controls). Bookings, Leads,
- * Receptionist, Billing and Settings are added by their tasks (C01-C03).
+ * Only routes that exist are listed (docs/24: no dead controls). Bookings, Leads, Receptionist and Billing are added by
+ * their tasks (C01-C03).
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Today", icon: House, mobile: true },
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
+  { href: "/settings", label: "Settings", icon: Settings, mobile: false, roles: ["owner", "manager"] },
 ];
+
+export function navFor(role: MemberRole, items: readonly NavItem[] = NAV_ITEMS): NavItem[] {
+  return items.filter((i) => !i.roles || i.roles.includes(role));
+}
 
 export function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";

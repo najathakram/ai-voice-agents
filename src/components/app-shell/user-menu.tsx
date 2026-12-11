@@ -5,13 +5,18 @@ import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 
-export function SignOutButton() {
+/** Signs out and returns to the sign-in page. Shared by the sidebar button and the phone More sheet. */
+export function useSignOut() {
   const router = useRouter();
-  async function signOut() {
+  return async function signOut() {
     await createClient().auth.signOut();
     router.replace("/auth/login");
     router.refresh();
-  }
+  };
+}
+
+export function SignOutButton() {
+  const signOut = useSignOut();
   return (
     <SidebarMenu>
       <SidebarMenuItem>

@@ -47,3 +47,27 @@ export function chooseActiveMembership(
 export function roleAllows(role: MemberRole, allowed: readonly MemberRole[]): boolean {
   return allowed.includes(role);
 }
+
+/**
+ * The tenant a person may switch to: one of the memberships the database returned for them (active members only,
+ * through RLS) in a tenant that is not suspended. Anything else, including a forged id, answers null.
+ */
+export function pickSwitchTarget(rows: readonly MembershipRow[], requestedTenantId: string): MembershipRow | null {
+  return rows.find((r) => r.tenantId === requestedTenantId && r.tenant.status !== "suspended") ?? null;
+}
+
+/** Memberships worth listing in the switcher (suspended tenants cannot be entered), sorted by name. */
+export function switchableMemberships(rows: readonly MembershipRow[]): MembershipRow[] {
+  return rows.filter((r) => r.tenant.status !== "suspended").sort((a, b) => a.tenant.name.localeCompare(b.tenant.name));
+}
+
+export const ACTIVE_TENANT_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+
+/** The one place that decides how the active-tenant cookie is written: not readable by scripts, HTTPS only, not sent cross-site. */
+export function activeTenantCookie(tenantId: string) {
+  return {
+    name: ACTIVE_TENANT_COOKIE,
+    value: tenantId,
+    options: { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/", maxAge: ACTIVE_TENANT_COOKIE_MAX_AGE },
+  };
+}

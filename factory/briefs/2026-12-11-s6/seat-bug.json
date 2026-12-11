@@ -1,0 +1,51 @@
+{
+  "seat": "BUG SKEPTIC",
+  "scores": {
+    "O0": {"score": 1, "evidence": "Adds no new bug, but onboarding stays raw service-role SQL with no audit (0100:8-9 @4d04470) and the existing gaps stay: active_tenant cookie never set (context.ts:56), is_platform_admin has no aal check (0100:115-125)"},
+    "O1": {"score": 0, "evidence": "options.md:17-28: requireRole read, then a separate service-client write. That allows a last-owner race (no parent lock, L-017) and a write keyed by user_id across tenants (service client bypasses RLS, supabase-admin.ts:12-18). Breaks RULES.md:27-31/L-010. The HMAC cookie state is not single use (oauth.ts:14-15)"},
+    "O2": {"score": 3, "evidence": "Every write is one SECURITY DEFINER RPC with the last-owner guard in SQL (options.md:31-40, L-010). is_platform_admin is used only in 0100:188-207, so the aal2 rule has one home, but 001_tenancy_rls.test.sql:102-104 (admin claims, no aal) goes red and must be restated. Not 4: resume-during-schedule semantics are undefined, and the email send runs after the RPC (not atomic)"},
+    "O3": {"score": 1, "evidence": "options.md:62-68: membership is created by an auth.users trigger from user_metadata (no check, no audit, no consent for existing users). MFA lives in the proxy only, yet route-access.ts:5-6 says the proxy is 'a convenience redirect only', and admin uses the service client everywhere. A direct Phonic write from an action has no recorded outcome (L-027, L-019). Per-pause cron rows run in UTC (DST)"}
+  },
+  "top": "O2",
+  "giveUp": "Ship the pause switch with storage, history and an honest 'Not connected yet' banner, and skip a claimed routing effect until S3/S8 build the real lever. Split S6 into its 4-5 disjoint briefs, team+aal first, and give up delivering all six parts in one landing",
+  "veto": {"option": "O1+O3", "reason": "O1: 'breaks ... DB safety rule' (RULES.md:27-31: every write is one SECURITY DEFINER function with audit in the same transaction; O1 writes memberships/tenants with the service client) and 'a plaster that a planned version will replace' (options.md:27-28 lists the writes, jsonb pauses and cookie state as replaced later). O3: 'breaks ... DB safety rule' (an auth.users trigger writes memberships with no role check or audit) and 'data visible across tenants' (an aal1 admin session reaches every tenant through service-client admin code guarded only by the proxy, route-access.ts:5-6)"},
+  "risks": [
+    "Two owners removing or demoting each other concurrently leave 0 owners unless the RPC locks the tenants row first, then counts (L-017)",
+    "Re-invite of a removed user: memberships PK (tenant_id,user_id) 0100:64. An insert gives 23505; a naive upsert revives the old role",
+    "A user who accepts a second tenant's invite gets switched silently: chooseActiveMembership takes the first tenant by name (model.ts:44) and nothing sets the cookie",
+    "Accept must match the verified JWT email (citext). A signed-in B opening A's link must not join",
+    "OAuth: state must be single use, bound to user+tenant+staff and checked again at callback (role still owner). Granular consent can drop events.owned (oauth.ts:95-99). A reconnect with refresh_token null must not call save, because save replaces the live connection and deletes its token",
+    "aal2: a stale aal2 JWT survives factor removal until refresh (accepted, bounded by JWT expiry). config.jsonc:357-360 has TOTP disabled, so admin is locked out until it is enabled (fails closed)",
+    "Pause: dates in the tenant zone at DST edges. Overlapping manual+scheduled pauses. Resume during a scheduled pause is undefined in options.md:41-47. A voicemail number equal to our DID or the forwarded public number makes a loop (phone_numbers not built, docs/03-data.md:26)",
+    "CSV: escapeFormulae also prefixes E.164 '+1555...' with a quote. Format phones on the server instead",
+    "Pilot review via the service role must filter its own tenant ids (L-008) and never group by user (docs/26:80,87)"
+  ],
+  "tests": [
+    {"file": "tests/integration/team.test.ts", "name": "two owners removing each other in parallel rounds leave exactly one owner", "wrong": "O1: 0 active owners in >=1 of 20 rounds", "right": "1 owner every round; loser gets {error:'last_owner'}"},
+    {"file": "tests/integration/team.test.ts", "name": "the last owner cannot demote self", "wrong": "role manager, 0 owners", "right": "{error:'last_owner'}, role owner, 0 audit rows"},
+    {"file": "tests/integration/team.test.ts", "name": "owner of A cannot set the role of a member of B", "wrong": "O1 update by user_id: B row role changed", "right": "{error:'not_found'}, B unchanged"},
+    {"file": "tests/integration/team.test.ts", "name": "a removed member who signs in again stays removed", "wrong": "O1 'flip active on first sign-in': active=true", "right": "active=false; requireRole throws no_membership; calls select 0 rows on the old session"},
+    {"file": "tests/integration/team.test.ts", "name": "an invite opened by a different signed-in user is refused", "wrong": "membership for user B", "right": "{error:'not_found'}, 0 rows for B, invite still open"},
+    {"file": "tests/integration/team.test.ts", "name": "re-invite of a removed manager as staff reactivates with the new role", "wrong": "23505 memberships_pkey or role manager", "right": "active=true, role staff, 1 audit row"},
+    {"file": "tests/integration/team.test.ts", "name": "invite to an email with an account in tenant B adds no membership until accepted", "wrong": "O3: active membership in A at once; inviteUserByEmail 'already registered' reveals the account", "right": "0 memberships, 1 open invitation, same answer for known and unknown email"},
+    {"file": "tests/integration/team.test.ts", "name": "team_roster for tenant B called by A's owner", "wrong": "B emails returned", "right": "{error:'not_found'}"},
+    {"file": "tests/unit/tenancy-model.test.ts", "name": "joining a second tenant keeps the chosen active tenant", "wrong": "active = tenant first by name (model.ts:44)", "right": "active = cookie tenant"},
+    {"file": "tests/integration/google-oauth.test.ts", "name": "a state is used once", "wrong": "O1 HMAC cookie: second callback ok, 2 connects", "right": "second refused 'state_used', 1 connection"},
+    {"file": "tests/integration/google-oauth.test.ts", "name": "a callback by another signed-in user or by a removed owner is refused", "wrong": "connection saved", "right": "refused, 0 rows, 0 oauth_states consumed by them"},
+    {"file": "tests/integration/google-oauth.test.ts", "name": "start for a staff id of tenant B", "wrong": "redirect to Google, state row written", "right": "404, 0 state rows"},
+    {"file": "tests/integration/google-oauth.test.ts", "name": "granular consent without events.owned", "wrong": "connection stored with freebusy only", "right": "0 new connections, old one untouched, 'Access to add events was not given'"},
+    {"file": "tests/integration/google-oauth.test.ts", "name": "reconnect with no refresh token keeps the old connection", "wrong": "old set replaced, token row deleted", "right": "old connected, token row present, 'Connect again'"},
+    {"file": "supabase/tests/database/007_platform_admin_aal.test.sql", "name": "aal1 platform admin sees no foreign tenant; aal2 sees both; admin-member at aal1 sees own only", "wrong": "today 2 at aal1 (001:102-104)", "right": "aal1 0 (own 1), aal2 2; 001:102 restated with aal2"},
+    {"file": "supabase/tests/database/008_pause.test.sql", "name": "scheduled pause in America/New_York starts and ends at local midnight on DST days", "wrong": "naive UTC dates: flips at 19:00/20:00 local the day before", "right": "2027-03-14T05:00Z true; 2027-03-16T04:00Z false"},
+    {"file": "supabase/tests/database/008_pause.test.sql", "name": "resume during a scheduled pause, and end scheduled under a manual pause", "wrong": "resume leaves paused=true; ending scheduled clears manual", "right": "resume: paused=false, 1 audit; manual stays true"},
+    {"file": "tests/integration/settings-pause.test.ts", "name": "banner never says voicemail until routing is applied; voicemail = our DID is refused", "wrong": "O1 'calls go to your voicemail' with applied=false; loop number saved", "right": "'Pause saved. Calls still reach your receptionist'; {error:'invalid'}"},
+    {"file": "tests/integration/measurement.test.ts", "name": "last 7 days strip and pilot review count only own ids, never per person", "wrong": "service client without tenant filter: A+B; rows keyed by user_id", "right": "A counts only; no user_id key; counts not % under n=20"},
+    {"file": "tests/unit/csv-export.test.ts", "name": "formula cells are escaped and phones are not mangled", "wrong": "'=HYPERLINK(..)' raw; '+15550100' becomes \"'+15550100\"", "right": "\"'=HYPERLINK\"; phone '(555) 010-0100'"}
+  ],
+  "bundle": [
+    "context.ts:56 / model.ts:44: set the active_tenant cookie (tenant switcher). Invitations make multi-tenant users real",
+    "001_tenancy_rls.test.sql:102-104: restate with aal2 in the same PR as the is_platform_admin change",
+    "config.jsonc:357-360: enable TOTP enroll/verify locally",
+    "scheduling/actions.ts:148-166 revalidates /calendar, which does not exist: drop it when /settings lands"
+  ]
+}
