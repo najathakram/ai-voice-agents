@@ -208,6 +208,9 @@ test.describe("Chips: outcome filter", () => {
     await page.goto("/calls");
     const nav = page.getByRole("navigation", { name: "Filter calls by outcome" });
     const chips = nav.getByRole("link");
+    // The cue is the nav's sibling; reaching it from the role-found nav (which skips the hidden streamed copy)
+    // pins one copy for both the positive and the absence check (L-034).
+    const more = nav.locator("xpath=..").getByTestId("chips-more");
     const unsorted = nav.getByRole("link", { name: "Not sorted yet" });
     await expect(unsorted).toBeVisible();
     const boxes = await chips.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
@@ -216,12 +219,12 @@ test.describe("Chips: outcome filter", () => {
     if (info.project.name === "mobile") {
       expect(boxes.every((b) => Math.abs(b.top - top) < 1), "all chips are on one row").toBe(true);
       expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-      await expect(page.getByTestId("chips-more")).toBeVisible();
+      await expect(more).toBeVisible();
       // Keyboard reach: focusing the last chip scrolls it into view and the cue goes away.
       await unsorted.focus();
       await expect(unsorted).toBeFocused();
       await expect.poll(() => nav.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-      await expect(page.getByTestId("chips-more")).toBeHidden();
+      await expect(more).toBeHidden();
     } else {
       expect(heights.size, "every chip is one line high").toBe(1);
       const box = await unsorted.boundingBox();
