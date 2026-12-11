@@ -176,7 +176,14 @@ Corrected rules (replacing the special cases of brief 3):
   with `sent_at` null; it concludes never_sent (after R3 a `no_access` create counts as not sent). Every ask has a
   one-step exit (INV-11). A connection dead only by unavailability stays dead after the drain (nothing calls the
   provider on it, M:1520); the model asserts: every live row on it has `needs_person`, and each visit on it reads
-  `needs_person` or `none` (R9, a release, or no live row), or, for rr only, `syncing` (Q7).
+  `needs_person` or `none` (R9, a release, or no live row), or, for rr only, `syncing` (Q7). A reconnect (to another calendar id or to the
+  same one) marks the old connection replaced, and every live row on a replaced connection is dead at once (lead ruling
+  2026-12-10, from the step B random run): flag (b) applies to it on the next job pass, before adoption, so a row with
+  `sent_at` set gets `needs_person` and a row with `sent_at` null concludes never_sent. A row with `sent_at` null
+  cannot carry a write `step_op`; what ends the `step_op` of a row with `sent_at` set is R6 (flag (b) applies R1 when no
+  claim is held), and INV-4 then holds after the drain. After a reconnect to the same calendar id a sent row is flagged
+  before it is adopted and its flag clears when it converges after adoption; an unsent current row of a confirmed visit
+  concludes never_sent and asks a person: accepted.
 - L5 a claim ends within 60 s; a write `step_op` and its window by `step_until` + SETTLE; a release repeated at its
   `retry_at` succeeds (R13); replacement rows are bounded (Q3). A person's edit to a converged event goes unnoticed
   (nothing re-reads converged rows): accepted.
@@ -256,8 +263,8 @@ A hold has no visit row: contact -> lead -> staff -> expire -> insert -> call pa
 first, because the staff id comes from the visit and a visit lock does not block exclusion checks; staff first would
 need an unlocked read, a staff lock and a re-check loop for nothing. After a call row nobody locks a visit or staff,
 or a lead or contact it did not lock before the call (`contact_merge` and `contact_unmerge` run contacts -> calls -> leads, and first lock the calls they will move with
-one `select ... order by id for no key update`; today C:872 and C:963 lock them in plan order, which cycles with any
-function holding two call rows in id order). Outside the chain, each in its own transaction and waiting on nothing after: connection rows (`for no key
+one `select ... order by id for no key update`; today `contact_unmerge` locks them in the scan order of its UPDATE (CU:967) while the sweep locks them in visit-id order (M:726), which cycles with any
+function holding two call rows in another order; a hold on a person first expires that person's stale holds (M:844), so a test needs two stale holds that are both still stale when the job runs). Outside the chain, each in its own transaction and waiting on nothing after: connection rows (`for no key
 update`, M:2336, :2374, :2441, :2552; staff then connection, never a visit after), the claim, the job lease.
 **The claim** moves to a table `appointment_claims (tenant_id, appointment_id pk, token, until)`: taken by one upsert
 (only where `until < now()`), released by one update, holding no other lock; begin, record, adopt and release only

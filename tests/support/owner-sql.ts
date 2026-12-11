@@ -61,3 +61,60 @@ export function closeOwnerSql(): void {
   session?.child.kill();
   session = null;
 }
+
+export interface OwnerSession {
+  /** Sends statements as they are (no begin/commit added) and waits for the answer. Returns the text and whether an error showed. */
+  send(sql: string, timeoutMs?: number): Promise<{ text: string; error: string | null; ms: number }>;
+  /** Sends statements and does not wait (a statement that is expected to block on a lock). */
+  fire(sql: string): void;
+  /** Waits until the output has the marker (used after `fire`). */
+  waitFor(marker: string, timeoutMs: number): Promise<boolean>;
+  close(): void;
+}
+
+/**
+ * A psql process of its own, kept open across calls, so a test can HOLD a transaction (a lock) while other clients run.
+ * Unlike `ownerSqlFast` it adds no begin/commit: the test says when the transaction starts and ends. Errors are shown
+ * with their SQLSTATE (verbose output), so a test can tell 23P01 from 40P01. Never shares state with `ownerSqlFast`.
+ */
+export function openOwnerSession(): OwnerSession {
+  const child = spawn("docker", ["exec", "-i", containerFor(), "psql", "-U", "postgres", "-q", "-t", "-A", "-v", "VERBOSITY=verbose"], { stdio: ["pipe", "pipe", "pipe"] });
+  let buffer = "";
+  child.stdout.on("data", (d: Buffer) => void (buffer += d.toString()));
+  child.stderr.on("data", (d: Buffer) => void (buffer += `ERR ${d.toString()}`));
+  let n = 0;
+  const waitFor = async (marker: string, timeoutMs: number): Promise<boolean> => {
+    for (let waited = 0; waited < timeoutMs; waited += 5) {
+      if (buffer.includes(marker)) return true;
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    return false;
+  };
+  return {
+    async send(sql, timeoutMs = 30_000) {
+      n += 1;
+      const mark = `sess-${n}-${Math.random().toString(36).slice(2, 8)}`;
+      const started = Date.now();
+      // \echo works inside an aborted transaction (a select would not), so the marker always shows.
+      child.stdin.write(`${sql}\n\\echo ${mark}\n`);
+      const ok = await waitFor(mark, timeoutMs);
+      const at = buffer.indexOf(mark);
+      const text = ok ? buffer.slice(0, at) : buffer;
+      if (ok) buffer = buffer.slice(at + mark.length);
+      const err = /ERR [\s\S]*/.exec(text);
+      return { text, error: ok ? (err ? err[0] : null) : "timeout", ms: Date.now() - started };
+    },
+    fire(sql) {
+      child.stdin.write(`${sql}\n`);
+    },
+    waitFor,
+    close() {
+      try {
+        child.stdin.write("rollback;\n\\q\n");
+      } catch {
+        /* the process may be gone */
+      }
+      child.kill();
+    },
+  };
+}

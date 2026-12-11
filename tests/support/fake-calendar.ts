@@ -16,6 +16,16 @@ import { withCallBudget } from "@/modules/scheduling/provider";
  *
  * Failure modes are queued per operation and consumed in order, so a test can say "the first create answers
  * `unknown` AFTER the event was stored, the second one works".
+ *
+ * Stated assumptions about Google (S2-spec.md, section "Assumptions"). Real Google cannot be tested, so this fake
+ * follows them and nothing else; the spec's safety rules are only as strong as these three lines:
+ *   A1  a request we sent lands no later than SETTLE (120 s) after it was sent, or never. Late writes are held in
+ *       `pending` and applied only by `landDue` / `landAll`, so a model test decides WHEN inside the window.
+ *       This includes a 5xx delete that lands after a 200 lookup.
+ *   A2  Google never reuses an event id: an id that was ever created answers 409 duplicate (switch `strictIds`).
+ *   A3  a write that answered 2xx or a documented 4xx is visible to a later get (the store is updated at once).
+ *   P1  a patch on a deleted event does not bring it back (calendar.ts:21: a patch cannot create): `not_found`, and
+ *       a late patch that finds the event gone changes nothing.
  */
 
 export type Operation = "freeBusy" | "create" | "get" | "patch" | "delete";
@@ -33,9 +43,36 @@ export type Fault =
   /** No request could be sent (tokens unusable). */
   | "unavailable"
   /** A 403 that is neither a rate reason nor a documented refusal: unknown for the write, nothing applied. */
-  | "denied";
+  | "denied"
+  /** The request was sent, the call timed out, and the write lands LATER (held until `landDue` / `landAll`, A1). */
+  | "late_timeout"
+  /** The request was sent, the call answered a 5xx, and the write lands LATER (held until `landDue` / `landAll`, A1). */
+  | "late_5xx"
+  /** The call timed out and the write never lands (a request that was lost on the way). */
+  | "timeout_never"
+  /** The call's signal fired before anything was sent: nothing is written and no call is recorded. */
+  | "abort_before_send"
+  /** The token source failed (`unknown`, calendar.ts:109): nothing was sent and no call is recorded. */
+  | "token_unknown";
 
-interface StoredEvent {
+export type WriteOperation = "create" | "patch" | "delete";
+
+/** A write that was sent and will land later. `deadlineMs` is a real-time instant (Date.now() scale). */
+export interface PendingWrite {
+  op: WriteOperation;
+  calendarId: string;
+  eventId: string;
+  /** The create's event (create only). */
+  event?: { startsAt: string; endsAt: string; summary: string; location: string | null };
+  /** The patch's times (patch only). */
+  change?: { startsAt: string; endsAt: string };
+  /** It lands at the latest at this instant (sent + SETTLE). */
+  deadlineMs: number;
+  /** Order of sending, on the fake's one counter (shared with `callSeq` and `landed`). */
+  seq: number;
+}
+
+export interface StoredEvent {
   id: string;
   startsAt: string;
   endsAt: string;
@@ -52,6 +89,23 @@ export class FakeCalendar implements CalendarProvider {
   readonly busy = new Map<string, BusyInterval[]>();
   /** Event ids that were created at least once, per calendar: an id must never be created twice. */
   readonly everCreated: Array<[string, string]> = [];
+  /** The order of every call and landing, on one counter: `callSeq[i]` belongs to `calls[i]`. */
+  readonly callSeq: number[] = [];
+  /** Writes sent and not landed yet (A1). Cleared by nothing but landing: `clearFaults` leaves them alone. */
+  readonly pending: PendingWrite[] = [];
+  /** Late writes that did land, in order. */
+  readonly landed: Array<{ seq: number; op: WriteOperation; calendarId: string; eventId: string }> = [];
+  /** Called just before a pending write is applied (a model test checks "no write after release" here). */
+  onLand?: (w: PendingWrite) => void;
+  /** Called at the start of every write call, after it is recorded and before any fault applies. */
+  beforeWrite?: (op: WriteOperation, calendarId: string, eventId: string) => Promise<void>;
+  /** Called at the start of every get, after it is recorded (a person edits the event just before the lookup). */
+  beforeGet?: (calendarId: string, eventId: string) => void;
+  /** A2: an id that was ever created answers `duplicate` for ever, even after a delete. Off by default (older tests). */
+  strictIds = false;
+  /** A1: how long after sending a held write may stay pending. */
+  static readonly SETTLE_MS = 120_000;
+  private seq = 0;
   private readonly faults: Record<Operation, Fault[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [] };
   private readonly delays: Record<Operation, number[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [] };
   private readonly lates: Record<Operation, number[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [] };
@@ -116,6 +170,109 @@ export class FakeCalendar implements CalendarProvider {
     return this.calls.filter(([o]) => o === op).length;
   }
 
+  private record(op: Operation, calendarId: string, eventId?: string): [Operation, string, string?] {
+    this.landDue(); // A1: a write whose window has passed has landed before the next request is served
+    const entry: [Operation, string, string?] = eventId === undefined ? [op, calendarId] : [op, calendarId, eventId];
+    this.calls.push(entry);
+    this.callSeq.push(++this.seq);
+    return entry;
+  }
+
+  /** A fault that means nothing was sent: the call must not show in `calls`. */
+  private static sentNothing(f: Fault | undefined): boolean {
+    return f === "abort_before_send" || f === "token_unknown";
+  }
+
+  private unrecord(entry: [Operation, string, string?]): void {
+    const at = this.calls.indexOf(entry);
+    if (at < 0) return;
+    this.calls.splice(at, 1);
+    this.callSeq.splice(at, 1);
+  }
+
+  /** Keeps a sent write for later (A1) and answers like the fault says. */
+  private hold(p: Omit<PendingWrite, "deadlineMs" | "seq">): void {
+    this.pending.push({ ...p, deadlineMs: Date.now() + FakeCalendar.SETTLE_MS, seq: ++this.seq });
+  }
+
+  private applyWrite(w: PendingWrite): void {
+    const store = this.store(w.calendarId);
+    if (w.op === "create" && w.event) {
+      // A create that finds its id used changes nothing (A2).
+      if (store.has(w.eventId) || (this.strictIds && this.everCreated.some(([c, id]) => c === w.calendarId && id === w.eventId))) return;
+      store.set(w.eventId, { id: w.eventId, startsAt: w.event.startsAt, endsAt: w.event.endsAt, summary: w.event.summary, location: w.event.location });
+      this.everCreated.push([w.calendarId, w.eventId]);
+    } else if (w.op === "patch" && w.change) {
+      const e = store.get(w.eventId);
+      // P1: a patch cannot create, and a late patch does not bring a deleted event back.
+      if (e) {
+        e.startsAt = w.change.startsAt;
+        e.endsAt = w.change.endsAt;
+      }
+    } else if (w.op === "delete") store.delete(w.eventId);
+  }
+
+  /** Lands the pending writes whose deadline has come (in sending order) and returns them. */
+  landDue(nowMs: number = Date.now()): PendingWrite[] {
+    return this.landWhere((w) => w.deadlineMs <= nowMs);
+  }
+
+  /** A write may land at any time inside its window (A1): lands the oldest pending one now. Returns it, or undefined. */
+  landFirst(): PendingWrite | undefined {
+    const first = [...this.pending].sort((a, b) => a.seq - b.seq)[0];
+    if (!first) return undefined;
+    return this.landWhere((w) => w === first)[0];
+  }
+
+  /** The next number on the counter shared by calls and landings (a model test arms "after the release" with it). */
+  mark(): number {
+    return ++this.seq;
+  }
+
+  /** A person deletes the event in Google (a model test's `personEdit`). */
+  remove(calendarId: string, eventId: string): boolean {
+    return this.calendars.get(calendarId)?.delete(eventId) ?? false;
+  }
+
+  /** Lands every pending write (the drain of a model run). */
+  landAll(): PendingWrite[] {
+    return this.landWhere(() => true);
+  }
+
+  private landWhere(pick: (w: PendingWrite) => boolean): PendingWrite[] {
+    const due = this.pending.filter(pick).sort((a, b) => a.seq - b.seq);
+    for (const w of due) {
+      this.pending.splice(this.pending.indexOf(w), 1);
+      this.landed.push({ seq: ++this.seq, op: w.op, calendarId: w.calendarId, eventId: w.eventId });
+      this.onLand?.(w);
+      this.applyWrite(w);
+    }
+    return due;
+  }
+
+  /**
+   * Moves every stored event and every pending write back by `ms` (the database clock of a model run was moved the
+   * same way): the times of events and of pending writes, and the deadlines of pending writes.
+   */
+  shift(ms: number): void {
+    const back = (iso: string) => new Date(Date.parse(iso) - ms).toISOString();
+    for (const store of this.calendars.values())
+      for (const e of store.values()) {
+        e.startsAt = back(e.startsAt);
+        e.endsAt = back(e.endsAt);
+      }
+    for (const w of this.pending) {
+      w.deadlineMs -= ms;
+      if (w.event) w.event = { ...w.event, startsAt: back(w.event.startsAt), endsAt: back(w.event.endsAt) };
+      if (w.change) w.change = { startsAt: back(w.change.startsAt), endsAt: back(w.change.endsAt) };
+    }
+  }
+
+  /** Does the pending list hold a write of one of these kinds for this event? */
+  hasPending(calendarId: string, eventId: string, ops: readonly WriteOperation[] = ["create", "patch", "delete"]): boolean {
+    return this.pending.some((w) => w.calendarId === calendarId && w.eventId === eventId && ops.includes(w.op));
+  }
+
   private store(calendarId: string): Map<string, StoredEvent> {
     let m = this.calendars.get(calendarId);
     if (!m) {
@@ -159,7 +316,13 @@ export class FakeCalendar implements CalendarProvider {
       case "denied":
         return { kind: "unknown", denied: true };
       case "unknown_before_apply":
+      case "late_5xx":
+      case "token_unknown":
         return { kind: "unknown" };
+      case "late_timeout":
+      case "timeout_never":
+      case "abort_before_send":
+        return { kind: "unknown", timedOut: true };
       case "unknown_after_apply":
         return null;
     }
@@ -171,22 +334,30 @@ export class FakeCalendar implements CalendarProvider {
 
   /** `scope` keeps people with the same calendar id string apart (H5): each connection has its own store. */
   async freeBusy(calendarId: string, _range?: unknown, _tz?: unknown, signal?: AbortSignal): Promise<ProviderOutcome<{ busy: BusyInterval[] }>> {
-    this.calls.push(["freeBusy", calendarId]);
+    const entry = this.record("freeBusy", calendarId);
     if (await this.pause("freeBusy", signal)) return { kind: "unknown", timedOut: true };
     const f = this.nextFault("freeBusy");
+    if (FakeCalendar.sentNothing(f)) this.unrecord(entry);
     if (f) return FakeCalendar.faultOutcome(f) ?? { kind: "unknown" };
     const own = this.events(calendarId).map((e) => ({ start: e.startsAt, end: e.endsAt }));
     return { kind: "ok", value: { busy: [...(this.busy.get(calendarId) ?? []), ...own] } };
   }
 
   async createEvent(calendarId: string, event: EventInput, signal?: AbortSignal): Promise<ProviderOutcome<EventSnapshot>> {
-    this.calls.push(["create", calendarId, event.id]);
+    const entry = this.record("create", calendarId, event.id);
+    await this.beforeWrite?.("create", calendarId, event.id);
     if (await this.pause("create", signal)) return { kind: "unknown", timedOut: true };
     await this.late("create");
     const f = this.nextFault("create");
+    if (FakeCalendar.sentNothing(f)) {
+      this.unrecord(entry);
+      return FakeCalendar.faultOutcome(f!)!;
+    }
+    if (f === "late_timeout" || f === "late_5xx")
+      this.hold({ op: "create", calendarId, eventId: event.id, event: { startsAt: event.startsAt, endsAt: event.endsAt, summary: event.summary, location: event.location ?? null } });
     const store = this.store(calendarId);
     const apply = (): ProviderOutcome<EventSnapshot> => {
-      if (store.has(event.id)) return { kind: "duplicate" };
+      if (store.has(event.id) || (this.strictIds && this.everCreated.some(([c, id]) => c === calendarId && id === event.id))) return { kind: "duplicate" };
       const e: StoredEvent = { id: event.id, startsAt: event.startsAt, endsAt: event.endsAt, summary: event.summary, location: event.location ?? null };
       store.set(event.id, e);
       this.everCreated.push([calendarId, event.id]);
@@ -203,10 +374,12 @@ export class FakeCalendar implements CalendarProvider {
   }
 
   async getEvent(calendarId: string, eventId: string, signal?: AbortSignal): Promise<ProviderOutcome<EventSnapshot>> {
-    this.calls.push(["get", calendarId, eventId]);
+    const entry = this.record("get", calendarId, eventId);
+    this.beforeGet?.(calendarId, eventId);
     if (await this.pause("get", signal)) return { kind: "unknown", timedOut: true };
     await this.late("get");
     const f = this.nextFault("get");
+    if (FakeCalendar.sentNothing(f)) this.unrecord(entry);
     if (f) return FakeCalendar.faultOutcome(f) ?? { kind: "unknown" };
     const e = this.event(calendarId, eventId);
     return e ? { kind: "ok", value: this.snapshot(e) } : { kind: "not_found" };
@@ -218,12 +391,19 @@ export class FakeCalendar implements CalendarProvider {
     change: { startsAt: string; endsAt: string; timeZone: string },
     signal?: AbortSignal,
   ): Promise<ProviderOutcome<EventSnapshot>> {
-    this.calls.push(["patch", calendarId, eventId]);
+    const entry = this.record("patch", calendarId, eventId);
+    await this.beforeWrite?.("patch", calendarId, eventId);
     if (await this.pause("patch", signal)) return { kind: "unknown", timedOut: true };
     await this.late("patch");
     const f = this.nextFault("patch");
+    if (FakeCalendar.sentNothing(f)) {
+      this.unrecord(entry);
+      return FakeCalendar.faultOutcome(f!)!;
+    }
+    if (f === "late_timeout" || f === "late_5xx") this.hold({ op: "patch", calendarId, eventId, change: { startsAt: change.startsAt, endsAt: change.endsAt } });
     const apply = (): ProviderOutcome<EventSnapshot> => {
       const e = this.event(calendarId, eventId);
+      // P1: a patch cannot create an event, and never brings a deleted one back.
       if (!e) return { kind: "not_found" };
       e.startsAt = change.startsAt;
       e.endsAt = change.endsAt;
@@ -240,10 +420,16 @@ export class FakeCalendar implements CalendarProvider {
   }
 
   async deleteEvent(calendarId: string, eventId: string, signal?: AbortSignal): Promise<ProviderOutcome<null>> {
-    this.calls.push(["delete", calendarId, eventId]);
+    const entry = this.record("delete", calendarId, eventId);
+    await this.beforeWrite?.("delete", calendarId, eventId);
     if (await this.pause("delete", signal)) return { kind: "unknown", timedOut: true };
     await this.late("delete");
     const f = this.nextFault("delete");
+    if (FakeCalendar.sentNothing(f)) {
+      this.unrecord(entry);
+      return FakeCalendar.faultOutcome(f!)!;
+    }
+    if (f === "late_timeout" || f === "late_5xx") this.hold({ op: "delete", calendarId, eventId });
     const apply = (): ProviderOutcome<null> => {
       // Like Google: an event that is already gone is "gone", not an error the caller must handle.
       this.calendars.get(calendarId)?.delete(eventId);
@@ -320,6 +506,8 @@ export interface FakeResolver {
   forget: (staffId: string) => void;
   /** Where a connection's events live in the fake, for assertions. */
   scopedCalendarId: (connectionId: string, calendarId: string) => string;
+  /** The next `n` lookups of a ready connection answer `unavailable` (the resolver is not ready), then it works again. */
+  failNextLookups: (n: number) => void;
 }
 
 /**
@@ -339,9 +527,11 @@ export function fakeResolver(
   const byConn = new Map<string, { connectionId: string; calendarId: string }>();
   const unavailable = new Set<string>();
   const hurt = new Set<string>();
+  let lookupFaults = 0;
   const scopeOf = (connectionId: string) => (options.scoped ? connectionId : "");
   const handle = async (c: { connectionId: string; calendarId: string }): Promise<CalendarLookup> => {
-    if (unavailable.has(c.connectionId)) {
+    if (unavailable.has(c.connectionId) || lookupFaults > 0) {
+      if (!unavailable.has(c.connectionId)) lookupFaults -= 1;
       hurt.add(c.connectionId);
       await options.note?.(c.connectionId, false);
       return { kind: "unavailable", connectionId: c.connectionId };
@@ -375,5 +565,6 @@ export function fakeResolver(
     setUnavailable: (connectionId, v) => void (v ? unavailable.add(connectionId) : unavailable.delete(connectionId)),
     forget: (staffId) => void byStaff.delete(staffId),
     scopedCalendarId: (connectionId, calendarId) => (scopeOf(connectionId) ? `${scopeOf(connectionId)}/${calendarId}` : calendarId),
+    failNextLookups: (n) => void (lookupFaults = n),
   };
 }
