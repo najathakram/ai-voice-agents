@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-62 tasks: 6 in progress; 8 waiting on the owner; 18 queued; 0 waiting for the merge; 30 done.
+63 tasks: 7 in progress; 8 waiting on the owner; 18 queued; 0 waiting for the merge; 30 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -17,6 +17,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | C01-S2-P2 | Calendar screen for visits | The calendar screen where visits are seen and moved. | IN_PROGRESS | C01-S2-P1 | 4h | 2026-12-16 | spec running 2026-12-10 (factory/briefs/2026-12-11-specs); no screen uses the scheduling engine yet |
 | 5 | C01-S2-P3 | Settings; Google Calendar connect; pause switch and scheduled pauses (D3) | Settings: connect Google Calendar, a pause switch, and scheduled pauses (owner decision D3). | IN_PROGRESS | C01-S2-P1 | 4h | 2026-12-17 | in the S6 panel 2026-12-10; |
 | 6 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | IN_PROGRESS | S5 | 16h, rough | 2026-12-31 | S8 merged PR #6 0e6fa86; S7 merged PR #7 04a1f27 2026-12-11 (P14 kept the hand-built queue); S6 and S7 Full panels running, S8 spec running 2026-12-10 (factory/briefs/2026-12-11-s6, -s7, -specs); briefs not written yet |
+| 7 | P32 | Scheduling sync sometimes leaves the old Google event after a move (scheduling-ledger.test.ts:382 T2) | Root-cause the interleaving that skips deleting the older generation, red test first, fix, own PR. | IN_PROGRESS | P26 | 3h | 2026-12-12 | Intermittent: failed on PR #11 run 48795780585 and on PR #14; passed on main twice. Live events [..00, ..01] where only ..01 should remain. |
 
 ## Waiting on the owner (8)
 
