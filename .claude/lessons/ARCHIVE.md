@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052.
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -63,3 +63,9 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Vitest aliases on Windows need fileURLToPath, not URL.pathname ("/C:/...").
 - Playwright pinned Chromium may be missing or blocked from launching; PW_CHANNEL=msedge uses the installed browser locally. CI uses the pinned build.
 - Next 16 with cacheComponents rejects `export const runtime`; Node is already the default.
+
+## L-001 tooling: shadcn CLI can rewrite imports to a bogus package
+- Symptom: generated components imported `cn` from "cn" and package.json gained an unrelated `cn` npm package; globals.css gained a .dark block.
+- Root cause: shadcn@4.24.1 resolved the utils alias wrongly for this layout.
+- Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
+- Guard: typecheck fails on the missing export; review the package.json diff.

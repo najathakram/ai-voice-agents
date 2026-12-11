@@ -1,5 +1,5 @@
 {
-  "mappedSha": "181cae67e7005ce385521bf310b29a5c1425f512",
+  "mappedSha": "6a067fc2b3eecec1395e8005be995375320e66f8",
   "updatedAt": "2026-12-11",
-  "note": "S3 receptionist merged with main (S4 texts, P26, S5, S7, S8); notes in CHANGELOG"
+  "note": "P2 calendar screen (appointments-ui.md) on top of S3 receptionist (receptionist.md), S4 texts and P26; notes in CHANGELOG"
 }

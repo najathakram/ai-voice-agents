@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** P2 calendar screen: new area appointments-ui.md (route /appointments with freeTimes action; components/appointments range, present, words, model and the screen parts); nav gains Appointments; FullCalendar v7 is one package, @fullcalendar/react with sub-path plugins. L-057.
 - **2026-12-11** S3: new area file receptionist.md (knowledge, fixed lines, prices, voice tools, compile, releases, transfer); INDEX rows for receptionist, tools API, server tool-auth/handler, migrations 20261212010000/010100.
 - **2026-12-11** S4 merge with P26: provider-contracts Twilio section renumbered 16 (sms.ts cites it); 007/008 fixtures give pending_external visits a calendar and model moves by sync_version; bell GET route, L-049.
 - **2026-12-11** S4 notifications and texts: new area file texts.md; INDEX rows for modules, routes and migrations 020100/020200.

@@ -140,3 +140,50 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * FullCalendar (calendar screen, /appointments). FullCalendar's own variables follow our semantic tokens, so the
+ * light and the dark theme need no second palette. `:root:root` outranks the palette file FullCalendar ships.
+ * The staff colours are the only new tokens: a visit's left edge, never its only signal (the label is always text).
+ */
+:root:root {
+  --fc-classic-background: var(--card);
+  --fc-classic-foreground: var(--foreground);
+  --fc-classic-muted-foreground: var(--muted-foreground);
+  --fc-classic-faint-foreground: var(--muted-foreground);
+  --fc-classic-faint: color-mix(in oklab, var(--foreground) 4%, transparent);
+  --fc-classic-muted: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --fc-classic-strong: color-mix(in oklab, var(--foreground) 14%, transparent);
+  --fc-classic-border: var(--border);
+  --fc-classic-strong-border: var(--input);
+  --fc-classic-primary: var(--primary);
+  --fc-classic-primary-foreground: var(--primary-foreground);
+  --fc-classic-event: var(--primary);
+  --fc-classic-event-contrast: var(--primary-foreground);
+  --fc-classic-highlight: var(--accent);
+  --fc-classic-today: var(--info-soft);
+  --fc-classic-now: var(--danger);
+  --fc-classic-ring-color: var(--ring);
+  --fc-classic-button: var(--secondary);
+  --fc-classic-button-border: var(--border);
+  --fc-classic-button-strong: var(--primary);
+  --fc-classic-button-strong-border: var(--primary);
+  --fc-classic-button-outline: var(--ring);
+  --fc-classic-button-foreground: var(--secondary-foreground);
+}
+
+:root {
+  --appt-staff-blue: #3155c8;
+  --appt-staff-slate: #526174;
+  --appt-staff-green: #1d7a46;
+  --appt-staff-amber: #c2410c;
+  --appt-staff-violet: #6d3fc0;
+}
+
+.dark {
+  --appt-staff-blue: #8da3ec;
+  --appt-staff-slate: #a5b0bf;
+  --appt-staff-green: #5cc489;
+  --appt-staff-amber: #fb923c;
+  --appt-staff-violet: #b79af0;
+}
