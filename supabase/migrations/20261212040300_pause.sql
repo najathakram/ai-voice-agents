@@ -219,8 +219,11 @@ begin
     return jsonb_build_object('ok', true, 'id', v_id, 'already', true);
   end if;
 
+  -- Never before the last manual pause ended: a resume that committed while this call waited for the business lock
+  -- may carry a later time than this transaction's start (L-017).
   insert into public.receptionist_pauses (tenant_id, kind, started_at, created_by)
-  values (p_tenant_id, 'manual', now(), v_uid)
+  values (p_tenant_id, 'manual', greatest(now(), (select max(p.ended_at) from public.receptionist_pauses p
+    where p.tenant_id = p_tenant_id and p.kind = 'manual')), v_uid)
   returning id into v_id;
   perform private.write_audit(p_tenant_id, v_uid, 'user', 'pause.started', 'pause', v_id,
     jsonb_build_object('pause_id', v_id, 'kind', 'manual'));
@@ -256,8 +259,10 @@ begin
     return jsonb_build_object('error', 'not_found');
   end if;
 
+  -- A manual pause ends no earlier than it started: one that committed while this call waited for the business lock
+  -- may carry a later start than this transaction's start (L-017). Scheduled rows have no started_at (greatest skips null).
   with ended as (
-    update public.receptionist_pauses p set ended_at = now(), ended_by = v_uid
+    update public.receptionist_pauses p set ended_at = greatest(now(), p.started_at), ended_by = v_uid
     where p.tenant_id = p_tenant_id and p.ended_at is null and p.cancelled_at is null
       and (p_ids is null or p.id = any (p_ids))
       and (p.kind = 'manual'

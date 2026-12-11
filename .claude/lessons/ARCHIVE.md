@@ -47,3 +47,11 @@ Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts) and L
 - Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
 - Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
 - Guard: CI builds before the browser suite; this entry.
+
+Archived 2026-12-11 (S6 pause race): L-040 (2 citations; guarded by the .gitignore negation).
+
+## L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
+- Symptom (S7, before commit): the new route src/app/api/jobs/recordings/route.ts was missing from `git status`; every gate passed because they read the disk, not the index.
+- Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
+- Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
+- Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.

@@ -171,12 +171,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before a poller advances past a window, cross-check it against what we already hold for that window; if we hold data the provider did not list, stop and report (fail closed), and treat a check that errors as a mismatch.
 - Guard: `heldInSlice` and `slice_matched` in src/modules/calls/reconcile.ts; tests/unit/reconcile.test.ts "a listing that ignores the project parameter does not move the cursor".
 
-## L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
-- Symptom (S7, before commit): the new route src/app/api/jobs/recordings/route.ts was missing from `git status`; every gate passed because they read the disk, not the index.
-- Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
-- Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
-- Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
-
 ## L-041 testing: a feature that adds a page-wide element or a service worker changes every browser test, not only its own
 - Symptom (S8 CI): 83 E2E failures in customers and Today specs that S8 never touched: `getByRole('status')` matched two elements, and skeleton tests that delay responses with `context.route` saw no delay.
 - Root cause: the offline bar mounted an empty `role="status"` region on every app page, and the registered service worker (fetch handler) hid requests from Playwright routing.
@@ -224,3 +218,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: inserting an array of rows sends the union of their keys; a row without created_at sent an explicit null, so the column default never applied.
 - Lesson: in a multi-row insert, every row names the same columns; give each row the defaulted value explicitly, or insert the odd row on its own.
 - Guard: tests/integration/measurement.test.ts seeds every lead and visit with created_at.
+
+## L-051 domain: a time written after waiting for a lock is never earlier than a time another writer committed
+- Symptom: CI on 0559d3c: under parallel pause, resume and schedule calls, pause_resume failed the check `ended_at >= started_at` (23514).
+- Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
+- Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
+- Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
