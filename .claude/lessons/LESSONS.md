@@ -56,6 +56,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix.
 - Guard: tests/integration/customers.test.ts (merge versus link, merge versus stage, 20 rounds each).
 
+## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
+- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
+- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
+- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
+
 ## L-019 domain: never overwrite what you know about an outside system; append it
 - Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost a calendar event (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
 - Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path.
@@ -179,12 +184,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
 - Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
 - Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
-
-## L-052 tooling: after a merge that changes the lockfile, prove the build from a clean install and a cold typecheck
-- Symptom: PR 13 was green locally (tsc 0) and red in every CI job with "Cannot find module 'phonic'". main had removed the package as unused while the branch added a type-only import of it.
-- Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
-- Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
-- Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
 
 ## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
 - Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
