@@ -1,5 +1,5 @@
 {
-  "mappedSha": "efd2213f815ee9e6f7a90ac558d05951b231a921",
+  "mappedSha": "d4519934a3dcf0401a2d8d6c5e2d43a49be4ff8c",
   "updatedAt": "2026-12-11",
-  "note": "S3 receptionist merged with main (S5 billing, S7 ops, S8 pwa, flakes); notes in CHANGELOG"
+  "note": "S3 receptionist merged with main (P26 scheduling, S5, S7, S8); notes in CHANGELOG"
 }
