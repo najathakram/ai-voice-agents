@@ -1,0 +1,789 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`compileAgent > snapshot: full knowledge set 1`] = `
+{
+  "additionalLanguages": [],
+  "agent": {
+    "additional_languages": [],
+    "default_language": "en",
+    "generate_welcome_message": false,
+    "multilingual_mode": "request",
+    "system_prompt": "You are the virtual receptionist for Example Plumbing. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.
+
+Approved facts:
+Company: Example Plumbing.
+About: A family plumbing company.
+Services offered:
+- Drain cleaning: Clears sinks and main lines.
+- Repiping: Whole house repipes.
+Not offered: Roofing.
+Service area: The east side of the county.
+Q: Do you give free quotes? A: Yes, call us for a visit.
+Policy, Payment: We take cards and checks.
+
+Skills:
+Discovery: find out why the caller is calling. It is usually a new project, an existing customer, a vendor, a complaint or an emergency.
+Ask one question at a time. Collect only the minimum useful details: name, a callback number, what they need and where. Do not interrogate.
+Acknowledge corrections without arguing. Keep every answer short.
+Never claim to be a person. Never state a company fact the knowledge tool did not give you.
+
+Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly. Then explain what the tool said it assumes.
+Offer a free visit or a callback at most once. If the caller says no, accept it. Do not push a second time.
+Never ask for personal details as a condition of giving a price range.
+Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
+Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say an estimator will follow up.
+
+Construction intake: for a new project, learn the trade, the type of property, the address or ZIP code, rough measurements, the material, what is there now and the timeline.
+For a commercial bid, also ask for the deadline and whether documents exist. Save what you learn with the lead tool.
+Never give technical or code advice. Never claim a license, certification or insurance the knowledge tool did not confirm.
+
+Booking: online booking is not available yet. Do not offer a time slot and do not say anything is booked or confirmed.
+If the caller wants an appointment, collect their name, number, address and best time, then use the callback tool so someone can call them to set a time.
+Never tell a caller that an appointment exists, is pending or is held.
+
+Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.
+If the caller asks about an existing project, you cannot see project details. Take a message and ask for a callback.
+For an emergency, follow the safety rule. Never give repair advice for a hazard.
+Never read out or promise any phone number that the knowledge tool did not give you.
+
+Post call: before you end the call, make sure the lead and callback requests are saved, and tell the caller what happens next.
+Keep what the caller said apart from what you verified. Do not infer a budget the caller did not state.
+Never end the call while a caller is describing an emergency.
+
+Answer in English. Pass lang en to every tool.
+
+If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. For any other danger to someone (fire, flooding near power, an injury), call it with kind other. Never give repair advice.
+
+Safety lines. Say these exactly, word for word:
+English, gas: If you smell gas, leave the building now and call 911 from outside.
+English, carbon monoxide: If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.
+English, other danger: If anyone is in danger, call 911 now. I will ask someone to call you back right away.
+Extra owner guidance for emergencies, said after the safety line: Stay away from the area until we arrive.
+After the safety line, use the callback tool so someone calls the caller back right away.
+
+Never say:
+- We are the cheapest
+- We guarantee same day service",
+    "timezone": "America/Chicago",
+    "tools": [
+      "knowledge",
+      "pricing",
+      "lead",
+      "callback",
+      "emergency",
+    ],
+    "welcome_message": "Thanks for calling Example Plumbing. I'm the virtual receptionist. How can I help you today? This call may be recorded.",
+  },
+  "fixedLines": {
+    "lines": {
+      "callback_saved": {
+        "en": "I have asked someone to call you back.",
+        "es": "Ya pedí que alguien le llame.",
+      },
+      "error": {
+        "en": "Sorry, I can't do that right now. I can ask someone to call you back.",
+        "es": "Lo siento, no puedo hacer eso ahora. Puedo pedir que alguien le llame.",
+      },
+      "fallback": {
+        "en": "I don't have that confirmed. I can ask someone to call you back.",
+        "es": "No tengo esa información confirmada. Puedo pedir que alguien le llame.",
+      },
+      "hours_closed": {
+        "en": "We are closed on {day}.",
+        "es": "Cerramos el {day}.",
+      },
+      "hours_open": {
+        "en": "We are open {day} from {open} to {close}.",
+        "es": "Abrimos el {day} de {open} a {close}.",
+      },
+      "lead_saved": {
+        "en": "Thanks, I have noted that.",
+        "es": "Gracias, ya lo anoté.",
+      },
+      "need_number": {
+        "en": "What number should we call you back on?",
+        "es": "¿A qué número le podemos llamar?",
+      },
+      "price_assumes": {
+        "en": "That assumes {text}.",
+        "es": "Eso supone {text}.",
+      },
+      "price_estimator": {
+        "en": "An estimator will follow up with a price.",
+        "es": "Un estimador le llamará con un precio.",
+      },
+      "price_range": {
+        "en": "The approved price is {min} to {max} {unit}.",
+        "es": "El precio aprobado es de {min} a {max} {unit}.",
+      },
+      "price_single": {
+        "en": "The approved price is {amount} {unit}.",
+        "es": "El precio aprobado es {amount} {unit}.",
+      },
+      "safety_co": {
+        "en": "If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.",
+        "es": "Si suena una alarma de monóxido de carbono o se siente mal, salga del edificio ahora y llame al 911 desde afuera.",
+      },
+      "safety_gas": {
+        "en": "If you smell gas, leave the building now and call 911 from outside.",
+        "es": "Si huele a gas, salga del edificio ahora y llame al 911 desde afuera.",
+      },
+      "safety_other": {
+        "en": "If anyone is in danger, call 911 now. I will ask someone to call you back right away.",
+        "es": "Si alguien está en peligro, llame al 911 ahora. Voy a pedir que alguien le llame enseguida.",
+      },
+    },
+    "review": {
+      "reviewedAt": null,
+      "reviewedBy": null,
+      "sha256": null,
+    },
+  },
+  "fixedLinesSha256": "d2890d2da82dddf7de7b331d6447c25f974de2a2b2b88b38ac27024fc40770e1",
+  "spanishCoverage": {
+    "missingCore": [
+      "about",
+      "serviceArea.summary",
+      "services[drain].name",
+      "services[repipe].name",
+    ],
+    "ready": 0,
+    "total": 4,
+  },
+  "tools": [
+    {
+      "description": "Look up an approved company fact. Say the answer exactly.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/knowledge",
+      "execution_mode": "sync",
+      "name": "knowledge",
+      "parameters": [
+        {
+          "description": "What the caller asks about.",
+          "enum_values": [
+            "services",
+            "area",
+            "hours",
+            "policies",
+            "faq",
+            "about",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "topic",
+          "type": "enum",
+        },
+        {
+          "description": "The caller's question in a few words.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "question",
+          "type": "string",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/pricing",
+      "execution_mode": "sync",
+      "name": "pricing",
+      "parameters": [
+        {
+          "description": "The service the caller asks about.",
+          "is_required": true,
+          "location": "request_body",
+          "name": "service_key",
+          "type": "string",
+        },
+        {
+          "description": "Size or amount the caller gave, if any.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "quantity",
+          "type": "number",
+        },
+        {
+          "description": "Set when the caller asks for a discount or a price match.",
+          "enum_values": [
+            "range",
+            "discount",
+            "price_match",
+          ],
+          "is_required": false,
+          "location": "request_body",
+          "name": "ask",
+          "type": "enum",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Save what the caller told you about their project. Call again when you learn more.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/lead",
+      "execution_mode": "sync",
+      "name": "lead",
+      "parameters": [
+        {
+          "description": "The caller's name.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "caller_name",
+          "type": "string",
+        },
+        {
+          "description": "A number to call back, as the caller said it.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "callback_number",
+          "type": "string",
+        },
+        {
+          "description": "What the caller needs done.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "scope",
+          "type": "string",
+        },
+        {
+          "description": "Where the work is.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "site_address",
+          "type": "string",
+        },
+        {
+          "description": "When the caller wants it done.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "timeline",
+          "type": "string",
+        },
+        {
+          "description": "A budget the caller stated. Leave empty if none.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "budget_said",
+          "type": "string",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Ask someone to call the caller back.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/callback",
+      "execution_mode": "sync",
+      "name": "callback",
+      "parameters": [
+        {
+          "description": "Why the caller needs a call back.",
+          "is_required": true,
+          "location": "request_body",
+          "name": "reason",
+          "type": "string",
+        },
+        {
+          "description": "The best time to call.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "best_time",
+          "type": "string",
+        },
+        {
+          "description": "A number to call, as the caller said it.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "callback_number",
+          "type": "string",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/emergency",
+      "execution_mode": "sync",
+      "name": "emergency",
+      "parameters": [
+        {
+          "description": "The kind of emergency.",
+          "enum_values": [
+            "gas",
+            "carbon_monoxide",
+            "other",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "kind",
+          "type": "enum",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+  ],
+}
+`;
+
+exports[`compileAgent > snapshot: minimal knowledge set 1`] = `
+{
+  "additionalLanguages": [],
+  "agent": {
+    "additional_languages": [],
+    "default_language": "en",
+    "generate_welcome_message": false,
+    "multilingual_mode": "request",
+    "system_prompt": "You are the virtual receptionist for Example Plumbing. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.
+
+Approved facts:
+Company: Example Plumbing.
+
+Skills:
+Discovery: find out why the caller is calling. It is usually a new project, an existing customer, a vendor, a complaint or an emergency.
+Ask one question at a time. Collect only the minimum useful details: name, a callback number, what they need and where. Do not interrogate.
+Acknowledge corrections without arguing. Keep every answer short.
+Never claim to be a person. Never state a company fact the knowledge tool did not give you.
+
+Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly. Then explain what the tool said it assumes.
+Offer a free visit or a callback at most once. If the caller says no, accept it. Do not push a second time.
+Never ask for personal details as a condition of giving a price range.
+Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
+Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say an estimator will follow up.
+
+Construction intake: for a new project, learn the trade, the type of property, the address or ZIP code, rough measurements, the material, what is there now and the timeline.
+For a commercial bid, also ask for the deadline and whether documents exist. Save what you learn with the lead tool.
+Never give technical or code advice. Never claim a license, certification or insurance the knowledge tool did not confirm.
+
+Booking: online booking is not available yet. Do not offer a time slot and do not say anything is booked or confirmed.
+If the caller wants an appointment, collect their name, number, address and best time, then use the callback tool so someone can call them to set a time.
+Never tell a caller that an appointment exists, is pending or is held.
+
+Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.
+If the caller asks about an existing project, you cannot see project details. Take a message and ask for a callback.
+For an emergency, follow the safety rule. Never give repair advice for a hazard.
+Never read out or promise any phone number that the knowledge tool did not give you.
+
+Post call: before you end the call, make sure the lead and callback requests are saved, and tell the caller what happens next.
+Keep what the caller said apart from what you verified. Do not infer a budget the caller did not state.
+Never end the call while a caller is describing an emergency.
+
+Answer in English. Pass lang en to every tool.
+
+If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. For any other danger to someone (fire, flooding near power, an injury), call it with kind other. Never give repair advice.
+
+Safety lines. Say these exactly, word for word:
+English, gas: If you smell gas, leave the building now and call 911 from outside.
+English, carbon monoxide: If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.
+English, other danger: If anyone is in danger, call 911 now. I will ask someone to call you back right away.
+After the safety line, use the callback tool so someone calls the caller back right away.",
+    "timezone": "America/Chicago",
+    "tools": [
+      "knowledge",
+      "pricing",
+      "lead",
+      "callback",
+      "emergency",
+    ],
+    "welcome_message": "Thanks for calling Example Plumbing.",
+  },
+  "fixedLines": {
+    "lines": {
+      "callback_saved": {
+        "en": "I have asked someone to call you back.",
+        "es": "Ya pedí que alguien le llame.",
+      },
+      "error": {
+        "en": "Sorry, I can't do that right now. I can ask someone to call you back.",
+        "es": "Lo siento, no puedo hacer eso ahora. Puedo pedir que alguien le llame.",
+      },
+      "fallback": {
+        "en": "I don't have that confirmed. I can ask someone to call you back.",
+        "es": "No tengo esa información confirmada. Puedo pedir que alguien le llame.",
+      },
+      "hours_closed": {
+        "en": "We are closed on {day}.",
+        "es": "Cerramos el {day}.",
+      },
+      "hours_open": {
+        "en": "We are open {day} from {open} to {close}.",
+        "es": "Abrimos el {day} de {open} a {close}.",
+      },
+      "lead_saved": {
+        "en": "Thanks, I have noted that.",
+        "es": "Gracias, ya lo anoté.",
+      },
+      "need_number": {
+        "en": "What number should we call you back on?",
+        "es": "¿A qué número le podemos llamar?",
+      },
+      "price_assumes": {
+        "en": "That assumes {text}.",
+        "es": "Eso supone {text}.",
+      },
+      "price_estimator": {
+        "en": "An estimator will follow up with a price.",
+        "es": "Un estimador le llamará con un precio.",
+      },
+      "price_range": {
+        "en": "The approved price is {min} to {max} {unit}.",
+        "es": "El precio aprobado es de {min} a {max} {unit}.",
+      },
+      "price_single": {
+        "en": "The approved price is {amount} {unit}.",
+        "es": "El precio aprobado es {amount} {unit}.",
+      },
+      "safety_co": {
+        "en": "If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.",
+        "es": "Si suena una alarma de monóxido de carbono o se siente mal, salga del edificio ahora y llame al 911 desde afuera.",
+      },
+      "safety_gas": {
+        "en": "If you smell gas, leave the building now and call 911 from outside.",
+        "es": "Si huele a gas, salga del edificio ahora y llame al 911 desde afuera.",
+      },
+      "safety_other": {
+        "en": "If anyone is in danger, call 911 now. I will ask someone to call you back right away.",
+        "es": "Si alguien está en peligro, llame al 911 ahora. Voy a pedir que alguien le llame enseguida.",
+      },
+    },
+    "review": {
+      "reviewedAt": null,
+      "reviewedBy": null,
+      "sha256": null,
+    },
+  },
+  "fixedLinesSha256": "d2890d2da82dddf7de7b331d6447c25f974de2a2b2b88b38ac27024fc40770e1",
+  "spanishCoverage": {
+    "missingCore": [],
+    "ready": 0,
+    "total": 0,
+  },
+  "tools": [
+    {
+      "description": "Look up an approved company fact. Say the answer exactly.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/knowledge",
+      "execution_mode": "sync",
+      "name": "knowledge",
+      "parameters": [
+        {
+          "description": "What the caller asks about.",
+          "enum_values": [
+            "services",
+            "area",
+            "hours",
+            "policies",
+            "faq",
+            "about",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "topic",
+          "type": "enum",
+        },
+        {
+          "description": "The caller's question in a few words.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "question",
+          "type": "string",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/pricing",
+      "execution_mode": "sync",
+      "name": "pricing",
+      "parameters": [
+        {
+          "description": "The service the caller asks about.",
+          "is_required": true,
+          "location": "request_body",
+          "name": "service_key",
+          "type": "string",
+        },
+        {
+          "description": "Size or amount the caller gave, if any.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "quantity",
+          "type": "number",
+        },
+        {
+          "description": "Set when the caller asks for a discount or a price match.",
+          "enum_values": [
+            "range",
+            "discount",
+            "price_match",
+          ],
+          "is_required": false,
+          "location": "request_body",
+          "name": "ask",
+          "type": "enum",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Save what the caller told you about their project. Call again when you learn more.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/lead",
+      "execution_mode": "sync",
+      "name": "lead",
+      "parameters": [
+        {
+          "description": "The caller's name.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "caller_name",
+          "type": "string",
+        },
+        {
+          "description": "A number to call back, as the caller said it.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "callback_number",
+          "type": "string",
+        },
+        {
+          "description": "What the caller needs done.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "scope",
+          "type": "string",
+        },
+        {
+          "description": "Where the work is.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "site_address",
+          "type": "string",
+        },
+        {
+          "description": "When the caller wants it done.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "timeline",
+          "type": "string",
+        },
+        {
+          "description": "A budget the caller stated. Leave empty if none.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "budget_said",
+          "type": "string",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Ask someone to call the caller back.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/callback",
+      "execution_mode": "sync",
+      "name": "callback",
+      "parameters": [
+        {
+          "description": "Why the caller needs a call back.",
+          "is_required": true,
+          "location": "request_body",
+          "name": "reason",
+          "type": "string",
+        },
+        {
+          "description": "The best time to call.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "best_time",
+          "type": "string",
+        },
+        {
+          "description": "A number to call, as the caller said it.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "callback_number",
+          "type": "string",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
+      "endpoint_headers": {
+        "Authorization": "Bearer {{tool_secret}}",
+      },
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/emergency",
+      "execution_mode": "sync",
+      "name": "emergency",
+      "parameters": [
+        {
+          "description": "The kind of emergency.",
+          "enum_values": [
+            "gas",
+            "carbon_monoxide",
+            "other",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "kind",
+          "type": "enum",
+        },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+  ],
+}
+`;
