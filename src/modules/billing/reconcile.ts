@@ -20,7 +20,10 @@ import {
  * on dead Stripe inbox rows and on a stalled billing job, and writes its own heartbeat.
  */
 
-/** How often each billing route is scheduled to run. The schedule itself lives outside the repo (hosting, H01). */
+/**
+ * How often each billing route is scheduled to run: pg_cron, migration 20261212110000_billing_job_schedules.sql
+ * (the billing job every 15 minutes, the reconcile hourly).
+ */
 export const BILLING_RECONCILE_INTERVAL_MINUTES = 60;
 export const BILLING_JOB_INTERVAL_MINUTES = 15;
 
