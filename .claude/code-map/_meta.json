@@ -1,5 +1,5 @@
 {
   "mappedSha": "181cae67e7005ce385521bf310b29a5c1425f512",
   "updatedAt": "2026-12-11",
-  "note": "S3 receptionist merged with main (S4 texts, P26, S5, S7, S8); notes in CHANGELOG"
+  "note": "P32: first-listing jitter note in scheduling.md; test helper w.listIn"
 }

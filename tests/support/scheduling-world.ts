@@ -69,6 +69,12 @@ export interface World {
    * job once (the job runs every minute in production). Returns every run's result. `between` runs after each job run.
    */
   minutes: (env: Env, minutes: number, between?: (minute: number) => Promise<void> | void) => Promise<SchedulingJobResult[]>;
+  /**
+   * Sets when a connection's calendar is first listed, `minutes` from now on the database clock. A new connection is first
+   * listed 0 to 4 minutes after it was saved (`calendar_connection_save_service` spreads calendars by the hash of the
+   * connection id), so a test that needs a listing inside its few simulated minutes pins the moment (P32).
+   */
+  listIn: (connectionId: string, minutes: number) => Promise<void>;
   makeDead: (connectionId: string, attempts?: number) => Promise<void>;
   availability: (connectionId: string) => Promise<{ status: string; unavailable_since: string | null; unavailable_count: number }>;
   /** Lets go of every row and pending visit of every OTHER tenant so a job run is about this tenant only. */
@@ -262,6 +268,8 @@ export function defineWorld(label: string, options: { firstDay?: number; horizon
     }
     return out;
   };
+  w.listIn = (connectionId, minutes) =>
+    ownerSqlFast(`update public.calendar_connections set next_reconcile_at = now() + interval '${minutes} minutes' where id = '${connectionId}';`);
   w.makeDead = async (connectionId, attempts = 3) => {
     const r = await db
       .from("calendar_connections")
