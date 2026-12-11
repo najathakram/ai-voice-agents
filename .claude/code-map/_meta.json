@@ -1,5 +1,5 @@
 {
-  "mappedSha": "c2aa477c9b7b528c05f595213f418842c95b8838",
-  "updatedAt": "2026-12-10",
-  "note": "pull request 1 merged into main; customers Done sends what the screen showed; earlier notes in CHANGELOG"
+  "mappedSha": "183059f0923ed45173ff04329a2c0aa56da30d97",
+  "updatedAt": "2026-12-11",
+  "note": "S7 ops area (ops.md) on feat/s7, merged with P27/P28 cleanup; earlier notes in CHANGELOG"
 }

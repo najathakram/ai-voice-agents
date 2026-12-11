@@ -41,7 +41,7 @@ Not recorded red (by construction these use 0700 columns, the new world helpers 
 | src (`sync.ts` new 520, `book.ts`, `reconcile.ts`, `provider.ts`, `calendar.ts`, `queries.ts`, `status.ts`, `types.ts`, `actions.ts`, `resolver.ts`) | +819 / -360 | +600 / -500 |
 | SQL (`20261211000700_scheduling_sync.sql`, new) | +1324 / -0 | +460 |
 | tests (integration, unit, support, pgTAP 005) | +2227 / -3451 | +1900 / -2900 |
-| docs (`provider-contracts.md` section 14, code map) | +46 / -20 | +40 |
+| docs (`provider-contracts.md` section 15, code map) | +46 / -20 | +40 |
 
 The migration is about 2.9 times the estimate. Reasons: the backfill from the old ledger, drops of the ledger and its RPCs, full re-creation of the user RPCs that read the ledger (hold, confirm, move, cancel, resolve, finish, JSON and state helpers), the sync RPCs, and the lock-order `create or replace` of `lock_lead`, `refresh_call_booking`, `expire_stale_holds`, `contact_unmerge` (see 5). The tests are longer and the removals larger than estimated because the ledger and model files were rewritten, not trimmed.
 
@@ -83,7 +83,7 @@ Ordering note: the property file and the double run are the two things the brief
 ## 6. Not done or not verified
 
 - The pg_cron plus pg_net job (owner answer 3) is not wired: it needs a deployed URL and a Vault secret. The route `/api/jobs/scheduling` and `runSchedulingJobs` are ready.
-- Google contract facts (section 14 of `provider-contracts.md`) are carried from the decision, not re-fetched; no live Google call was made. Live behaviour of `privateExtendedProperty`, `sendUpdates=none` and cancelled stubs is unverified.
+- Google contract facts (section 15 of `provider-contracts.md`) are carried from the decision, not re-fetched; no live Google call was made. Live behaviour of `privateExtendedProperty`, `sendUpdates=none` and cancelled stubs is unverified.
 - No website page in the repo carries a Google sync claim, so the owner's website sentence was not placed anywhere. The pending words are in `status.ts` (`pendingWords`).
 - No calendar card UI was added beyond the server action `answerCalendarCard` and `listCalendarLeftovers`; the screen work belongs to P27/P28.
 - Old events left behind after a reconnect to a different calendar (the old connection is replaced, so unreachable) are not tracked as leftovers.

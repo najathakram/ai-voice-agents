@@ -302,7 +302,7 @@ describe("J1: the abort signal is checked before every send", () => {
   });
 });
 
-describe("P26: private properties and events.list (provider-contracts.md section 14)", () => {
+describe("P26: private properties and events.list (provider-contracts.md section 15)", () => {
   const stamp = { tenant: "11111111-2222-3333-4444-555555555555", version: 7 };
   const live = { id: event.id, start: { dateTime: "2026-12-10T10:00:00-05:00" }, end: { dateTime: "2026-12-10T11:00:00-05:00" } };
 

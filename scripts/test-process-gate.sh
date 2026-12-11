@@ -3,6 +3,8 @@
 # Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,tasks-board,record-run}.mjs: pnpm test:gate
 # Local only (needs full history). Exit 1 if any case fails.
 ROOT=$(git rev-parse --show-toplevel) || exit 1
+# A hook runs with GIT_DIR and friends set; tests and scripts that create throwaway repositories must not inherit them (L-037).
+for v in $(env | sed -n "s/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p"); do unset "$v"; done
 INTEG=$(node -e "console.log(require('$ROOT/factory/process.json').integrationBranch)")
 T=$(mktemp -d) && git clone -q "$ROOT" "$T/c" && cd "$T/c" || exit 1
 git branch -q -M "$INTEG"; git config core.hooksPath .githooks; git config user.email t@example.invalid; git config user.name tester

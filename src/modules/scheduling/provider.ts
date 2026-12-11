@@ -33,7 +33,7 @@ export type ProviderOutcome<T> =
 export type ProviderKind = ProviderOutcome<never>["kind"];
 
 /**
- * What we stamp on every event we write (Google `extendedProperties.private`, provider-contracts.md section 14):
+ * What we stamp on every event we write (Google `extendedProperties.private`, provider-contracts.md section 15):
  * `rcpt_tenant` is the tenant that owns the event, `rcpt_v` the visit's `sync_version` the write was made for.
  */
 export interface EventStamp {
@@ -54,7 +54,7 @@ export interface EventInput {
   stamp?: EventStamp;
 }
 
-/** One event of a listing, as far as the planner needs it. A cancelled event carries only its id (contracts section 14). */
+/** One event of a listing, as far as the planner needs it. A cancelled event carries only its id (contracts section 15). */
 export interface ListedEvent {
   id: string;
   cancelled: boolean;

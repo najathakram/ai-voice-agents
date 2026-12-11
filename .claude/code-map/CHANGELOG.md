@@ -1,5 +1,9 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** P26: scheduling.md rewritten for the O2 reconciler (sync.ts planner and engine, record RPC, migration 0700); event ledger removed. provider-contracts section 15 added.
+- **2026-12-11** S7: new area ops.md (queue lanes and fence token, Phonic client and reconcile, recording copy and sweep, ops status and Delayed note); INDEX rows for API, calls, Phonic, UI, DB.
+- **2026-12-10** Cleanup (P27, P28): removed unused phonic and next-themes; added money, redact-addresses, html-escape, strict-fake, CI job guards (audit gate, migration immutability, test tamper report). Rows in core.md.
+- **2026-12-10** P24: scripts/lib/unmeasured-merges.mjs (+ .d.mts); docs-sync metrics check skips a merge that adds its own metrics row (numstat, one git log); a load or run failure of the merge check is reported as a problem (exit 2).
 - **2026-12-10** scripts/test-process-gate.sh (pnpm test:gate): 28 cases for hooks and process scripts in a throwaway clone.
 - **2026-12-10** Process gate hardening: repoRoot() in scripts/lib/tasks.mjs, unpushed-work lines in resume scan, shell-independent hook commands, status rule limited to product code.
 - **2026-12-10** Process gate: resume scan, task ledger check, metrics recorder, git hooks, briefs moved to factory/briefs. Row in core.md.
@@ -14,3 +18,4 @@
 - **2026-12-10** queue-toast: pause is a stable callback (no signature change). CI job e2e caches the Playwright browser (actions/cache).
 - **2026-12-10** Customers: completeNextStep and lead_complete_next_step take the text and due date the screen showed; loaded-version gains startState (a draft keeps its loaded version).
 - **2026-12-10** c2aa477: customers startState entry; mappedSha at the merge of pull request 1.
+- **2026-12-10** 1f9edaa: unmeasured-merges and docs-sync strip GIT_* from git children; pre-push and test-process-gate.sh clear GIT_* (L-037).

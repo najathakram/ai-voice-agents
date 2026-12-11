@@ -29,12 +29,16 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Session | src/lib/session.ts | `sessionEnded()` (true only when auth says no session) |
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
 | Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
-| Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status |
+| Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs, scripts/lib/unmeasured-merges.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status; unmeasuredMerges(root, file): merges after the last metrics change that added no row (one git log, numstat); every git child runs without GIT_* |
 | Customers versions | src/components/customers/loaded-version.ts, saved-now.tsx | `startState` (a draft keeps the version it was loaded at), `reconcile` (adopt own save, unchanged-field refresh, or own-version steps only), conflict panel "Saved now" |
 | Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |
 | Consent label | src/components/calls/consent.ts | "Not recorded" until a real yes or no |
 | Customers DB | migration 0400 | per-row `version` (stale save 55006), `contact_save_versioned`, merged numbers in `customer_list.other_phones` (partial index), open-jobs-only tiers |
-| Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks |
+| Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks; pre-push and test-process-gate.sh clear GIT_* first (L-037) |
 | Task board | scripts/tasks-board.mjs, factory/TASKS.md | Board generated from TASKS.csv (does, estimate, eta); `--check` in pre-commit and check:docs |
 | Task triggers | .claude/hooks/tasks-trigger.mjs, .github/workflows/tasks.yml | PostToolUse: check list, rewrite board; UserPromptSubmit: one status line; daily overdue watch |
 | Unattended runs | factory/AUTOPILOT.md, scripts/next-task.mjs, scripts/autopilot.mjs | nextTask(tasks) in lib/tasks.mjs picks; `autopilot start/end` holds a 6 hour lock in .scratch/ |
+| Money helpers | src/lib/money.ts | `toCents` (refuses NaN, empty, negative), `fromCents` (whole cents only), `roundMoney` (half away from zero). Copied from RouteFlow; not wired yet |
+| Provider text safety | src/lib/redact-addresses.ts, src/lib/html-escape.ts | `redactAddresses` (emails masked, IPs hidden, bounded regexes); `escapeHtml`, `safeLinkHref` (http and https only, null otherwise). Not wired yet |
+| Strict fake | tests/support/strict-fake.ts | `strictFake(target, name, misses)` records members a fake lacks; assert `misses` is empty. Not wired yet |
+| CI guards | scripts/{audit-gate,check-migrations-immutable,test-tamper-check}.mjs, scripts/lib/scrubbed-git-env.mjs | `pnpm audit:gate` (high and above, prod; unreadable answer warns), `check:migrations` (no edits to migrations on base), `check:tamper` (report only); CI job `guards`; tests/unit/ci-guards.test.ts, test-tamper-check.test.ts |

@@ -170,6 +170,29 @@ describe("Phonic webhook ingest", () => {
     expect(count).toBe(0);
   });
 
+  it("a signed webhook of type conversation.reconciled is ignored (it is our own event type, never a wire type)", async () => {
+    const conv = conversationId();
+    const payload = {
+      ...endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId }),
+      event_type: "conversation.reconciled",
+    };
+    const res = await deliver(payload);
+    expect(res).toEqual({ status: 200, body: { received: true, ignored: true } });
+    const { count } = await db.from("webhook_inbox").select("id", { count: "exact", head: true }).like("dedupe_key", `%${conv}`);
+    expect(count).toBe(0);
+  });
+
+  it("a mapped event that dies after the agent resolved carries its tenant on the dead row", async () => {
+    const conv = conversationId();
+    // The ended time is before the start time: the snapshot is refused (check violation 23514), a permanent failure.
+    const payload = endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId });
+    payload.data.conversation.ended_at = "2000-01-01T00:00:00.000Z";
+    expect((await deliver(payload)).status).toBe(200);
+    await drain();
+    const { data: row } = await db.from("webhook_inbox").select("state, tenant_id").eq("dedupe_key", `conversation.ended:${conv}`).single();
+    expect(row).toEqual({ state: "dead", tenant_id: alpha.tenantId });
+  });
+
   it("rejects a signed payload whose conversation id is malformed", async () => {
     const res = await deliver({ event_type: "conversation.ended", data: { conversation: { id: "x".repeat(250) } } });
     expect(res.status).toBe(400);

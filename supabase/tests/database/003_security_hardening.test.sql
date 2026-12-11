@@ -144,7 +144,8 @@ select is(public.inbox_enqueue('phonic', 'conversation.ended:conv_hard-x-1', 'ms
 select is(public.inbox_enqueue('phonic', 'conversation.ended:conv_hard-x-1', 'msg_1', 'conversation.ended', '{}'::jsonb),
   'duplicate', 'redelivery of a live event is a duplicate');
 select is((select count(*)::int from public.inbox_claim(10, 60) where dedupe_key = 'conversation.ended:conv_hard-x-1'), 1, 'claimed');
-select is(public.inbox_fail((select id from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_hard-x-1'), 'unmapped_agent', true),
+select is(public.inbox_fail((select id from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_hard-x-1'), 'unmapped_agent', true,
+  (select claim_token from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_hard-x-1')),
   'dead'::public.inbox_state, 'permanent failure dead-letters');
 select is((select payload from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_hard-x-1'),
   '{"event_type": "conversation.ended", "dedupe_key": "conversation.ended:conv_hard-x-1", "scrubbed": true}'::jsonb,

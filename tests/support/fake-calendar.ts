@@ -462,7 +462,7 @@ export class FakeCalendar implements CalendarProvider {
   }
 
   /**
-   * events.list as contracts section 14 records it: only events whose private properties match the ONE constraint
+   * events.list as contracts section 15 records it: only events whose private properties match the ONE constraint
    * (`name=value`), at most `listPageSize` per page, an opaque page token, events in `listLag` left out, and an id
    * that has a second copy listed twice. A constraint other than `rcpt_tenant=...` matches nothing (we send one only).
    */

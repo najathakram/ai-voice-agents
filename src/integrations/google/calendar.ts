@@ -269,7 +269,7 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
     },
 
     async listEvents(calendarId, query, signal): Promise<ProviderOutcome<ListPage>> {
-      // Contracts section 14: ONE privateExtendedProperty (repeats are OR-ed), no syncToken (it forbids these filters),
+      // Contracts section 15: ONE privateExtendedProperty (repeats are OR-ed), no syncToken (it forbids these filters),
       // no showDeleted (a cancelled event is only an id). singleEvents is off: our events are never recurring.
       const params: Record<string, string> = {
         timeMin: query.timeMin,
