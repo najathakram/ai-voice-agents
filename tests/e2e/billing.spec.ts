@@ -91,18 +91,19 @@ test("the owner sees Billing in the navigation and the page in every state, with
     if (s.set) await setSub(s.set);
     await page.goto("/billing");
     await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
-    const section = page.locator(`[data-billing-state="${s.state}"]`);
+    // A streamed page keeps a hidden copy of the shell on a phone: CSS and test-id locators take the visible one (L-034).
+    const section = page.locator(`[data-billing-state="${s.state}"]`).filter({ visible: true });
     await expect(section, s.name).toBeVisible();
     await expect(section.getByRole("heading", { level: 2 })).toHaveText(s.title);
     // Not connected here: the page says so, and the Subscribe button explains why it cannot be used.
-    await expect(page.getByTestId("not-connected")).toBeVisible();
+    await expect(page.getByTestId("not-connected").filter({ visible: true })).toBeVisible();
     if (s.state === "none") {
       const subscribe = page.getByRole("button", { name: "Subscribe" });
       await expect(subscribe).toBeDisabled();
       await expect(page.getByText("Billing is not connected yet.").first()).toBeVisible();
     }
     // One always mounted status region for action results (L-015).
-    await expect(page.getByTestId("billing-status")).toHaveAttribute("role", "status");
+    await expect(page.getByTestId("billing-status").filter({ visible: true })).toHaveAttribute("role", "status");
     // Plain words: no dashes, no placeholder leaks, never "automatic" about the refund.
     const text = (await page.locator("main").innerText()).toString();
     expect(text, s.name).not.toMatch(/[–—]|automatic|undefined|null|NaN/i);
@@ -114,7 +115,14 @@ test("touch targets are at least 44 px on the page", async ({ page }) => {
   await signInWithForm(page, owner);
   await page.goto("/billing");
   await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
-  for (const control of await page.locator("main").getByRole("button").all()) {
+  // The billing page's own controls. The shell's navigation toggle also sits in <main> (SidebarInset) and is sized
+  // `size-11 md:size-8` in src/app/(app)/layout.tsx: 44 px on a phone, 32 px on desktop by the shell's design. It is not
+  // a billing control, so it is not checked here.
+  const pageRoot = page.getByTestId("billing-page").filter({ visible: true });
+  await expect(pageRoot).toBeVisible();
+  const controls = await pageRoot.getByRole("button").all();
+  expect(controls.length, "the page has buttons to check").toBeGreaterThan(0);
+  for (const control of controls) {
     const box = await control.boundingBox();
     if (box) expect(box.height, "button height").toBeGreaterThanOrEqual(44);
   }
@@ -148,7 +156,7 @@ test("the setup fee refund shows the right sentence for each state, and amounts 
   for (const c of cases) {
     await setState(c.state);
     await page.goto("/billing");
-    const panel = page.locator(`[data-refund-state="${c.state}"]`);
+    const panel = page.locator(`[data-refund-state="${c.state}"]`).filter({ visible: true });
     await expect(panel, c.state).toBeVisible();
     for (const s of c.contains) await expect(panel).toContainText(s);
     for (const s of c.absent) await expect(panel).not.toContainText(s);

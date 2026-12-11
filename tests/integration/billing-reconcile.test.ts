@@ -7,7 +7,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StripeCharge, StripeInvoice, StripeSubscription } from "@/integrations/stripe/billing";
 import { createStrictStripeFake } from "@/integrations/stripe/fake";
 import { createEventContext, type BillingAlertKind } from "@/modules/billing/events";
-import { BILLING_JOB_HEARTBEAT_SCOPE, RECONCILE_HEARTBEAT_SCOPE, runBillingReconcile } from "@/modules/billing/reconcile";
+import {
+  BILLING_JOB_HEARTBEAT_SCOPE,
+  RECONCILE_HEARTBEAT_SCOPE,
+  createReconcileStore,
+  runBillingReconcile,
+  type ReconcileStore,
+} from "@/modules/billing/reconcile";
 import { createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
 
 const db = serviceClient();
@@ -22,6 +28,15 @@ let originalPlan: { monthly_price_id: string | null; setup_price_id: string | nu
 let setupCents = 0;
 let monthlyCents = 0;
 let heartbeatBefore: Record<string, unknown> | null = null;
+
+/**
+ * The real store, sweeping only this test's business. The shared test database keeps other tests' linked customers (a
+ * tenant with billing audit rows cannot be deleted: audit_log refuses DELETE), and the sweep visits every customer (L-008).
+ */
+function scopedStore(tenantId: string): ReconcileStore {
+  const store = createReconcileStore(db);
+  return { ...store, listCustomers: async () => (await store.listCustomers()).filter((c) => c.tenant_id === tenantId) };
+}
 
 const alerts: Array<{ kind: BillingAlertKind; ids: Record<string, string> }> = [];
 const alert = (kind: BillingAlertKind, ids: Record<string, string>) => {
@@ -98,15 +113,19 @@ describe("billing reconcile", () => {
       customerId,
     };
     const fake = createStrictStripeFake({
-      subscriptions: { list: async () => [sub], retrieve: async () => sub },
-      invoices: { list: async () => [invoice], retrieve: async () => invoice },
+      // Like Stripe, a list answers for the customer it is asked about.
+      subscriptions: { list: async (q: { customerId: string }) => (q.customerId === customerId ? [sub] : []), retrieve: async () => sub },
+      invoices: {
+        list: async (q: { customerId: string }) => (q.customerId === customerId ? [invoice] : []),
+        retrieve: async () => invoice,
+      },
       charges: { retrieve: async () => charge },
     });
 
     // No webhook ever arrived: no subscription row, no payment, no D4 row.
     expect(await db.from("setup_fee_refunds").select("id").eq("tenant_id", tenant.tenantId).then((r) => r.data)).toHaveLength(0);
 
-    const result = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert });
+    const result = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
     expect(result.failed).toBe(0);
     expect(result.firstPaymentsRecorded).toBe(1);
     const { data: d4 } = await db.from("setup_fee_refunds").select("*").eq("tenant_id", tenant.tenantId);
@@ -117,7 +136,7 @@ describe("billing reconcile", () => {
     expect(Date.parse((d4?.[0] as { window_ends_at: string }).window_ends_at)).toBeGreaterThan(paidAt);
 
     // A second run changes nothing and writes this tenant's cursor and the route's own heartbeat.
-    const again = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert });
+    const again = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
     expect(again.firstPaymentsRecorded).toBe(0);
     expect(await db.from("billing_payments").select("id").eq("tenant_id", tenant.tenantId).then((r) => r.data)).toHaveLength(1);
     const { data: cursor } = await db.from("provider_sync_state").select("cursor_at, last_result").eq("provider", "stripe").eq("scope", tenant.tenantId).single();

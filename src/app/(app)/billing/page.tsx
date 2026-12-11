@@ -49,7 +49,7 @@ function BillingSkeleton() {
 
 export default function BillingPage({ searchParams }: { searchParams: Search }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6" data-testid="billing-page">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Billing</h1>
         <p className="text-sm text-muted-foreground">Your plan, your minutes and your setup fee refund.</p>
