@@ -9,7 +9,7 @@ import { checkGoogleNow, disconnectGoogle } from "@/modules/scheduling/connect-a
 import type { CalendarLeftover, ConnectionRow, StaffRow } from "@/modules/scheduling/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { focusReturn } from "./fields";
-import { GOOGLE_TOASTS, googleActionFailure, googleRowModel } from "./google-model";
+import { GOOGLE_TOASTS, disconnectDescription, googleActionFailure, googleRowModel } from "./google-model";
 import type { ToastHost } from "./toast-host";
 
 /**
@@ -24,6 +24,7 @@ export function GoogleRow({
   isOwner,
   missingVisits,
   sharedWith,
+  accountSharedWith,
   leftovers,
   nowIso,
   timeZone,
@@ -35,6 +36,8 @@ export function GoogleRow({
   isOwner: boolean;
   missingVisits: number;
   sharedWith: readonly string[];
+  /** Other people with a live connection on this person's Google account: Disconnect leaves them connected, and says so. */
+  accountSharedWith: readonly string[];
   leftovers: readonly CalendarLeftover[];
   /** The server's clock at render time: "Checked 2 minutes ago" is measured from it, so the page reads the same on every device. */
   nowIso: string;
@@ -145,7 +148,7 @@ export function GoogleRow({
       <ConfirmDialog
         open={confirming}
         title={`Disconnect ${person.name}'s Google Calendar?`}
-        description="oiee stops adding visits to this calendar and gives up its access to Google Calendar. Visits already on the calendar stay there. Upcoming visits are listed as not on Google until you connect again."
+        description={disconnectDescription(person.name, accountSharedWith)}
         confirmLabel="Disconnect"
         cancelLabel="Keep connected"
         busy={busy === "disconnect"}

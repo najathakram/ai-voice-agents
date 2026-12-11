@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { checkedAgo, googleRowModel, sharedCalendarNote, SCHEDULING_FOOTNOTE } from "@/components/settings/scheduling/google-model";
+import {
+  checkedAgo,
+  disconnectDescription,
+  googleRowModel,
+  sharedAccountNote,
+  sharedCalendarNote,
+  SCHEDULING_FOOTNOTE,
+} from "@/components/settings/scheduling/google-model";
+import { othersOnSameAccount, sameGoogleAccount } from "@/modules/scheduling/google-account";
 
 /** S6 B8: what each person's Google row says, from the facts. Words are the decision's words exactly (decision.md section 6). */
 
@@ -33,9 +41,10 @@ describe("googleRowModel", () => {
     expect(v.text).toBe("Connected as alice@example.com. Checked 2 minutes ago.");
     expect(v).toMatchObject({ connect: null, check: true, disconnect: true, hint: null });
   });
-  it("connected, seen by a manager: Check now but no Disconnect", () => {
+  it("connected, seen by a manager (m1): the status line and no button at all, because Check now is for owners", () => {
     const v = googleRowModel({ ...base, isOwner: false, connection: live() });
-    expect(v).toMatchObject({ kind: "connected", check: true, disconnect: false, connect: null });
+    expect(v).toMatchObject({ kind: "connected", check: false, disconnect: false, connect: null });
+    expect(v.text).toBe("Connected as alice@example.com. Checked 2 minutes ago.");
   });
   it("connected with no email or no checked time still reads as a sentence", () => {
     expect(googleRowModel({ ...base, connection: live({ accountEmail: null }) }).text).toBe("Connected to Google Calendar. Checked 2 minutes ago.");
@@ -92,5 +101,55 @@ describe("words", () => {
       SCHEDULING_FOOTNOTE,
     ];
     for (const t of texts) expect(t).not.toMatch(/[–—]/);
+  });
+});
+
+describe("one Google account on two people (M1)", () => {
+  const c = (id: string, staffId: string, accountEmail: string | null, providerCalendarId: string, status: "connected" | "error" | "revoked" = "connected") => ({
+    id,
+    staffId,
+    accountEmail,
+    providerCalendarId,
+    status,
+  });
+
+  it("two connections are one account when the account email is the same, whatever the case", () => {
+    expect(sameGoogleAccount({ accountEmail: "alice@example.com", providerCalendarId: "alice@example.com" }, { accountEmail: "Alice@Example.com", providerCalendarId: "alice@example.com" })).toBe(true);
+    expect(sameGoogleAccount({ accountEmail: "alice@example.com", providerCalendarId: "x" }, { accountEmail: "alice@example.com", providerCalendarId: "y" })).toBe(true);
+  });
+  it("two known emails that differ are two accounts, even on one calendar id (two logins can share one team calendar)", () => {
+    expect(sameGoogleAccount({ accountEmail: "alice@example.com", providerCalendarId: "team@group.calendar.google.com" }, { accountEmail: "bob@example.com", providerCalendarId: "team@group.calendar.google.com" })).toBe(false);
+  });
+  it("when an email is not known, the same calendar id counts as the same account (the careful reading: never revoke what may be shared)", () => {
+    expect(sameGoogleAccount({ accountEmail: null, providerCalendarId: "a@example.com" }, { accountEmail: "a@example.com", providerCalendarId: "a@example.com" })).toBe(true);
+    expect(sameGoogleAccount({ accountEmail: null, providerCalendarId: "a@example.com" }, { accountEmail: null, providerCalendarId: "b@example.com" })).toBe(false);
+  });
+  it("lists the other people with a live connection on this person's account, and nobody else", () => {
+    const rows = [
+      c("c1", "alice", "shared@example.com", "shared@example.com"),
+      c("c2", "bob", "shared@example.com", "shared@example.com"),
+      c("c3", "carol", "other@example.com", "other@example.com"),
+      c("c4", "dee", "shared@example.com", "shared@example.com", "error"),
+      c("c5", "eve", "shared@example.com", "shared@example.com", "revoked"),
+    ];
+    expect(othersOnSameAccount(rows, "alice")).toEqual(["bob"]);
+    expect(othersOnSameAccount(rows, "carol")).toEqual([]);
+    expect(othersOnSameAccount(rows, "nobody")).toEqual([]);
+  });
+
+  it("the Disconnect dialog says who stays connected, in the lead's words", () => {
+    expect(sharedAccountNote("Alice", ["Bob"])).toBe("Bob also uses this Google account here. Disconnecting Alice keeps Bob connected.");
+    expect(sharedAccountNote("Alice", ["Bob", "Carol"])).toBe("Bob and Carol also use this Google account here. Disconnecting Alice keeps them connected.");
+    expect(sharedAccountNote("Alice", ["Bob", "Carol", "Dee"])).toBe("Bob, Carol and Dee also use this Google account here. Disconnecting Alice keeps them connected.");
+    expect(sharedAccountNote("Alice", [])).toBeNull();
+  });
+  it("the dialog text adds that sentence only when the account is shared, and keeps the rest", () => {
+    const alone = disconnectDescription("Alice", []);
+    const shared = disconnectDescription("Alice", ["Bob"]);
+    expect(alone).toContain("oiee stops adding visits to this calendar");
+    expect(alone).not.toContain("also uses this Google account");
+    expect(shared.startsWith(alone)).toBe(true);
+    expect(shared).toContain("Bob also uses this Google account here. Disconnecting Alice keeps Bob connected.");
+    expect(shared + alone).not.toMatch(/[–—]/);
   });
 });

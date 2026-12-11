@@ -12,7 +12,8 @@ import { OAuth2Client } from "google-auth-library";
  *  - revoke is our own POST with the token in the form body, never in the URL (the library's carries it in the query);
  *  - every error is mapped to an `OAuthOutcome`; no outcome carries a token, a response body or an error message;
  *  - the account email shown on the screen comes from the id token the token endpoint returns (provider-contracts.md section 19);
- *    it is display only, never an identity, and the calendar id is looked up separately (primaryCalendarId);
+ *    it is shown to people AND, with the calendar id, P26 uses it to tell calendars apart (grouping and generations), but it is
+ *    never an identity for sign-in; the calendar id is looked up separately (primaryCalendarId);
  *  - PKCE is NOT used: section 7 records no PKCE for this flow. A signed, single-use `state` is the documented
  *    protection and stays ours (the caller creates and verifies it);
  *  - nothing here logs.
@@ -112,9 +113,11 @@ export function hasRequiredScopes(scope: string): boolean {
 }
 
 /**
- * The account email from the id token, for DISPLAY only (never an identity, never a key). The token came straight from
- * Google's token endpoint over HTTPS in the code exchange, so the signature is not checked (provider-contracts.md section 19); the
- * audience, issuer and verified flag are. Anything unexpected is null.
+ * The account email from the id token. It is shown to people, and P26 uses it together with the calendar id to tell calendars
+ * apart (a null email falls back to the connection id), so it must only ever come from here: never fill it from anything less
+ * trusted. It is never an identity for sign-in. The token came straight from Google's token endpoint over HTTPS in the code
+ * exchange, so the signature is not checked (provider-contracts.md section 19); the audience, issuer and verified flag are.
+ * Anything unexpected is null.
  */
 export function accountEmailFromIdToken(idToken: string | null, clientId: string): string | null {
   if (typeof idToken !== "string") return null;

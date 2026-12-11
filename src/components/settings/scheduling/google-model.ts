@@ -53,6 +53,25 @@ export function sharedCalendarNote(names: readonly string[]): string | null {
   return `${list} use this calendar too. A visit for any of you blocks the time for all.`;
 }
 
+/**
+ * Said in the Disconnect dialog when other people use the same Google account: disconnecting one person leaves the others
+ * connected (oiee keeps its access at Google while someone else still uses it).
+ */
+export function sharedAccountNote(personName: string, others: readonly string[]): string | null {
+  if (others.length === 0) return null;
+  if (others.length === 1) return `${others[0]} also uses this Google account here. Disconnecting ${personName} keeps ${others[0]} connected.`;
+  const list = `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
+  return `${list} also use this Google account here. Disconnecting ${personName} keeps them connected.`;
+}
+
+const DISCONNECT_BASE =
+  "oiee stops adding visits to this calendar and gives up its access to Google Calendar. Visits already on the calendar stay there. Upcoming visits are listed as not on Google until you connect again.";
+
+export function disconnectDescription(personName: string, accountSharedWith: readonly string[]): string {
+  const shared = sharedAccountNote(personName, accountSharedWith);
+  return shared ? `${DISCONNECT_BASE} ${shared}` : DISCONNECT_BASE;
+}
+
 function missingWords(count: number, personName: string): string {
   if (count === 0) return `No upcoming visits are waiting to be put on ${personName}'s Google Calendar.`;
   const head = count === 1 ? "1 upcoming visit is" : `${count} upcoming visits are`;
@@ -79,7 +98,8 @@ export function googleRowModel(i: GoogleRowInput): GoogleRowView {
   if (c.status === "connected") {
     const who = c.accountEmail ? `Connected as ${c.accountEmail}.` : "Connected to Google Calendar.";
     const checked = checkedAgo(c.lastCheckedAt, i.now);
-    return { kind: "connected", text: checked ? `${who} ${checked}` : who, hint: null, note, connect: null, check: true, disconnect: i.isOwner };
+    // Check now and Disconnect are for owners (brief section 3). Anyone else sees the status line and no button.
+    return { kind: "connected", text: checked ? `${who} ${checked}` : who, hint: null, note, connect: null, check: i.isOwner, disconnect: i.isOwner };
   }
   // Anything else on a live row is Google's side withdrawing access.
   return {

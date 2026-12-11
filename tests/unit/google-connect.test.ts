@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   GOOGLE_OUTCOMES,
   STATE_COOKIE,
@@ -11,7 +11,11 @@ import {
   isGoogleOutcome,
   newNonce,
   nonceMatches,
+  personGoneHtml,
+  setGoogleHttpForTests,
+  startRequestGate,
   stateCookieOptions,
+  testSeamAllowed,
 } from "@/modules/scheduling/connect";
 
 /** S6 B8: the pure pieces of the Google connect flow (nonce, hash, constant-time compare, cookie, redirect uri, words). */
@@ -57,7 +61,11 @@ describe("nonceMatches (cookie against the state parameter, constant time)", () 
 
 describe("state cookie", () => {
   it("is HttpOnly, Secure, SameSite=Lax, scoped to the Google path, ten minutes", () => {
-    expect(STATE_COOKIE).toBe("oiee_google_state");
+    // The __Secure- prefix makes a browser refuse a cookie of this name that was not set over https (cookie tossing). __Host- is not
+    // possible: it needs Path=/, and this cookie stays scoped to the Google path.
+    expect(STATE_COOKIE).toBe("__Secure-oiee_google_state");
+    expect(STATE_COOKIE.startsWith("__Secure-")).toBe(true);
+    expect(stateCookieOptions().secure).toBe(true);
     expect(STATE_PATH).toBe("/api/integrations/google");
     expect(stateCookieOptions()).toEqual({ httpOnly: true, secure: true, sameSite: "lax", path: "/api/integrations/google", maxAge: 600 });
   });
@@ -99,5 +107,90 @@ describe("outcome codes and their words", () => {
     expect(isGoogleOutcome(undefined)).toBe(false);
     expect(isGoogleOutcome(["connected"])).toBe(false);
     expect(googleResultHref("consent_refused")).toBe("/settings/scheduling?google=consent_refused");
+  });
+});
+
+describe("start request gate (m4, m7 item 2): who may post the Connect form", () => {
+  const BASE = "https://oiee.example";
+  const gate = (over: Partial<Parameters<typeof startRequestGate>[0]> = {}) =>
+    startRequestGate({ origin: null, secFetchSite: null, appBaseUrl: BASE, ...over });
+
+  it("accepts the usual address as Origin", () => {
+    expect(gate({ origin: BASE })).toBe("ok");
+    expect(gate({ origin: BASE, appBaseUrl: `${BASE}/` })).toBe("ok");
+  });
+  it("accepts Sec-Fetch-Site same-origin when there is no Origin header", () => {
+    expect(gate({ secFetchSite: "same-origin" })).toBe("ok");
+  });
+  it("an Origin that differs from APP_BASE_URL is wrong_address, even when the browser calls it same-origin (a second host of ours)", () => {
+    expect(gate({ origin: "https://www.oiee.example" })).toBe("wrong_address");
+    expect(gate({ origin: "https://www.oiee.example", secFetchSite: "same-origin" })).toBe("wrong_address");
+    expect(gate({ origin: "https://evil.example", secFetchSite: "cross-site" })).toBe("wrong_address");
+    expect(gate({ origin: "null" })).toBe("wrong_address");
+  });
+  it("a POST with neither a matching Origin nor same-origin is refused", () => {
+    expect(gate()).toBe("refused");
+    expect(gate({ secFetchSite: "cross-site" })).toBe("refused");
+    expect(gate({ secFetchSite: "same-site" })).toBe("refused");
+    expect(gate({ secFetchSite: "none" })).toBe("refused");
+    expect(gate({ secFetchSite: "" })).toBe("refused");
+  });
+  it("a missing or malformed APP_BASE_URL is not_set_up, never a thrown error and never wrong_address", () => {
+    for (const bad of [undefined, "", "not a url", "http://evil.example", "javascript:alert(1)"]) {
+      expect(() => gate({ origin: BASE, appBaseUrl: bad })).not.toThrow();
+      expect(gate({ origin: BASE, appBaseUrl: bad })).toBe("not_set_up");
+      expect(gate({ secFetchSite: "same-origin", appBaseUrl: bad })).toBe("not_set_up");
+    }
+  });
+});
+
+describe("wrong_address has its own code and sentence (m4)", () => {
+  it("is a known outcome with the sentence the lead gave", () => {
+    expect(isGoogleOutcome("wrong_address")).toBe(true);
+    expect(googleOutcomeSentence("wrong_address")).toBe("Open oiee at its usual address and try again.");
+    expect(googleResultHref("wrong_address")).toBe("/settings/scheduling?google=wrong_address");
+  });
+});
+
+describe("the person is gone (m6): a small plain HTML page, never JSON", () => {
+  it("says it in words and links back to the scheduling settings", () => {
+    const html = personGoneHtml();
+    expect(html).toContain("That person is no longer on your team.");
+    expect(html).toContain('href="/settings/scheduling"');
+    expect(html).toMatch(/^<!doctype html>/i);
+    expect(() => JSON.parse(html)).toThrow();
+    expect(html).not.toMatch(/[–—]/);
+    expect(html).not.toContain("not_found");
+  });
+});
+
+describe("test seam guard (m7 item 3)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    setGoogleHttpForTests(null);
+  });
+
+  it("is allowed only when NODE_ENV is test, or APP_ENV is local or test", () => {
+    expect(testSeamAllowed({ NODE_ENV: "test" })).toBe(true);
+    expect(testSeamAllowed({ NODE_ENV: "production", APP_ENV: "local" })).toBe(true);
+    expect(testSeamAllowed({ NODE_ENV: "production", APP_ENV: "test" })).toBe(true);
+    expect(testSeamAllowed({ NODE_ENV: "development", APP_ENV: "local" })).toBe(true);
+  });
+  it("is refused in production, in staging and when nothing says where we are running", () => {
+    expect(testSeamAllowed({ NODE_ENV: "production", APP_ENV: "production" })).toBe(false);
+    expect(testSeamAllowed({ NODE_ENV: "production", APP_ENV: "staging" })).toBe(false);
+    expect(testSeamAllowed({ NODE_ENV: "production" })).toBe(false);
+    expect(testSeamAllowed({ NODE_ENV: "development", APP_ENV: "staging" })).toBe(false);
+    expect(testSeamAllowed({})).toBe(false);
+  });
+  it("setGoogleHttpForTests throws where it is refused and works where it is allowed", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_ENV", "staging");
+    expect(() => setGoogleHttpForTests({})).toThrow("test seam refused");
+    vi.stubEnv("APP_ENV", "local");
+    expect(() => setGoogleHttpForTests({})).not.toThrow();
+    vi.stubEnv("APP_ENV", "");
+    vi.stubEnv("NODE_ENV", "test");
+    expect(() => setGoogleHttpForTests({})).not.toThrow();
   });
 });

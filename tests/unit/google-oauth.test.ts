@@ -195,7 +195,7 @@ function idToken(claims: Record<string, unknown>): string {
 }
 const goodClaims = { iss: "https://accounts.google.com", aud: cfg.clientId, email: "alice@example.com", email_verified: true, sub: "1155" };
 
-describe("accountEmailFromIdToken (display only, never an identity; provider-contracts.md section 19)", () => {
+describe("accountEmailFromIdToken (shown to people and used by P26 to tell calendars apart, never a sign-in identity; provider-contracts.md section 19)", () => {
   it("returns the email of a token for this client from Google, with a verified address", () => {
     expect(accountEmailFromIdToken(idToken(goodClaims), cfg.clientId)).toBe("alice@example.com");
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, iss: "accounts.google.com" }), cfg.clientId)).toBe("alice@example.com");

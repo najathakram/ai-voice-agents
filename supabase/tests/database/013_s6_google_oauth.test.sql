@@ -1,12 +1,13 @@
 -- S6 B8 (migration 20261212090000_google_oauth.sql): oauth_states and its three service functions, calendar_check_now_service,
--- the "checked" stamp, and P26-F2 (calendar_connection_save_service copies a person's upcoming confirmed visits that have no
--- calendar). Synthetic data only. One transaction; rolled back. now() is fixed inside a transaction, so every time here is
--- built from now() with an interval.
+-- the "checked" stamp (through calendar_reconcile_due_service, the function the reconcile job calls), and P26-F2
+-- (calendar_connection_save_service copies a person's upcoming and in-progress confirmed visits that have no calendar, clears
+-- no_calendar on them, and leaves the rest alone). Synthetic data only. One transaction; rolled back. now() is fixed inside a
+-- transaction, so every time here is built from now() with an interval.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(57);
+select plan(76);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -113,6 +114,14 @@ select pg_temp.visit('e1000000-0000-4000-8000-000000000002', 'a1000000-0000-4000
 select pg_temp.visit('e1000000-0000-4000-8000-000000000003', 'a1000000-0000-4000-8000-000000000001', 'held', now() + interval '4 days');
 select pg_temp.visit('e1000000-0000-4000-8000-000000000004', 'a1000000-0000-4000-8000-000000000001', 'cancelled', now() + interval '5 days');
 select pg_temp.visit('e1000000-0000-4000-8000-000000000005', 'a1000000-0000-4000-8000-000000000002', 'confirmed', now() + interval '3 days');
+-- Bob's second upcoming visit (it carries no_calendar later), and one that is waiting on a person (reconciliation_required, no calendar).
+select pg_temp.visit('e1000000-0000-4000-8000-000000000006', 'a1000000-0000-4000-8000-000000000002', 'confirmed', now() + interval '6 days');
+-- A visit in progress: it started ten minutes ago and (the helper adds 30 minutes) ends in twenty, so it is copied.
+select pg_temp.visit('e1000000-0000-4000-8000-000000000007', 'a1000000-0000-4000-8000-000000000001', 'confirmed', now() - interval '10 minutes');
+select pg_temp.visit('e1000000-0000-4000-8000-000000000008', 'a1000000-0000-4000-8000-000000000001', 'reconciliation_required', now() + interval '8 days');
+select pg_temp.visit('e1000000-0000-4000-8000-000000000009', 'a1000000-0000-4000-8000-000000000002', 'reconciliation_required', now() + interval '7 days');
+select ok((select status = 'confirmed' and starts_at < now() and ends_at > now() and calendar_connection_id is null from public.appointments where id = 'e1000000-0000-4000-8000-000000000007'),
+  'fixture: the in-progress visit is confirmed, started, not ended, and has no calendar');
 create temp table pre (id uuid primary key, v integer, g integer);
 grant all on pre to public;
 insert into pre select id, sync_version, calendar_event_gen from public.appointments where id::text like 'e1000000-%';
@@ -122,6 +131,8 @@ select is(public.calendar_connection_save_service('11111111-1111-4111-8111-11111
   'connected', 'Alice connects for the first time');
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000001'), 'c1000000-0000-4000-8000-000000000001'::uuid,
   'F2: her upcoming confirmed visit with no calendar now points at the new connection');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000007'), 'c1000000-0000-4000-8000-000000000001'::uuid,
+  'F2: a visit in progress (started, not ended) is copied too');
 select ok((select a.sync_version > b.v from public.appointments a join pre b on b.id = a.id where a.id = 'e1000000-0000-4000-8000-000000000001'),
   'F2: its sync_version went up');
 select ok((select a.calendar_event_gen > b.g from public.appointments a join pre b on b.id = a.id where a.id = 'e1000000-0000-4000-8000-000000000001'),
@@ -130,11 +141,13 @@ select is((select calendar_connection_id from public.appointments where id = 'e1
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000003'), null, 'F2: a held visit is not touched');
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000004'), null, 'F2: a cancelled visit is not touched');
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000005'), null, 'F2: another person''s visit is not touched');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000008'), null,
+  'F2: a reconciliation_required visit with no calendar is not touched (it stays waiting on a person)');
 select is((select count(*)::int from public.appointments a join pre b on b.id = a.id
-           where a.id::text in ('e1000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000003', 'e1000000-0000-4000-8000-000000000004', 'e1000000-0000-4000-8000-000000000005')
-             and (a.sync_version <> b.v or a.calendar_event_gen <> b.g)), 0, 'F2: the four visits that are left alone kept their sync_version and generation');
-select is((select metadata ->> 'visits_copied' from public.audit_log where resource_id = 'c1000000-0000-4000-8000-000000000001' and action = 'calendar.connected'), '1',
-  'F2: the audit row counts the visit copied');
+           where a.id::text in ('e1000000-0000-4000-8000-000000000002', 'e1000000-0000-4000-8000-000000000003', 'e1000000-0000-4000-8000-000000000004', 'e1000000-0000-4000-8000-000000000005', 'e1000000-0000-4000-8000-000000000008')
+             and (a.sync_version <> b.v or a.calendar_event_gen <> b.g)), 0, 'F2: the visits that are left alone kept their sync_version and generation');
+select is((select metadata ->> 'visits_copied' from public.audit_log where resource_id = 'c1000000-0000-4000-8000-000000000001' and action = 'calendar.connected'), '2',
+  'F2: the audit row counts the two visits copied (upcoming and in progress)');
 
 -- A reconnect still follows: the visit goes to the new connection, and nothing is "copied" a second time.
 select is(public.calendar_connection_save_service('11111111-1111-4111-8111-1111111111a1', 'a1000000-0000-4000-8000-000000000001',
@@ -146,6 +159,45 @@ select is((select metadata ->> 'visits_followed' || '/' || (metadata ->> 'visits
            where resource_id = 'c1000000-0000-4000-8000-000000000002' and action = 'calendar.connected'), '1/0', 'followed 1, copied 0 on a reconnect');
 select is((select status from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000001'), 'replaced', 'the old connection is replaced, never lost silently');
 
+-- ------------------------------------------------------------ P26-F2 for Bob: the no_calendar problem is cleared, the waiting visit is not touched
+-- Bob has two upcoming confirmed visits and one waiting on a person (reconciliation_required, no calendar).
+select is(public.calendar_connection_save_service('11111111-1111-4111-8111-1111111111a1', 'a1000000-0000-4000-8000-000000000002',
+  'c1000000-0000-4000-8000-000000000003', 'bob@example.com', 'bob@example.com', 'CIPHER-3', 'IV-3', 'TAG-3', now() + interval '1 hour') ->> 'status',
+  'connected', 'Bob connects for the first time');
+select is((select metadata ->> 'visits_copied' from public.audit_log where resource_id = 'c1000000-0000-4000-8000-000000000003' and action = 'calendar.connected'), '2',
+  'F2: his two upcoming confirmed visits are copied');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000009'), null,
+  'F2: his reconciliation_required visit with no calendar is not touched');
+-- The real write path for no_calendar: the connection dies (set_status_service flags the visits that were on it).
+select is(public.calendar_connection_set_status_service('11111111-1111-4111-8111-1111111111a1', 'c1000000-0000-4000-8000-000000000003', 'revoked', 'disconnected') ->> 'status',
+  'revoked', 'Bob''s connection is withdrawn');
+select is((select count(*)::int from public.appointments where id::text in ('e1000000-0000-4000-8000-000000000005', 'e1000000-0000-4000-8000-000000000006')
+           and sync_problem = 'no_calendar'), 2, 'the withdrawal flagged both of his confirmed visits no_calendar');
+-- One of them then loses its calendar altogether (a move to a person with no calendar leaves calendar_connection_id null).
+select private.appointment_write_on();
+update public.appointments set calendar_connection_id = null where id = 'e1000000-0000-4000-8000-000000000006';
+select private.appointment_write_off();
+select is((select coalesce(calendar_connection_id::text, 'none') || '/' || sync_problem from public.appointments where id = 'e1000000-0000-4000-8000-000000000006'), 'none/no_calendar',
+  'fixture: one visit has no calendar and still carries no_calendar');
+select is(public.calendar_connection_save_service('11111111-1111-4111-8111-1111111111a1', 'a1000000-0000-4000-8000-000000000002',
+  'c1000000-0000-4000-8000-000000000004', 'bob@example.com', 'bob@example.com', 'CIPHER-4', 'IV-4', 'TAG-4', now() + interval '1 hour') ->> 'status',
+  'connected', 'Bob connects again');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000006'), 'c1000000-0000-4000-8000-000000000004'::uuid,
+  'F2: the visit with no calendar is copied to the new connection');
+select is((select coalesce(sync_problem, 'none') || '/' || coalesce(sync_problem_at::text, 'none') from public.appointments where id = 'e1000000-0000-4000-8000-000000000006'), 'none/none',
+  'F2: and its no_calendar problem is cleared');
+select is((select coalesce(sync_problem, 'none') || '/' || calendar_connection_id::text from public.appointments where id = 'e1000000-0000-4000-8000-000000000005'),
+  'none/c1000000-0000-4000-8000-000000000004', 'the visit that was still on the withdrawn connection followed to the new one and is cleared');
+select is((select metadata ->> 'visits_followed' || '/' || (metadata ->> 'visits_copied') from public.audit_log
+           where resource_id = 'c1000000-0000-4000-8000-000000000004' and action = 'calendar.connected'), '1/1', 'followed 1, copied 1');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000009'), null,
+  'F2: his waiting visit is still not touched after the second connect');
+-- A pending_external visit cannot exist without a calendar (the database refuses it), so F2 has none of those to leave alone.
+select throws_ok($insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, created_by_kind)
+  values ('e1000000-0000-4000-8000-0000000000ff', '11111111-1111-4111-8111-1111111111a1', 'a1000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-000000000001',
+          now() + interval '9 days', now() + interval '9 days 30 minutes', now() + interval '9 days', now() + interval '9 days 30 minutes', 'pending_external', 'user')$,
+  '23514', null, 'a pending_external visit with no calendar is refused by the database');
+
 -- ------------------------------------------------------------ Check now
 update public.calendar_connections set next_reconcile_at = now() + interval '5 minutes' where id = 'c1000000-0000-4000-8000-000000000002';
 select is(public.calendar_check_now_service('11111111-1111-4111-8111-1111111111a1', 'c1000000-0000-4000-8000-000000000002') ->> 'ok', 'true', 'Check now on a connected calendar');
@@ -153,14 +205,25 @@ select ok((select next_reconcile_at <= now() from public.calendar_connections wh
 select is(public.calendar_check_now_service('11111111-1111-4111-8111-1111111111a1', 'c1000000-0000-4000-8000-000000000001') ->> 'error', 'not_found', 'a replaced connection is not found');
 select is(public.calendar_check_now_service('22222222-2222-4222-8222-2222222222b2', 'c1000000-0000-4000-8000-000000000002') ->> 'error', 'not_found', '[X] another business cannot check this connection');
 
--- ------------------------------------------------------------ "checked" stamp
-update public.calendar_connections set last_checked_at = now() - interval '1 hour', next_reconcile_at = now() - interval '1 minute'
-where id = 'c1000000-0000-4000-8000-000000000002';
-select ok((select last_checked_at < now() - interval '59 minutes' from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000002'),
-  'moving the due time backward does not count as a check');
+-- ------------------------------------------------------------ "checked" stamp, through the real write path
+-- The stamp is made when the reconcile CLAIMS a calendar to list (calendar_reconcile_due_service, which the job calls). It means
+-- "last looked at": nothing P26 writes after a listing says it worked. Bob's calendar is not due: it must not be stamped.
+update public.calendar_connections set next_reconcile_at = now() + interval '3 minutes' where id = 'c1000000-0000-4000-8000-000000000004';
+update public.calendar_connections set last_checked_at = now() - interval '1 hour' where id in ('c1000000-0000-4000-8000-000000000002', 'c1000000-0000-4000-8000-000000000004');
+-- Check now moves the due time backward: that is not a check.
 update public.calendar_connections set next_reconcile_at = now() + interval '5 minutes' where id = 'c1000000-0000-4000-8000-000000000002';
+update public.calendar_connections set last_checked_at = now() - interval '1 hour' where id = 'c1000000-0000-4000-8000-000000000002';
+select is(public.calendar_check_now_service('11111111-1111-4111-8111-1111111111a1', 'c1000000-0000-4000-8000-000000000002') ->> 'ok', 'true', 'Check now (again) on Alice''s calendar');
+select ok((select last_checked_at < now() - interval '59 minutes' from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000002'),
+  'Check now moves the due time backward and does not count as a check');
+-- The reconcile job's claim: the due calendar is listed and stamped; the one that is not due is not.
+insert into res select 'due', public.calendar_reconcile_due_service(1000);
+select ok((select exists (select 1 from jsonb_array_elements((select j from res where k = 'due')) e where e ->> 'connection_id' = 'c1000000-0000-4000-8000-000000000002')),
+  'the claim returns Alice''s calendar to be listed');
 select is((select last_checked_at from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000002'), now(),
-  'a claim (the due time moves forward from a time that has passed) stamps last_checked_at');
+  'a claim by calendar_reconcile_due_service stamps last_checked_at');
+select ok((select last_checked_at < now() - interval '59 minutes' from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000004'),
+  'a calendar that was not due is not claimed and not stamped');
 
 select * from finish();
 rollback;

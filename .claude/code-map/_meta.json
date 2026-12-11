@@ -1,5 +1,5 @@
 {
   "mappedSha": "b46f18ac6b033f4c8b3d7783e4646e10681367c5",
   "updatedAt": "2026-12-12",
-  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at P2 calendar, S3 receptionist, S4 texts, P26, S5, S7, S8, P32 (first-listing jitter note in scheduling.md, test helper w.listIn); B4 and B7 wait on feat/s6-admin"
+  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at P2 calendar, S3 receptionist, S4 texts, P26, S5, S7, S8, P32 (first-listing jitter note in scheduling.md, test helper w.listIn); B4 and B7 wait on feat/s6-admin; B8 fix round 1 (shared-account Disconnect, owner-only Check now, start gate)"
 }

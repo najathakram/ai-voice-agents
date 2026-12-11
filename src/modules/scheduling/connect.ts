@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountEmailFromIdToken, exchangeCode, hasRequiredScopes, primaryCalendarId, type OAuthHttpOptions } from "@/integrations/google/oauth";
 import { disconnectConnection, storeConnection, type GoogleConfig } from "@/integrations/google/tokens";
+import { othersOnSameAccount } from "./google-account";
 import type { GoogleOutcome } from "./google-words";
 
 export * from "./google-words";
@@ -21,7 +22,9 @@ export * from "./google-words";
  *  - nothing here logs, and no outcome carries a token, a code, a nonce or a response body.
  */
 
-export const STATE_COOKIE = "oiee_google_state";
+// The __Secure- prefix: a browser refuses a cookie of this name unless it was set over https, so a plain-http sibling host cannot
+// plant one (cookie tossing). __Host- is not possible: it requires Path=/, and this cookie stays scoped to the Google path.
+export const STATE_COOKIE = "__Secure-oiee_google_state";
 export const STATE_PATH = "/api/integrations/google";
 export const STATE_MAX_AGE_SECONDS = 600;
 
@@ -61,11 +64,34 @@ export function googleRedirectUri(appBaseUrl: string | undefined): string | null
   return `${u.origin}${STATE_PATH}/callback`;
 }
 
+export type StartGate = "ok" | "not_set_up" | "wrong_address" | "refused";
+
+/**
+ * Who may post the Connect form. The usual address (APP_BASE_URL) is the only place the flow can finish, because the state
+ * cookie is scoped to it and Google sends the person back to it.
+ *  - APP_BASE_URL missing or malformed: `not_set_up` (checked first, so a bad setting never throws and never blames the person);
+ *  - an Origin header that is not that address: `wrong_address` ("Open oiee at its usual address"), even when the browser calls
+ *    it same-origin, as it does for a second host of ours (www against the bare domain);
+ *  - no Origin header: accepted only when the browser says `Sec-Fetch-Site: same-origin`, else `refused`.
+ */
+export function startRequestGate(input: { origin: string | null; secFetchSite: string | null; appBaseUrl: string | undefined }): StartGate {
+  const uri = googleRedirectUri(input.appBaseUrl);
+  if (!uri) return "not_set_up";
+  if (input.origin !== null && input.origin !== "") return input.origin === new URL(uri).origin ? "ok" : "wrong_address";
+  return input.secFetchSite === "same-origin" ? "ok" : "refused";
+}
+
 // ---------------------------------------------------------------- the transport seam (tests)
 let testHttp: OAuthHttpOptions | null = null;
-/** Test seam: the transport Google is reached through. Refused in production. */
+
+/** The seam exists for tests: allowed when NODE_ENV is "test", or APP_ENV is "local" or "test". Anywhere else it is refused. */
+export function testSeamAllowed(env: { NODE_ENV?: string; APP_ENV?: string }): boolean {
+  return env.NODE_ENV === "test" || env.APP_ENV === "local" || env.APP_ENV === "test";
+}
+
+/** Test seam: the transport Google is reached through. Refused unless the environment says this is a test or a local run. */
 export function setGoogleHttpForTests(http: OAuthHttpOptions | null): void {
-  if (process.env.APP_ENV === "production") throw new Error("test seam refused in production");
+  if (!testSeamAllowed(process.env)) throw new Error("test seam refused");
   testHttp = http;
 }
 export function googleHttp(): OAuthHttpOptions {
@@ -149,7 +175,8 @@ export async function finishConnect(deps: FinishDeps, input: FinishInput): Promi
   if (!hasRequiredScopes(tokens.scope)) return "missing_scope";
   if (!tokens.refreshToken) return "no_refresh_token";
 
-  // 8. The real calendar id (never the alias "primary") and the account email (shown, never an identity).
+  // 8. The real calendar id (never the alias "primary") and the account email. The email is shown to people, and P26 uses it with the
+  //    calendar id to tell calendars apart; it is never an identity for sign-in, and it comes only from Google's own id token.
   const accountEmail = accountEmailFromIdToken(tokens.idToken, deps.config.clientId);
   const calendarId = await primaryCalendarId(tokens.accessToken, accountEmail, deps.http);
   if (!calendarId) return "google_failed";
@@ -191,7 +218,13 @@ async function liveConnection(service: SupabaseClient, tenantId: string, staffId
   return data ? { id: data.id as string, status: data.status as string } : null;
 }
 
-/** Revokes at Google (best effort) and marks this person's live connection revoked. The person must be in this business. */
+/**
+ * Marks this person's live connection revoked (its tokens are deleted) and, unless someone else still uses the same Google
+ * account, revokes oiee's grant at Google first (best effort). A revoke at Google removes the grant for the whole account, so
+ * when another live connection of this business is on the same account (`othersOnSameAccount`, the rule the dialog uses to
+ * name them) the remote revoke is skipped and only this connection ends. Fails closed: if the others cannot be read, nothing
+ * is revoked or changed. The person must be in this business.
+ */
 export async function disconnectCore(
   service: SupabaseClient,
   config: GoogleConfig | null,
@@ -199,10 +232,24 @@ export async function disconnectCore(
   staffId: string,
   http: OAuthHttpOptions = {},
 ): Promise<"ok" | "not_found" | "failed"> {
-  const live = await liveConnection(service, tenantId, staffId);
-  if (live === "error") return "failed";
-  if (!live) return "not_found";
-  return (await disconnectConnection(service, config, tenantId, { id: live.id }, http)) ? "ok" : "failed";
+  const { data, error } = await service
+    .from("calendar_connections")
+    .select("id, staff_id, status, account_email, provider_calendar_id")
+    .eq("tenant_id", tenantId)
+    .in("status", ["connected", "error"]);
+  if (error) return "failed";
+  const rows = (data ?? []).map((r) => ({
+    id: r.id as string,
+    staffId: r.staff_id as string,
+    status: r.status as string,
+    accountEmail: typeof r.account_email === "string" ? r.account_email : null,
+    providerCalendarId: String(r.provider_calendar_id),
+  }));
+  const mine = rows.find((r) => r.staffId === staffId);
+  if (!mine) return "not_found";
+  const sharedAccount = othersOnSameAccount(rows, staffId).length > 0;
+  // A null config skips the remote revoke inside disconnectConnection; the local revoke and the token delete still happen.
+  return (await disconnectConnection(service, sharedAccount ? null : config, tenantId, { id: mine.id }, http)) ? "ok" : "failed";
 }
 
 /**

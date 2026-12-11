@@ -150,6 +150,27 @@ test.describe("owner", () => {
     expect(Date.parse(after.data!.next_reconcile_at as string)).toBeLessThanOrEqual(Date.now() + 2000);
   });
 
+  test("M1: when another person uses the same Google account, the Disconnect dialog says who stays connected; a person on another account gets no such sentence", async ({ page }) => {
+    const alice = await person("Alice");
+    const bob = await person("Bob");
+    const carol = await person("Carol");
+    const shared = `shared-${world.suffix}@example.com`;
+    await connect(alice, shared, shared);
+    await connect(bob, shared, shared);
+    await connect(carol, `carol-${world.suffix}@example.com`, `carol-${world.suffix}@example.com`);
+    await open(page, "owner");
+    await googleOf(page, "Alice").getByRole("button", { name: /^Disconnect/ }).click();
+    const dialog = page.getByRole("dialog", { name: /^Disconnect Alice .* Google Calendar\?$/ });
+    await expect(dialog).toContainText(`Bob ${world.suffix} also uses this Google account here. Disconnecting Alice ${world.suffix} keeps Bob ${world.suffix} connected.`);
+    await dialog.getByRole("button", { name: "Keep connected" }).click();
+    await expect(dialog).toBeHidden();
+    await googleOf(page, "Carol").getByRole("button", { name: /^Disconnect/ }).click();
+    const carolDialog = page.getByRole("dialog", { name: /^Disconnect Carol .* Google Calendar\?$/ });
+    await expect(carolDialog).toBeVisible();
+    await expect(carolDialog).not.toContainText("also uses this Google account");
+    await carolDialog.getByRole("button", { name: "Keep connected" }).click();
+  });
+
   test("Disconnect asks first, then disconnects: the row says Not connected yet and the token is gone", async ({ page }) => {
     const alice = await person("Alice");
     const conn = await connect(alice, `alice-${world.suffix}@example.com`, `alice-${world.suffix}@example.com`);
@@ -253,19 +274,22 @@ test.describe("manager", () => {
     await expect(g.getByRole("button")).toHaveCount(0);
   });
 
-  test("connected: Check now, no Disconnect", async ({ page }) => {
+  test("connected: the status line and no button (Check now and Disconnect are for owners)", async ({ page }) => {
     const alice = await person("Alice");
     await connect(alice, `alice-${world.suffix}@example.com`, `alice-${world.suffix}@example.com`);
     await open(page, "manager");
     const g = googleOf(page, "Alice");
-    await expect(g.getByRole("button", { name: /^Check now/ })).toBeVisible();
+    await expect(g.getByTestId("google-text")).toContainText(`Connected as alice-${world.suffix}@example.com.`);
+    await expect(g.getByRole("button", { name: /^Check now/ })).toHaveCount(0);
     await expect(g.getByRole("button", { name: /^Disconnect/ })).toHaveCount(0);
+    await expect(g.getByRole("button")).toHaveCount(0);
   });
 
   test("the start route refuses a manager and leaves no state row", async ({ page }) => {
     const alice = await person("Alice");
     await page.context().addCookies(world.cookies.manager);
-    const res = await page.request.post("/api/integrations/google/start", { form: { staffId: alice }, maxRedirects: 0 });
+    // A browser form post says it comes from the usual address; without that the route refuses for another reason.
+    const res = await page.request.post("/api/integrations/google/start", { form: { staffId: alice }, headers: { "sec-fetch-site": "same-origin" }, maxRedirects: 0 });
     expect(res.status()).toBe(303);
     expect(res.headers()["location"]).toContain("google=refused");
     expect((await db().from("oauth_states").select("id").eq("staff_id", alice)).data).toEqual([]);

@@ -11,7 +11,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import { checkNowCore, disconnectCore, googleHttp } from "./connect";
 
 /**
- * Disconnect (owner) and Check now (owner or manager) for one person's Google calendar. The business is the active one
+ * Disconnect and Check now (both owner only) for one person's Google calendar. The business is the active one
  * from the verified session; the person must be a staff row of it (the connection lookup filters by both). Nothing here
  * returns a token or a Google answer.
  */
@@ -42,7 +42,7 @@ export async function disconnectGoogle(input: { staffId: string }): Promise<Goog
 export async function checkGoogleNow(input: { staffId: string }): Promise<GoogleActionResult> {
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const t = await tenantFor(["owner", "manager"]);
+  const t = await tenantFor(["owner"]);
   if ("code" in t) return { ok: false, code: t.code };
   try {
     const result = await checkNowCore(createServiceClient(), t.tenantId, parsed.data.staffId);

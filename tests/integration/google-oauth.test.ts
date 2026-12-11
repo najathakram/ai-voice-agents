@@ -27,6 +27,7 @@ const { POST: startRoute } = await import("@/app/api/integrations/google/start/r
 const { GET: callbackRoute } = await import("@/app/api/integrations/google/callback/route");
 const { setGoogleHttpForTests, STATE_COOKIE, hashNonce } = await import("@/modules/scheduling/connect");
 const { resetServerEnvForTests } = await import("@/server/env");
+const { disconnectGoogle, checkGoogleNow } = await import("@/modules/scheduling/connect-actions");
 const { FREEBUSY_SCOPE, EVENTS_SCOPE, CALENDAR_META_SCOPE } = await import("@/integrations/google/oauth");
 
 const CLIENT_ID = "client-id.example";
@@ -92,6 +93,7 @@ const googleFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     });
   }
   if (url === "https://www.googleapis.com/calendar/v3/calendars/primary") return json(script.calendar.status, script.calendar.body);
+  if (url === "https://oauth2.googleapis.com/revoke") return json(200, {});
   return json(404, {});
 }) as typeof fetch;
 
@@ -110,11 +112,17 @@ async function newStaff(tenantId: string, name: string): Promise<string> {
   return r.data.id as string;
 }
 
-async function start(who: Member, staffId: string | null, headers: Record<string, string> = {}) {
+/** A browser form post from the usual address carries `Sec-Fetch-Site: same-origin`; a test names other headers to replace it (null removes it). */
+async function start(who: Member, staffId: string | null, headers: Record<string, string | null> = {}) {
   as(who);
   const form = new FormData();
   if (staffId) form.set("staffId", staffId);
-  const res = await startRoute(new NextRequest(`${BASE}/api/integrations/google/start`, { method: "POST", body: form, headers }));
+  const sent: Record<string, string> = { "sec-fetch-site": "same-origin" };
+  for (const [k, v] of Object.entries(headers)) {
+    if (v === null) delete sent[k];
+    else sent[k] = v;
+  }
+  const res = await startRoute(new NextRequest(`${BASE}/api/integrations/google/start`, { method: "POST", body: form, headers: sent }));
   const location = res.headers.get("location");
   const setCookie = res.headers.getSetCookie().find((c) => c.startsWith(`${STATE_COOKIE}=`)) ?? null;
   const state = location && location.startsWith("https://accounts.google.com") ? new URL(location).searchParams.get("state") : null;
@@ -209,6 +217,12 @@ describe("start", () => {
     expect(s.status).toBe(404);
     expect(s.location).toBeNull();
     expect(s.setCookie).toBeNull();
+    // m6: a browser form lands on a small plain page with a way back, never JSON.
+    expect(s.res.headers.get("content-type")).toMatch(/^text\/html/i);
+    const page = await s.res.text();
+    expect(page).toContain("That person is no longer on your team.");
+    expect(page).toContain('href="/settings/scheduling"');
+    expect(() => JSON.parse(page)).toThrow();
     expect(((await db.from("oauth_states").select("id").eq("staff_id", staffB.zed)).data ?? []).length).toBe(0);
     expect(((await db.from("oauth_states").select("id").eq("tenant_id", b.tenantId)).data ?? []).length).toBe(before);
     // A malformed or missing staff id is the same 404.
@@ -225,11 +239,56 @@ describe("start", () => {
     expect((await statesOf(staff)).length).toBe(0);
   });
 
-  it("a request from another origin is refused with no state row", async () => {
+  it("m4: a post whose Origin is not the usual address is wrong_address (never the owner-only sentence) with no state row", async () => {
     const staff = await newStaff(a.tenantId, "Cross");
-    const s = await start(ownerA, staff, { origin: "https://evil.example" });
-    expect(new URL(s.location!, BASE).searchParams.get("google")).toBe("refused");
+    for (const origin of ["https://evil.example", "https://www.oiee.example"]) {
+      const s = await start(ownerA, staff, { origin });
+      expect(new URL(s.location!, BASE).searchParams.get("google")).toBe("wrong_address");
+      expect(s.setCookie).toBeNull();
+    }
+    // Even when the browser calls it same-origin (a second host of ours): the flow can only finish at the usual address.
+    const second = await start(ownerA, staff, { origin: "https://www.oiee.example", "sec-fetch-site": "same-origin" });
+    expect(new URL(second.location!, BASE).searchParams.get("google")).toBe("wrong_address");
     expect((await statesOf(staff)).length).toBe(0);
+  });
+
+  it("m7: the post is accepted with the usual Origin, or with Sec-Fetch-Site same-origin and no Origin; with neither it is refused", async () => {
+    const withOrigin = await newStaff(a.tenantId, "OriginOk");
+    expect((await start(ownerA, withOrigin, { origin: BASE, "sec-fetch-site": null })).status).toBe(303);
+    expect((await statesOf(withOrigin)).length).toBe(1);
+    const sameOrigin = await newStaff(a.tenantId, "FetchOk");
+    const ok = await start(ownerA, sameOrigin, { "sec-fetch-site": "same-origin" });
+    expect(ok.location!.startsWith("https://accounts.google.com")).toBe(true);
+    const neither = await newStaff(a.tenantId, "Neither");
+    for (const h of [{ "sec-fetch-site": null }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }]) {
+      const s = await start(ownerA, neither, h);
+      expect(new URL(s.location!, BASE).searchParams.get("google")).toBe("refused");
+      expect(s.setCookie).toBeNull();
+    }
+    expect((await statesOf(neither)).length).toBe(0);
+  });
+
+  it("m4: a malformed or non-https APP_BASE_URL is not_set_up on both routes, never a Google failure", async () => {
+    const staff = await newStaff(a.tenantId, "BadBase");
+    const saved = process.env.APP_BASE_URL;
+    try {
+      for (const bad of ["not a url", "http://evil.example"]) {
+        process.env.APP_BASE_URL = bad;
+        resetServerEnvForTests();
+        expect((await start(ownerA, staff)).location).toBe("/settings/scheduling?google=not_set_up");
+        expect((await callback(ownerA, { state: "whatever" })).location).toBe("/settings/scheduling?google=not_set_up");
+      }
+      expect((await statesOf(staff)).length).toBe(0);
+    } finally {
+      process.env.APP_BASE_URL = saved;
+      resetServerEnvForTests();
+    }
+  });
+
+  it("m7: the state cookie carries the __Secure- prefix", async () => {
+    const staff = await newStaff(a.tenantId, "Prefix");
+    const s = await start(ownerA, staff);
+    expect(s.setCookie).toMatch(/^__Secure-oiee_google_state=/);
   });
 
   it("with no Google sign-in set up both routes say so and nothing is stored", async () => {
@@ -461,7 +520,7 @@ describe("callback", () => {
     const alice = await newStaff(a.tenantId, "Alice");
     const bob = await newStaff(a.tenantId, "Bob");
     const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-    const visit = async (staffId: string, status: string, startMs: number) => {
+    const visit = async (staffId: string, status: string, startMs: number, extra: Record<string, unknown> = {}) => {
       const starts = at(startMs);
       const ends = at(startMs + 30 * 60_000);
       const r = await db
@@ -477,6 +536,7 @@ describe("callback", () => {
           status,
           hold_expires_at: status === "held" ? at(3600_000) : null,
           created_by_kind: "user",
+          ...extra,
         })
         .select("id")
         .single();
@@ -489,8 +549,16 @@ describe("callback", () => {
     const held = await visit(alice, "held", 4 * day);
     const cancelled = await visit(alice, "cancelled", 5 * day);
     const bobs = await visit(bob, "confirmed", 3 * day);
-    const read = async (id: string) => (await db.from("appointments").select("calendar_connection_id, sync_version, calendar_event_gen").eq("id", id).single()).data!;
-    const all = [upcoming, past, held, cancelled, bobs];
+    // A visit in progress: started ten minutes ago, ends in twenty. It is still ahead of now, so it is copied.
+    const inProgress = await visit(alice, "confirmed", -10 * 60_000);
+    // A visit that lost its calendar earlier and still carries the no_calendar problem (the pgTAP file reaches this state through the real
+    // functions; this row is seeded because the private write functions are not callable from here).
+    const noCalendar = await visit(alice, "confirmed", 6 * day, { sync_problem: "no_calendar", sync_problem_at: new Date().toISOString() });
+    // A visit waiting on a person, with no calendar: not touched. (A pending_external visit with no calendar cannot exist: the database refuses it.)
+    const waiting = await visit(alice, "reconciliation_required", 7 * day);
+    const read = async (id: string) =>
+      (await db.from("appointments").select("calendar_connection_id, sync_version, calendar_event_gen, sync_problem, sync_problem_at, status").eq("id", id).single()).data!;
+    const all = [upcoming, past, held, cancelled, bobs, inProgress, noCalendar, waiting];
     const before = new Map<string, Awaited<ReturnType<typeof read>>>();
     for (const id of all) before.set(id, await read(id));
 
@@ -500,9 +568,117 @@ describe("callback", () => {
     expect(moved.calendar_connection_id).toBe(conn!.id);
     expect(moved.sync_version).toBeGreaterThan(before.get(upcoming)!.sync_version);
     expect(moved.calendar_event_gen).toBeGreaterThan(before.get(upcoming)!.calendar_event_gen);
-    for (const id of [past, held, cancelled, bobs]) expect(await read(id)).toEqual(before.get(id));
+    // A visit in progress is copied.
+    const progress = await read(inProgress);
+    expect(progress.calendar_connection_id).toBe(conn!.id);
+    expect(progress.sync_version).toBeGreaterThan(before.get(inProgress)!.sync_version);
+    // The no_calendar problem is cleared on the visit that is copied.
+    expect(before.get(noCalendar)!.sync_problem).toBe("no_calendar");
+    const cleared = await read(noCalendar);
+    expect(cleared.calendar_connection_id).toBe(conn!.id);
+    expect(cleared.sync_problem).toBeNull();
+    expect(cleared.sync_problem_at).toBeNull();
+    for (const id of [past, held, cancelled, bobs, waiting]) expect(await read(id)).toEqual(before.get(id));
+    expect((await read(waiting)).status).toBe("reconciliation_required");
     const audit = await db.from("audit_log").select("metadata").eq("tenant_id", a.tenantId).eq("action", "calendar.connected").eq("resource_id", conn!.id as string);
-    expect((audit.data?.[0]?.metadata as { visits_copied?: number })?.visits_copied).toBe(1);
+    expect((audit.data?.[0]?.metadata as { visits_copied?: number })?.visits_copied).toBe(3);
+    // The database refuses a pending_external visit with no calendar, so there is none for the copy to leave alone.
+    const starts = at(9 * day);
+    const refused = await db.from("appointments").insert({
+      tenant_id: a.tenantId, staff_id: alice, appointment_type_id: typeId, starts_at: starts, ends_at: at(9 * day + 30 * 60_000), block_start: starts,
+      block_end: at(9 * day + 30 * 60_000), status: "pending_external", created_by_kind: "user",
+    });
+    expect(refused.error?.code).toBe("23514");
+  });
+});
+
+const revokeCalls = () => calls.filter((c) => c.url === "https://oauth2.googleapis.com/revoke");
+const tokenRowOf = async (connectionId: string) => (await tokenRows(connectionId)).length;
+
+describe("disconnect (M1: Google's revoke removes the grant for a whole account)", () => {
+  it("one person on an account: Disconnect revokes at Google, ends the connection here and deletes its token", async () => {
+    const staff = await newStaff(a.tenantId, "Solo");
+    expect((await connect(ownerA, staff)).result).toBe("connected");
+    const [conn] = await connectionsOf(staff);
+    calls.length = 0;
+    as(ownerA);
+    expect(await disconnectGoogle({ staffId: staff })).toEqual({ ok: true });
+    expect(revokeCalls()).toHaveLength(1);
+    expect(revokeCalls()[0]!.form.get("token")).toBe(REFRESH);
+    expect((await connectionsOf(staff))[0]).toMatchObject({ id: conn!.id, status: "revoked" });
+    expect(await tokenRowOf(conn!.id as string)).toBe(0);
+  });
+
+  it("two people on one Google account: disconnecting one makes NO revoke call and leaves the other connected with its token", async () => {
+    const alice = await newStaff(a.tenantId, "Alice");
+    const bob = await newStaff(a.tenantId, "Bob");
+    expect((await connect(ownerA, alice)).result).toBe("connected");
+    expect((await connect(ownerA, bob)).result).toBe("connected");
+    const [ca] = await connectionsOf(alice);
+    const [cb] = await connectionsOf(bob);
+    expect(ca!.account_email).toBe(cb!.account_email);
+    calls.length = 0;
+    as(ownerA);
+    expect(await disconnectGoogle({ staffId: alice })).toEqual({ ok: true });
+    // Google's grant is left alone: Bob's refresh token still works.
+    expect(revokeCalls()).toHaveLength(0);
+    // Alice's own connection ends here, and her token is deleted.
+    expect((await connectionsOf(alice))[0]).toMatchObject({ id: ca!.id, status: "revoked" });
+    expect(await tokenRowOf(ca!.id as string)).toBe(0);
+    // Bob stays connected, with his token.
+    expect((await connectionsOf(bob))[0]).toMatchObject({ id: cb!.id, status: "connected" });
+    expect(await tokenRowOf(cb!.id as string)).toBe(1);
+    // When Bob is the last person on the account, his Disconnect does revoke.
+    calls.length = 0;
+    expect(await disconnectGoogle({ staffId: bob })).toEqual({ ok: true });
+    expect(revokeCalls()).toHaveLength(1);
+    expect((await connectionsOf(bob))[0]!.status).toBe("revoked");
+  });
+
+  it("two people on two different Google accounts: disconnecting one still revokes that account's grant", async () => {
+    const alice = await newStaff(a.tenantId, "AliceTwo");
+    const bob = await newStaff(a.tenantId, "BobTwo");
+    expect((await connect(ownerA, alice)).result).toBe("connected");
+    expect(
+      (await connect(ownerA, bob, { email: "bob@example.com", calendar: { status: 200, body: { kind: "calendar#calendar", id: "bob@example.com" } } })).result,
+    ).toBe("connected");
+    const [cb] = await connectionsOf(bob);
+    calls.length = 0;
+    as(ownerA);
+    expect(await disconnectGoogle({ staffId: alice })).toEqual({ ok: true });
+    expect(revokeCalls()).toHaveLength(1);
+    expect((await connectionsOf(bob))[0]).toMatchObject({ id: cb!.id, status: "connected" });
+    expect(await tokenRowOf(cb!.id as string)).toBe(1);
+  });
+
+  it("a manager cannot disconnect, and a person of another business is not found", async () => {
+    const staff = await newStaff(a.tenantId, "Guarded");
+    expect((await connect(ownerA, staff)).result).toBe("connected");
+    as(managerA);
+    expect(await disconnectGoogle({ staffId: staff })).toEqual({ ok: false, code: "forbidden" });
+    as(ownerB);
+    expect(await disconnectGoogle({ staffId: staff })).toEqual({ ok: false, code: "not_found" });
+    expect((await connectionsOf(staff))[0]!.status).toBe("connected");
+  });
+});
+
+describe("check now (m1: owner only)", () => {
+  it("an owner asks for the next reconcile now; a manager is refused and nothing changes", async () => {
+    const staff = await newStaff(a.tenantId, "Checked");
+    expect((await connect(ownerA, staff)).result).toBe("connected");
+    const [conn] = await connectionsOf(staff);
+    const later = new Date(Date.now() + 10 * 60_000).toISOString();
+    expect((await db.from("calendar_connections").update({ next_reconcile_at: later }).eq("id", conn!.id as string)).error).toBeNull();
+    const nextOf = async () => new Date((await db.from("calendar_connections").select("next_reconcile_at").eq("id", conn!.id as string).single()).data!.next_reconcile_at as string).getTime();
+
+    as(managerA);
+    expect(await checkGoogleNow({ staffId: staff })).toEqual({ ok: false, code: "forbidden" });
+    expect(await nextOf()).toBe(new Date(later).getTime());
+
+    as(ownerA);
+    const r = await checkGoogleNow({ staffId: staff });
+    expect(r.ok).toBe(true);
+    expect(await nextOf()).toBeLessThanOrEqual(Date.now() + 1000);
   });
 });
 

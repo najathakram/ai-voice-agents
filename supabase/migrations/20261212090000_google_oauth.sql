@@ -10,8 +10,9 @@
 --  * calendar_connection_save_service (P26-F2): same signature and body as 20261211000700, plus ONE thing: a person's
 --    upcoming confirmed visits that have no calendar yet (made before the first connect) are pointed at the new
 --    connection, so the sync engine copies them to Google.
---  * A trigger keeps `last_checked_at` honest for the screen ("Checked 2 minutes ago"): the reconcile claim is the moment a
---    calendar is looked at, and nothing else wrote it after connect.
+--  * A trigger stamps `last_checked_at` for the screen ("Checked 2 minutes ago") when the reconcile claims a calendar to be
+--    listed. That is when it was last LOOKED AT, not proof that the listing worked: no P26 column is written only after a
+--    successful listing, and the reconcile path is not changed here. If one is added later, move the stamp to it.
 -- No customer text, no token and no nonce reaches an audit row: ids, counts and enum values only.
 
 -- ---------------------------------------------------------------- oauth_states
@@ -143,8 +144,9 @@ begin
 end;
 $$;
 
--- "Checked" for the screen: a calendar is checked when the reconcile claims it (next_reconcile_at moves forward from a
--- due time). Check now moves the time backward and a new connection is an insert, so neither counts as a check.
+-- "Checked" for the screen: the moment the reconcile claims a calendar to list (next_reconcile_at moves forward from a due time,
+-- by calendar_reconcile_due_service). It means "last looked at": a listing that then fails still shows the claim time. Check now
+-- moves the time backward and a new connection is an insert, so neither counts as a check.
 create or replace function private.calendar_connection_checked_stamp()
 returns trigger
 language plpgsql
@@ -244,6 +246,7 @@ revoke all on function public.oauth_state_create_service(uuid, uuid, uuid, text)
 revoke all on function public.oauth_state_consume_service(text) from public, anon, authenticated;
 revoke all on function public.oauth_states_purge_service() from public, anon, authenticated;
 revoke all on function public.calendar_check_now_service(uuid, uuid) from public, anon, authenticated;
+revoke all on function private.calendar_connection_checked_stamp() from public, anon, authenticated;
 grant execute on function public.oauth_state_create_service(uuid, uuid, uuid, text) to service_role;
 grant execute on function public.oauth_state_consume_service(text) to service_role;
 grant execute on function public.oauth_states_purge_service() to service_role;

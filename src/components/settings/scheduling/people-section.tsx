@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveStaff, setStaffActive, setStaffTypes } from "@/modules/scheduling/actions";
+import { othersOnSameAccount } from "@/modules/scheduling/google-account";
 import { STAFF_COLORS, type AppointmentTypeRow, type CalendarLeftover, type ConnectionRow, type StaffColor, type StaffRow } from "@/modules/scheduling/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Field, describedBy, focusReturn, selectClass } from "./fields";
@@ -85,6 +86,13 @@ export function PeopleSection({ people, types, staffTypes, members, google, show
       .sort((a, b) => a.localeCompare(b));
   };
 
+  // Other people with a live connection on the same Google account (the same rule Disconnect uses to decide whether to revoke at Google).
+  const accountSharedWith = (p: StaffRow) =>
+    othersOnSameAccount(google.connections, p.id)
+      .map((id) => people.find((q) => q.id === id)?.name)
+      .filter((n): n is string => typeof n === "string")
+      .sort((a, b) => a.localeCompare(b));
+
   async function setActive(p: StaffRow, active: boolean): Promise<boolean> {
     setBusy(p.id);
     try {
@@ -159,6 +167,7 @@ export function PeopleSection({ people, types, staffTypes, members, google, show
                       isOwner={google.isOwner}
                       missingVisits={missingFor(p.id)}
                       sharedWith={sharedWith(p)}
+                      accountSharedWith={accountSharedWith(p)}
                       leftovers={google.leftovers.filter((l) => l.staffId === p.id)}
                       nowIso={google.nowIso}
                       timeZone={google.timeZone}

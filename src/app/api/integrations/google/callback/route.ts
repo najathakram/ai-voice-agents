@@ -21,7 +21,14 @@ function done(code: GoogleOutcome): NextResponse {
 
 export async function GET(request: NextRequest) {
   try {
-    const env = serverEnv();
+    // A malformed APP_BASE_URL fails the environment check (the error names the variable only): that is "not set up", not a Google failure.
+    let env: ReturnType<typeof serverEnv>;
+    try {
+      env = serverEnv();
+    } catch (e) {
+      if (e instanceof Error && e.message.includes("APP_BASE_URL")) return done("not_set_up");
+      throw e;
+    }
     const config = googleConfigFrom(env);
     const redirectUri = googleRedirectUri(env.APP_BASE_URL);
     if (!config || !redirectUri) return done("not_set_up");
