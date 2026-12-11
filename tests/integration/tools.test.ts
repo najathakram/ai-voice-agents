@@ -133,16 +133,16 @@ const ABOUT_A = "Tenant A is a family owned plumbing company.";
 const ABOUT_B = "Tenant B sells nothing like that.";
 
 beforeAll(async () => {
-  a = await makeOrg("toolsA");
-  b = await makeOrg("toolsB");
+  a = await makeOrg("tools-a");
+  b = await makeOrg("tools-b");
   await publish(a, content(ABOUT_A));
   await publish(b, content(ABOUT_B));
   await db.from("business_hours").insert([1, 2, 3, 4, 5].map((weekday) => ({ tenant_id: a.tenant.tenantId, weekday, opens: "08:00:00", closes: "17:00:00" })));
 });
 
 afterAll(async () => {
-  await deleteTenant(db, a.tenant.tenantId);
-  await deleteTenant(db, b.tenant.tenantId);
+  if (a) await deleteTenant(db, a.tenant.tenantId);
+  if (b) await deleteTenant(db, b.tenant.tenantId);
   for (const id of userIds) await db.auth.admin.deleteUser(id);
 });
 
@@ -164,7 +164,7 @@ describe("auth", () => {
   });
 
   it("the old secret fails after a rotation and the new one works", async () => {
-    const org = await makeOrg("toolsRot");
+    const org = await makeOrg("tools-rot");
     try {
       const fresh = randomBytes(24).toString("base64url");
       await db.rpc(SERVICE_RPC.toolCredentialRotate, {
@@ -183,7 +183,7 @@ describe("auth", () => {
 
 describe("knowledge", () => {
   it("draft facts are not served, only the published version", async () => {
-    const org = await makeOrg("toolsDraft");
+    const org = await makeOrg("tools-draft");
     try {
       await publish(org, content("Published about text."));
       await rpcAs(org, RPC.knowledgeDraftSave, { p_content: content("Draft about text that is not live.") });
@@ -229,7 +229,7 @@ describe("knowledge", () => {
 
   it("es serves the reviewed Spanish bound to the current English", async () => {
     reviewSpanish();
-    const org = await makeOrg("toolsEs");
+    const org = await makeOrg("tools-es");
     try {
       await publish(org, content("We fix drains fast."), { about: "Arreglamos drenajes rápido." });
       const r = await call(knowledge, org, conv(), { topic: "about", lang: "es" });
@@ -275,7 +275,7 @@ describe("knowledge", () => {
   it("tenant A's key never gets tenant B's published fact", async () => {
     const r = await call(knowledge, a, conv(), { topic: "about", lang: "en" });
     expect(r.text).not.toContain("Tenant B");
-    const org = await makeOrg("toolsEmptyKb");
+    const org = await makeOrg("tools-empty-kb");
     try {
       const none = await call(knowledge, org, conv(), { topic: "about", lang: "en" });
       expect(none.body).toMatchObject({ status: "unavailable", say: FIXED_LINES.fallback.en });
@@ -288,7 +288,7 @@ describe("knowledge", () => {
 
 describe("pricing", () => {
   it("an unapproved price is unavailable and says no number", async () => {
-    const org = await makeOrg("toolsPrice1");
+    const org = await makeOrg("tools-price1");
     try {
       await rule(org, {}, false);
       const r = await call(pricing, org, conv(), { service_key: "drain", lang: "en" });
@@ -301,7 +301,7 @@ describe("pricing", () => {
   });
 
   it("an approved price is spoken from the template, never rounded", async () => {
-    const org = await makeOrg("toolsPrice2");
+    const org = await makeOrg("tools-price2");
     try {
       await rule(org, { min_cents: 19999, max_cents: 45000 }, true);
       const en = await call(pricing, org, conv(), { service_key: "drain", lang: "en" });
@@ -314,7 +314,7 @@ describe("pricing", () => {
   });
 
   it("a discount or price match ask is discount_request, with no number", async () => {
-    const org = await makeOrg("toolsPrice3");
+    const org = await makeOrg("tools-price3");
     try {
       await rule(org, {}, true);
       for (const ask of ["discount", "price_match"]) {
@@ -328,7 +328,7 @@ describe("pricing", () => {
   });
 
   it("a quantity outside the rule is out_of_bounds and an expired rule is out_of_date", async () => {
-    const org = await makeOrg("toolsPrice4");
+    const org = await makeOrg("tools-price4");
     try {
       await rule(org, { service_key: "slab", unit: "sq_ft", min_cents: 400, max_cents: 600, min_quantity: 10, max_quantity: 100 }, true);
       await rule(org, { service_key: "old", valid_from: "2020-01-01", valid_to: "2020-12-31" }, true);
@@ -343,7 +343,7 @@ describe("pricing", () => {
 
   it("es pricing with assumptions but null assumptions_es is no_translation, and serves once it is set", async () => {
     reviewSpanish();
-    const org = await makeOrg("toolsPrice5");
+    const org = await makeOrg("tools-price5");
     try {
       await rule(org, { label_es: "Limpieza de drenajes", assumptions: "a standard drain" }, true);
       const r = await call(pricing, org, conv(), { service_key: "drain", lang: "es" });
@@ -382,7 +382,7 @@ describe("emergency", () => {
   });
 
   it("the say comes from the approved release snapshot, not the current constant", async () => {
-    const org = await makeOrg("toolsSnap");
+    const org = await makeOrg("tools-snap");
     try {
       await publish(org, content("Snapshot tenant."));
       const { data: kv } = await db.from("knowledge_versions").select("id").eq("tenant_id", org.tenant.tenantId).eq("status", "published").single();
