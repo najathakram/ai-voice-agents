@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-49 tasks: 4 in progress; 8 waiting on the owner; 21 queued; 0 waiting for the merge; 16 done.
+53 tasks: 5 in progress; 8 waiting on the owner; 23 queued; 0 waiting for the merge; 17 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (4)
+## In progress (5)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -15,6 +15,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 2 | C01-S2-P1 | Scheduling engine (visits holds Google adapter on fixtures) | Scheduling engine: visits, holds and the Google Calendar adapter on fixtures. Failed review 4 (an event can be lost). Rework follows the spec and model tests from P11, then a fifth review. | IN_PROGRESS_REVIEW_FAILED | C01-S1 P11 P19 | 3h to 4h | 2026-12-15 | fix/s2 6821d51 + 39c5146 (WIP); review 4 FAIL factory/briefs/2026-12-09-build-all/S2-review-4.md; next: factory/briefs/2026-12-09-build-all/S2-fix-brief-4.md then a fifth review limited to F1 to F4 then one full integration run then merge |
 | 3 | P11 | Scheduling spec first: states and safety rules; then fast-check model tests with the faults review 4 named; before F1 to F3 | One page that states the scheduling states and safety rules, then model tests that inject the faults review 4 named. The tests must fail on today's code before any fix is written. | IN_PROGRESS | nothing | 3h | 2026-12-15 | metrics rows 39c5146; 2026-12-10: step A (the spec page S2-spec.md on fix/s2; uncommitted) failed page reviews 1 to 3 (S2-spec-review-1 to -3.md); each round found new unsound rules in new text; revision 4 is with a fresh reviewer who also rules keep or sim... |
 | 4 | P19 | Scheduling race test answered busy once in CI | Find out whether that answer was a real deadlock between writers on one visit or an allowed try-again. Fix the lock order, or write busy into the spec from P11 as an allowed answer and into the test. Until then CI can fail at random on this test. | IN_PROGRESS | nothing | 1h to 2h | 2026-12-15 | CI run 48510530378 on e02788a (a commit with no product change): mixed writers on one visit round 5 got busy; book.ts:89 maps Postgres 40P01 deadlock and 40001 to busy; passed on the runs before and after; 2026-12-10 finding (read only; factory/briefs/2026-... |
+| 5 | P26 | Scheduling redesign: the Google Calendar copy is repaired within minutes (one job per visit and a reconcile pass) in place of the exact write protocol | The visit rules; slots; settings; OAuth and the no double booking guard stay; the event record and step protocol go; tests restate timing as repaired within N minutes. | IN_PROGRESS | P25 | 1d | 2026-12-14 | Architect panel ruling first: factory/briefs/2026-12-11-p26/. Model tests kept on fix/s2 as acceptance tests. |
 
 ## Waiting on the owner (8)
 
@@ -29,7 +30,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (21)
+## Queue, in the order it will be done (23)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -54,8 +55,10 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | C03 | Voice tools construction knowledge and evaluations | Umbrella for voice tools, trade knowledge and evaluations. Delivered by S3 and the later slices. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-31 | not started |
 | 20 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | NOT_STARTED | C01 C02 C03 B01 | 1d | 2027-01-05 | not started |
 | 21 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
+| 22 | P27 | Unused packages phonic and next-themes: use the Phonic SDK webhook types if it has them or remove both | Package list matches the imports. | NOT_STARTED | P25 | 30m | 2026-12-14 | not started |
+| 23 | P28 | Port the small RouteFlow pieces: cents redact html-escape strict-fake test-tamper-check; dependency audit gate and migration lint in CI | Each piece copied with its tests and a reuse-register row. | NOT_STARTED | P25 | 2h | 2026-12-16 | factory/briefs/2026-12-10-reuse-audit/routeflow.md |
 
-## Done (16)
+## Done (17)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -75,3 +78,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 14 | P18 | Task list with details; automatic hooks and triggers | Every task carries what it does, an estimate and a date. Hooks keep the board in step, show the list with every request, refuse work without a row, and a daily GitHub check flags passed dates. | DONE | nothing | none | none | commit e02788a (does; estimate; eta; board) and the triggers commit; pnpm test:gate all cases pass |
 | 15 | P20 | Unattended runs: picker; rules; lock; 4-hourly schedule | A scheduled session takes the next task from this list every 4 hours, inside written limits, and merges its own work when CI is green and a review passed. | DONE | nothing | none | none | owner answers 2026-12-10 (every 4 hours; merge on green CI and passed review; PR 1 after P04); scripts/next-task.mjs; scripts/autopilot.mjs; scheduled task voice-agents-next-task; no unattended run has happened yet |
 | 16 | P08 | Push; pull request flow with CI; merge the integration branch into main | Merge the build branch into main through pull request 1. Owner decision 2026-12-10: after P04 passes and CI is green, the unattended run makes main the integration branch in factory/process.json and merges (factory/AUTOPILOT.md section 4). | DONE | P04 | none | none | owner approved push; PRs and CI on 2026-12-10; first PR is feat/product-build into main; merge only with CI green; PR https://github.com/najathakram/ai-voice-agents/pull/1; owner 2026-12-10: merge after P04 passes; merged 2026-12-10 21:34 UTC as c2aa477 on ... |
+| 17 | P25 | Reuse audit: what we built by hand against public packages and repos and RouteFlow | A table per hand-built part: keep or replace with a named package or repo or port from RouteFlow with licence and cost; the remaining backlog re-planned on it. | DONE | nothing | 2h | 2026-12-11 | factory/briefs/2026-12-10-reuse-audit/AUDIT.md (inventory.md public-options.md routeflow.md). Owner 2026-12-11: calendar copy repaired within minutes (P26). |
