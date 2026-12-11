@@ -1,6 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
-- **2026-12-11** S4-F3 and S6-F2: migration 20261212070000_db_followups (notification_pref_set staff refusal for the text switch; pause_reopen skips a manual row under a later one; pause_history times monotone); pgTAP 023 and 024; rows in pause.md and texts.md.
+- **2026-12-11** S4-F3 and S6-F2: migration 20261212070000_db_followups (notification_pref_set staff refusal for the text switch; pause_reopen skips a manual row under a later one; pause_history times monotone); pgTAP 025 and 024; rows in pause.md and texts.md.
 - **2026-12-11** S7 schedules: 20261212060000_job_schedules.sql (`job_invoke`, Vault-wired pg_cron plus pg_net, `oiee-*` jobs incl. scheduling); ops.md Schedules line; provider-contracts section 18 (S6 holds 17).
 - **2026-12-11** P32: scheduling-ledger T2 flaked on the 0-4 minute first-listing jitter of a new calendar (not an engine bug); `w.listIn` in scheduling-world.ts, T2 pinned, T2b worst case; scheduling.md note; L-058.
 - **2026-12-11** P2 calendar screen: new area appointments-ui.md (route /appointments with freeTimes action; components/appointments range, present, words, model and the screen parts); nav gains Appointments; FullCalendar v7 is one package, @fullcalendar/react with sub-path plugins. L-057.

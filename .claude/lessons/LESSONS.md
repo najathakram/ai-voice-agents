@@ -226,4 +226,4 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
 - Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
 - Lesson: every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
-- Guard: supabase/tests/database/023_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).
+- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).
