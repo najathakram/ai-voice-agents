@@ -590,3 +590,21 @@ Seen 2026-12-09. Sources: https://developers.google.com/workspace/calendar/api/g
 - Revoke `POST https://oauth2.googleapis.com/revoke`: "If the revocation is successfully processed, then the HTTP status code of the response is `200`. For error conditions, an HTTP status code `400` is returned along with an error code." Response body shape not documented.
 
 Still UNVERIFIED (pass 3): patch on a cancelled event; id reuse after delete; success status of insert and delete; token-endpoint error JSON body and its HTTP status for `invalid_grant`; revoke error body; get behaviour after cancelled events are purged; `domain` values besides `usageLimits`.
+
+---------------------------------------------------------------------------------------------------
+
+## 14. GOOGLE CALENDAR (pass 4): events.list and private extended properties (task P26)
+
+Checked 2026-12-11 by the architect panel for P26 (`factory/briefs/2026-12-11-p26/decision.md`, "Google facts checked"). Sources: https://developers.google.com/workspace/calendar/api/v3/reference/events/list ; https://developers.google.com/workspace/calendar/api/guides/extended-properties ; https://developers.google.com/workspace/calendar/api/v3/reference/events (resource page). Summaries, not raw HTML (see the caveat at the top). Used by the calendar reconciler (`src/modules/scheduling/sync.ts`) and its fake (`tests/support/fake-calendar.ts`).
+
+- `GET https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events` lists events. Paging: `maxResults` default 250, maximum 2500; `pageToken` continues a list and `nextPageToken` is present only when more pages follow. A list that stops before its last page is incomplete.
+- `privateExtendedProperty=name=value` "matches only private properties" (not shared ones). A repeated constraint of the same type is OR-ed with the others (extended-properties guide), so the reconciler sends exactly one (`rcpt_tenant=<tenant id>`) and checks everything else in code.
+- `privateExtendedProperty`, `timeMin`, `timeMax` and `updatedMin` cannot be combined with `syncToken`. The reconciler uses no `syncToken`: every pass is a bounded full list (`timeMin` now minus 24 hours, `timeMax` the booking horizon, 250 per page). `singleEvents` is not needed (we never create recurring events).
+- Deleted events: `showDeleted=true` returns events with `status: "cancelled"`; "Deleted events are only guaranteed to have the `id` field populated" and they "will eventually disappear" (resource page). An id-only cancelled event therefore carries no times and no private properties. Absence from a list is not proof of deletion (list lag, a page not fetched): only a `GET` of the exact id answering 404 or `status: "cancelled"` counts.
+- Writing the properties: `extendedProperties.private` is an object of string pairs sent in the `events.insert` body and the `events.patch` body. A patch with `extendedProperties.private` leaves other private properties untouched (guide). A drag of the event in Google does not change them. The properties are readable by anyone with access to the event, so they hold ids only (tenant id and a version number), never a name, number or address.
+- Id collisions: Google "cannot guarantee ID collisions are detected at creation" (see 4.2), so a second event with the same id may exist and a delete by id cannot choose between them. The reconciler reports that case and deletes neither.
+- Id reuse after a delete is undocumented (section 13): a deleted id is never reused. Replacing an event that was deleted by a person takes the next generation (the last two hex digits of the id).
+- Quota (see 4.2): 10,000 requests per minute per project and 600 per minute per user per project. One list pass per calendar every 5 minutes at 100 tenants with 10 staff is about 200 list calls per minute.
+- `sendUpdates=none` is sent on every write and no attendees are ever sent (see 4.2 and 6.2).
+
+Still UNVERIFIED (pass 4): whether `events.list` honours a `privateExtendedProperty` filter on events that were created without the property (assumed: it does not match them); how long a cancelled event stays listable; the exact lag between a successful write and its appearance in a list (the fake models a lag; the planner never trusts absence).

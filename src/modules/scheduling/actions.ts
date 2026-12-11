@@ -9,7 +9,7 @@ import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { createServiceClient } from "@/server/supabase-admin";
 import { serverEnv } from "@/server/env";
-import { cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, releaseEvent, resolveVisit } from "./book";
+import { answerCard, cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, resolveVisit } from "./book";
 import { googleResolver } from "./resolver";
 import { type SettingsActionResult, settingsResult, type VisitActionResult } from "./result";
 import { HoursSchema } from "./hours";
@@ -55,7 +55,7 @@ const MoveSchema = z.object({
 });
 const CancelSchema = z.object({ id, reason: text(200) });
 const ResolveSchema = z.object({ id, choice: z.enum(["keep", "cancel"]) });
-const ReleaseSchema = z.object({ rowId: id });
+const CardSchema = z.object({ id, action: z.enum(["put_back", "keep", "cancel"]) });
 const FinishSchema = z.object({ id, outcome: z.enum(["completed", "no_show", "confirmed"]) });
 
 async function tenantFor(roles: readonly MemberRole[]): Promise<{ tenantId: string } | { code: "forbidden" | "failed" }> {
@@ -145,11 +145,12 @@ export async function resolveSlot(input: { id: string; choice: "keep" | "cancel"
 }
 
 /**
- * An owner or manager says "I dealt with it in Google Calendar" for one ledger row that needs a person (see
- * `listCalendarLeftovers`). The row stays on record as released. The answer is the visit it belongs to.
+ * An owner or manager answers a calendar card (see `listCalendarLeftovers`): `put_back` (the visit's time is right, Google
+ * Calendar is corrected, or a deleted event is written again), `keep` ("Keep, not on Google": nothing more is written) or
+ * `cancel` (the visit is cancelled). One answer clears every ask on the visit. Audited.
  */
-export async function releaseCalendarEvent(input: { rowId: string }): Promise<VisitActionResult> {
-  return visitAction(ReleaseSchema, input, (d, tenantId, v) => releaseEvent(d, tenantId, v.rowId), MANAGE);
+export async function answerCalendarCard(input: { id: string; action: "put_back" | "keep" | "cancel" }): Promise<VisitActionResult> {
+  return visitAction(CardSchema, input, (d, tenantId, v) => answerCard(d, tenantId, v.id, v.action), MANAGE);
 }
 
 // ---------------------------------------------------------------- settings (owner and manager)

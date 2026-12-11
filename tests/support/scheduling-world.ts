@@ -2,15 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, expect } from "vitest";
 import { confirmVisit, holdVisit, type Deps, type VisitResult } from "@/modules/scheduling/book";
-import { type JobOptions, runSchedulingJobs } from "@/modules/scheduling/reconcile";
+import { type JobOptions, runSchedulingJobs, type SchedulingJobResult } from "@/modules/scheduling/reconcile";
 import { FakeCalendar, fakeResolver, type FakeResolver } from "./fake-calendar";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "./local-db";
 import { closeOwnerSql, ownerSql, ownerSqlFast } from "./owner-sql";
 
 /**
- * Shared set-up for the scheduling ledger tests: one synthetic tenant with an owner, an appointment type and open hours,
- * a fake calendar world per test group (`makeEnv`), and the owner-SQL helpers that move time (a wait that is over, a
- * connection that has been unreachable for half an hour). Nothing here leaves the machine.
+ * Shared set-up for the scheduling tests: one synthetic tenant with an owner, an appointment type and open hours,
+ * a fake calendar world per test group (`makeEnv`), and the owner-SQL helpers that move the database clock (an unsynced
+ * visit that has waited 30 minutes, a connection unreachable for half an hour, a backoff that is over). The time helpers
+ * move only the columns that exist, so the same helpers run on the engine before and after P26. Nothing here leaves the machine.
  */
 
 export const db = serviceClient();
@@ -24,23 +25,16 @@ export function ok(r: VisitResult) {
   return r;
 }
 
-export interface LedgerRow {
-  id: string;
-  appointment_id: string;
-  seq: number;
-  connection_id: string;
-  calendar_id: string;
-  event_id: string;
-  state: "unknown" | "exists" | "gone" | "released";
-  gone_reason: "absent" | "refused" | "never_sent" | null;
-  seen_starts_at: string | null;
-  seen_ends_at: string | null;
-  sent_at: string | null;
-  check_after: string | null;
-  unsettled_since: string | null;
-  needs_person: boolean;
-  step_op: string | null;
-  created_at: string;
+/** What the visit row says about its copy on the outside calendar (P26). Fields are undefined on an engine without them. */
+export interface SyncState {
+  status: string;
+  gen: number | undefined;
+  version: number | undefined;
+  synced: number | null | undefined;
+  problem: string | null | undefined;
+  connectionId: string | null | undefined;
+  seenStarts: string | null | undefined;
+  seenEnds: string | null | undefined;
 }
 
 export interface World {
@@ -54,15 +48,27 @@ export interface World {
   nextDay: () => void;
   makeEnv: (options?: EnvOptions) => Env;
   row: (id: string) => Promise<Record<string, unknown>>;
-  ledger: (id: string) => Promise<LedgerRow[]>;
-  /** The visit's current ledger row. */
-  current: (id: string) => Promise<LedgerRow>;
-  /** Shifts every wait, age and unreachable clock of this tenant back by `minutes` (a statement the API roles may not run). */
+  /** The visit's sync columns (P26): generation, versions, problem, connection. */
+  sync: (id: string) => Promise<SyncState>;
+  /** The event id of a visit's generation: the visit uuid without hyphens plus two hex digits. */
+  eventId: (id: string, gen?: number) => string;
+  /** Shifts every wait, age, backoff and unreachable clock of this tenant back by `minutes` (a statement the API roles may not run). */
   age: (minutes: number) => void;
   /** The same, through one open psql session (for tests that age time many times). */
   ageFast: (minutes: number) => Promise<void>;
-  /** The wait of timed-out calls is over (`check_after` in the past) for one visit's rows. */
-  waitOver: (id: string) => void;
+  /**
+   * The visits of this tenant move `ms` into the past (a visit's day has come) and so does everything in the fake Google;
+   * the copy is declared consistent afterwards (the version the move itself caused is marked synced), so a test that
+   * needs "the visit's day has passed" is not also about syncing.
+   */
+  travel: (env: Env, ms: number) => Promise<void>;
+  /** Moves the clock so that the visit starts `offsetMs` from now (negative: it started that long ago). */
+  travelTo: (env: Env, id: string, offsetMs: number) => Promise<void>;
+  /**
+   * Lets `minutes` pass on the database clock one minute at a time: each minute ages the clocks by one minute and runs the
+   * job once (the job runs every minute in production). Returns every run's result. `between` runs after each job run.
+   */
+  minutes: (env: Env, minutes: number, between?: (minute: number) => Promise<void> | void) => Promise<SchedulingJobResult[]>;
   makeDead: (connectionId: string, attempts?: number) => Promise<void>;
   availability: (connectionId: string) => Promise<{ status: string; unavailable_since: string | null; unavailable_count: number }>;
   /** Lets go of every row and pending visit of every OTHER tenant so a job run is about this tenant only. */
@@ -78,6 +84,8 @@ export interface EnvOptions {
   health?: boolean;
   /** A client to use as the service role (a recording proxy in the property tests). */
   service?: SupabaseClient;
+  /** Another world's calendar and resolver: two tenants on the same fake Google (one job serves both). */
+  shareWith?: { fake: FakeCalendar; fr: FakeResolver };
 }
 
 export type Env = ReturnType<typeof createEnv>;
@@ -85,16 +93,18 @@ export type Env = ReturnType<typeof createEnv>;
 function createEnv(w: { tenantId: string; owner: Session }, options: EnvOptions) {
   const sameId = options.sameId ?? false;
   const service = options.service ?? db;
-  const fake = new FakeCalendar();
-  const fr: FakeResolver = fakeResolver(fake, {
-    scoped: sameId,
-    budgetMs: options.budgetMs,
-    note: options.health
-      ? async (connectionId, available) => {
-          await db.rpc("calendar_connection_note_available_service", { p_tenant_id: w.tenantId, p_connection_id: connectionId, p_available: available });
-        }
-      : undefined,
-  });
+  const fake = options.shareWith?.fake ?? new FakeCalendar();
+  const fr: FakeResolver =
+    options.shareWith?.fr ??
+    fakeResolver(fake, {
+      scoped: sameId,
+      budgetMs: options.budgetMs,
+      note: options.health
+        ? async (connectionId, available) => {
+            await db.rpc("calendar_connection_note_available_service", { p_tenant_id: w.tenantId, p_connection_id: connectionId, p_available: available });
+          }
+        : undefined,
+    });
   const connIds = new Map<string, string>();
   const calendarOfStaff = new Map<string, string>();
   const deps = (user: SupabaseClient = w.owner.client): Deps => ({ user, service, resolve: fr.resolver });
@@ -156,12 +166,6 @@ export function defineWorld(label: string, options: { firstDay?: number; horizon
   const w = {} as World;
 
   const hours = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, opens: "06:00", closes: "20:00" }));
-  const rows = async (id: string): Promise<LedgerRow[]> => {
-    const { data, error } = await db.from("calendar_events").select("*").eq("appointment_id", id).order("seq");
-    expect(error).toBeNull();
-    return (data ?? []) as LedgerRow[];
-  };
-
   beforeAll(async () => {
     w.tenant = await createTenant(db, label);
     w.tenantId = w.tenant.tenantId;
@@ -206,34 +210,58 @@ export function defineWorld(label: string, options: { firstDay?: number; horizon
     expect(error).toBeNull();
     return data as Record<string, unknown>;
   };
-  w.ledger = rows;
-  w.current = async (id) => {
-    const cur = (await w.row(id)).current_event as string | null;
-    const found = (await rows(id)).find((r) => r.id === cur);
-    if (!found) throw new Error("the visit has no current ledger row");
-    return found;
+  w.sync = async (id) => {
+    const r = await w.row(id);
+    return {
+      status: r.status as string,
+      gen: r.calendar_event_gen as number | undefined,
+      version: r.sync_version as number | undefined,
+      synced: r.synced_version as number | null | undefined,
+      problem: r.sync_problem as string | null | undefined,
+      connectionId: r.calendar_connection_id as string | null | undefined,
+      seenStarts: r.sync_seen_starts_at as string | null | undefined,
+      seenEnds: r.sync_seen_ends_at as string | null | undefined,
+    };
   };
-  w.age = (minutes) =>
-    ownerSql(
-      `select set_config('app.appointment_write', 'on', true);
-       update public.calendar_events set check_after = check_after - interval '${minutes} minutes',
-         unsettled_since = unsettled_since - interval '${minutes} minutes', created_at = created_at - interval '${minutes} minutes'
-         where tenant_id = '${w.tenantId}';
-       update public.calendar_connections set unavailable_since = unavailable_since - interval '${minutes} minutes' where tenant_id = '${w.tenantId}';`,
-    );
-  w.ageFast = (minutes) =>
-    ownerSqlFast(
-      `select set_config('app.appointment_write', 'on', true);
-       update public.calendar_events set check_after = check_after - interval '${minutes} minutes',
-         unsettled_since = unsettled_since - interval '${minutes} minutes', created_at = created_at - interval '${minutes} minutes'
-         where tenant_id = '${w.tenantId}';
-       update public.calendar_connections set unavailable_since = unavailable_since - interval '${minutes} minutes' where tenant_id = '${w.tenantId}';`,
-    );
-  w.waitOver = (id) =>
-    ownerSql(
-      `select set_config('app.appointment_write', 'on', true);
-       update public.calendar_events set check_after = now() - interval '1 second' where appointment_id = '${id}' and check_after is not null;`,
-    );
+  w.eventId = (id, gen = 0) => hexOf(id) + gen.toString(16).padStart(2, "0");
+  w.age = (minutes) => ownerSql(ageSql(w.tenantId, minutes));
+  w.ageFast = (minutes) => ownerSqlFast(ageSql(w.tenantId, minutes));
+  w.travel = async (env, ms) => {
+    const sec = Math.round(ms / 1000);
+    // The move of the clock is not an edit by anybody: the sync columns come back exactly as they were (the version
+    // trigger would otherwise see a time change and bump them).
+    await ownerSqlFast(`select set_config('app.appointment_write', 'on', true);
+      do $$ begin
+        if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'appointments' and column_name = 'synced_version') then
+          create temp table _travel on commit drop as select id, sync_version, synced_version, sync_problem, sync_problem_at, sync_seen_starts_at, sync_seen_ends_at, sync_dirty_since
+            from public.appointments where tenant_id = '${w.tenantId}';
+        end if;
+      end $$;
+      update public.appointments set starts_at = starts_at - interval '${sec} seconds', ends_at = ends_at - interval '${sec} seconds',
+        block_start = block_start - interval '${sec} seconds', block_end = block_end - interval '${sec} seconds',
+        hold_expires_at = hold_expires_at - interval '${sec} seconds' where tenant_id = '${w.tenantId}';
+      do $$ begin
+        if to_regclass('pg_temp._travel') is not null then
+          update public.appointments a set sync_version = t.sync_version, synced_version = t.synced_version, sync_problem = t.sync_problem,
+            sync_problem_at = t.sync_problem_at, sync_seen_starts_at = t.sync_seen_starts_at, sync_seen_ends_at = t.sync_seen_ends_at,
+            sync_dirty_since = t.sync_dirty_since from _travel t where a.id = t.id;
+        end if;
+      end $$;`);
+    env.fake.shift(ms);
+  };
+  w.travelTo = async (env, id, offsetMs) => {
+    const row = await w.row(id);
+    await w.travel(env, Math.round(new Date(String(row.starts_at)).getTime() - Date.now() - offsetMs));
+  };
+  w.minutes = async (env, n, between) => {
+    const out: SchedulingJobResult[] = [];
+    for (let i = 1; i <= n; i += 1) {
+      await w.ageFast(1);
+      out.push(await env.job());
+      await between?.(i);
+    }
+    return out;
+  };
   w.makeDead = async (connectionId, attempts = 3) => {
     const r = await db
       .from("calendar_connections")
@@ -252,15 +280,40 @@ export function defineWorld(label: string, options: { firstDay?: number; horizon
 
 /**
  * Other test files leave rows behind in the shared local database (tenants with audit rows cannot be deleted), and the
- * job works on every tenant, oldest first. This releases every live ledger row of the matching tenants and fails their
+ * job works on every tenant, oldest first. This lets go of every live copy of the matching tenants and fails their
  * waiting visits, so a test about the job is about its own visits only.
  */
 function releaseTenant(test: string) {
+  const q = test.replaceAll("'", "''");
   ownerSql(
     `select set_config('app.appointment_write', 'on', true);
-     update public.calendar_events set state = 'released', step_op = null where ${test} and state in ('unknown', 'exists');
+     do $$ begin
+       if to_regclass('public.calendar_events') is not null then
+         execute 'update public.calendar_events set state = ''released'', step_op = null where ${q} and state in (''unknown'', ''exists'')';
+       end if;
+       if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'appointments' and column_name = 'synced_version') then
+         execute 'update public.appointments set synced_version = sync_version, sync_dirty_since = null where ${q} and synced_version is distinct from sync_version';
+         execute 'update public.calendar_connections set next_reconcile_at = now() + interval ''1 day'' where ${q}';
+       end if;
+     end $$;
      update public.appointments set status = 'failed' where ${test} and status in ('pending_external', 'reconciliation_required');`,
   );
+}
+
+/** The database clock moved back by `minutes`, for the columns of this tenant that exist on the engine in use. */
+function ageSql(tenantId: string, minutes: number): string {
+  const m = `interval ''${minutes} minutes''`;
+  return `select set_config('app.appointment_write', 'on', true);
+    do $$ begin
+      if to_regclass('public.calendar_events') is not null then
+        execute 'update public.calendar_events set check_after = check_after - ${m}, unsettled_since = unsettled_since - ${m}, created_at = created_at - ${m} where tenant_id = ''${tenantId}''';
+      end if;
+      if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'appointments' and column_name = 'sync_dirty_since') then
+        execute 'update public.appointments set sync_dirty_since = sync_dirty_since - ${m}, next_sync_at = next_sync_at - ${m}, sync_problem_at = sync_problem_at - ${m} where tenant_id = ''${tenantId}''';
+        execute 'update public.calendar_connections set next_reconcile_at = next_reconcile_at - ${m}, sync_backoff_until = sync_backoff_until - ${m} where tenant_id = ''${tenantId}''';
+      end if;
+    end $$;
+    update public.calendar_connections set unavailable_since = unavailable_since - interval '${minutes} minutes' where tenant_id = '${tenantId}';`;
 }
 
 export async function hold(w: World, env: Env, staffId: string, startsAt: string, extra: { contactId?: string; holdMinutes?: number } = {}) {

@@ -235,11 +235,10 @@ describe("H11: free times report an outside calendar that could not be read", ()
 // ================================================================ what the engine reports
 
 describe("busy", () => {
-  it("a deadlock, a serialization failure and a claim held by someone else all answer `busy`, never slot_taken", () => {
+  it("a deadlock, a serialization failure and a lost lock race all answer `busy`, never slot_taken (P26: there is no claim any more)", () => {
     expect(toVisitResult({ data: null, error: { code: "40P01" } })).toEqual({ ok: false, code: "busy" });
     expect(toVisitResult({ data: null, error: { code: "40001" } })).toEqual({ ok: false, code: "busy" });
     expect(toVisitResult({ data: { error: "busy", status: "confirmed" }, error: null })).toEqual({ ok: false, code: "busy", status: "confirmed" });
-    expect(toVisitResult({ data: { error: "not_claimed", status: "held" }, error: null })).toEqual({ ok: false, code: "busy", status: "held" });
   });
 
   it("finish and the undo of finish still work (H9 for done is proven in the pgTAP file)", async () => {

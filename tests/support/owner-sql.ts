@@ -95,12 +95,22 @@ export function openOwnerSession(): OwnerSession {
       n += 1;
       const mark = `sess-${n}-${Math.random().toString(36).slice(2, 8)}`;
       const started = Date.now();
-      // \echo works inside an aborted transaction (a select would not), so the marker always shows.
-      child.stdin.write(`${sql}\n\\echo ${mark}\n`);
-      const ok = await waitFor(mark, timeoutMs);
-      const at = buffer.indexOf(mark);
-      const text = ok ? buffer.slice(0, at) : buffer;
-      if (ok) buffer = buffer.slice(at + mark.length);
+      // \echo works inside an aborted transaction (a select would not), so the marker always shows. The marker goes out on
+      // BOTH pipes (\echo on stdout, \warn on stderr): the two pipes are not ordered against each other, so an error of
+      // this statement can arrive after the stdout marker. Within one pipe the order is kept, so once both markers have
+      // arrived every earlier error and result has too.
+      child.stdin.write(`${sql}\n\\echo ${mark}\n\\warn ${mark}\n`);
+      const both = async (): Promise<boolean> => {
+        for (let waited = 0; waited < timeoutMs; waited += 5) {
+          if (buffer.split(mark).length - 1 >= 2) return true;
+          await new Promise((r) => setTimeout(r, 5));
+        }
+        return false;
+      };
+      const ok = await both();
+      const end = buffer.lastIndexOf(mark) + mark.length;
+      const text = ok ? buffer.slice(0, end).replace(`ERR ${mark}`, "").replace(mark, "") : buffer;
+      if (ok) buffer = buffer.slice(end);
       const err = /ERR [\s\S]*/.exec(text);
       return { text, error: ok ? (err ? err[0] : null) : "timeout", ms: Date.now() - started };
     },

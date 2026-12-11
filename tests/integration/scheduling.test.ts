@@ -458,7 +458,8 @@ describe("nothing sensitive reaches the logs", () => {
     const h = await hold(s, slot());
     fake.failNext("create", "failed");
     await confirmVisit(deps(), a.tenantId, h.id);
-    const h2 = await hold(s, slot());
+    // A create that failed leaves the first visit waiting (P26: it is never failed), so its slot stays taken: book another.
+    const h2 = await hold(s, slot(16));
     await confirmVisit(deps(), a.tenantId, h2.id);
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     spies.forEach((x) => x.mockRestore());

@@ -1,0 +1,333 @@
+/**
+ * P26: the desired-state reconciler against the fake Google (decision O2, factory/briefs/2026-12-11-p26/decision.md).
+ * The visit row is the truth; the engine compares it with what the calendar shows and repairs every difference on a usable
+ * connection within N = 10 minutes. `w.minutes(env, n)` lets n minutes pass on the database clock and runs the job once per
+ * minute. Each test names the wrong value the engine before P26 gave (see BUILD-REPORT.md, red-first table).
+ */
+import { beforeAll, describe, expect, it } from "vitest";
+import { cancelVisit, confirmVisit, finishVisit, moveVisit } from "@/modules/scheduling/book";
+import { listCalendarLeftovers } from "@/modules/scheduling/queries";
+import { ownerSql } from "../support/owner-sql";
+import type { Env } from "../support/scheduling-world";
+import { booked, db, defineWorld, hexOf, hold, ok } from "../support/scheduling-world";
+
+const w = defineWorld("sched-rec", { firstDay: 12 });
+const other = defineWorld("sched-rec-b", { firstDay: 12 });
+
+let env: Env;
+beforeAll(() => {
+  env = w.makeEnv();
+});
+
+const eventsOf = (e: Env, id: string) => e.fake.eventsWithPrefix(hexOf(id));
+const writes = (e: Env) => e.fake.count("create") + e.fake.count("patch") + e.fake.count("delete");
+const asks = async (id: string) => (await w.sync(id)).problem ?? null;
+
+/** A person with a calendar, a held visit on a fresh day, and the calendar id the fake knows it by. */
+async function visitOn(e: Env, world = w, at = 15) {
+  const staff = await e.newStaff(true);
+  const v = await hold(world, e, staff, world.slot(at));
+  return { staff, v, cal: e.calOf(staff) };
+}
+
+describe("409 on create: the id is already used", () => {
+  it("409 then a cancelled GET bumps gen: the visit waits on gen 1 and the event is written under it next run", async () => {
+    const { v, cal } = await visitOn(env);
+    // The id of generation 0 is held by a cancelled event (a person deleted it): Google cannot take it again.
+    env.fake.strictIds = true;
+    env.fake.everCreated.push([cal, w.eventId(v.id, 0)]);
+    env.fake.cancelledIds.add(`${cal}\u0000${w.eventId(v.id, 0)}`);
+    const r = await confirmVisit(env.deps(), w.tenantId, v.id);
+    expect(r.ok).toBe(false); // not booked: the event is not on the calendar yet
+    const s = await w.sync(v.id);
+    expect(s.status).toBe("pending_external");
+    expect(s.gen).toBe(1);
+    expect(eventsOf(env, v.id)).toHaveLength(0);
+    await w.minutes(env, 2);
+    expect((await w.sync(v.id)).status).toBe("confirmed");
+    expect(eventsOf(env, v.id).map((x) => x.event.id)).toEqual([w.eventId(v.id, 1)]);
+    env.fake.strictIds = false;
+  }, 60_000);
+
+  it("409 then 404 retries next run: no gen bump, the event is written under gen 0", async () => {
+    const { v, cal } = await visitOn(env);
+    env.fake.strictIds = true;
+    env.fake.everCreated.push([cal, w.eventId(v.id, 0)]); // Google says the id exists, then cannot show it
+    await confirmVisit(env.deps(), w.tenantId, v.id);
+    const s = await w.sync(v.id);
+    expect(s.status).toBe("pending_external");
+    expect(s.gen).toBe(0);
+    env.fake.strictIds = false;
+    env.fake.everCreated.length = 0;
+    await w.minutes(env, 2);
+    expect((await w.sync(v.id)).status).toBe("confirmed");
+    expect(eventsOf(env, v.id).map((x) => x.event.id)).toEqual([w.eventId(v.id, 0)]);
+  }, 60_000);
+});
+
+describe("Google is slow or down", () => {
+  it("confirm during backoff answers pending with no provider call", async () => {
+    const { staff, v } = await visitOn(env);
+    const second = await hold(w, env, staff, w.slot(18));
+    env.fake.failNext("create", "unknown_before_apply");
+    const first = await confirmVisit(env.deps(), w.tenantId, v.id);
+    expect(first.ok).toBe(false);
+    const created = env.fake.count("create");
+    const answer = await confirmVisit(env.deps(), w.tenantId, second.id);
+    expect(answer.ok).toBe(false);
+    expect(answer.ok ? "" : answer.code).toBe("calendar_unavailable");
+    expect(env.fake.count("create") - created).toBe(0);
+    expect((await w.sync(second.id)).status).toBe("pending_external");
+    await w.minutes(env, 12);
+    expect((await w.sync(second.id)).status).toBe("confirmed");
+  }, 60_000);
+
+  it("Google down 60 min then recovers: no visit is confirmed without a 2xx, and it is repaired within 10 minutes of recovery", async () => {
+    const { v } = await visitOn(env);
+    env.fake.failAlways("create", "unknown_before_apply");
+    env.fake.failAlways("get", "unknown_before_apply");
+    await confirmVisit(env.deps(), w.tenantId, v.id);
+    const seen = new Set<string>();
+    await w.minutes(env, 60, async () => void seen.add((await w.sync(v.id)).status));
+    expect([...seen].sort()).toEqual(["pending_external", "reconciliation_required"]);
+    expect(eventsOf(env, v.id)).toHaveLength(0);
+    env.fake.clearFaults();
+    await w.minutes(env, 10);
+    const s = await w.sync(v.id);
+    expect(s.status).toBe("confirmed");
+    expect(s.problem ?? null).toBeNull();
+    expect(eventsOf(env, v.id)).toHaveLength(1);
+  }, 120_000);
+});
+
+describe("the record RPC is the gate", () => {
+  it("record refuses a stale version after a concurrent move: the caller hears pending and the next run writes the new time", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    await w.minutes(env, 1);
+    const t2 = w.slot(16);
+    const t3 = w.slot(17);
+    let raced = false;
+    env.fake.beforeWrite = async (op) => {
+      if (op !== "patch" || raced) return;
+      raced = true;
+      // A second member moves the visit again while our patch for the first move is on its way.
+      const second = await w.owner.client.rpc("appointment_move", { p_tenant_id: w.tenantId, p_id: id, p_starts_at: t3, p_staff_id: null });
+      expect(second.error).toBeNull();
+    };
+    const moved = await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: t2 });
+    env.fake.beforeWrite = undefined;
+    expect(moved.ok).toBe(true);
+    expect(moved.ok && moved.pending).toBe(true); // the version the caller wrote is stale: "your new time is reserved", not "moved"
+    await w.minutes(env, 3);
+    expect(eventsOf(env, id)[0]?.event.startsAt).toBe(t3);
+    expect((await w.sync(id)).synced).toBe((await w.sync(id)).version);
+  }, 60_000);
+
+  it("the record function answers stale for a version that moved on", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    const s = await w.sync(id);
+    const row = await w.row(id);
+    const stale = await db.rpc("calendar_sync_record_service", {
+      p_tenant_id: w.tenantId,
+      p_id: id,
+      p_version: (s.version ?? 0) - 1,
+      p_connection_id: s.connectionId ?? null,
+      p_gen: s.gen ?? 0,
+      p_kind: "present",
+      p_starts_at: row.starts_at,
+      p_ends_at: row.ends_at,
+    });
+    expect(stale.error).toBeNull();
+    expect(stale.data).toMatchObject({ recorded: false, reason: "stale" });
+  }, 60_000);
+});
+
+describe("cancel and finish", () => {
+  it("cancel deletes inline; a failed delete is repaired by the pass: 0 events of ours within 10 minutes", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    expect(eventsOf(env, id)).toHaveLength(1);
+    env.fake.failNext("delete", "unknown_before_apply");
+    const r = await cancelVisit(env.deps(), w.tenantId, id, "synthetic");
+    expect(r.ok).toBe(true);
+    expect(eventsOf(env, id)).toHaveLength(1); // the inline delete failed: the visit says it is being removed
+    expect(r.ok && r.calendar).toBe("syncing");
+    await w.minutes(env, 10);
+    expect(eventsOf(env, id)).toHaveLength(0);
+    expect((await w.sync(id)).status).toBe("cancelled");
+  }, 60_000);
+
+  it("undo of done keeps the current event: a completed visit is not deleted and returns to confirmed with its event", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    await w.travelTo(env, id, -2 * 3_600_000); // the visit's day has come
+    const deletesBefore = env.fake.count("delete");
+    ok(await finishVisit(env.deps(), w.tenantId, id, "completed"));
+    await w.minutes(env, 3);
+    expect(eventsOf(env, id)).toHaveLength(1);
+    ok(await finishVisit(env.deps(), w.tenantId, id, "confirmed"));
+    await w.minutes(env, 3);
+    expect(eventsOf(env, id)).toHaveLength(1);
+    expect(env.fake.count("delete") - deletesBefore).toBe(0);
+  }, 60_000);
+});
+
+describe("a person edits Google", () => {
+  it("a person's delete asks, never re-inserts", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    const cal = env.calOf(staff);
+    const created = env.fake.count("create");
+    expect(env.fake.remove(cal, w.eventId(id, 0))).toBe(true);
+    await w.minutes(env, 10);
+    expect(await asks(id)).toBe("removed_in_google");
+    expect(eventsOf(env, id)).toHaveLength(0);
+    expect(env.fake.count("create") - created).toBe(0);
+    expect((await w.sync(id)).status).toBe("confirmed");
+  }, 60_000);
+
+  it("our stale late patch is repaired silently: the event ends at the row's times with no ask", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    env.fake.failNext("patch", "late_5xx"); // the move to 16:00 lands late
+    await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(16) });
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(17) }));
+    env.fake.landAll(); // the old patch lands after the newer one: the event shows 16:00 again
+    await w.minutes(env, 10);
+    expect(eventsOf(env, id)[0]?.event.startsAt).toBe(w.slot(17));
+    expect(await asks(id)).toBeNull();
+  }, 60_000);
+});
+
+describe("shared calendars: a calendar belongs to nobody in particular", () => {
+  it("two connections on one calendar id keep both visits: 2 events, 0 deletes, 0 asks", async () => {
+    const [a, b] = [await env.newStaff(false), await env.newStaff(false)];
+    await env.connect(a, "shared-calendar");
+    await env.connect(b, "shared-calendar");
+    const [va, vb] = [await booked(w, env, a, w.slot(15)), await booked(w, env, b, w.slot(15))];
+    const deletes = env.fake.count("delete");
+    await w.minutes(env, 10);
+    expect([va, vb].flatMap((id) => eventsOf(env, id))).toHaveLength(2);
+    expect(env.fake.count("delete") - deletes).toBe(0);
+    expect(await asks(va)).toBeNull();
+    expect(await asks(vb)).toBeNull();
+  }, 60_000);
+
+  it("two tenants on one calendar id: 0 cross-tenant reads or deletes, and each list sends exactly 1 private filter", async () => {
+    const envB = other.makeEnv({ shareWith: env });
+    const a = await env.newStaff(false);
+    const b = await envB.newStaff(false);
+    await env.connect(a, "shared-by-tenants");
+    await envB.connect(b, "shared-by-tenants");
+    const va = await booked(w, env, a, w.slot(15));
+    const vb = await booked(other, envB, b, other.slot(15));
+    const before = env.fake.listFilters.length;
+    const callsBefore = env.fake.calls.length;
+    await w.minutes(env, 10, () => other.ageFast(1)); // the job serves both tenants; the other tenant's clocks move too
+    const mine = [hexOf(va), hexOf(vb)];
+    const touched = env.fake.calls.slice(callsBefore).filter(([op, , id]) => op === "delete" && id !== undefined && mine.some((h) => id.startsWith(h)));
+    expect(touched).toHaveLength(0);
+    expect(eventsOf(env, va)).toHaveLength(1);
+    expect(eventsOf(env, vb)).toHaveLength(1);
+    const filters = env.fake.listFilters.slice(before);
+    expect(filters.length).toBeGreaterThan(0);
+    expect(filters.every((f) => f === `rcpt_tenant=${w.tenantId}` || f === `rcpt_tenant=${other.tenantId}`)).toBe(true);
+    // Each tenant's pass listed with its own filter and no other (a tenant never reads the other's events by listing).
+    expect(new Set(filters)).toEqual(new Set([`rcpt_tenant=${w.tenantId}`, `rcpt_tenant=${other.tenantId}`]));
+    expect(await asks(va)).toBeNull();
+    expect((await other.sync(vb)).problem ?? null).toBeNull();
+  }, 90_000);
+
+  it("same id twice is reported: duplicate, 0 deletes", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    const cal = env.calOf(staff);
+    const ev = env.fake.event(cal, w.eventId(id, 0))!;
+    env.fake.addCopy(cal, { ...ev });
+    const deletes = env.fake.count("delete");
+    await w.minutes(env, 10);
+    expect(await asks(id)).toBe("duplicate");
+    expect(env.fake.count("delete") - deletes).toBe(0);
+  }, 60_000);
+
+  it("our property on an unmapped id: 0 writes", async () => {
+    const staff = await env.newStaff(true);
+    const cal = env.calOf(staff);
+    env.fake.seed(cal, { id: "0123456789abcdef0123456789abcdef00", startsAt: w.slot(15), endsAt: w.slot(16), summary: "synthetic", location: null, tenant: w.tenantId, version: 1 });
+    const before = writes(env);
+    await w.minutes(env, 10);
+    expect(writes(env) - before).toBe(0);
+    expect(env.fake.event(cal, "0123456789abcdef0123456789abcdef00")).toBeDefined();
+  }, 60_000);
+});
+
+describe("an incomplete or late listing decides nothing", () => {
+  it("page 2 not fetched within budget: 0 gen bumps, 0 deletes, 0 asks and the events stay", async () => {
+    const [a, b] = [await env.newStaff(false), await env.newStaff(false)];
+    await env.connect(a, "paged-calendar");
+    await env.connect(b, "paged-calendar");
+    const ids = [await booked(w, env, a, w.slot(15)), await booked(w, env, b, w.slot(15))];
+    env.fake.listPageSize = 1;
+    env.fake.listFailFromPage = 2;
+    const deletes = env.fake.count("delete");
+    await w.minutes(env, 10);
+    env.fake.listPageSize = 250;
+    env.fake.listFailFromPage = null;
+    for (const id of ids) {
+      expect((await w.sync(id)).gen).toBe(0);
+      expect(await asks(id)).toBeNull();
+      expect(eventsOf(env, id)).toHaveLength(1);
+    }
+    expect(env.fake.count("delete") - deletes).toBe(0);
+  }, 60_000);
+
+  it("list lag omits a fresh insert: 0 gen bumps, 0 deletes, 0 asks and 1 event", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    env.fake.listLag.add(w.eventId(id, 0));
+    const deletes = env.fake.count("delete");
+    const created = env.fake.count("create");
+    await w.minutes(env, 10);
+    env.fake.listLag.clear();
+    expect((await w.sync(id)).gen).toBe(0);
+    expect(await asks(id)).toBeNull();
+    expect(eventsOf(env, id)).toHaveLength(1);
+    expect(env.fake.count("delete") - deletes).toBe(0);
+    expect(env.fake.count("create") - created).toBe(0);
+  }, 60_000);
+});
+
+describe("a connection that can no longer be used", () => {
+  it("revoked connection: the confirmed visit stays confirmed with no_calendar, the event is listed as left behind, 0 writes", async () => {
+    const staff = await env.newStaff(true);
+    const id = await booked(w, env, staff, w.slot(15));
+    const pending = await hold(w, env, staff, w.slot(18));
+    env.fake.failAlways("create", "unknown_before_apply");
+    await confirmVisit(env.deps(), w.tenantId, pending.id);
+    env.fake.clearFaults();
+    const before = writes(env);
+    await env.disconnect(staff);
+    await w.minutes(env, 3);
+    expect(writes(env) - before).toBe(0);
+    expect((await w.sync(id)).status).toBe("confirmed");
+    expect(await asks(id)).toBe("no_calendar");
+    expect((await w.sync(pending.id)).status).toBe("reconciliation_required"); // a waiting booking goes to a person at once
+    const left = await listCalendarLeftovers(w.owner.client, w.tenantId);
+    expect(left.map((l) => l.appointmentId)).toContain(id);
+    expect(eventsOf(env, id)).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("generation limit", () => {
+  it("gen 255 asks instead of wrapping: refused, gen stays 255", async () => {
+    const [alice, bob] = [await env.newStaff(true), await env.newStaff(true)];
+    const id = await booked(w, env, alice, w.slot(15));
+    ownerSql(`select set_config('app.appointment_write', 'on', true); update public.appointments set calendar_event_gen = 255 where id = '${id}';`);
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: bob })); // to another calendar
+    const s = await w.sync(id);
+    expect(s.problem).toBe("refused");
+    expect(s.gen).toBe(255);
+  }, 60_000);
+});

@@ -70,6 +70,7 @@ export function googleResolver(service: SupabaseClient, config: GoogleConfig | n
       getEvent: (c, e, signal) => watch(() => inner.getEvent(c, e, signal)),
       patchEvent: (c, e, ch, signal) => watch(() => inner.patchEvent(c, e, ch, signal)),
       deleteEvent: (c, e, signal) => watch(() => inner.deleteEvent(c, e, signal)),
+      listEvents: (c, q, signal) => watch(() => inner.listEvents(c, q, signal)),
     };
   }
 

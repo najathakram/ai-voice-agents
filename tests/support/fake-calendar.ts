@@ -6,6 +6,10 @@ import type {
   CalendarResolver,
   EventInput,
   EventSnapshot,
+  EventStamp,
+  ListedEvent,
+  ListPage,
+  ListQuery,
   ProviderOutcome,
 } from "@/modules/scheduling/provider";
 import { withCallBudget } from "@/modules/scheduling/provider";
@@ -28,7 +32,7 @@ import { withCallBudget } from "@/modules/scheduling/provider";
  *       a late patch that finds the event gone changes nothing.
  */
 
-export type Operation = "freeBusy" | "create" | "get" | "patch" | "delete";
+export type Operation = "freeBusy" | "create" | "get" | "patch" | "delete" | "list";
 
 export type Fault =
   /** The call answers `unknown` but the write HAS been applied (the dangerous case: timeout, any 5xx). */
@@ -63,9 +67,9 @@ export interface PendingWrite {
   calendarId: string;
   eventId: string;
   /** The create's event (create only). */
-  event?: { startsAt: string; endsAt: string; summary: string; location: string | null };
-  /** The patch's times (patch only). */
-  change?: { startsAt: string; endsAt: string };
+  event?: { startsAt: string; endsAt: string; summary: string; location: string | null; stamp?: EventStamp };
+  /** The patch's times and stamp (patch only). */
+  change?: { startsAt: string; endsAt: string; stamp?: EventStamp };
   /** It lands at the latest at this instant (sent + SETTLE). */
   deadlineMs: number;
   /** Order of sending, on the fake's one counter (shared with `callSeq` and `landed`). */
@@ -78,6 +82,9 @@ export interface StoredEvent {
   endsAt: string;
   summary: string;
   location: string | null;
+  /** Our private properties (`rcpt_tenant`, `rcpt_v`). Absent on an event made by a person or by an older version of us. */
+  tenant?: string;
+  version?: number;
 }
 
 export class FakeCalendar implements CalendarProvider {
@@ -106,9 +113,23 @@ export class FakeCalendar implements CalendarProvider {
   /** A1: how long after sending a held write may stay pending. */
   static readonly SETTLE_MS = 120_000;
   private seq = 0;
-  private readonly faults: Record<Operation, Fault[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [] };
-  private readonly delays: Record<Operation, number[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [] };
-  private readonly lates: Record<Operation, number[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [] };
+  /** Every list call's `privateProperty` filter, in order (a test asserts exactly one per call, P26 red F2). */
+  readonly listFilters: string[] = [];
+  /** Ids a listing leaves out although the event exists (list lag: Google lists are eventually consistent). */
+  readonly listLag = new Set<string>();
+  /** Page size cap per list call; a test sets 2 to force paging. Real Google: 250 default, 2500 max. */
+  listPageSize = 250;
+  /** True: a listing also carries cancelled events as id-only stubs (showDeleted), to show the planner ignores them. */
+  listCancelledStubs = false;
+  /** From this page number on (1 is the first) every list call answers `unknown` (a listing that cannot be finished). Null: never. */
+  listFailFromPage: number | null = null;
+  /** Ids that were deleted: a get answers `not_found` and a listing may show them as stubs. */
+  readonly cancelledIds = new Set<string>();
+  /** A second copy of an id (Google may not detect id collisions): shown twice in a listing, `get` sees the first. */
+  readonly extraCopies = new Map<string, StoredEvent[]>();
+  private readonly faults: Record<Operation, Fault[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [], list: [] };
+  private readonly delays: Record<Operation, number[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [], list: [] };
+  private readonly lates: Record<Operation, number[]> = { freeBusy: [], create: [], get: [], patch: [], delete: [], list: [] };
 
   failNext(op: Operation, ...faults: Fault[]): this {
     this.faults[op].push(...faults);
@@ -200,7 +221,7 @@ export class FakeCalendar implements CalendarProvider {
     if (w.op === "create" && w.event) {
       // A create that finds its id used changes nothing (A2).
       if (store.has(w.eventId) || (this.strictIds && this.everCreated.some(([c, id]) => c === w.calendarId && id === w.eventId))) return;
-      store.set(w.eventId, { id: w.eventId, startsAt: w.event.startsAt, endsAt: w.event.endsAt, summary: w.event.summary, location: w.event.location });
+      store.set(w.eventId, { id: w.eventId, startsAt: w.event.startsAt, endsAt: w.event.endsAt, summary: w.event.summary, location: w.event.location, ...FakeCalendar.stampFields(w.event.stamp) });
       this.everCreated.push([w.calendarId, w.eventId]);
     } else if (w.op === "patch" && w.change) {
       const e = store.get(w.eventId);
@@ -208,8 +229,11 @@ export class FakeCalendar implements CalendarProvider {
       if (e) {
         e.startsAt = w.change.startsAt;
         e.endsAt = w.change.endsAt;
+        if (w.change.stamp) Object.assign(e, FakeCalendar.stampFields(w.change.stamp));
       }
-    } else if (w.op === "delete") store.delete(w.eventId);
+    } else if (w.op === "delete") {
+      if (store.delete(w.eventId)) this.cancelledIds.add(`${w.calendarId}\u0000${w.eventId}`);
+    }
   }
 
   /** Lands the pending writes whose deadline has come (in sending order) and returns them. */
@@ -231,7 +255,22 @@ export class FakeCalendar implements CalendarProvider {
 
   /** A person deletes the event in Google (a model test's `personEdit`). */
   remove(calendarId: string, eventId: string): boolean {
-    return this.calendars.get(calendarId)?.delete(eventId) ?? false;
+    const had = this.calendars.get(calendarId)?.delete(eventId) ?? false;
+    if (had) this.cancelledIds.add(`${calendarId}\u0000${eventId}`);
+    return had;
+  }
+
+  /** A person drags the event to other times in Google: the times change, our stamp does not (they do not touch it). */
+  drag(calendarId: string, eventId: string, startsAt: string, endsAt: string): boolean {
+    const e = this.event(calendarId, eventId);
+    if (!e) return false;
+    e.startsAt = startsAt;
+    e.endsAt = endsAt;
+    return true;
+  }
+
+  private static stampFields(stamp: EventStamp | undefined): { tenant?: string; version?: number } {
+    return stamp ? { tenant: stamp.tenant, version: stamp.version } : {};
   }
 
   /** Lands every pending write (the drain of a model run). */
@@ -329,7 +368,7 @@ export class FakeCalendar implements CalendarProvider {
   }
 
   private snapshot(e: StoredEvent): EventSnapshot {
-    return { eventId: e.id, startsAt: e.startsAt, endsAt: e.endsAt };
+    return { eventId: e.id, startsAt: e.startsAt, endsAt: e.endsAt, ...(e.tenant !== undefined ? { tenant: e.tenant } : {}), ...(e.version !== undefined ? { version: e.version } : {}) };
   }
 
   /** `scope` keeps people with the same calendar id string apart (H5): each connection has its own store. */
@@ -354,11 +393,11 @@ export class FakeCalendar implements CalendarProvider {
       return FakeCalendar.faultOutcome(f!)!;
     }
     if (f === "late_timeout" || f === "late_5xx")
-      this.hold({ op: "create", calendarId, eventId: event.id, event: { startsAt: event.startsAt, endsAt: event.endsAt, summary: event.summary, location: event.location ?? null } });
+      this.hold({ op: "create", calendarId, eventId: event.id, event: { startsAt: event.startsAt, endsAt: event.endsAt, summary: event.summary, location: event.location ?? null, stamp: event.stamp } });
     const store = this.store(calendarId);
     const apply = (): ProviderOutcome<EventSnapshot> => {
       if (store.has(event.id) || (this.strictIds && this.everCreated.some(([c, id]) => c === calendarId && id === event.id))) return { kind: "duplicate" };
-      const e: StoredEvent = { id: event.id, startsAt: event.startsAt, endsAt: event.endsAt, summary: event.summary, location: event.location ?? null };
+      const e: StoredEvent = { id: event.id, startsAt: event.startsAt, endsAt: event.endsAt, summary: event.summary, location: event.location ?? null, ...FakeCalendar.stampFields(event.stamp) };
       store.set(event.id, e);
       this.everCreated.push([calendarId, event.id]);
       return { kind: "ok", value: this.snapshot(e) };
@@ -382,13 +421,15 @@ export class FakeCalendar implements CalendarProvider {
     if (FakeCalendar.sentNothing(f)) this.unrecord(entry);
     if (f) return FakeCalendar.faultOutcome(f) ?? { kind: "unknown" };
     const e = this.event(calendarId, eventId);
-    return e ? { kind: "ok", value: this.snapshot(e) } : { kind: "not_found" };
+    if (e) return { kind: "ok", value: this.snapshot(e) };
+    // A deleted event is still known to Google as a cancelled stub (the adapter says so); an id never used is a plain 404.
+    return this.cancelledIds.has(`${calendarId}\u0000${eventId}`) ? { kind: "not_found", cancelled: true } : { kind: "not_found" };
   }
 
   async patchEvent(
     calendarId: string,
     eventId: string,
-    change: { startsAt: string; endsAt: string; timeZone: string },
+    change: { startsAt: string; endsAt: string; timeZone: string; stamp?: EventStamp },
     signal?: AbortSignal,
   ): Promise<ProviderOutcome<EventSnapshot>> {
     const entry = this.record("patch", calendarId, eventId);
@@ -400,13 +441,14 @@ export class FakeCalendar implements CalendarProvider {
       this.unrecord(entry);
       return FakeCalendar.faultOutcome(f!)!;
     }
-    if (f === "late_timeout" || f === "late_5xx") this.hold({ op: "patch", calendarId, eventId, change: { startsAt: change.startsAt, endsAt: change.endsAt } });
+    if (f === "late_timeout" || f === "late_5xx") this.hold({ op: "patch", calendarId, eventId, change: { startsAt: change.startsAt, endsAt: change.endsAt, stamp: change.stamp } });
     const apply = (): ProviderOutcome<EventSnapshot> => {
       const e = this.event(calendarId, eventId);
       // P1: a patch cannot create an event, and never brings a deleted one back.
       if (!e) return { kind: "not_found" };
       e.startsAt = change.startsAt;
       e.endsAt = change.endsAt;
+      if (change.stamp) Object.assign(e, FakeCalendar.stampFields(change.stamp));
       return { kind: "ok", value: this.snapshot(e) };
     };
     if (f) {
@@ -417,6 +459,47 @@ export class FakeCalendar implements CalendarProvider {
       return FakeCalendar.faultOutcome(f)!;
     }
     return apply();
+  }
+
+  /**
+   * events.list as contracts section 14 records it: only events whose private properties match the ONE constraint
+   * (`name=value`), at most `listPageSize` per page, an opaque page token, events in `listLag` left out, and an id
+   * that has a second copy listed twice. A constraint other than `rcpt_tenant=...` matches nothing (we send one only).
+   */
+  async listEvents(calendarId: string, query: ListQuery, signal?: AbortSignal): Promise<ProviderOutcome<ListPage>> {
+    const entry = this.record("list", calendarId);
+    this.listFilters.push(query.privateProperty);
+    if (await this.pause("list", signal)) return { kind: "unknown", timedOut: true };
+    const f = this.nextFault("list");
+    if (FakeCalendar.sentNothing(f)) this.unrecord(entry);
+    if (f) return FakeCalendar.faultOutcome(f) ?? { kind: "unknown" };
+    const pageNo = query.pageToken ? Number(query.pageToken.replace("page-", "")) / Math.max(1, Math.min(query.maxResults ?? 250, this.listPageSize)) + 1 : 1;
+    if (this.listFailFromPage !== null && pageNo >= this.listFailFromPage) return { kind: "unknown" };
+    const [name, ...rest] = query.privateProperty.split("=");
+    const value = rest.join("=");
+    const matches = (e: StoredEvent) => name === "rcpt_tenant" && e.tenant === value;
+    const inRange = (e: StoredEvent) => Date.parse(e.endsAt) > Date.parse(query.timeMin) && Date.parse(e.startsAt) < Date.parse(query.timeMax);
+    const all: ListedEvent[] = [];
+    for (const e of this.events(calendarId)) {
+      if (this.listLag.has(e.id) || !matches(e) || !inRange(e)) continue;
+      all.push({ id: e.id, cancelled: false, startsAt: e.startsAt, endsAt: e.endsAt, tenant: e.tenant ?? null, version: e.version ?? null });
+      for (const copy of this.extraCopies.get(`${calendarId}\u0000${e.id}`) ?? [])
+        all.push({ id: copy.id, cancelled: false, startsAt: copy.startsAt, endsAt: copy.endsAt, tenant: copy.tenant ?? null, version: copy.version ?? null });
+    }
+    if (this.listCancelledStubs)
+      for (const key of this.cancelledIds)
+        if (key.startsWith(`${calendarId}\u0000`)) all.push({ id: key.split("\u0000")[1]!, cancelled: true, startsAt: null, endsAt: null, tenant: null, version: null });
+    const size = Math.min(query.maxResults ?? 250, this.listPageSize);
+    const from = query.pageToken ? Number(query.pageToken.replace("page-", "")) : 0;
+    if (!Number.isInteger(from) || from < 0) return { kind: "failed", status: 400, reason: "invalid" };
+    const events = all.slice(from, from + size);
+    return { kind: "ok", value: { events, nextPageToken: from + size < all.length ? `page-${from + size}` : null } };
+  }
+
+  /** A second copy of an event id in one calendar (Google may not detect an id collision). */
+  addCopy(calendarId: string, e: StoredEvent): void {
+    const key = `${calendarId}\u0000${e.id}`;
+    this.extraCopies.set(key, [...(this.extraCopies.get(key) ?? []), e]);
   }
 
   async deleteEvent(calendarId: string, eventId: string, signal?: AbortSignal): Promise<ProviderOutcome<null>> {
@@ -432,7 +515,7 @@ export class FakeCalendar implements CalendarProvider {
     if (f === "late_timeout" || f === "late_5xx") this.hold({ op: "delete", calendarId, eventId });
     const apply = (): ProviderOutcome<null> => {
       // Like Google: an event that is already gone is "gone", not an error the caller must handle.
-      this.calendars.get(calendarId)?.delete(eventId);
+      if (this.calendars.get(calendarId)?.delete(eventId)) this.cancelledIds.add(`${calendarId}\u0000${eventId}`);
       return { kind: "ok", value: null };
     };
     if (f) {
@@ -464,8 +547,11 @@ class ScopedCalendar implements CalendarProvider {
   getEvent(calendarId: string, eventId: string, signal?: AbortSignal) {
     return this.fake.getEvent(this.k(calendarId), eventId, signal);
   }
-  patchEvent(calendarId: string, eventId: string, change: { startsAt: string; endsAt: string; timeZone: string }, signal?: AbortSignal) {
+  patchEvent(calendarId: string, eventId: string, change: { startsAt: string; endsAt: string; timeZone: string; stamp?: EventStamp }, signal?: AbortSignal) {
     return this.fake.patchEvent(this.k(calendarId), eventId, change, signal);
+  }
+  listEvents(calendarId: string, query: ListQuery, signal?: AbortSignal) {
+    return this.fake.listEvents(this.k(calendarId), query, signal);
   }
   deleteEvent(calendarId: string, eventId: string, signal?: AbortSignal) {
     return this.fake.deleteEvent(this.k(calendarId), eventId, signal);
@@ -493,6 +579,7 @@ function reporting(
     getEvent: (c, e, signal) => watch(() => inner.getEvent(c, e, signal)),
     patchEvent: (c, e, ch, signal) => watch(() => inner.patchEvent(c, e, ch, signal)),
     deleteEvent: (c, e, signal) => watch(() => inner.deleteEvent(c, e, signal)),
+    listEvents: (c, q, signal) => watch(() => inner.listEvents(c, q, signal)),
   };
 }
 

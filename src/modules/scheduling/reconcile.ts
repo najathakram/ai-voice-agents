@@ -1,20 +1,19 @@
-import { type Deps, stepRow, withClaim } from "./book";
+import type { Deps } from "./book";
+import { inBackoff, reconcileCalendar, syncVisit } from "./sync";
 
 /**
- * Background clean-up for what a request could not finish (a crash, a timeout, a slow provider, a reconnect). One
- * bounded run; call it every minute or so from the job route.
+ * The scheduling job (P26): one bounded run, called every minute by the database's scheduler through the job route.
+ * Every difference between a visit's row and its event on a usable connection is repaired within N = 10 minutes:
+ * dirty visits are retried every run (with the connection's backoff of 1, 2, 4, 8 and 10 minutes), and each calendar is
+ * listed every 5 minutes (one fifth of the calendars per run). All timers use the database clock.
  *
- * One copy at a time: the run takes a lease (90 s) and exits quietly when another run holds it. Every visit it touches
- * is claimed first (see book.ts), so a run that overlaps a live request cannot write twice.
+ * One copy at a time: the run takes a lease (90 s) and exits quietly when another run holds it. There is no per-visit
+ * claim any more: every write to a visit's row goes through `calendar_sync_record_service` under the database's locks,
+ * which refuses a stale answer, so two overlapping runs cannot write a wrong state (they can at worst repeat a call).
  *
- * Order: the hold sweep, then the database's own flagging (ages and dead connections; no provider call), both
- * unbudgeted. Then three passes over the ledger, oldest activity first, each with a COUNT share and a TIME share
- * measured from the pass's own start, so a pile of stuck bookings cannot starve the rest:
- *   booking: the current row of a visit waiting for its calendar (4 rows, 20 s);
- *   upkeep: every other row that is not converged (6 rows, 20 s);
- *   adopt: rows whose connection was replaced, moved to the person's new connection once the event is found there (2 rows, 10 s).
- * A row starts only while the pass is inside both shares and the run is inside 50 s and 12 rows. What is left then goes
- * to one more round in the same order, limited only by what remains of the run's rows and time.
+ * Order: the hold sweep, then the database's own flagging (dead connections, 30 minutes of waiting, the 60 minute
+ * put-back; no provider call), both unbudgeted. Then the dirty visits (up to `maxRows`, concurrency 8), then the due
+ * calendars (up to 200, concurrency 8). A run is cut at 50 s.
  */
 
 export interface SchedulingJobResult {
@@ -23,62 +22,71 @@ export interface SchedulingJobResult {
   expiredHolds: number;
   /** Stale holds still waiting after this run's batch. */
   remainingHolds: number;
-  /** Rows the database concluded on its own: booking sent to checking, never-sent rows ended, rows flagged for a person. */
+  /** Visits the database moved on its own this run: dead connection, waiting 30 minutes, put back. */
   flagged: number;
-  /** Rows flagged for a person because they stayed unsettled for 30 minutes. */
+  /** Waiting bookings sent to a person because they stayed unsynced for 30 minutes. */
   agedOut: number;
-  /** Rows worked on, per pass. */
-  steps: { booking: number; upkeep: number; adopt: number };
-  /** Rows moved to a person's new connection. */
-  adopted: number;
+  /** Visits synced and calendars listed this run. */
+  steps: { visits: number; calendars: number };
   /** True when the run stopped at its budget with work left. */
   leftOver: boolean;
   errors: number;
 }
 
 export interface JobOptions {
+  /** Most dirty visits a run works on. */
   maxRows?: number;
   overallMs?: number;
   leaseSeconds?: number;
+  /** Most calendars a run lists. */
+  maxCalendars?: number;
+  concurrency?: number;
   /** Test seam: milliseconds clock. */
   clock?: () => number;
 }
 
 export const JOB_NAME = "scheduling";
-const MAX_ROWS = 12;
+const MAX_ROWS = 100;
+const MAX_CALENDARS = 200;
 const OVERALL_MS = 50_000;
 const LEASE_SECONDS = 90;
+const CONCURRENCY = 8;
 
-type Kind = "booking" | "upkeep" | "adopt";
-const PASSES: ReadonlyArray<{ kind: Kind; rows: number; ms: number }> = [
-  { kind: "booking", rows: 4, ms: 20_000 },
-  { kind: "upkeep", rows: 6, ms: 20_000 },
-  { kind: "adopt", rows: 2, ms: 10_000 },
-];
-
-interface Due {
-  row_id: string;
+interface DueVisit {
   tenant_id: string;
   appointment_id: string;
-  new_connection_id: string | null;
+  connection_id: string;
+}
+interface DueCalendar {
+  tenant_id: string;
+  calendar_id: string;
+  connection_id: string;
+}
+
+const n = (v: unknown): number => (typeof v === "number" ? v : 0);
+
+/** Runs `work` over `list` with at most `limit` at once, starting nothing new after `stop()` is true. */
+async function pool<T>(list: T[], limit: number, stop: () => boolean, work: (item: T) => Promise<void>): Promise<number> {
+  let next = 0;
+  let started = 0;
+  const lane = async () => {
+    while (next < list.length && !stop()) {
+      const item = list[next++]!;
+      started += 1;
+      await work(item);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, lane));
+  return started;
 }
 
 export async function runSchedulingJobs(deps: Pick<Deps, "service" | "resolve">, options: JobOptions = {}): Promise<SchedulingJobResult> {
-  const result: SchedulingJobResult = {
-    skipped: false,
-    expiredHolds: 0,
-    remainingHolds: 0,
-    flagged: 0,
-    agedOut: 0,
-    steps: { booking: 0, upkeep: 0, adopt: 0 },
-    adopted: 0,
-    leftOver: false,
-    errors: 0,
-  };
+  const result: SchedulingJobResult = { skipped: false, expiredHolds: 0, remainingHolds: 0, flagged: 0, agedOut: 0, steps: { visits: 0, calendars: 0 }, leftOver: false, errors: 0 };
   const clock = options.clock ?? (() => Date.now());
   const startedAt = clock();
-  const maxRows = options.maxRows ?? MAX_ROWS;
   const overallMs = options.overallMs ?? OVERALL_MS;
+  const outOfTime = () => clock() - startedAt >= overallMs;
+  const concurrency = options.concurrency ?? CONCURRENCY;
 
   const lease = await deps.service.rpc("job_lease_acquire_service", { p_name: JOB_NAME, p_seconds: options.leaseSeconds ?? LEASE_SECONDS });
   if (lease.error || typeof lease.data !== "string") {
@@ -91,50 +99,37 @@ export async function runSchedulingJobs(deps: Pick<Deps, "service" | "resolve">,
     const holds = swept.data as { expired?: unknown; remaining?: unknown } | null;
     if (swept.error || !holds) result.errors += 1;
     else {
-      result.expiredHolds = typeof holds.expired === "number" ? holds.expired : 0;
-      result.remainingHolds = typeof holds.remaining === "number" ? holds.remaining : 0;
+      result.expiredHolds = n(holds.expired);
+      result.remainingHolds = n(holds.remaining);
     }
-    const flagged = await deps.service.rpc("calendar_events_flag_service");
-    const f = flagged.data as { reconciled?: unknown; never_sent?: unknown; flagged?: unknown; aged_out?: unknown } | null;
+    const flagged = await deps.service.rpc("appointments_flag_stale_service");
+    const f = flagged.data as { dead?: unknown; pending_stale?: unknown; confirmed_stale?: unknown; put_back?: unknown } | null;
     if (flagged.error || !f) result.errors += 1;
     else {
-      const n = (v: unknown) => (typeof v === "number" ? v : 0);
-      result.flagged = n(f.reconciled) + n(f.never_sent) + n(f.flagged);
-      result.agedOut = n(f.aged_out);
+      result.agedOut = n(f.pending_stale);
+      result.flagged = n(f.dead) + n(f.pending_stale) + n(f.confirmed_stale) + n(f.put_back);
     }
 
-    /** Works one row. Booking and upkeep take the visit's claim and step the row; adopt looks for the event first. */
-    async function work(kind: Kind, due: Due): Promise<void> {
-      if (kind === "adopt") {
-        const moved = await withClaim(deps, due.tenant_id, due.appointment_id, (token) => adopt(deps, due, token));
-        if (moved === true) result.adopted += 1;
-        return;
-      }
-      await withClaim(deps, due.tenant_id, due.appointment_id, (token) => stepRow(deps, due.tenant_id, due.row_id, token));
-    }
+    const maxRows = options.maxRows ?? MAX_ROWS;
+    const visits = await deps.service.rpc("calendar_sync_due_service", { p_limit: maxRows + 1 });
+    if (visits.error) result.errors += 1;
+    const dueVisits = ((visits.data ?? []) as DueVisit[]).slice();
+    const workedVisits = await pool(dueVisits.slice(0, maxRows), concurrency, outOfTime, async (d) => {
+      // The due list leaves out connections in backoff, but a failure earlier in this very run may have started one.
+      if (await inBackoff(deps.service, d.tenant_id, d.connection_id)) return;
+      await syncVisit(deps, d.tenant_id, d.appointment_id).catch(() => void (result.errors += 1));
+    });
+    result.steps.visits = workedVisits;
 
-    let used = 0;
-    const lists = new Map<Kind, Due[]>();
-    const run = async (kind: Kind, share: { rows: number; ms: number } | null): Promise<void> => {
-      const passStart = clock();
-      if (!lists.has(kind)) {
-        const found = await deps.service.rpc("calendar_events_due_service", { p_kind: kind, p_limit: Math.min(200, maxRows + 1) });
-        if (found.error) result.errors += 1;
-        lists.set(kind, ((found.data ?? []) as Due[]).slice());
-      }
-      const list = lists.get(kind)!;
-      let count = 0;
-      while (list.length > 0 && used < maxRows && clock() - startedAt < overallMs && (!share || (count < share.rows && clock() - passStart < share.ms))) {
-        const due = list.shift()!;
-        count += 1;
-        used += 1;
-        result.steps[kind] += 1;
-        await work(kind, due).catch(() => void (result.errors += 1));
-      }
-    };
-    for (const p of PASSES) await run(p.kind, p);
-    for (const p of PASSES) await run(p.kind, null);
-    result.leftOver = PASSES.some((p) => (lists.get(p.kind)?.length ?? 0) > 0);
+    const maxCalendars = options.maxCalendars ?? MAX_CALENDARS;
+    const cals = await deps.service.rpc("calendar_reconcile_due_service", { p_limit: maxCalendars });
+    if (cals.error) result.errors += 1;
+    const dueCalendars = ((cals.data ?? []) as DueCalendar[]).slice();
+    result.steps.calendars = await pool(dueCalendars, concurrency, outOfTime, async (d) => {
+      const r = await reconcileCalendar(deps, d.tenant_id, d.calendar_id, d.connection_id).catch(() => null);
+      if (!r) result.errors += 1;
+    });
+    result.leftOver = dueVisits.length > maxRows || result.steps.visits < Math.min(dueVisits.length, maxRows) || result.steps.calendars < dueCalendars.length;
   } finally {
     await deps.service.rpc("job_lease_release_service", { p_name: JOB_NAME, p_token: leaseToken }).then(
       () => undefined,
@@ -142,26 +137,4 @@ export async function runSchedulingJobs(deps: Pick<Deps, "service" | "resolve">,
     );
   }
   return result;
-}
-
-/**
- * A row whose connection was replaced: only when the event is found on the person's new connection (its own calendar id
- * and event id from the ledger) is the row moved there. Everything else is left to the ordinary steps. Claim held.
- */
-async function adopt(deps: Pick<Deps, "service" | "resolve">, due: Due, token: string): Promise<boolean> {
-  if (!due.new_connection_id) return false;
-  const row = await deps.service.from("calendar_events").select("calendar_id, event_id").eq("tenant_id", due.tenant_id).eq("id", due.row_id).maybeSingle();
-  const r = row.data as { calendar_id?: string; event_id?: string } | null;
-  if (!r?.calendar_id || !r.event_id) return false;
-  const lookup = await deps.resolve.forConnection(due.tenant_id, due.new_connection_id);
-  if (lookup.kind !== "ready") return false;
-  const found = await lookup.handle.provider.getEvent(r.calendar_id, r.event_id);
-  if (found.kind !== "ok") return false;
-  const adopted = await deps.service.rpc("calendar_event_adopt_service", {
-    p_tenant_id: due.tenant_id,
-    p_row_id: due.row_id,
-    p_token: token,
-    p_connection_id: due.new_connection_id,
-  });
-  return !adopted.error && typeof (adopted.data as { error?: unknown } | null)?.error !== "string";
 }

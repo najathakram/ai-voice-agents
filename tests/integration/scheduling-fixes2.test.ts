@@ -109,17 +109,22 @@ describe("J3: unavailability is recorded for every reason, cleared by a success,
   });
 });
 
-describe("J5: reconnecting creates a new connection and never silently re-points old rows", () => {
+describe("J5: reconnecting creates a new connection; the visit follows it and the event is found by its id", () => {
   const env = makeEnv();
-  it("every reconnect makes a new row; the old one is replaced, its tokens are gone, the ledger row stays on the old connection until the job finds the event", async () => {
+  it("every reconnect makes a new row; the old one is replaced, its tokens are gone, the visit follows the new connection, and an event without our stamp is adopted (1 event, stamp added, no second event)", async () => {
     const s = await env.newStaff(true);
     const old = env.connIds.get(s)!;
     const id = await booked(w, env, s, slot(15));
+    // An event made by an older version of us carries no stamp.
+    const cal = env.calOf(s);
+    const ev = env.fake.event(cal, w.eventId(id, 0))!;
+    delete ev.tenant;
+    delete ev.version;
     const fresh = await env.connect(s);
     expect(fresh).not.toBe(old);
     expect((await availability(old)).status).toBe("replaced");
     expect((await availability(fresh)).status).toBe("connected");
-    expect((await w.current(id)).connection_id).toBe(old); // not re-pointed
+    expect((await w.sync(id)).connectionId).toBe(fresh); // the visit follows the person's new connection (audited)
     const tokens = await db.from("calendar_tokens").select("connection_id").eq("connection_id", old);
     expect(tokens.data).toEqual([]);
     // One live connection per person, and an id is never reused.
@@ -129,8 +134,14 @@ describe("J5: reconnecting creates a new connection and never silently re-points
     });
     expect(again.data).toMatchObject({ error: "invalid" });
     expect((await availability(old)).status).toBe("replaced");
+    await w.minutes(env, 3);
+    const mine = env.fake.eventsWithPrefix(w.eventId(id, 0).slice(0, 32));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.event.id).toBe(w.eventId(id, 0));
+    expect(mine[0]!.event.tenant).toBe(a.tenantId); // the stamp was added by one patch
+    expect((await w.sync(id)).gen).toBe(0);
     nextDay();
-  });
+  }, 60_000);
 });
 
 describe("H10: a reconnect encrypts the new tokens for the NEW connection id", () => {

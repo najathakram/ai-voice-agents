@@ -1,24 +1,20 @@
-import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { type CalendarProvider, type CalendarResolver, type ProviderOutcome, type EventSnapshot } from "./provider";
+import type { CalendarResolver } from "./provider";
+import { deleteOldGeneration, eventIdFor, syncVisit } from "./sync";
 import { type AppointmentStatus, APPOINTMENT_STATUSES, type CalendarState, isScheduleError, type ScheduleError } from "./types";
 
 /**
- * The booking engine. The database holds a LEDGER of what we know about every event on an outside calendar
- * (`calendar_events`, append-only), derives what each event should be from the visit itself, and decides every next
- * step in one SQL table (`calendar_event_begin_service`). This file only performs the one action the database names and
- * reports what the provider answered. No framework imports, so the integration tests drive it with the fake calendar.
+ * The booking engine. The visit's row is the truth. A request changes the row in one database function (hold, confirm,
+ * move, cancel, resolve, finish); this file then lets the outside calendar follow through the sync (sync.ts), once, with
+ * an 8 second budget per call, and reports the visit as the database now shows it. A visit is confirmed by the calendar
+ * only inside `calendar_sync_record_service`, never here. No framework imports, so the integration tests drive it with
+ * the fake calendar.
  *
  * Rules this file exists to keep (each has a test that fails without it):
- *  - the engine never decides: it performs `begin`'s action and nothing else, and tells `record` what it saw. A visit is
- *    confirmed, failed or flagged only by the database, from the ledger. Not knowing is never an answer;
- *  - one writer per visit: everything that talks to the provider about a visit holds its claim, and every step passes
- *    the claim token. A path that cannot claim does nothing but report;
- *  - a step uses only what `begin` returned (connection, calendar, event id): never the person's current calendar,
- *    so an event is only ever touched where it was written (H5);
- *  - a call that ran out of time is `timed_out`, never "absent": the database then waits 2 minutes before any lookup may
- *    say "not there", and every send is guarded by the call budget's abort signal;
- *  - no automatic revert: a move is final in our records the moment the database accepts it; the calendar follows;
+ *  - "booked" and "moved" are said only after the calendar write is recorded; until then the answer is pending (the
+ *    caller hears the honest words in status.ts), and the job finishes the write within minutes;
+ *  - cancel always succeeds in our records; the event is removed inline if Google answers, and by the pass if not;
+ *  - an inline call is skipped while the connection is in backoff (no provider call at all);
  *  - no database transaction is open while a provider call runs (each RPC is its own short transaction).
  */
 
@@ -45,8 +41,10 @@ export interface VisitOk {
   calendar: CalendarState;
   /** The same request had already been done; nothing new was written. */
   replayed: boolean;
-  /** For a move: where the visit was, so the screen can offer Undo (L-016). */
-  previous?: { startsAt: string; staffId: string };
+  /** The event generation the visit is on (the database owns it). */
+  gen?: number;
+  /** For a move: where the visit was, so the screen can offer Undo (L-016); the generation and connection are for the clean-up of an old event. */
+  previous?: { startsAt: string; staffId: string; gen?: number; connectionId?: string | null };
 }
 
 export interface VisitFail {
@@ -83,8 +81,7 @@ export function toVisitResult(answer: { data: unknown; error: { code?: string | 
   if (typeof d.error === "string") {
     return {
       ok: false,
-      // Someone else holds the visit's claim right now: the same answer as a busy database.
-      code: d.error === "not_claimed" ? "busy" : isScheduleError(d.error) ? d.error : "failed",
+      code: isScheduleError(d.error) ? d.error : "failed",
       ...(isStatus(d.status) ? { status: d.status } : {}),
     };
   }
@@ -104,8 +101,16 @@ export function toVisitResult(answer: { data: unknown; error: { code?: string | 
     stale: d.stale === true,
     calendar,
     replayed: d.replayed === true,
+    ...(typeof d.gen === "number" ? { gen: d.gen } : {}),
     ...(previous && ts(previous.starts_at) && str(previous.staff_id)
-      ? { previous: { startsAt: ts(previous.starts_at)!, staffId: str(previous.staff_id)! } }
+      ? {
+          previous: {
+            startsAt: ts(previous.starts_at)!,
+            staffId: str(previous.staff_id)!,
+            ...(typeof previous.gen === "number" ? { gen: previous.gen } : {}),
+            ...(previous.connection_id === null || typeof previous.connection_id === "string" ? { connectionId: previous.connection_id as string | null } : {}),
+          },
+        }
       : {}),
   };
 }
@@ -145,41 +150,8 @@ export async function holdVisit(deps: Pick<Deps, "user">, input: HoldInput): Pro
   );
 }
 
-/**
- * The event id: the visit uuid without hyphens plus two hex digits of the ledger row's `seq`. The database generates it
- * (`calendar_events.event_id`); this copy is for tests only.
- */
-export const eventIdFor = (appointmentId: string, seq = 0): string => appointmentId.replaceAll("-", "") + seq.toString(16).padStart(2, "0");
-
-// ---------------------------------------------------------------- claim (one writer per visit)
-
-const CLAIM_SECONDS = 60;
-
-export async function claimVisit(service: SupabaseClient, tenantId: string, id: string): Promise<string | null> {
-  const token = randomUUID();
-  const { data, error } = await service.rpc("appointment_claim_settle_service", {
-    p_tenant_id: tenantId,
-    p_id: id,
-    p_token: token,
-    p_seconds: CLAIM_SECONDS,
-  });
-  return !error && data === true ? token : null;
-}
-
-export async function releaseVisit(service: SupabaseClient, tenantId: string, id: string, token: string): Promise<void> {
-  await service.rpc("appointment_release_settle_service", { p_tenant_id: tenantId, p_id: id, p_token: token });
-}
-
-/** Runs `run` while holding the visit's claim; null when somebody else holds it (nothing is changed then). */
-export async function withClaim<T>(deps: Pick<Deps, "service">, tenantId: string, id: string, run: (token: string) => Promise<T>): Promise<T | null> {
-  const token = await claimVisit(deps.service, tenantId, id);
-  if (!token) return null;
-  try {
-    return await run(token);
-  } finally {
-    await releaseVisit(deps.service, tenantId, id, token).catch(() => undefined);
-  }
-}
+/** The event id of a visit's generation (the planner's single definition, kept exported here for the tests). */
+export { eventIdFor };
 
 /** The visit as the database shows it, read only. A visit still waiting for its calendar is not a success. */
 export async function visitState(deps: Pick<Deps, "service">, tenantId: string, id: string): Promise<VisitResult> {
@@ -200,173 +172,43 @@ export async function visitState(deps: Pick<Deps, "service">, tenantId: string, 
   }
 }
 
-// ---------------------------------------------------------------- one step on one ledger row
-
-type Op = "create" | "get" | "patch" | "delete";
-type Answer = "present" | "absent" | "refused" | "timed_out" | "in_doubt" | "no_access";
-
-/** What `calendar_event_begin_service` decided, with the visit's times and words for a create. */
-interface Begin {
-  action: Op | "none" | "wait";
-  row_id: string;
-  connection_id: string;
-  calendar_id: string;
-  event_id: string;
-  starts_at: string;
-  ends_at: string;
-  time_zone: string;
-  summary: string;
-  location: string | null;
-}
-
-interface Told {
-  answer: Answer;
-  startsAt?: string;
-  endsAt?: string;
-  reason?: string;
-}
-
-const present = (s: EventSnapshot): Told =>
-  s.startsAt && s.endsAt ? { answer: "present", startsAt: s.startsAt, endsAt: s.endsAt } : { answer: "in_doubt" };
-
-/** One lookup after a write whose answer was unclear: there, not there, or still unclear. */
-async function lookup(p: CalendarProvider, b: Begin): Promise<Told> {
-  const found = await p.getEvent(b.calendar_id, b.event_id);
-  if (found.kind === "ok") return present(found.value);
-  return found.kind === "not_found" ? { answer: "absent" } : { answer: "in_doubt" };
-}
-
-/** Sends the one action and maps what the provider said to what the database is told (the table is the brief's section 5). */
-async function perform(p: CalendarProvider, b: Begin): Promise<Told> {
-  const op = b.action as Op;
-  const times = { startsAt: ts(b.starts_at)!, endsAt: ts(b.ends_at)!, timeZone: b.time_zone };
-  const out: ProviderOutcome<EventSnapshot | null> =
-    op === "create"
-      ? await p.createEvent(b.calendar_id, { id: b.event_id, summary: b.summary, location: b.location, ...times })
-      : op === "get"
-        ? await p.getEvent(b.calendar_id, b.event_id)
-        : op === "patch"
-          ? await p.patchEvent(b.calendar_id, b.event_id, times)
-          : await p.deleteEvent(b.calendar_id, b.event_id);
-  switch (out.kind) {
-    case "ok":
-      return op === "delete" || !out.value ? { answer: "absent" } : present(out.value);
-    case "not_found":
-      return { answer: op === "create" ? "in_doubt" : "absent" };
-    case "duplicate":
-      return op === "create" ? lookup(p, b) : { answer: "in_doubt" };
-    case "unknown":
-      // Ran out of time: the request may still land, so nothing is looked up and nothing is concluded (J1).
-      if (op === "get") return { answer: "in_doubt" };
-      return out.timedOut ? { answer: "timed_out" } : lookup(p, b);
-    case "failed": {
-      if (op === "get") return { answer: "no_access" };
-      return { answer: "refused", ...(out.reason && /^[A-Za-z]{1,40}$/.test(out.reason) ? { reason: out.reason } : {}) };
-    }
-    default:
-      // auth_revoked, unavailable, rate_limited: nothing was written and nothing is known.
-      return { answer: "no_access" };
-  }
+/** The visit as the database now shows it, whatever its status (a change the database accepted is final). */
+async function stateOf(deps: Pick<Deps, "service">, tenantId: string, id: string): Promise<VisitResult> {
+  return toVisitResult(await deps.service.rpc("appointment_state_service", { p_tenant_id: tenantId, p_id: id }));
 }
 
 /**
- * Brings one ledger row one step (up to three) toward what the visit wants: ask the database what to do, do exactly
- * that, tell the database what came back. The caller holds the visit's claim. Stops at the first answer that is not
- * progress (`present` or `absent`), so a refusal or a doubt is never retried in a tight loop.
+ * After a member's change the database already accepted: let the calendar follow (one inline try, skipped while the
+ * connection is in backoff), keeping what the screen needs for Undo. A failure here never undoes the change.
  */
-export async function stepRow(deps: Pick<Deps, "service" | "resolve">, tenantId: string, rowId: string, token: string): Promise<void> {
-  for (let i = 0; i < 3; i += 1) {
-    // A create is stamped as sent the moment the database begins it. If its connection cannot be used right now nothing
-    // would be sent, so do not begin it: the booking stays "never sent" and a dead connection concludes it cleanly.
-    const peek = await deps.service.from("calendar_events").select("connection_id, sent_at, state").eq("tenant_id", tenantId).eq("id", rowId).maybeSingle();
-    const first = peek.data as { connection_id: string; sent_at: string | null; state: string } | null;
-    if (first && first.state === "unknown" && !first.sent_at && (await deps.resolve.forConnection(tenantId, first.connection_id)).kind !== "ready") return;
-    const begun = await deps.service.rpc("calendar_event_begin_service", { p_tenant_id: tenantId, p_row_id: rowId, p_token: token });
-    const begin = begun.data as (Begin & { error?: string }) | null;
-    if (begun.error || !begin || typeof begin.error === "string") return;
-    if (begin.action === "none" || begin.action === "wait") return;
-    // Only through the connection the row was written on (never the person's current one).
-    const lookupConn = await deps.resolve.forConnection(tenantId, begin.connection_id);
-    const told: Told = lookupConn.kind === "ready" ? await perform(lookupConn.handle.provider, begin) : { answer: "no_access" };
-    const recorded = await deps.service.rpc("calendar_event_record_service", {
-      p_tenant_id: tenantId,
-      p_row_id: rowId,
-      p_token: token,
-      p_op: begin.action,
-      p_answer: told.answer,
-      p_seen_starts_at: told.startsAt ?? null,
-      p_seen_ends_at: told.endsAt ?? null,
-      p_refused_reason: told.reason ?? null,
-    });
-    if (recorded.error || typeof (recorded.data as Json | null)?.error === "string") return;
-    if (told.answer !== "present" && told.answer !== "absent") return;
-  }
-}
-
-// ---------------------------------------------------------------- sync one visit
-
-/** Ledger rows of a visit that may be on a calendar: the current one first, then the ones left behind (newest first). */
-async function liveRows(service: SupabaseClient, tenantId: string, id: string): Promise<string[]> {
-  const [visit, rows] = await Promise.all([
-    service.from("appointments").select("current_event").eq("tenant_id", tenantId).eq("id", id).maybeSingle(),
-    service.from("calendar_events").select("id, seq").eq("tenant_id", tenantId).eq("appointment_id", id).in("state", ["unknown", "exists"]).order("seq", { ascending: false }),
-  ]);
-  const current = str((visit.data as Json | null)?.current_event);
-  const ids = ((rows.data ?? []) as Array<{ id: string }>).map((r) => r.id);
-  return current && ids.includes(current) ? [current, ...ids.filter((r) => r !== current)] : ids;
-}
-
-/**
- * Takes up to `maxRows` steps on a visit's rows (re-reading the rows before each, because a step can open a new one:
- * an event that vanished is replaced under the next id) and returns the visit as the database now shows it. Without the
- * claim nothing is touched and the state is returned read only.
- */
-export async function syncVisit(deps: Pick<Deps, "service" | "resolve">, tenantId: string, id: string, maxRows = 2): Promise<VisitResult> {
-  await withClaim(deps, tenantId, id, async (token) => {
-    const stepped = new Set<string>();
-    for (let i = 0; i < maxRows; i += 1) {
-      const next = (await liveRows(deps.service, tenantId, id)).find((r) => !stepped.has(r));
-      if (!next) break;
-      stepped.add(next);
-      await stepRow(deps, tenantId, next, token);
-    }
-  });
-  return visitState(deps, tenantId, id);
-}
-
-/** After a member's change the database already accepted: let the calendar follow, keeping what the screen needs for Undo. */
 async function thenSync(deps: Deps, tenantId: string, id: string, result: VisitResult): Promise<VisitResult> {
   if (!result.ok || result.status === "held") return result;
-  const synced = await syncVisit(deps, tenantId, id, 2);
-  if (!synced.ok) return result;
-  return result.previous ? { ...synced, previous: result.previous } : synced;
+  await syncVisit(deps, tenantId, id, { inline: true }).catch(() => undefined);
+  const now = await stateOf(deps, tenantId, id);
+  if (!now.ok) return result;
+  // An event of an earlier generation is removed only after the current one is recorded as synced.
+  if (result.previous?.connectionId && result.previous.gen !== undefined && now.calendar === "synced" && now.gen !== undefined && now.gen > result.previous.gen) {
+    await deleteOldGeneration(deps, tenantId, result.previous.connectionId, id, result.previous.gen).catch(() => false);
+  }
+  return result.previous ? { ...now, previous: result.previous } : now;
 }
 
 // ---------------------------------------------------------------- confirm (new visit)
 
 /**
- * Confirms a held visit. With no calendar connected it is confirmed at once. With one, a ledger row is opened and the
- * engine writes the event; the visit becomes `confirmed` only when the database sees the event proven. The result
- * carries the actual status.
+ * Confirms a held visit. With no calendar connected it is confirmed at once. With one, the visit waits (`pending_external`)
+ * while the event is written; it becomes `confirmed` only when the database records the event (the one function that
+ * does so). The answer is a success only then; otherwise it says the booking is waiting.
  */
 export async function confirmVisit(deps: Deps, tenantId: string, id: string): Promise<VisitResult> {
   const first = await deps.user.rpc("appointment_confirm", { p_tenant_id: tenantId, p_id: id });
   const data = first.data as Json | null;
   if (first.error || !data || data.needs_external !== true) return toVisitResult(first);
-  const done = await withClaim(deps, tenantId, id, async (token): Promise<VisitResult | null> => {
-    const begun = await deps.service.rpc("appointment_begin_external_service", { p_tenant_id: tenantId, p_id: id, p_token: token });
-    const b = begun.data as Json | null;
-    // The person's connection went away between Confirm and now: our calendar is the record after all.
-    if (!begun.error && b && b.error === "no_calendar") return toVisitResult(await deps.user.rpc("appointment_confirm", { p_tenant_id: tenantId, p_id: id }));
-    const rowId = str((b?.external as Json | undefined)?.row_id);
-    if (begun.error || !b || typeof b.error === "string" || !rowId) return toVisitResult(begun);
-    await stepRow(deps, tenantId, rowId, token);
-    return null;
-  });
-  return done ?? visitState(deps, tenantId, id);
+  await syncVisit(deps, tenantId, id, { inline: true }).catch(() => undefined);
+  return visitState(deps, tenantId, id);
 }
 
-// ---------------------------------------------------------------- move, cancel, resolve, release, finish
+// ---------------------------------------------------------------- move, cancel, resolve, card, finish
 
 export interface MoveInput {
   tenantId: string;
@@ -400,14 +242,17 @@ export async function cancelVisit(deps: Deps, tenantId: string, id: string, reas
   return thenSync(deps, tenantId, id, cancelled);
 }
 
-/** Owner or manager: keep a visit that needs checking, or cancel it. The database decides; the calendar then follows. */
+/** Owner or manager: keep a visit that needs checking (not on Google), or cancel it. The database decides; the calendar then follows. */
 export async function resolveVisit(deps: Deps, tenantId: string, id: string, choice: "keep" | "cancel"): Promise<VisitResult> {
   return thenSync(deps, tenantId, id, toVisitResult(await deps.user.rpc("appointment_resolve", { p_tenant_id: tenantId, p_id: id, p_choice: choice })));
 }
 
-/** Owner or manager: "I dealt with it in Google Calendar". Releases a ledger row that needs a person; the row stays on record. */
-export async function releaseEvent(deps: Pick<Deps, "user">, tenantId: string, rowId: string): Promise<VisitResult> {
-  return toVisitResult(await deps.user.rpc("calendar_event_release", { p_tenant_id: tenantId, p_row_id: rowId }));
+/**
+ * Owner or manager answers a calendar card: `put_back` (the row is right; Google is corrected, or a deleted event is
+ * written under the next generation), `keep` (Keep, not on Google) or `cancel`. One answer clears every ask on the visit.
+ */
+export async function answerCard(deps: Deps, tenantId: string, id: string, action: "put_back" | "keep" | "cancel"): Promise<VisitResult> {
+  return thenSync(deps, tenantId, id, toVisitResult(await deps.user.rpc("calendar_sync_problem_resolve", { p_tenant_id: tenantId, p_id: id, p_action: action })));
 }
 
 export async function finishVisit(
