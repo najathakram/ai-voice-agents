@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** flakes: tests/e2e/fixtures.ts (worker-scoped `mine` data); shell-bugs1.spec.ts moved onto it. Row in core.md. scripts/validate-lessons.mjs --digest reads this project's "## L-NNN category:" and "- Lesson:" shapes (it wrote an empty digest).
 - **2026-12-11** S8 installable app: app/manifest.ts (oiee), public/sw.js (static-only cache, /offline fallback), components/pwa (install store, install item, offline bar in (app) layout), /sw.js and /offline public, scripts/render-icons.mjs. Area file pwa.md.
 - **2026-12-11** S7: new area ops.md (queue lanes and fence token, Phonic client and reconcile, recording copy and sweep, ops status and Delayed note); INDEX rows for API, calls, Phonic, UI, DB.
 - **2026-12-10** Cleanup (P27, P28): removed unused phonic and next-themes; added money, redact-addresses, html-escape, strict-fake, CI job guards (audit gate, migration immutability, test tamper report). Rows in core.md.
