@@ -165,6 +165,13 @@ Phone number fields: `call_info.from_phone_number` (E.164, or `"anonymous"`), `c
 
 `DELETE /v1/conversations/{id}`: see 1.10.
 
+Used by (S7 B1, ADR-005): `src/integrations/phonic/client.ts` (get with `audio_container`, list with `project`, `started_at_min`, `started_at_max`, `after`, `limit`) and `src/modules/calls/reconcile.ts` (15 minute slices of `started_at`, 2 minute overlap, newest first, `after` = `pagination.next_cursor`). Still UNVERIFIED, to be settled on the first real conversation list (BLK-06):
+- Whether the list `project` parameter accepts the project id we store as `agents.provider_project_id` (the page says "name, default `main`"). Reconcile sends the stored id; if Phonic wants the name, an error shows as a stale cursor, but an empty page would advance the cursor. Reconcile therefore refuses to close a slice when it holds calls of that project in the slice and the listing showed none (`last_result = listing_mismatch`, an error is counted).
+- Whether `started_at_min` and `started_at_max` are inclusive on both edges (reconcile reads with 2 minutes of overlap and keys every row, so either way is safe).
+- Whether list order is stable while new conversations arrive (reconcile reads closed slices only).
+- Whether `items[].post_call_transcript` is filled for assistant turns or only caller turns. Reconcile treats a snapshot as full when the conversation ended and every caller turn has one; anything else lands partial and the repair pass looks once more.
+- Whether the list item carries `call_info` (reconcile stores it when present; a late real webhook fills what is missing).
+
 ### 1.6 Webhook tools (the agent calls our server mid-call)
 - official_source: https://docs.phonic.ai/docs/build/tools/webhook_tools ; https://docs.phonic.ai/api-reference/tools/create ; OpenAPI `/tools`; https://docs.phonic.ai/docs/build/tools/tools_overview ; https://docs.phonic.ai/docs/build/tools/how_tools_execute
 - Create: `POST /v1/tools?project=<name, default main>`, body core: `name` (snake_case, unique within the organization), `description`, `type` (`custom_webhook`, `custom_context`, `custom_websocket`, `built_in_transfer_to_phone_number`, `built_in_transfer_to_agent`, `built_in_natural_conversation_ending`, `built_in_keypad_input`, `built_in_choose_not_to_respond`), `execution_mode` (`sync` default | `async`; only webhook and websocket may be async), `parameters`. Response `201 {id, name}`; 400, 403, 409 (name exists).
@@ -604,34 +611,55 @@ Still UNVERIFIED (pass 3): patch on a cancelled event; id reuse after delete; su
 
 ---------------------------------------------------------------------------------------------------
 
-## 14. TWILIO MESSAGING (S4: owner alert texts and caller texts)
+## 14. RECORDING COPY (S7 B2): hosting limits and Supabase upload
+
+Seen 2026-12-11. Sources: https://vercel.com/docs/functions/limitations and https://vercel.com/docs/functions/configuring-functions/duration (both last updated 2026-08-24); https://supabase.com/docs/guides/storage/uploads/standard-uploads ; .../resumable-uploads ; .../file-limits ; https://supabase.com/docs/reference/javascript/storage-from-upload . Read through the fetch tool (summaries, not raw HTML). Nothing here is SANDBOX_VERIFIED.
+
+Vercel Functions (Fluid compute, on by default) - DOCS_VERIFIED:
+- Maximum duration: Hobby default and maximum 300 s. Pro and Enterprise default 300 s, maximum 800 s; an extended 1800 s maximum is Beta and needs per-function config. Next.js App Router sets it with `export const maxDuration = <seconds>` in the route file. A function over the limit is ended with 504 `FUNCTION_INVOCATION_TIMEOUT`.
+- Memory: Hobby 2 GB / 1 vCPU. Pro and Enterprise default 2 GB / 1 vCPU, maximum 4 GB / 2 vCPU.
+- Request body 4.5 MB (our job route receives no body); streamed responses are not size limited.
+- The hosting plan for oiee is not recorded anywhere in the repo. The recordings route therefore sets `maxDuration = 300` (the Hobby maximum and the Pro default, so it is valid on every plan) and the queue lease is 300 s + 30 s = 330 s. Raising it to 800 s on Pro is a one-line change in `src/app/api/jobs/recordings/route.ts` once the plan is chosen.
+- The copy holds at most 104857600 bytes (the bucket limit) in memory, well inside 2 GB.
+
+Supabase Storage - DOCS_VERIFIED unless marked:
+- Standard upload: one request; the page says "Standard uploads suit files up to 6 MB" and "For larger files, use resumable uploads, which are more reliable"; a standard upload accepts "files up to 5 GB, or up to your project's file size limit if that's lower". Replace by uploading to the same path with `upsert` true (REST header `x-upsert`).
+- Resumable (TUS): endpoint `https://<project-id>.storage.supabase.co/storage/v1/upload/resumable` (direct storage host recommended for large files); `chunkSize` must be 6 MB ("for now"); `x-upsert: true` overwrites (default 400 Asset Already Exists); each upload URL is valid up to 24 hours. The page does not state a maximum file size and its examples use a signed-in user's token; use with the service role key is UNVERIFIED.
+- File size limits: global limit on Free cannot exceed 50 MB; on Pro and up it can be set to 500 GB. A per-bucket limit cannot exceed the global one. Our bucket `recordings` is 104857600 bytes (migration 20261209000100). Whether the live project's global limit is at least 100 MB is UNVERIFIED (check the dashboard before the first real call).
+- supabase-js `storage.from(bucket).upload(path, fileBody, options)`: options `cacheControl`, `contentType`, `contentEncoding`, `upsert`, `metadata`. The reference page does not list accepted body types (examples: `File`, `ArrayBuffer`) and does not mention `ReadableStream` or `duplex`. Stream upload through supabase-js is therefore UNVERIFIED.
+- Design consequence (S7 B2): the copy streams the DOWNLOAD (and gunzip) with a decompressed byte counter that aborts at 104857600, collects the bytes (at most 100 MB), then uploads once with the standard method (documented up to 5 GB, so valid for our cap) with `upsert: true` and `contentType: audio/wav`. A true streamed or TUS upload is LATER, after a live proof that it is needed (speed on large calls) and that TUS accepts the service role key.
+- Phonic: re-minting an expired `audio_url` through the Get endpoint stays UNVERIFIED (section 1.5); `deletion_info.audio_recordings_deleted_at` is read from the Get response (OpenAPI `Conversation`).
+
+---------------------------------------------------------------------------------------------------
+
+## 15. TWILIO MESSAGING (S4: owner alert texts and caller texts)
 
 Seen 2026-12-10 (docs read by the S4 panel, factory/briefs/2026-12-11-s4/twilio-docs.md) and 2026-12-11 (SDK types). SDK: npm `twilio@6.4.0` (pinned exact, the registry's latest on 2026-12-11, modified 2026-12-04; section 2 saw the same version). Help Center pages were blocked for the reader, so every fee below is from a search summary: confirm in the Twilio Console before any spend.
 
 **Sources read:** https://www.twilio.com/docs/messaging/compliance/a2p-10dlc (2026-10-30) ; .../a2p-10dlc/onboarding-isv-api (2026-10-30) ; .../a2p-10dlc/collect-business-info (2026-10-30) ; https://www.twilio.com/docs/api/errors/30034 (2026-04-21) ; .../errors/30909 (2026-12-08) ; .../errors/30979 (2026-12-08) ; .../errors/21610 (2026-03-11) ; https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out (2026-09-25) ; https://www.twilio.com/docs/messaging/api/message-resource (2026-03-09) ; https://www.twilio.com/docs/usage/webhooks/webhooks-security (2026-11-18) ; https://www.twilio.com/docs/messaging/features/compliance-toolkit (2026-12-01) ; toll-free: .../compliance/toll-free/api-onboarding and console-onboarding (2026-12-01).
 
-### 14.1 Send
+### 15.1 Send
 - Node: `twilio(accountSid, authToken, { timeout }).messages.create({ messagingServiceSid, to, body, statusCallback })`. Messages go out through a Messaging Service (the sender pool), never a bare number. `statusCallback` on the request overrides the service's own URL; it must have a valid hostname with no underscores. The only call site is `src/integrations/twilio/sms.ts`, reached only from `src/modules/texts/send.ts`.
 - Message statuses: `queued`, `sent`, `delivered`, `undelivered`, `failed` (others exist and change nothing for us). `ErrorCode` is present on `failed` and `undelivered`. Twilio says parameters may change without notice: accept unknown fields.
 - No idempotency key is documented for message creation. So: a timeout, a 5xx, or a dropped connection is `unknown` (the message may exist), the worker never claims such a row again, and a person decides. HTTP 429 is the only answer treated as "nothing was created, try later". Other 4xx answers are refusals.
 - UNVERIFIED: the success status code of create; the exact JSON error body (the SDK exposes `status`, `code`, `moreInfo` on `RestException`); which error codes Twilio returns synchronously versus later in a status callback. 21211, 21214, 21217, 21401, 21614 (bad or unreachable number) and 21606 (sender not valid) are classified by name only from the public error directory, not read in this pass.
 
-### 14.2 Registration and sender state
+### 15.2 Registration and sender state
 - Sending from a US 10DLC number needs an approved A2P campaign; traffic without one is blocked with error 30034. One brand per customer business (ISV flow: Primary Business Profile as ISV Reseller or Partner, then a Secondary Customer Profile per business, then brand, then campaign). Campaign use cases: CUSTOMER_CARE, LOW_VOLUME, MIXED, MARKETING, 2FA. Review up to 5 business days (an older quickstart says 10 to 15). Toll-free verification: about 3 business days, fee not found; an unverified toll-free number cannot send to the US or Canada.
 - Fees [search summaries, help articles 1260803965530 and 11587910480155, "as of Aug 1 2025"]: brand 4.50 USD (Sole Proprietor, Low-Volume Standard), Standard brand 46 USD; campaign vetting 15 USD one time; monthly campaign fee 2 USD (Sole Proprietor), 10 USD (Standard), 1.50 USD (Low-Volume Mixed); long code SMS 0.0083 USD plus a carrier fee of 0.0035 to 0.005 USD per segment (pricing page, Nov 2026). Number rental was not found.
 - Code consequence: nothing is sent until that sender's `text_senders.state` is `ready` and `TEXTS_LIVE=on`.
 
-### 14.3 Opt-out, consent, content
+### 15.3 Opt-out, consent, content
 - Advanced Opt-Out is configured per Messaging Service. Default keywords on long code: STOP, UNSUBSCRIBE, END, QUIT, STOPALL, REVOKE, OPTOUT, CANCEL; reserved: stop, start, unstop, help. Other languages need a keyword set we supply (Spanish: PARAR, ALTO, DETENER, CANCELAR, BAJA); Twilio does not translate.
 - The inbound webhook of the Messaging Service carries `OptOutType` = START, STOP or HELP. After an opt-out, sends to that number fail with 21610 until START. Our own list in `src/modules/texts/optout-words.ts` also matches the words when `OptOutType` is missing (defence in depth). The app never replies to STOP, START or HELP.
 - Verbal consent: the campaign's message flow must hold the exact words used to ask (error 30979, 2026-12-08); a one-line summary is rejected. The question is versioned `consent-v1` in `src/modules/texts/consent-script.ts`; changing a word means a new version and a new filing. Privacy policy and terms must be public, with "Message and data rates may apply".
 - Content: public URL shorteners are filtered (search summary); no SHAFT content; no marketing. Each caller text names the business; the first one carries "Msg and data rates may apply. Reply STOP to opt out, HELP for help."
 - Compliance Toolkit (quiet hours checked by Twilio, English US SMS only): not used; our own gate holds caller texts to 8 am to 9 pm tenant time. Price 0.015 USD per message is from a search summary only.
 
-### 14.4 Webhook signature (inbound to us)
+### 15.4 Webhook signature (inbound to us)
 - Header `X-Twilio-Signature`: HMAC-SHA1 with the account Auth Token, base64, over the full URL (scheme, host, path and query) followed by the form fields sorted by name. The URL must be exactly what was configured in Twilio; a trailing slash or a rewritten host fails. If `X-Twilio-Webhooks-Signature-Settings` is present it names a key and an algorithm (shared keys, HMAC-SHA256); we have no shared key and so such a request fails closed.
 - Node helper: `validateRequest(authToken, signature, url, params, algorithm?)` from `twilio/lib/webhooks/webhooks` (same function as `twilio.validateRequest`; the deep import avoids loading the whole SDK on the webhook path). The URL is built from `APP_BASE_URL` plus the request path and query, never from the Host header. Status callback URLs carry `?d=<table letter><row id>&m=<Messaging Service SID>` (`d` deliveries, `c` caller texts) and are therefore signed with both. We do NOT depend on Twilio sending `MessagingServiceSid` in status callbacks (UNVERIFIED that it does): the recorder takes the sender from the body when present and otherwise from the signed `m` parameter. Without either, the callback is dead-lettered as `status_rejected_unknown_sender`.
 - Dedupe keys in `webhook_inbox`: `inbound:<MessageSid>` and `status:<MessageSid>:<MessageStatus>`. The inbound body is read in memory to match a stop word and is never stored.
 
-### 14.5 Still UNVERIFIED after this pass
-Twilio: whether status callbacks carry `MessagingServiceSid` (we do not depend on it, see 14.4); fees (search summaries only); number rental price; toll-free verification fee; Compliance Toolkit availability and price; success status and error body of `messages.create`; behaviour of status callbacks for a Messaging Service whose number pool changes. Resend: see section 12; the SDK `resend@6.43.1` returns `{ data, error, headers }` and does not throw, with `error.name` from the documented list in section 8 (the HTTP status is not always present on `error`).
+### 15.5 Still UNVERIFIED after this pass
+Twilio: whether status callbacks carry `MessagingServiceSid` (we do not depend on it, see 15.4); fees (search summaries only); number rental price; toll-free verification fee; Compliance Toolkit availability and price; success status and error body of `messages.create`; behaviour of status callbacks for a Messaging Service whose number pool changes. Resend: see section 12; the SDK `resend@6.43.1` returns `{ data, error, headers }` and does not throw, with `error.name` from the documented list in section 8 (the HTTP status is not always present on `error`).

@@ -1,5 +1,4 @@
 - L-001 tooling: after `shadcn add`, diff package.json, globals.css and imports (it can add a bogus `cn` package)
-- L-002 security: public paths are exact or slash-terminated prefixes, never bare prefixes
 - L-003 domain: svix verify() returns undefined; parse the raw body yourself; test with real signing
 - L-004 ui: flex/grid children holding tables need min-w-0
 - L-005 testing: streamed (PPR) routes commit 200 before notFound(); assert content, not status
@@ -35,4 +34,7 @@
 - L-035 domain: a one-click write that clears a value sends what the screen showed; the database compares after the parent lock; a draft keeps its loaded version
 - L-036 tooling: a check for a record newer than the event never passes when the record travels with the event; compare what the merge brought in
 - L-037 testing: a test that runs git strips every GIT_* variable from the child env; a git hook sets GIT_DIR and -C does not override it
-- L-038 testing: apply and run every new migration and pgTAP file once (CI or a throwaway Postgres) before review is done
+- L-038 testing: a test that writes a field by hand hides that production never writes it
+- L-039 domain: an empty answer from a provider list never moves a cursor on its own
+- L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
+- L-041 testing: apply and run every new migration and pgTAP file once (CI or a throwaway Postgres) before review is done

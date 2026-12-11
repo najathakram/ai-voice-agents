@@ -1,0 +1,344 @@
+import "server-only";
+import { createGunzip } from "node:zlib";
+import { Readable } from "node:stream";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import type { PhonicClient } from "@/integrations/phonic/client";
+
+/** The bucket limit (migration 20261209000100) and our hard cap on decompressed audio. */
+export const MAX_AUDIO_BYTES = 104_857_600;
+export const COPY_JOB_PREFIX = "recording.copy:";
+/** `webhook_inbox.event_type` of the copy job; the route claims only this type from lane `job`. */
+export const COPY_JOB_EVENT_TYPE = "recording.copy";
+export const AUDIO_FILE_NAME = "audio.wav";
+/** The copy stops this long before its queue lease ends, so a stale worker never writes after the lease. */
+export const DEADLINE_MARGIN_SECONDS = 15;
+
+export type RecordingFailReason = "too_large" | "provider_deleted" | "provider_error" | "expired" | "no_audio";
+
+export function audioKey(tenantId: string, callId: string): string {
+  return `${tenantId}/${callId}/${AUDIO_FILE_NAME}`;
+}
+
+/** What the copy needs from the phone service. The route adapts the Phonic client to this; the link never leaves it. */
+export type ConversationAudio =
+  | { status: "not_found" }
+  | { status: "ok"; audioUrl: string | null; audioDeletedAt: string | null };
+
+export interface AudioSource {
+  getConversationAudio(
+    conversationId: string,
+    options: { audioContainer: "wav"; signal?: AbortSignal },
+  ): Promise<ConversationAudio>;
+}
+
+export interface CopyStore {
+  /** Throws on failure. Replaces an existing object at the key. */
+  upload(key: string, body: Blob): Promise<void>;
+  remove(key: string): Promise<void>;
+  exists(key: string): Promise<boolean>;
+}
+
+export interface CopyCall {
+  recordingState: string;
+  consentState: string;
+  providerConversationId: string;
+}
+
+export interface CopyDeps {
+  loadCall(tenantId: string, callId: string): Promise<CopyCall | null>;
+  audio: AudioSource;
+  fetchAudio(url: string, signal: AbortSignal): Promise<Response>;
+  store: CopyStore;
+  markStored(tenantId: string, callId: string, key: string): Promise<"stored" | "discard">;
+  markFailed(tenantId: string, callId: string, reason: RecordingFailReason): Promise<void>;
+  /** Overridable for tests. */
+  maxBytes?: number;
+}
+
+export const CopyJobPayload = z.object({
+  tenant_id: z.uuid(),
+  call_id: z.uuid(),
+  conversation_id: z.string().min(1).max(200),
+});
+export type CopyJob = z.infer<typeof CopyJobPayload>;
+
+export type CopyOutcome =
+  | { kind: "stored" }
+  | { kind: "discarded" }
+  | { kind: "skipped" }
+  | { kind: "failed"; reason: RecordingFailReason }
+  | { kind: "retry"; error: string };
+
+class TooLargeError extends Error {}
+class TransientError extends Error {}
+
+/** Reads a response body as bytes, gunzipping when the first bytes say so, counting DECOMPRESSED bytes. */
+async function readAudio(res: Response, maxBytes: number, signal: AbortSignal): Promise<Uint8Array[]> {
+  if (!res.body) throw new TransientError("empty_body");
+  const source = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
+  const iterator = source[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  if (first.done) throw new TransientError("empty_body");
+  const head = first.value as Buffer;
+  const gzipped = head.length >= 2 && head[0] === 0x1f && head[1] === 0x8b;
+  if (!gzipped) {
+    const declared = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      source.destroy();
+      throw new TooLargeError("too_large");
+    }
+  }
+
+  const rest = Readable.from(
+    (async function* () {
+      yield head;
+      for (;;) {
+        const next = await iterator.next();
+        if (next.done) return;
+        yield next.value as Buffer;
+      }
+    })(),
+  );
+  const stream = gzipped ? rest.pipe(createGunzip()) : rest;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for await (const chunk of stream) {
+      if (signal.aborted) throw new TransientError("deadline");
+      const piece = chunk as Buffer;
+      total += piece.length;
+      if (total > maxBytes) throw new TooLargeError("too_large");
+      chunks.push(piece);
+    }
+  } catch (err) {
+    stream.destroy();
+    rest.destroy();
+    source.destroy();
+    if (err instanceof TooLargeError || err instanceof TransientError) throw err;
+    throw new TransientError("download_failed");
+  }
+  if (signal.aborted) throw new TransientError("deadline");
+  if (total === 0) throw new TransientError("empty_body");
+  return chunks;
+}
+
+/**
+ * Copies one call's audio into private storage at the fixed key. Never throws: every answer is a CopyOutcome.
+ * The provider link is held in a local variable only; it is never logged, stored or put in an error.
+ */
+export async function copyRecording(
+  job: CopyJob,
+  deps: CopyDeps,
+  signal: AbortSignal,
+  options: { lastAttempt?: boolean } = {},
+): Promise<CopyOutcome> {
+  const maxBytes = deps.maxBytes ?? MAX_AUDIO_BYTES;
+  const { tenant_id: tenantId, call_id: callId } = job;
+  try {
+    const call = await deps.loadCall(tenantId, callId);
+    if (!call) return { kind: "skipped" };
+    if (call.consentState === "refused") return { kind: "skipped" };
+    if (call.recordingState !== "pending" && call.recordingState !== "failed") return { kind: "skipped" };
+
+    const found = await deps.audio.getConversationAudio(call.providerConversationId, { audioContainer: "wav", signal });
+    if (found.status === "not_found") return await fail(deps, tenantId, callId, "provider_deleted");
+    if (found.audioDeletedAt) return await fail(deps, tenantId, callId, "provider_deleted");
+    if (!found.audioUrl) {
+      // The job exists because the ended event said audio exists: a missing link may be brief. Final only on the last attempt.
+      if (!options.lastAttempt) throw new TransientError("no_audio_yet");
+      return await fail(deps, tenantId, callId, "no_audio");
+    }
+
+    const res = await deps.fetchAudio(found.audioUrl, signal);
+    if (!res.ok) throw new TransientError(`download_status_${res.status}`);
+    const chunks = await readAudio(res, maxBytes, signal);
+
+    const key = audioKey(tenantId, callId);
+    await deps.store.upload(key, new Blob(chunks as BlobPart[], { type: "audio/wav" }));
+    if (signal.aborted) throw new TransientError("deadline");
+
+    const answer = await deps.markStored(tenantId, callId, key);
+    if (answer === "discard") {
+      await deps.store.remove(key);
+      return { kind: "discarded" };
+    }
+    return { kind: "stored" };
+  } catch (err) {
+    if (err instanceof TooLargeError) {
+      try {
+        return await fail(deps, tenantId, callId, "too_large");
+      } catch {
+        return { kind: "retry", error: "failed_rpc_failed" };
+      }
+    }
+    if (err instanceof TransientError) return { kind: "retry", error: err.message };
+    return { kind: "retry", error: "copy_failed" };
+  }
+}
+
+async function fail(deps: CopyDeps, tenantId: string, callId: string, reason: RecordingFailReason): Promise<CopyOutcome> {
+  await deps.markFailed(tenantId, callId, reason);
+  return { kind: "failed", reason };
+}
+
+// ---------------------------------------------------------------- real dependencies
+
+/** Adapts the read-only Phonic client. Only a 404 means the conversation is gone; any other failure is retried. */
+export function phonicAudioSource(client: PhonicClient): AudioSource {
+  return {
+    async getConversationAudio(conversationId, { audioContainer }) {
+      const result = await client.getConversation(conversationId, { audioContainer });
+      if (!result.ok) {
+        if (result.reason === "not_found") return { status: "not_found" };
+        throw new TransientError("provider_unavailable");
+      }
+      return {
+        status: "ok",
+        audioUrl: result.data.audio_url ?? null,
+        audioDeletedAt: result.data.deletion_info?.audio_recordings_deleted_at ?? null,
+      };
+    },
+  };
+}
+
+export function supabaseCopyStore(db: SupabaseClient): CopyStore {
+  const bucket = () => db.storage.from("recordings");
+  return {
+    async upload(key, body) {
+      const { error } = await bucket().upload(key, body, { upsert: true, contentType: "audio/wav" });
+      if (error) throw new TransientError("upload_failed");
+    },
+    async remove(key) {
+      const { error } = await bucket().remove([key]);
+      if (error) throw new TransientError("remove_failed");
+    },
+    async exists(key) {
+      const slash = key.lastIndexOf("/");
+      const { data, error } = await bucket().list(key.slice(0, slash), { search: key.slice(slash + 1), limit: 5 });
+      if (error) throw new TransientError("list_failed");
+      return (data ?? []).some((o) => o.name === key.slice(slash + 1));
+    },
+  };
+}
+
+export function createCopyDeps(db: SupabaseClient, audio: AudioSource): CopyDeps {
+  return {
+    audio,
+    store: supabaseCopyStore(db),
+    fetchAudio: (url, signal) => fetch(url, { signal, redirect: "follow", cache: "no-store" }),
+    async loadCall(tenantId, callId) {
+      const { data, error } = await db
+        .from("calls")
+        .select("recording_state, consent_state, provider_conversation_id")
+        .eq("tenant_id", tenantId)
+        .eq("id", callId)
+        .maybeSingle();
+      if (error) throw new TransientError("call_lookup_failed");
+      if (!data) return null;
+      return {
+        recordingState: data.recording_state as string,
+        consentState: data.consent_state as string,
+        providerConversationId: data.provider_conversation_id as string,
+      };
+    },
+    async markStored(tenantId, callId, key) {
+      const { data, error } = await db.rpc("call_recording_stored_service", {
+        p_tenant_id: tenantId,
+        p_call_id: callId,
+        p_key: key,
+      });
+      if (error) throw new TransientError("stored_rpc_failed");
+      return data === "stored" ? "stored" : "discard";
+    },
+    async markFailed(tenantId, callId, reason) {
+      const { error } = await db.rpc("call_recording_failed_service", {
+        p_tenant_id: tenantId,
+        p_call_id: callId,
+        p_reason: reason,
+      });
+      if (error) throw new TransientError("failed_rpc_failed");
+    },
+  };
+}
+
+// ---------------------------------------------------------------- queue runner
+
+interface ClaimedJob {
+  id: number;
+  payload: unknown;
+  attempts: number;
+  max_attempts: number;
+  claim_token: string;
+}
+
+export interface RecordingBatchResult {
+  claimed: number;
+  stored: number;
+  discarded: number;
+  skipped: number;
+  failed: number;
+  retried: number;
+}
+
+/**
+ * Claims one lane `job` row, copies its recording, and settles the row with its claim token (a stale worker's
+ * settle is a no-op). `leaseSeconds` is the queue lease;
+ * the copy stops DEADLINE_MARGIN_SECONDS before it ends.
+ */
+export async function runRecordingCopyBatch(
+  db: SupabaseClient,
+  deps: CopyDeps,
+  options: { leaseSeconds: number; batch?: number; maxDurationSeconds?: number },
+): Promise<RecordingBatchResult> {
+  const result: RecordingBatchResult = { claimed: 0, stored: 0, discarded: 0, skipped: 0, failed: 0, retried: 0 };
+  const startedAt = Date.now();
+  const { data: rows, error } = await db.rpc("inbox_claim", {
+    p_batch: options.batch ?? 1,
+    p_lease_seconds: options.leaseSeconds,
+    p_lane: "job",
+    p_event_type: COPY_JOB_EVENT_TYPE,
+  });
+  if (error) throw new Error("inbox_claim_failed");
+
+  for (const row of (rows ?? []) as ClaimedJob[]) {
+    result.claimed += 1;
+    const parsed = CopyJobPayload.safeParse(row.payload);
+    if (!parsed.success) {
+      await db.rpc("inbox_fail", { p_id: row.id, p_error: "payload_schema_mismatch", p_permanent: true, p_claim_token: row.claim_token });
+      result.failed += 1;
+      continue;
+    }
+
+    const controller = new AbortController();
+    const deadlineSeconds = Math.min(options.leaseSeconds, options.maxDurationSeconds ?? options.leaseSeconds) - DEADLINE_MARGIN_SECONDS;
+    const remainingMs = deadlineSeconds * 1000 - (Date.now() - startedAt);
+    const timer = setTimeout(() => controller.abort(), Math.max(remainingMs, 0));
+    let outcome: CopyOutcome;
+    try {
+      outcome = await copyRecording(parsed.data, deps, controller.signal, { lastAttempt: row.attempts >= row.max_attempts });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (outcome.kind === "retry") {
+      if (row.attempts >= row.max_attempts) {
+        // Last attempt: the row goes dead, so say so on the call instead of leaving it pending for the sweep.
+        try {
+          await deps.markFailed(parsed.data.tenant_id, parsed.data.call_id, "provider_error");
+        } catch {
+          // The sweep marks it at 26 hours.
+        }
+      }
+      await db.rpc("inbox_fail", { p_id: row.id, p_error: outcome.error, p_permanent: false, p_claim_token: row.claim_token });
+      result.retried += 1;
+      continue;
+    }
+    await db.rpc("inbox_complete", { p_id: row.id, p_tenant_id: parsed.data.tenant_id, p_claim_token: row.claim_token });
+    if (outcome.kind === "stored") result.stored += 1;
+    else if (outcome.kind === "discarded") result.discarded += 1;
+    else if (outcome.kind === "skipped") result.skipped += 1;
+    else result.failed += 1;
+  }
+  return result;
+}

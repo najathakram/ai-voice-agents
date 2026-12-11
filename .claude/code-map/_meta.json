@@ -1,5 +1,5 @@
 {
-  "mappedSha": "1f9edaa1c723ac142ce02ed0c684a59ad48161c6",
+  "mappedSha": "183059f0923ed45173ff04329a2c0aa56da30d97",
   "updatedAt": "2026-12-11",
-  "note": "S4 notifications and texts (texts.md); P27/P28 cleanup and earlier notes in CHANGELOG"
+  "note": "S4 texts area (texts.md); S7 ops area (ops.md) on feat/s7, merged with P27/P28 cleanup; earlier notes in CHANGELOG"
 }

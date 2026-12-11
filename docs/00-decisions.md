@@ -1,6 +1,6 @@
 # 00 | Executive decision and repository reuse
 ## Recommended architecture
-One Next.js TypeScript application, modular server-side domain modules, Supabase Auth/Postgres/RLS/Storage/Queues, hosted Phonic per-tenant agents, Twilio-owned DIDs, Stripe Checkout/Portal/Billing and FullCalendar Standard. Deployment: Vercel, separate staging and production. Google Calendar first; Outlook later. A PWA serves desktop and mobile. No separate speech stack or GPU. Do not create empty monorepo packages before needed.
+One Next.js TypeScript application, modular server-side domain modules, Supabase Auth/Postgres/RLS/Storage, durable jobs (a Postgres table claimed with SKIP LOCKED, fired by pg_cron; ADR-005), hosted Phonic per-tenant agents, Twilio-owned DIDs, Stripe Checkout/Portal/Billing and FullCalendar Standard. Deployment: Vercel, separate staging and production. Google Calendar first; Outlook later. A PWA serves desktop and mobile. No separate speech stack or GPU. Do not create empty monorepo packages before needed.
 
 ## Reuse decision register
 | Component | Source | Action | Why / gate |
