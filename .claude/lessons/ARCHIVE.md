@@ -18,14 +18,15 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Lesson: a hook or process script resolves its root itself (project folder, else git top level), is written so no shell has to expand anything, and fails loudly or not at all by design. Prove every change to the gate in a throwaway clone, and sync the gate into every long-lived branch the day it lands.
 - Guard: scripts/test-process-gate.sh (pnpm test:gate); repoRoot() in scripts/lib/tasks.mjs.
 
-Archived 2026-12-11 (S6 CI round): L-023 and L-031 (0 citations outside the register; guarded by SWARM.md gates and by playwright.config.ts plus ci.yml).
+Archived 2026-12-11 (S6 CI round): L-023 (0 citations outside the register; guarded by SWARM.md gates) and L-003 (1 citation; guarded by tests/integration/phonic-ingest.test.ts).
 
 ## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
 - Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
 - Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
 - Guard: SWARM.md gates; verification record in commit 38f6202.
 
-## L-031 testing: the suite is green only in the browser CI uses
-- Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
-- Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
-- Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
+## L-003 domain: svix@2.11 Webhook.verify returns undefined
+- Symptom: every verified webhook was rejected as `invalid_envelope`.
+- Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
+- Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
+- Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.

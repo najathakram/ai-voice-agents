@@ -630,11 +630,12 @@ test("evidence: Scheduling settings at the six target widths, with no sideways s
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `Scheduling settings at ${width}px has horizontal overflow`).toBeLessThanOrEqual(0);
     if (width === 768) {
-      // The actions of a person sit beside the text without overlapping it, and the page does not run past the edge.
+      // The actions of a person sit beside or below the text without overlapping it, and nothing runs past the edge.
       const item = row(page, "sched-people-list", `Ada Estimator ${world.suffix}`);
       const edit = await item.getByRole("button", { name: /^Edit/ }).boundingBox();
       const off = await item.getByRole("button", { name: /^Deactivate/ }).boundingBox();
       const text = await item.locator("p").first().boundingBox();
+      expect(edit && off && text, "the person row, its text and both buttons are laid out at 768px").toBeTruthy();
       expect((edit?.x ?? 0) + (edit?.width ?? 0), "Edit runs past the right edge at 768px").toBeLessThanOrEqual(768);
       expect((off?.x ?? 0) + (off?.width ?? 0), "Deactivate runs past the right edge at 768px").toBeLessThanOrEqual(768);
       // Side by side, the text ends before the buttons; stacked, the text ends above them. Either way they do not overlap.

@@ -259,8 +259,6 @@ describe("the last 7 days strip", () => {
   const now = Date.now();
   const inWindow = new Date(now - 1 * DAY).toISOString();
   const outsideWindow = new Date(now - 8 * DAY).toISOString();
-  // A bulk insert sends every column any row names, so a row without created_at would send null (not the default): each row names it.
-  const insideWindow = new Date(now - DAY).toISOString();
   const STATUSES = ["in_progress", "completed", "failed"] as const;
   let own: SyntheticTenant; // the business whose strip is read
   let other: SyntheticTenant; // a second business with its own rows in the same window
@@ -291,7 +289,7 @@ describe("the last 7 days strip", () => {
     const contact = await db.from("contacts").insert({ tenant_id: t.tenantId, name: "Strip Caller (synthetic)", phone_e164: "+15550190001" }).select("id").single();
     if (contact.error) throw contact.error;
     const contactId = contact.data.id as string;
-    const lead = (over: Record<string, unknown>) => ({ tenant_id: t.tenantId, contact_id: contactId, stage: "new", created_at: insideWindow, ...over });
+    const lead = (over: Record<string, unknown>) => ({ tenant_id: t.tenantId, contact_id: contactId, stage: "new", created_at: inWindow, ...over }); // every row names created_at (L-050)
     const jobs = await db.from("leads").insert([
       lead({ source_call_id: callIn }), // counted
       lead({ source_call_id: callIn }), // counted
@@ -314,7 +312,7 @@ describe("the last 7 days strip", () => {
         status,
         created_by_kind: "receptionist",
         source_call_id: callIn,
-        created_at: insideWindow,
+        created_at: inWindow,
         ...over,
       };
     };

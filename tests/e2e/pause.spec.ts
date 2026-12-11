@@ -112,7 +112,8 @@ test.describe("owner: the Pause section", () => {
     const view = page.getByTestId("pause-view").filter(vis);
     await expect(view).toContainText("Pause saved, not active yet");
     await expect(view).toContainText("Call routing is not connected, so your receptionist still answers calls.");
-    await expect(view).not.toContainText(/calls go to your voicemail/i);
+    // An absence check counts every copy, the hidden streamed one too.
+    await expect(page.getByTestId("pause-view").filter({ hasText: /calls go to your voicemail/i })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.getByText("Pause taken back.").filter(vis)).toBeVisible();
@@ -302,7 +303,7 @@ test.describe("the banner on Today", () => {
     const banner = page.getByTestId("pause-banner").filter(vis);
     await expect(banner).toContainText("Pause saved, not active yet");
     await expect(banner).toContainText("Call routing is not connected, so your receptionist still answers calls.");
-    await expect(banner).not.toContainText(/calls go to your voicemail/i);
+    await expect(page.getByTestId("pause-banner").filter({ hasText: /calls go to your voicemail/i })).toHaveCount(0);
     await banner.getByRole("link", { name: "Manage pause" }).click();
     await expect(page).toHaveURL(/\/settings\/pause$/);
   });

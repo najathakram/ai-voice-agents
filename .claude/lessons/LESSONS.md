@@ -7,12 +7,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
 - Guard: typecheck fails on the missing export; review the package.json diff.
 
-## L-003 domain: svix@2.11 Webhook.verify returns undefined
-- Symptom: every verified webhook was rejected as `invalid_envelope`.
-- Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
-- Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
-- Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
-
 ## L-004 ui: flex children need min-w-0 next to a fixed sidebar
 - Symptom: 240 px horizontal overflow at 768 px (the sidebar width).
 - Root cause: SidebarInset is a flex item with min-width:auto, so it never shrinks below its content.
@@ -143,6 +137,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
 - Guard: comment in .npmrc; PROCESS.md section 5.
 
+## L-031 testing: the suite is green only in the browser CI uses
+- Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
+- Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
+- Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
+
 ## L-032 domain: setting state to the value it already holds does nothing
 - Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
 - Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
@@ -213,13 +212,13 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
 - Guard: waitForSettledTitle in tests/e2e/helpers.ts; tests/e2e/helpers-title.spec.ts proves a page with no title still fails. The page itself still has the one-commit gap (framework behaviour, open).
 
-## L-044 testing: an e2e test types into a controlled field only after React has hydrated it
+## L-049 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
 - Root cause: the spec filled date and time inputs in a streamed section before React attached; hydration reset the controlled values to state, so the screen never saw the edit.
 - Lesson: before fill() on a form in a streamed or client section, wait until that form carries React props (the signInWithForm pattern); a typed value that vanishes is hydration, not the product.
 - Guard: open() in tests/e2e/pause.spec.ts and tests/e2e/settings-scheduling.spec.ts waits for the form; signInWithForm in tests/e2e/helpers.ts.
 
-## L-045 testing: a PostgREST bulk insert sends null for a column one row omits and another names
+## L-050 testing: a PostgREST bulk insert sends null for a column one row omits and another names
 - Symptom: CI on 1b7dbec: the Last 7 days strip integration test failed with a not-null error on leads.created_at, a column with a default.
 - Root cause: inserting an array of rows sends the union of their keys; a row without created_at sent an explicit null, so the column default never applied.
 - Lesson: in a multi-row insert, every row names the same columns; give each row the defaulted value explicitly, or insert the odd row on its own.
