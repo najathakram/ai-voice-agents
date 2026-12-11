@@ -1,7 +1,8 @@
-# Google Calendar integration (src/integrations/google/, src/server/crypto.ts)
-- oauth.ts: `FREEBUSY_SCOPE`, `EVENTS_SCOPE`, `GOOGLE_SCOPES`, `buildAuthorizationUrl`, `hasRequiredScopes(scope)`, `exchangeCode`, `refreshAccessToken`, `revokeToken`; types `OAuthClientConfig` `OAuthHttpOptions` `TokenSet` `OAuthOutcome<T>`
+# Google Calendar integration (src/integrations/google/, src/server/crypto.ts, connect flow in modules/scheduling)
+- oauth.ts: scopes `FREEBUSY_SCOPE` `EVENTS_SCOPE` `CALENDAR_META_SCOPE` (calendars.readonly) = `GOOGLE_SCOPES`, plus `SIGN_IN_SCOPES` (openid email); `buildAuthorizationUrl`, `hasRequiredScopes(scope)` (all 5; email as "email" or the userinfo.email URL), `accountEmailFromIdToken(idToken, clientId)` (aud, iss, verified; display only), `primaryCalendarId(accessToken, email, http)` (calendars.get, never `primary`), `exchangeCode`, `refreshAccessToken`, `revokeToken`; `TokenSet` has `idToken`. Contracts: provider-contracts.md section 19
 - tokens.ts: `GoogleConfig`, `googleConfigFrom(env)`, `storeConnection` (encrypts via crypto), `createTokenSource(...)` (refresh with DB claim/rotate RPCs), `disconnectConnection`
 - calendar.ts: `createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvider` (freebusy + events), `AccessTokenSource`
 - src/server/crypto.ts: AES token envelope. `encryptToken(plaintext, keyBase64, aad?)`, `decryptToken(blob, keyBase64, aad?)`, `parseKey`, `EncryptedBlob`, `TokenCryptoError`
-- Env (src/server/env.ts): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY, CRON_SECRET (all optional secrets)
-- Consumers: modules/scheduling (resolver, book). Tests: tests/unit/google-{calendar,oauth}.test.ts, scheduling-crypto.test.ts
+- Connect routes (S6 B8): `src/app/api/integrations/google/start/route.ts` (POST, owner, 303 to Google + cookie `oiee_google_state`; staff of another tenant 404) and `callback/route.ts` (GET, `finishConnect`, 303 to `/settings/scheduling?google=<code>`, clears cookie). Logic and words: modules/scheduling/connect.ts, google-words.ts (see scheduling.md)
+- Env (src/server/env.ts): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, TOKEN_ENCRYPTION_KEY, APP_BASE_URL (redirect uri is `${APP_BASE_URL}/api/integrations/google/callback`, env only), CRON_SECRET
+- Consumers: modules/scheduling (resolver, book, connect). Tests: tests/unit/google-{calendar,oauth,connect,row-model}.test.ts, scheduling-crypto.test.ts; integration google-oauth.test.ts; e2e settings-google.spec.ts

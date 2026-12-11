@@ -3,8 +3,10 @@ import { NextRequest } from "next/server";
 
 const purge = vi.fn();
 const sweep = vi.fn();
+const oauth = vi.fn();
 vi.mock("@/modules/measurement/maintenance", () => ({ purgeUsageSignals: (...a: unknown[]) => purge(...a) }));
 vi.mock("@/modules/calls/recording-sweep", () => ({ sweepStaleRecordings: (...a: unknown[]) => sweep(...a) }));
+vi.mock("@/modules/scheduling/oauth-maintenance", () => ({ purgeOAuthStates: (...a: unknown[]) => oauth(...a) }));
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
 vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
 
@@ -16,6 +18,7 @@ describe("/api/jobs/maintenance", () => {
   beforeEach(() => {
     purge.mockReset();
     sweep.mockReset();
+    oauth.mockReset();
   });
 
   it.each([
@@ -34,9 +37,10 @@ describe("/api/jobs/maintenance", () => {
   it("runs the purge with the right secret and returns a count only", async () => {
     purge.mockResolvedValue({ purged: 3 });
     sweep.mockResolvedValue({ checked: 2, recovered: 1, failed: 1 });
+    oauth.mockResolvedValue({ purged: 4 });
     const res = await POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ purged: 3, recordings: { checked: 2, recovered: 1, failed: 1 } });
+    expect(await res.json()).toEqual({ purged: 3, recordings: { checked: 2, recovered: 1, failed: 1 }, oauthStates: { purged: 4 } });
     const cron = await GET(req("GET", "Bearer cron-secret-synthetic"));
     expect(cron.status).toBe(200);
   });
@@ -44,8 +48,21 @@ describe("/api/jobs/maintenance", () => {
   it("a failed recording sweep still returns the purge count", async () => {
     purge.mockResolvedValue({ purged: 3 });
     sweep.mockRejectedValue(new Error("boom"));
+    oauth.mockResolvedValue({ purged: 4 });
     const res = await POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ purged: 3, recordings: null });
+    expect(await res.json()).toEqual({ purged: 3, recordings: null, oauthStates: { purged: 4 } });
+  });
+
+  it("a failed Google state purge still returns the other results, and the state purge runs even when the sweep failed", async () => {
+    purge.mockResolvedValue({ purged: 3 });
+    sweep.mockResolvedValue({ checked: 2, recovered: 1, failed: 1 });
+    oauth.mockRejectedValue(new Error("boom"));
+    const res = await POST(req("POST", "Bearer job-secret-synthetic"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ purged: 3, recordings: { checked: 2, recovered: 1, failed: 1 }, oauthStates: null });
+    sweep.mockRejectedValue(new Error("boom"));
+    oauth.mockResolvedValue({ purged: 1 });
+    expect(await (await POST(req("POST", "Bearer job-secret-synthetic"))).json()).toMatchObject({ recordings: null, oauthStates: { purged: 1 } });
   });
 });

@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { checkedAgo, googleRowModel, sharedCalendarNote, SCHEDULING_FOOTNOTE } from "@/components/settings/scheduling/google-model";
+
+/** S6 B8: what each person's Google row says, from the facts. Words are the decision's words exactly (decision.md section 6). */
+
+const now = new Date("2026-12-12T15:00:00.000Z");
+const ago = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
+const base = { configured: true, isOwner: true, personName: "Alice", missingVisits: 0, sharedWith: [] as string[], now };
+const live = (over: Record<string, unknown> = {}) => ({ id: "c1", status: "connected" as const, accountEmail: "alice@example.com", lastCheckedAt: ago(2), providerCalendarId: "alice@example.com", ...over });
+
+describe("checkedAgo", () => {
+  it("counts minutes, then hours, then days, in plain words", () => {
+    expect(checkedAgo(ago(0), now)).toBe("Checked just now.");
+    expect(checkedAgo(ago(1), now)).toBe("Checked 1 minute ago.");
+    expect(checkedAgo(ago(2), now)).toBe("Checked 2 minutes ago.");
+    expect(checkedAgo(ago(59), now)).toBe("Checked 59 minutes ago.");
+    expect(checkedAgo(ago(60), now)).toBe("Checked 1 hour ago.");
+    expect(checkedAgo(ago(180), now)).toBe("Checked 3 hours ago.");
+    expect(checkedAgo(ago(60 * 24), now)).toBe("Checked 1 day ago.");
+    expect(checkedAgo(ago(60 * 24 * 3), now)).toBe("Checked 3 days ago.");
+  });
+  it("says nothing for a missing or unreadable time, and treats a time in the future as just now", () => {
+    expect(checkedAgo(null, now)).toBeNull();
+    expect(checkedAgo("not a date", now)).toBeNull();
+    expect(checkedAgo(new Date(now.getTime() + 5 * 60_000).toISOString(), now)).toBe("Checked just now.");
+  });
+});
+
+describe("googleRowModel", () => {
+  it("connected: the account and when it was checked, Check now and Disconnect for an owner", () => {
+    const v = googleRowModel({ ...base, connection: live() });
+    expect(v.kind).toBe("connected");
+    expect(v.text).toBe("Connected as alice@example.com. Checked 2 minutes ago.");
+    expect(v).toMatchObject({ connect: null, check: true, disconnect: true, hint: null });
+  });
+  it("connected, seen by a manager: Check now but no Disconnect", () => {
+    const v = googleRowModel({ ...base, isOwner: false, connection: live() });
+    expect(v).toMatchObject({ kind: "connected", check: true, disconnect: false, connect: null });
+  });
+  it("connected with no email or no checked time still reads as a sentence", () => {
+    expect(googleRowModel({ ...base, connection: live({ accountEmail: null }) }).text).toBe("Connected to Google Calendar. Checked 2 minutes ago.");
+    expect(googleRowModel({ ...base, connection: live({ lastCheckedAt: null }) }).text).toBe("Connected as alice@example.com.");
+  });
+  it("not connected: Connect for an owner, 'Ask an owner to connect.' for a manager", () => {
+    const owner = googleRowModel({ ...base, connection: null });
+    expect(owner).toMatchObject({ kind: "not_connected", text: "Not connected yet", connect: "Connect", check: false, disconnect: false, hint: null });
+    const manager = googleRowModel({ ...base, isOwner: false, connection: null });
+    expect(manager).toMatchObject({ kind: "not_connected", text: "Not connected yet", connect: null, hint: "Ask an owner to connect." });
+  });
+  it("withdrawn (the connection is in error): the count of upcoming visits not on the calendar, and Reconnect for an owner", () => {
+    const one = googleRowModel({ ...base, connection: live({ status: "error" }), missingVisits: 1 });
+    expect(one).toMatchObject({ kind: "withdrawn", text: "Access was withdrawn. 1 upcoming visit is not on Alice's Google Calendar.", connect: "Reconnect", check: false, disconnect: false });
+    const many = googleRowModel({ ...base, connection: live({ status: "error" }), missingVisits: 4 });
+    expect(many.text).toBe("Access was withdrawn. 4 upcoming visits are not on Alice's Google Calendar.");
+    const none = googleRowModel({ ...base, connection: live({ status: "error" }), missingVisits: 0 });
+    expect(none.text).toBe("Access was withdrawn. No upcoming visits are waiting to be put on Alice's Google Calendar.");
+    const manager = googleRowModel({ ...base, isOwner: false, connection: live({ status: "error" }), missingVisits: 2 });
+    expect(manager).toMatchObject({ kind: "withdrawn", connect: null, hint: "Ask an owner to reconnect." });
+  });
+  it("no Google sign-in set up: the sentence and no button at all", () => {
+    const v = googleRowModel({ ...base, configured: false, connection: null });
+    expect(v).toMatchObject({ kind: "not_set_up", text: "Google sign-in is not set up for this workspace.", connect: null, check: false, disconnect: false });
+    // An earlier connection is still shown; but nothing can start a new one.
+    expect(googleRowModel({ ...base, configured: false, connection: live({ status: "error" }), missingVisits: 1 }).connect).toBeNull();
+  });
+});
+
+describe("shared calendar note", () => {
+  it("names the other person, in the decision's words", () => {
+    expect(sharedCalendarNote(["Bob"])).toBe("Bob uses this calendar too. A visit for either of you blocks the time for both.");
+  });
+  it("says it for two or more others, and nothing for none", () => {
+    expect(sharedCalendarNote(["Bob", "Carol"])).toBe("Bob and Carol use this calendar too. A visit for any of you blocks the time for all.");
+    expect(sharedCalendarNote(["Bob", "Carol", "Dee"])).toBe("Bob, Carol and Dee use this calendar too. A visit for any of you blocks the time for all.");
+    expect(sharedCalendarNote([])).toBeNull();
+  });
+  it("is carried on the row", () => {
+    expect(googleRowModel({ ...base, connection: live(), sharedWith: ["Bob"] }).note).toBe("Bob uses this calendar too. A visit for either of you blocks the time for both.");
+  });
+});
+
+describe("words", () => {
+  it("the footnote is the decision's sentence", () => {
+    expect(SCHEDULING_FOOTNOTE).toBe("Bookings sync to Google Calendar and are checked and repaired every few minutes.");
+  });
+  it("no row sentence uses an en or em dash", () => {
+    const texts = [
+      googleRowModel({ ...base, connection: live() }).text,
+      googleRowModel({ ...base, connection: null }).text,
+      googleRowModel({ ...base, connection: live({ status: "error" }), missingVisits: 3 }).text,
+      googleRowModel({ ...base, configured: false, connection: null }).text,
+      SCHEDULING_FOOTNOTE,
+    ];
+    for (const t of texts) expect(t).not.toMatch(/[–—]/);
+  });
+});

@@ -14,6 +14,8 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 - queries.ts: RLS reads. `loadSetup`, `listAppointments`, `listOpenItems`, `listCalendarLeftovers` (by `sync_problem`), `slotInputFor`, `freeSlots`, `whyTaken`
 - reconcile.ts: `runSchedulingJobs(opts)` -> `SchedulingJobResult` (expire holds, `appointments_flag_stale_service`, dirty visits, due calendars; budgets 50 s / 200 calendars / 100 writes / concurrency 8); `JOB_NAME`; run by `/api/jobs/scheduling` under a `job_leases` lease
 - result.ts: `VisitActionResult`, `settingsResult`
+- connect.ts (server only, S6 B8): `STATE_COOKIE` `STATE_PATH`, `newNonce` `hashNonce` `nonceMatches` (timingSafeEqual) `stateCookieOptions` `googleRedirectUri(APP_BASE_URL)`, `beginConnect`, `finishConnect(deps,input)` -> `GoogleOutcome` (state, user, owner, scopes, refresh token, calendar id, save), `disconnectCore`, `checkNowCore` (asks `calendar_check_now_service`, no Google call), `setGoogleHttpForTests`. Re-exports google-words.ts (client-safe codes and sentences)
+- connect-actions.ts ("use server"): `disconnectGoogle` (owner), `checkGoogleNow` (owner, manager). oauth-maintenance.ts: `purgeOAuthStates` (maintenance job)
 - actions.ts ("use server"): `holdSlot` `confirmSlot` `moveSlot` `cancelSlot` `finishSlot` `resolveSlot` `answerCalendarCard`; settings actions unchanged
 
 ## src/integrations/google/calendar.ts
@@ -27,6 +29,9 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 - User RPCs: `appointment_hold/confirm/resolve/move/cancel/finish`, `calendar_sync_problem_resolve(put_back|keep|cancel)`; `appointment_calendar_state(row)`.
 - Lock order (P19/R8): `private.lock_visit_ordered` (contacts by id, job, staff, visit; sub-transaction retry LL001); `lock_lead`, `refresh_call_booking`, `expire_stale_holds`, `contact_unmerge` re-created to follow it.
 - Dropped: `calendar_events`, `current_event`, `settle_token/until`, claim/begin/record/adopt/release/due/flag ledger RPCs.
+
+## supabase/migrations/20261212090000_google_oauth.sql (S6 B8, P26-F2)
+- `oauth_states` (service only; sha256 of nonce, 10 min, used_at; composite FK to staff); `oauth_state_create_service` (owner of tenant, staff in tenant), `oauth_state_consume_service` (one UPDATE; state_used|state_expired|state_unknown), `oauth_states_purge_service`, `calendar_check_now_service`; trigger stamps `last_checked_at` when the reconcile claim moves `next_reconcile_at`; `calendar_connection_save_service` re-created: first connect also points the person's upcoming confirmed visits with no calendar at the new connection (`visits_copied`). pgTAP 013_s6_google_oauth
 
 ## supabase/migrations/20261209000550_scheduling_v2.sql (forward migration, P26)
 - Drops every trigger, policy, function and table that 0500 created (explicit list, no cascade), then creates the branch version of scheduling: the former edited 0500 body, verbatim, with the `calendar_events` ledger that 0700 later replaces. Sorts before measurement 0600. Rows are not carried over (no database holds scheduling data yet).

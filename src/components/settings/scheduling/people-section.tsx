@@ -6,9 +6,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveStaff, setStaffActive, setStaffTypes } from "@/modules/scheduling/actions";
-import { STAFF_COLORS, type AppointmentTypeRow, type StaffColor, type StaffRow } from "@/modules/scheduling/types";
+import { STAFF_COLORS, type AppointmentTypeRow, type CalendarLeftover, type ConnectionRow, type StaffColor, type StaffRow } from "@/modules/scheduling/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Field, describedBy, focusReturn, selectClass } from "./fields";
+import { SCHEDULING_FOOTNOTE } from "./google-model";
+import { GoogleRow } from "./google-row";
 import {
   COLOR_CLASS,
   COLOR_LABEL,
@@ -31,7 +33,20 @@ interface PeopleProps {
   staffTypes: Record<string, string[]>;
   /** Null when the team list could not be read: linking is then unavailable and says so. */
   members: MemberOption[] | null;
+  /** What each person's Google Calendar row needs (S6 B8). */
+  google: GoogleData;
   show: ToastHost["show"];
+}
+
+export interface GoogleData {
+  /** Google sign-in is set up for this workspace. */
+  configured: boolean;
+  isOwner: boolean;
+  connections: ConnectionRow[];
+  leftovers: CalendarLeftover[];
+  /** The server's clock when the page was made. */
+  nowIso: string;
+  timeZone: string;
 }
 
 type OpenDialog = { kind: "add" } | { kind: "edit"; id: string } | null;
@@ -46,7 +61,7 @@ function previousIds(data: Record<string, unknown>): string[] | null {
 }
 
 /** People who do visits: add, edit (name, role label, colour, team member, visit types), deactivate and reactivate. */
-export function PeopleSection({ people, types, staffTypes, members, show }: PeopleProps) {
+export function PeopleSection({ people, types, staffTypes, members, google, show }: PeopleProps) {
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [deactivating, setDeactivating] = useState<StaffRow | null>(null);
   const [deactivateError, setDeactivateError] = useState<string | null>(null);
@@ -56,6 +71,19 @@ export function PeopleSection({ people, types, staffTypes, members, show }: Peop
   const sorted = [...people].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
   const editing = dialog?.kind === "edit" ? (people.find((p) => p.id === dialog.id) ?? null) : null;
   const memberName = (userId: string | null) => members?.find((m) => m.userId === userId)?.name ?? null;
+  // Upcoming visits P26 says are not on Google because the connection is gone (the same rule as the banner on the Appointments screen).
+  const missingFor = (staffId: string) =>
+    google.leftovers.filter((l) => l.staffId === staffId && l.problem === "no_calendar" && Date.parse(l.startsAt) > Date.parse(google.nowIso)).length;
+  // Other people on the same Google calendar (the calendar id is the real one Google returned, so equal ids are one calendar).
+  const sharedWith = (p: StaffRow) => {
+    const mine = google.connections.find((c) => c.staffId === p.id);
+    if (!mine) return [];
+    return google.connections
+      .filter((c) => c.staffId !== p.id && c.providerCalendarId === mine.providerCalendarId)
+      .map((c) => people.find((q) => q.id === c.staffId)?.name)
+      .filter((n): n is string => typeof n === "string")
+      .sort((a, b) => a.localeCompare(b));
+  };
 
   async function setActive(p: StaffRow, active: boolean): Promise<boolean> {
     setBusy(p.id);
@@ -123,7 +151,20 @@ export function PeopleSection({ people, types, staffTypes, members, show }: Peop
                   <p className="text-sm text-muted-foreground">
                     {p.userId ? `Linked to ${linked ?? "a team member"}.` : "Not linked to a team member."}
                   </p>
-                  <p className="text-sm text-muted-foreground">Google Calendar: set up next</p>
+                  <div className="mt-2 border-t pt-2">
+                    <GoogleRow
+                      person={p}
+                      connection={google.connections.find((c) => c.staffId === p.id) ?? null}
+                      configured={google.configured}
+                      isOwner={google.isOwner}
+                      missingVisits={missingFor(p.id)}
+                      sharedWith={sharedWith(p)}
+                      leftovers={google.leftovers.filter((l) => l.staffId === p.id)}
+                      nowIso={google.nowIso}
+                      timeZone={google.timeZone}
+                      show={show}
+                    />
+                  </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Button type="button" variant="outline" className="min-h-11" data-return={`person-${p.id}-edit`} onClick={() => setDialog({ kind: "edit", id: p.id })}>
@@ -155,6 +196,9 @@ export function PeopleSection({ people, types, staffTypes, members, show }: Peop
           })}
         </ul>
       )}
+      <p className="text-sm text-muted-foreground" data-testid="google-footnote">
+        {SCHEDULING_FOOTNOTE}
+      </p>
 
       {dialog && (
         <PersonDialog
