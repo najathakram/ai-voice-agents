@@ -74,9 +74,9 @@ beforeAll(async () => {
   outsider = await mk(b, "owner");
   multi = await mk(a, "owner");
   const extra = await db.from("memberships").insert([
-    { tenant_id: b.tenantId, user_id: multi.userId, role: "staff" },
+    { tenant_id: b.tenantId, user_id: multi.userId, role: "staff", active: true },
     { tenant_id: c.tenantId, user_id: multi.userId, role: "owner", active: false },
-    { tenant_id: s.tenantId, user_id: multi.userId, role: "owner" },
+    { tenant_id: s.tenantId, user_id: multi.userId, role: "owner", active: true },
   ]);
   if (extra.error) throw extra.error;
 });
