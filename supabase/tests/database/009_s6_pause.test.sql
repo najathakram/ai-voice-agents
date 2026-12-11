@@ -391,7 +391,6 @@ reset role;
 select is((select count(*)::int from public.receptionist_pauses where tenant_id = '44444444-4444-4444-8444-4444444444d4' and ended_at is null), 0, 'that pause is ended');
 select ok((select ended_at >= started_at from public.receptionist_pauses where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01'), 'it ends no earlier than it started');
 update public.receptionist_pauses set ended_at = clock_timestamp() where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01';
-select pg_sleep(0.05);
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000000d1","role":"authenticated"}';
 select is(public.pause_now('44444444-4444-4444-8444-4444444444d4')->>'already', 'false', 'pausing again opens a new pause');
