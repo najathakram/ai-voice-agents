@@ -22,6 +22,14 @@ const ServerEnvSchema = z.object({
   /** 32 random bytes, base64. Encrypts calendar OAuth tokens (AES-256-GCM) before they reach the database. */
   TOKEN_ENCRYPTION_KEY: optionalSecret,
   RESEND_API_KEY: optionalSecret,
+  /** `Name <address@domain>` on a domain verified in Resend. Without it email stays "not connected". */
+  EMAIL_FROM: optionalSecret,
+  /** Public origin of the app (https://host, no path). Builds links in emails and texts and the Twilio webhook URLs that are signed. */
+  APP_BASE_URL: z.string().url().optional(),
+  /** Messaging Service that sends owner alerts and verification codes. */
+  TWILIO_PLATFORM_MESSAGING_SERVICE_SID: optionalSecret,
+  /** Texts are sent only when this is exactly "on". Set at hosting time, after approval. */
+  TEXTS_LIVE: z.string().optional(),
   JOB_RUNNER_SECRET: optionalSecret,
   /** Vercel Cron sends `Authorization: Bearer $CRON_SECRET` on GET. */
   CRON_SECRET: optionalSecret,

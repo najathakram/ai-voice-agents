@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
 import { createServiceClient } from "@/server/supabase-admin";
+import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
 import type { NormalizedCallEvent } from "./types";
 
 interface InboxRow {
@@ -38,7 +39,8 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
   return { agentId: data.id as string, tenantId: data.tenant_id as string };
 }
 
-async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string> {
+async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string | null> {
+  if (row.provider === "twilio") return applyTwilioInboxRow(db, row);
   if (row.provider !== "phonic") throw new PermanentError("unsupported_provider");
   const parsed = PhonicWebhookPayload.safeParse(row.payload);
   if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
@@ -120,7 +122,7 @@ export async function processInboxBatch(
       if (doneError) throw new Error("inbox_complete_failed");
       result.processed += 1;
     } catch (err) {
-      const permanent = err instanceof PermanentError;
+      const permanent = err instanceof PermanentError || err instanceof InboundPermanentError;
       const message = err instanceof Error ? err.message : "unknown_error";
       const { data: state } = await db.rpc("inbox_fail", {
         p_id: row.id,

@@ -13,6 +13,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import { NAV_ITEMS, isActive } from "./nav";
 
 export function AppSidebar({ tenantName, footer }: { tenantName: string; footer: React.ReactNode }) {
@@ -46,6 +47,7 @@ export function AppSidebar({ tenantName, footer }: { tenantName: string; footer:
                   </SidebarMenuItem>
                 );
               })}
+              <NotificationBell />
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

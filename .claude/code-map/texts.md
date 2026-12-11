@@ -1,0 +1,25 @@
+# Notifications and texts (S4: migrations 20261212020100, 20261212020200)
+Ruling: factory/briefs/2026-12-11-s4/decision.md (O2 split outboxes). ADR: docs/adr/ADR-007-notifications.md.
+
+## Server
+- modules/texts/types.ts: `CALLER_TEXT_KINDS`, `OWNER_TEXT_KINDS`, `URGENT_REASONS`, `TEXT_SKIP_REASONS`, `STATUS_RANK`, `SmsProvider`, `GateInput`, `GateDecision`
+- texts/gate.ts: `decideText(input)` the one ordered send gate (policy, current, recipient, consent, suppressed, quiet hours 8-21 tenant tz caller only, sender ready, transport); `quietHoursUntil`
+- texts/send.ts: `sendText` (only caller of sms.ts `messages.create`; census test), `processCallerTexts`, `sendOwnerDelivery`, `jobOptions`
+- texts/templates.ts: `renderText`, `segmentCount`, `formatTextDate/Time`; consent-script.ts: `CONSENT_SCRIPT_VERSION` (consent-v1), `consentQuestion`
+- texts/optout-words.ts: `matchOptOut` (EN+ES); inbound.ts: `ingestTwilioWebhook`, `applyTwilioInboxRow` (persist, then job); status.ts: `recordTextStatus`, `mapTwilioStatus`, `buildStatusCallbackUrl`
+- modules/notifications/deliver.ts: `deliverNotificationsBatch` (email via Resend with idempotency key, sms via send.ts); templates.ts: `renderEmail`; types.ts: `NOTIFICATION_KINDS`
+- notifications/queries.ts: `bellData`, `listNotifications`, `listCouldNotDeliver`, `effectivePrefs`, `memberPhone`, `platformSenderState`, `callTextFor`
+- notifications/actions.ts ("use server"): mark/dismiss/restore, `retryDelivery`, `setEmailPref`, `setTextAlerts`, `startPhoneVerify`, `confirmPhone`
+- notifications/present.ts: labels and pure view helpers (`SENDER_LABEL`, `callTextLine`, `deliveryTroubleText`, `groupByDay`)
+- Adapters: integrations/email/{provider,resend}.ts `createResendEmail`; integrations/twilio/sms.ts `createTwilioSms`, verify.ts `verifyTwilioRequest`
+- Routes (bearer): api/jobs/notifications, api/jobs/texts. Webhooks (X-Twilio-Signature): api/webhooks/twilio/inbound, /status
+- calls/process.ts dispatches Twilio inbox rows; env.ts adds EMAIL_FROM, APP_BASE_URL, TWILIO_PLATFORM_MESSAGING_SERVICE_SID, TEXTS_LIVE
+
+## UI
+- components/notifications/: notification-bell (+ use-bell), notifications-screen, could-not-deliver, text-alerts, notification-settings, call-text-status, toggle, call-back-link, use-notice
+- Pages: (app)/notifications, (app)/settings/notifications; mounted in app-sidebar, mobile-nav, calls/call-detail-view
+
+## DB
+- 0100 notifications: tables notification_events, notifications, notification_deliveries (outbox), notification_prefs, member_text_phones; RPCs notify_service, notify_urgent_call_service (S3 seam), notification_deliveries_claim/finish_service, member mark/dismiss/restore/pref_set/prefs_effective/delivery_retry; triggers on calls, leads, appointments, calendar_connections
+- 0200 texts: tables text_senders, text_consents (append-only), text_suppressions, caller_texts (outbox); RPCs text_consent_record_service, caller_text_promise_allowed (S3 seams), text_sender_set_state_service, text_inbound_record_service, text_status_record_service (monotonic), caller_texts_claim/finish_service, caller/owner_text_context_service, member_text_phone_start/confirm; private.enqueue_caller_confirmation, caller_consent_for, text_breaker_check
+- Tests: supabase/tests/database/007_notifications, 008_texts; tests/unit/texts-*, twilio-*, email-resend, notifications-*; tests/integration/texts-supersede, notifications-deliver, notifications-urgent-fallback; tests/e2e/notifications.spec.ts
