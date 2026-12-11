@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(200);
+select plan(202);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -70,6 +70,11 @@ begin
   perform private.appointment_write_on();
   update public.appointments
   set status = p_status,
+      -- A visit waits on the calendar only when it has one (appointments_pending_connection, P26): the person's live one.
+      calendar_connection_id = case when p_status = 'pending_external' then coalesce(calendar_connection_id,
+        (select c.id from public.calendar_connections c
+          where c.tenant_id = appointments.tenant_id and c.staff_id = appointments.staff_id and c.status = 'connected'))
+        else calendar_connection_id end,
       hold_expires_at = case when p_status = 'held' then hold_expires_at else null end,
       finished_at = case when p_status in ('completed', 'no_show') then now() else null end,
       starts_at = coalesce(p_starts, starts_at), ends_at = coalesce(p_starts, starts_at) + interval '1 hour',
@@ -78,15 +83,34 @@ begin
   perform private.appointment_write_off();
 end;
 $f$;
--- A move as main does it: the visit stays confirmed, the new start is set and pending_change holds the old values until
--- the calendar accepts (p_pending true) or the change is applied or reverted (p_pending false).
+-- The calendar copy is out of date again (the reconciler will write it).
+create function pg_temp.unsynced(p_id uuid) returns void language plpgsql as $f$
+begin
+  perform private.appointment_write_on();
+  update public.appointments set synced_version = null where id = p_id;
+  perform private.appointment_write_off();
+end;
+$f$;
+-- The calendar took the visit: the version it holds is the current one (as the reconciler records it).
+create function pg_temp.synced(p_id uuid) returns void language plpgsql as $f$
+begin
+  perform private.appointment_write_on();
+  update public.appointments set synced_version = sync_version where id = p_id;
+  perform private.appointment_write_off();
+end;
+$f$;
+-- A move as P26 does it: the visit stays confirmed and the new start is set, which bumps sync_version; the move is settled
+-- once the calendar records that version (p_pending false), and waits while it has not (p_pending true).
 create function pg_temp.mv(p_id uuid, p_starts timestamptz, p_pending boolean) returns void language plpgsql as $f$
 begin
   perform private.appointment_write_on();
   update public.appointments
-  set starts_at = p_starts, ends_at = p_starts + interval '1 hour', block_start = p_starts, block_end = p_starts + interval '1 hour',
-      pending_change = case when p_pending then jsonb_build_object('moved', true) else null end
+  set starts_at = p_starts, ends_at = p_starts + interval '1 hour', block_start = p_starts, block_end = p_starts + interval '1 hour'
   where id = p_id;
+  -- Not pending: the calendar has the new time (the version trigger bumped sync_version above).
+  if not p_pending then
+    update public.appointments set synced_version = sync_version where id = p_id;
+  end if;
   perform private.appointment_write_off();
 end;
 $f$;
@@ -115,6 +139,7 @@ create function pg_temp.did(p_user uuid, p_key text, p_channel text) returns uui
   join public.notification_events e on e.tenant_id = n.tenant_id and e.id = n.event_id
   where d.user_id = p_user and e.dedupe_key = p_key and d.channel = p_channel;
 $f$;
+grant execute on function pg_temp.synced(uuid), pg_temp.unsynced(uuid) to public;
 grant execute on function pg_temp.ta(), pg_temp.tb(), pg_temp.oa(), pg_temp.sa(), pg_temp.ob(), pg_temp.adm(), pg_temp.ap(integer),
   pg_temp.cl(integer), pg_temp.day(integer, integer), pg_temp.mk(uuid, uuid, integer), pg_temp.upd(uuid, text, timestamptz), pg_temp.mv(uuid, timestamptz, boolean),
   pg_temp.ct(uuid, text, text), pg_temp.ctid(uuid, text), pg_temp.nk(uuid, text, uuid), pg_temp.dch(uuid, text, text),
@@ -253,9 +278,15 @@ select is(pg_temp.ct(pg_temp.ap(1)), 1, 'an update with the same start adds noth
 
 -- pending, no consent, a no, a later no, completed back to confirmed, reconciliation round trip
 select pg_temp.mk(pg_temp.ap(2), pg_temp.cl(2), 11);
+-- Sam's calendar, so a visit can wait on it (pending_external needs a connection since P26).
+insert into public.calendar_connections (id, tenant_id, staff_id, provider_calendar_id) values
+  ('ca000000-0000-4000-8000-00000000000f', pg_temp.ta(), '5a000000-0000-4000-8000-000000000001', 'primary');
 select pg_temp.upd(pg_temp.ap(2), 'pending_external');
 select is(pg_temp.ct(pg_temp.ap(2)), 0, 'pending_external visit enqueues nothing');
 select pg_temp.upd(pg_temp.ap(2), 'confirmed');
+select is(pg_temp.ct(pg_temp.ap(2), 'caller_confirmation'), 0, 'confirmed on a calendar that has not taken it yet: no confirmation');
+-- The calendar answers: the reconciler records the version it wrote (synced_version = sync_version).
+select pg_temp.synced(pg_temp.ap(2));
 select is(pg_temp.ct(pg_temp.ap(2), 'caller_confirmation'), 1, 'and one confirmation once the calendar has it');
 
 select pg_temp.mk(pg_temp.ap(3), pg_temp.cl(3), 12);
@@ -276,11 +307,18 @@ select pg_temp.mk(pg_temp.ap(9), pg_temp.cl(9), 17);
 select pg_temp.upd(pg_temp.ap(9), 'confirmed');
 select is(pg_temp.ct(pg_temp.ap(9)), 0, 'a later no beats an earlier yes');
 
+-- Since P26 a confirmed visit never goes back to reconciliation_required (a stale calendar copy is a sync problem
+-- instead), so the round trips are: needs checking, then confirmed on the calendar; and the calendar copy going stale
+-- and being written again.
 select pg_temp.mk(pg_temp.ap(7), pg_temp.cl(7), 15);
-select pg_temp.upd(pg_temp.ap(7), 'confirmed');
+select pg_temp.upd(pg_temp.ap(7), 'pending_external');
 select pg_temp.upd(pg_temp.ap(7), 'reconciliation_required');
 select pg_temp.upd(pg_temp.ap(7), 'confirmed');
-select is(pg_temp.ct(pg_temp.ap(7)), 1, 'a round trip through reconciliation_required keeps the one confirmation');
+select pg_temp.synced(pg_temp.ap(7));
+select is(pg_temp.ct(pg_temp.ap(7)), 1, 'a visit that needed checking, then confirmed on the calendar, gets one confirmation');
+select pg_temp.unsynced(pg_temp.ap(7));
+select pg_temp.synced(pg_temp.ap(7));
+select is(pg_temp.ct(pg_temp.ap(7)), 1, 'the calendar copy going stale and written again keeps the one confirmation');
 
 -- another business: its own sender and its own row
 insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at,
@@ -464,9 +502,11 @@ select is(pg_temp.ct(pg_temp.ap(8)), 1, 'the same yes again adds no second text'
 select public.text_consent_record_service(pg_temp.ta(), 'conv-t-8', '+15550184008', false, 'en', 'consent-v1');
 select is(pg_temp.ct(pg_temp.ap(8)), 1, 'and a later no queues nothing more');
 
--- ------------------------------------------------------------ a move as main does it (confirmed, pending_change set)
+-- ------------------------------------------------------------ a move as P26 does it (confirmed, the new time not yet on the calendar)
 select pg_temp.mk(pg_temp.ap(0), pg_temp.cl(7), 19);
+select pg_temp.upd(pg_temp.ap(0), 'pending_external');
 select pg_temp.upd(pg_temp.ap(0), 'confirmed');
+select pg_temp.synced(pg_temp.ap(0));
 select is(pg_temp.ct(pg_temp.ap(0), 'caller_confirmation'), 1, 'a second visit of the same call gets its own confirmation');
 select pg_temp.mv(pg_temp.ap(0), pg_temp.day(19, 15), true);
 select is(pg_temp.ct(pg_temp.ap(0)), 1, 'a move waiting for the calendar enqueues nothing yet');

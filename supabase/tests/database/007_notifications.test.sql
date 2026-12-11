@@ -64,6 +64,11 @@ begin
   perform private.appointment_write_on();
   update public.appointments
   set status = p_status,
+      -- A visit waits on the calendar only when it has one (appointments_pending_connection, P26): the person's live one.
+      calendar_connection_id = case when p_status = 'pending_external' then coalesce(calendar_connection_id,
+        (select c.id from public.calendar_connections c
+          where c.tenant_id = appointments.tenant_id and c.staff_id = appointments.staff_id and c.status = 'connected'))
+        else calendar_connection_id end,
       hold_expires_at = case when p_status = 'held' then hold_expires_at else null end,
       finished_at = case when p_status in ('completed', 'no_show') then now() else null end,
       starts_at = coalesce(p_starts, starts_at), ends_at = coalesce(p_starts, starts_at) + interval '1 hour',
@@ -260,10 +265,15 @@ insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, s
    pg_temp.day(12, 10), pg_temp.day(12, 11), pg_temp.day(12, 10), pg_temp.day(12, 11), 'held', now() + interval '1 hour', 'receptionist', 'c1000000-0000-4000-8000-000000000003'),
   ('9a000000-0000-4000-8000-000000000004', pg_temp.ta(), '5a000000-0000-4000-8000-000000000001', '7a000000-0000-4000-8000-000000000001',
    pg_temp.day(13, 10), pg_temp.day(13, 11), pg_temp.day(13, 10), pg_temp.day(13, 11), 'held', now() + interval '1 hour', 'receptionist', 'c1000000-0000-4000-8000-000000000004');
+-- Sam's calendar, so a visit can wait on it (pending_external needs a connection since P26).
+insert into public.calendar_connections (id, tenant_id, staff_id, provider_calendar_id) values
+  ('ca000000-0000-4000-8000-00000000000f', pg_temp.ta(), '5a000000-0000-4000-8000-000000000001', 'primary');
 select pg_temp.upd('9a000000-0000-4000-8000-000000000003', 'pending_external');
 select pg_temp.upd('9a000000-0000-4000-8000-000000000003', 'failed');
 select pg_temp.upd('9a000000-0000-4000-8000-000000000004', 'pending_external');
 select pg_temp.upd('9a000000-0000-4000-8000-000000000004', 'failed');
+-- Replaced (no alert): the calendar tests below connect Sam's calendar afresh.
+update public.calendar_connections set status = 'replaced' where id = 'ca000000-0000-4000-8000-00000000000f';
 select is((select e.urgent from public.notification_events e where e.tenant_id = pg_temp.ta() and e.kind = 'booking_not_confirmed'
            and e.subject_id = '9a000000-0000-4000-8000-000000000003'), true, 'a failed booking while the caller is on the line is urgent');
 select is((select e.urgent from public.notification_events e where e.tenant_id = pg_temp.ta() and e.kind = 'booking_not_confirmed'

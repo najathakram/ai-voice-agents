@@ -3,7 +3,7 @@ import twilio from "twilio";
 import type { SmsProvider, SmsResult, SmsSendInput } from "@/modules/texts/types";
 
 /**
- * Twilio Programmable Messaging over the official `twilio` SDK (docs/contracts/provider-contracts.md section 15).
+ * Twilio Programmable Messaging over the official `twilio` SDK (docs/contracts/provider-contracts.md section 16).
  * This file holds the ONLY `messages.create` call in the repository, and only `src/modules/texts/send.ts` imports it
  * (tests/unit/texts-census.test.ts keeps it that way): every text passes the gate first.
  *

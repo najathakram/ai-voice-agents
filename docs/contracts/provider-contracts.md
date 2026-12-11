@@ -632,34 +632,50 @@ Supabase Storage - DOCS_VERIFIED unless marked:
 
 ---------------------------------------------------------------------------------------------------
 
-## 15. TWILIO MESSAGING (S4: owner alert texts and caller texts)
+## 15. GOOGLE CALENDAR (pass 4): events.list and private extended properties (task P26)
+
+Checked 2026-12-11 by the architect panel for P26 (`factory/briefs/2026-12-11-p26/decision.md`, "Google facts checked"). Sources: https://developers.google.com/workspace/calendar/api/v3/reference/events/list ; https://developers.google.com/workspace/calendar/api/guides/extended-properties ; https://developers.google.com/workspace/calendar/api/v3/reference/events (resource page). Summaries, not raw HTML (see the caveat at the top). Used by the calendar reconciler (`src/modules/scheduling/sync.ts`) and its fake (`tests/support/fake-calendar.ts`).
+
+- `GET https://www.googleapis.com/calendar/v3/calendars/{calendarId}/events` lists events. Paging: `maxResults` default 250, maximum 2500; `pageToken` continues a list and `nextPageToken` is present only when more pages follow. A list that stops before its last page is incomplete.
+- `privateExtendedProperty=name=value` "matches only private properties" (not shared ones). A repeated constraint of the same type is OR-ed with the others (extended-properties guide), so the reconciler sends exactly one (`rcpt_tenant=<tenant id>`) and checks everything else in code.
+- `privateExtendedProperty`, `timeMin`, `timeMax` and `updatedMin` cannot be combined with `syncToken`. The reconciler uses no `syncToken`: every pass is a bounded full list (`timeMin` now minus 24 hours, `timeMax` the booking horizon, 250 per page). `singleEvents` is not needed (we never create recurring events).
+- Deleted events: `showDeleted=true` returns events with `status: "cancelled"`; "Deleted events are only guaranteed to have the `id` field populated" and they "will eventually disappear" (resource page). An id-only cancelled event therefore carries no times and no private properties. Absence from a list is not proof of deletion (list lag, a page not fetched): only a `GET` of the exact id answering 404 or `status: "cancelled"` counts.
+- Writing the properties: `extendedProperties.private` is an object of string pairs sent in the `events.insert` body and the `events.patch` body. A patch with `extendedProperties.private` leaves other private properties untouched (guide). A drag of the event in Google does not change them. The properties are readable by anyone with access to the event, so they hold ids only (tenant id and a version number), never a name, number or address.
+- Id collisions: Google "cannot guarantee ID collisions are detected at creation" (see 4.2), so a second event with the same id may exist and a delete by id cannot choose between them. The reconciler reports that case and deletes neither.
+- Id reuse after a delete is undocumented (section 13): a deleted id is never reused. Replacing an event that was deleted by a person takes the next generation (the last two hex digits of the id).
+- Quota (see 4.2): 10,000 requests per minute per project and 600 per minute per user per project. One list pass per calendar every 5 minutes at 100 tenants with 10 staff is about 200 list calls per minute.
+- `sendUpdates=none` is sent on every write and no attendees are ever sent (see 4.2 and 6.2).
+
+Still UNVERIFIED (pass 4): whether `events.list` honours a `privateExtendedProperty` filter on events that were created without the property (assumed: it does not match them); how long a cancelled event stays listable; the exact lag between a successful write and its appearance in a list (the fake models a lag; the planner never trusts absence).
+
+## 16. TWILIO MESSAGING (S4: owner alert texts and caller texts)
 
 Seen 2026-12-10 (docs read by the S4 panel, factory/briefs/2026-12-11-s4/twilio-docs.md) and 2026-12-11 (SDK types). SDK: npm `twilio@6.4.0` (pinned exact, the registry's latest on 2026-12-11, modified 2026-12-04; section 2 saw the same version). Help Center pages were blocked for the reader, so every fee below is from a search summary: confirm in the Twilio Console before any spend.
 
 **Sources read:** https://www.twilio.com/docs/messaging/compliance/a2p-10dlc (2026-10-30) ; .../a2p-10dlc/onboarding-isv-api (2026-10-30) ; .../a2p-10dlc/collect-business-info (2026-10-30) ; https://www.twilio.com/docs/api/errors/30034 (2026-04-21) ; .../errors/30909 (2026-12-08) ; .../errors/30979 (2026-12-08) ; .../errors/21610 (2026-03-11) ; https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out (2026-09-25) ; https://www.twilio.com/docs/messaging/api/message-resource (2026-03-09) ; https://www.twilio.com/docs/usage/webhooks/webhooks-security (2026-11-18) ; https://www.twilio.com/docs/messaging/features/compliance-toolkit (2026-12-01) ; toll-free: .../compliance/toll-free/api-onboarding and console-onboarding (2026-12-01).
 
-### 15.1 Send
+### 16.1 Send
 - Node: `twilio(accountSid, authToken, { timeout }).messages.create({ messagingServiceSid, to, body, statusCallback })`. Messages go out through a Messaging Service (the sender pool), never a bare number. `statusCallback` on the request overrides the service's own URL; it must have a valid hostname with no underscores. The only call site is `src/integrations/twilio/sms.ts`, reached only from `src/modules/texts/send.ts`.
 - Message statuses: `queued`, `sent`, `delivered`, `undelivered`, `failed` (others exist and change nothing for us). `ErrorCode` is present on `failed` and `undelivered`. Twilio says parameters may change without notice: accept unknown fields.
 - No idempotency key is documented for message creation. So: a timeout, a 5xx, or a dropped connection is `unknown` (the message may exist), the worker never claims such a row again, and a person decides. HTTP 429 is the only answer treated as "nothing was created, try later". Other 4xx answers are refusals.
 - UNVERIFIED: the success status code of create; the exact JSON error body (the SDK exposes `status`, `code`, `moreInfo` on `RestException`); which error codes Twilio returns synchronously versus later in a status callback. 21211, 21214, 21217, 21401, 21614 (bad or unreachable number) and 21606 (sender not valid) are classified by name only from the public error directory, not read in this pass.
 
-### 15.2 Registration and sender state
+### 16.2 Registration and sender state
 - Sending from a US 10DLC number needs an approved A2P campaign; traffic without one is blocked with error 30034. One brand per customer business (ISV flow: Primary Business Profile as ISV Reseller or Partner, then a Secondary Customer Profile per business, then brand, then campaign). Campaign use cases: CUSTOMER_CARE, LOW_VOLUME, MIXED, MARKETING, 2FA. Review up to 5 business days (an older quickstart says 10 to 15). Toll-free verification: about 3 business days, fee not found; an unverified toll-free number cannot send to the US or Canada.
 - Fees [search summaries, help articles 1260803965530 and 11587910480155, "as of Aug 1 2025"]: brand 4.50 USD (Sole Proprietor, Low-Volume Standard), Standard brand 46 USD; campaign vetting 15 USD one time; monthly campaign fee 2 USD (Sole Proprietor), 10 USD (Standard), 1.50 USD (Low-Volume Mixed); long code SMS 0.0083 USD plus a carrier fee of 0.0035 to 0.005 USD per segment (pricing page, Nov 2026). Number rental was not found.
 - Code consequence: nothing is sent until that sender's `text_senders.state` is `ready` and `TEXTS_LIVE=on`.
 
-### 15.3 Opt-out, consent, content
+### 16.3 Opt-out, consent, content
 - Advanced Opt-Out is configured per Messaging Service. Default keywords on long code: STOP, UNSUBSCRIBE, END, QUIT, STOPALL, REVOKE, OPTOUT, CANCEL; reserved: stop, start, unstop, help. Other languages need a keyword set we supply (Spanish: PARAR, ALTO, DETENER, CANCELAR, BAJA); Twilio does not translate.
 - The inbound webhook of the Messaging Service carries `OptOutType` = START, STOP or HELP. After an opt-out, sends to that number fail with 21610 until START. Our own list in `src/modules/texts/optout-words.ts` also matches the words when `OptOutType` is missing (defence in depth). The app never replies to STOP, START or HELP.
 - Verbal consent: the campaign's message flow must hold the exact words used to ask (error 30979, 2026-12-08); a one-line summary is rejected. The question is versioned `consent-v1` in `src/modules/texts/consent-script.ts`; changing a word means a new version and a new filing. Privacy policy and terms must be public, with "Message and data rates may apply".
 - Content: public URL shorteners are filtered (search summary); no SHAFT content; no marketing. Each caller text names the business; the first one carries "Msg and data rates may apply. Reply STOP to opt out, HELP for help."
 - Compliance Toolkit (quiet hours checked by Twilio, English US SMS only): not used; our own gate holds caller texts to 8 am to 9 pm tenant time. Price 0.015 USD per message is from a search summary only.
 
-### 15.4 Webhook signature (inbound to us)
+### 16.4 Webhook signature (inbound to us)
 - Header `X-Twilio-Signature`: HMAC-SHA1 with the account Auth Token, base64, over the full URL (scheme, host, path and query) followed by the form fields sorted by name. The URL must be exactly what was configured in Twilio; a trailing slash or a rewritten host fails. If `X-Twilio-Webhooks-Signature-Settings` is present it names a key and an algorithm (shared keys, HMAC-SHA256); we have no shared key and so such a request fails closed.
 - Node helper: `validateRequest(authToken, signature, url, params, algorithm?)` from `twilio/lib/webhooks/webhooks` (same function as `twilio.validateRequest`; the deep import avoids loading the whole SDK on the webhook path). The URL is built from `APP_BASE_URL` plus the request path and query, never from the Host header. Status callback URLs carry `?d=<table letter><row id>&m=<Messaging Service SID>` (`d` deliveries, `c` caller texts) and are therefore signed with both. We do NOT depend on Twilio sending `MessagingServiceSid` in status callbacks (UNVERIFIED that it does): the recorder takes the sender from the body when present and otherwise from the signed `m` parameter. Without either, the callback is dead-lettered as `status_rejected_unknown_sender`.
 - Dedupe keys in `webhook_inbox`: `inbound:<MessageSid>` and `status:<MessageSid>:<MessageStatus>`. The inbound body is read in memory to match a stop word and is never stored.
 
-### 15.5 Still UNVERIFIED after this pass
+### 16.5 Still UNVERIFIED after this pass
 Twilio: whether status callbacks carry `MessagingServiceSid` (we do not depend on it, see 15.4); fees (search summaries only); number rental price; toll-free verification fee; Compliance Toolkit availability and price; success status and error body of `messages.create`; behaviour of status callbacks for a Messaging Service whose number pool changes. Resend: see section 12; the SDK `resend@6.43.1` returns `{ data, error, headers }` and does not throw, with `error.name` from the documented list in section 8 (the HTTP status is not always present on `error`).

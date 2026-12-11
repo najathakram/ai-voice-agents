@@ -7,7 +7,9 @@ license shown. The full license text ships inside each package (`LICENSE` in the
 |---|---|---|---|---|
 | google-auth-library | 11.4.0 | Apache-2.0 | https://github.com/googleapis/google-auth-library-nodejs | OAuth 2.0 client for Google Calendar: authorization URL, code exchange, token refresh, revoke (server only) |
 | @googleapis/calendar | 20.2.0 | Apache-2.0 | https://github.com/googleapis/google-api-nodejs-client | Type definitions for the Google Calendar v3 resources (`import type`, no runtime use) |
+| fast-check | 4.11.0 | MIT | https://github.com/dubzzz/fast-check | Dev dependency only: model-based tests (`fc.commands`) for the scheduling engine; never bundled into the app |
+| pure-rand | 8.4.2 | MIT | https://github.com/dubzzz/pure-rand | Dev dependency only (fast-check pulls it in): the seeded random generator behind the model tests |
 
 Apache License, Version 2.0, January 2004: http://www.apache.org/licenses/LICENSE-2.0
 
-Neither package has a NOTICE file. If a future version adds one, copy it here.
+Neither Apache-2.0 package has a NOTICE file. If a future version adds one, copy it here. fast-check and pure-rand are MIT: the licence text ships in each package (`LICENSE`).
