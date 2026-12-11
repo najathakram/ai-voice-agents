@@ -8,7 +8,6 @@ import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { NOTIFICATION_KINDS } from "./present";
-import { bellData, type NotificationItem } from "./queries";
 
 const ANY: readonly MemberRole[] = ["owner", "manager", "staff"];
 const LEAD: readonly MemberRole[] = ["owner", "manager"];
@@ -63,23 +62,6 @@ const fromJson = (data: unknown): NotificationResult => {
 };
 /** A function that returns true when it changed one of the person's own rows. */
 const fromBool = (data: unknown): NotificationResult => (data === true ? { ok: true } : { ok: false, code: "not_found" });
-
-// ---------------------------------------------------------------- the bell
-
-export type BellResult = { ok: true; unread: number; items: NotificationItem[]; timeZone: string } | { ok: false };
-
-/** What the bell shows. Called on mount, on focus and every minute; there is no realtime socket. */
-export async function loadBell(): Promise<BellResult> {
-  try {
-    const ctx = await requireRole(ANY);
-    const supabase = await createClient();
-    const lead = ctx.active.role === "owner" || ctx.active.role === "manager";
-    const data = await bellData(supabase, ctx.active.tenantId, ctx.userId, lead);
-    return { ok: true, ...data, timeZone: ctx.active.tenant.timezone };
-  } catch {
-    return { ok: false };
-  }
-}
 
 // ---------------------------------------------------------------- alerts
 

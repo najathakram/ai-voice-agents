@@ -9,10 +9,11 @@ Ruling: factory/briefs/2026-12-11-s4/decision.md (O2 split outboxes). ADR: docs/
 - texts/optout-words.ts: `matchOptOut` (EN+ES); inbound.ts: `ingestTwilioWebhook`, `applyTwilioInboxRow` (persist, then job); status.ts: `recordTextStatus`, `mapTwilioStatus`, `buildStatusCallbackUrl`
 - modules/notifications/deliver.ts: `deliverNotificationsBatch` (email via Resend with idempotency key, sms via send.ts); templates.ts: `renderEmail`; types.ts: `NOTIFICATION_KINDS`
 - notifications/queries.ts: `bellData`, `listNotifications`, `listCouldNotDeliver`, `effectivePrefs`, `memberPhone`, `platformSenderState`, `callTextFor`
+- notifications/bell.ts: `loadBellData` (read by GET /api/notifications/bell; use-bell polls it with fetch, never a server action, and not while offline)
 - notifications/actions.ts ("use server"): mark/dismiss/restore, `retryDelivery`, `setEmailPref`, `setTextAlerts`, `startPhoneVerify`, `confirmPhone`
 - notifications/present.ts: labels and pure view helpers (`SENDER_LABEL`, `callTextLine`, `deliveryTroubleText`, `groupByDay`)
 - Adapters: integrations/email/{provider,resend}.ts `createResendEmail`; integrations/twilio/sms.ts `createTwilioSms`, verify.ts `verifyTwilioRequest`
-- Routes (bearer): api/jobs/notifications, api/jobs/texts. Webhooks (X-Twilio-Signature): api/webhooks/twilio/inbound, /status
+- Routes (bearer): api/jobs/notifications, api/jobs/texts. Session: api/notifications/bell (GET, no-store). Webhooks (X-Twilio-Signature): api/webhooks/twilio/inbound, /status
 - calls/process.ts dispatches Twilio inbox rows; env.ts adds EMAIL_FROM, APP_BASE_URL, TWILIO_PLATFORM_MESSAGING_SERVICE_SID, TEXTS_LIVE
 
 ## UI
