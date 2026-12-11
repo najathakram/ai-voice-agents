@@ -1,0 +1,18 @@
+# Receptionist (S3: knowledge, prices, voice tools, releases, transfer)
+Spec: factory/briefs/2026-12-11-s3/decision.md. Migrations 20261212010000_receptionist.sql, 20261212010100_transfer.sql.
+- src/modules/receptionist/types.ts: `KnowledgeContentSchema` (zod; ids `^[a-z0-9-]{1,40}$`), `KNOWLEDGE_PATH_RE`, `pathsOf`, `corePathsOf`, `PriceRule`, `PRICE_UNITS`, `TOOL_NAMES|STATUSES|REASONS`, `EMERGENCY_KINDS`, `URGENT_REASON_BY_KIND`, `ToolEnvelope`, `CallInfoSchema`, `LangParam`, `RPC` (member), `SERVICE_RPC`, `TOOL_BUDGET_MS`
+- receptionist/fixed-lines.ts: `FIXED_LINES` en/es (safety, fallback, price, lead, callback, hours), `UNIT_PHRASE`, `MONEY`, `DAY_NAMES`, `PROMPT_SWITCH|SAFETY`, `SPANISH_REVIEW` (null = Spanish off), `spanishLinesReviewed()` (the one Spanish gate), `spanishCanonical()`, `fixedLinesSnapshot()`
+- receptionist/i18n.ts: `resolveLang` (missing = en + lang_missing; sticky es), `pickSpanish` (served only when en_sha256 matches and reviewed), `sha256Hex`
+- receptionist/say.ts: `line`, `moneyText`, `unitPhrase`, `priceSentence`, `timeText`, `dayName`, `hoursSentence` (no rounding, no group separator)
+- receptionist/lookup.ts: `findFacts(content, query)` (`MAX_FACTS`), `hoursTargets`
+- receptionist/compile.ts: `compileAgent(CompileInput) -> CompileResult` (Phonic agent body, tools, Spanish gate), `currentFixedLinesSha256()`; type-only `import type { Phonic } from "phonic"`; snapshots in tests/unit/__snapshots__
+- receptionist/skills.ts: `SKILLS` (discovery, price shopping, construction intake, booking, handoff, post call)
+- receptionist/releases.ts: `createRelease({service})` -> agent_release_create_service, `approveRelease({member})`, `rollbackGuard`
+- receptionist/transfer.ts: `validateTransferDestination` (E.164, not our numbers, not business line), `transferToolConfig`, `compileTransfer` (compiled, not pushed: L4); follow-up rule lives only in SQL call_transfer_checks_service
+- src/modules/pricing/evaluate.ts: `evaluatePrice(rules, input, tz)` integer cents, approved only, inclusive local dates, quantity bounds only; `localDate`
+- Tool API src/app/api/tools/{knowledge,pricing,lead,callback,emergency}/route.ts via `toolRoute(ToolDef)` (src/server/tool-handler.ts: always 200 {status,say,data}, 4.5 s budget, idempotent tool_calls row) and `authenticateTool` (src/server/tool-auth.ts: Bearer `<agentId>.<secret>`, sha256 + timingSafeEqual, dummy digest); public prefix `/api/tools/` in src/lib/route-access.ts
+- DB tables: knowledge_versions (one published), knowledge_translations (append-only), pricing_rules, tool_credentials, tool_calls, conversation_intents, agent_releases (one published per agent; fixed_lines snapshot + sha256), phone_numbers, transfer_destinations (one active), calls.follow_up_need
+- DB RPCs (member): knowledge_draft_save|discard, knowledge_publish|restore, knowledge_translation_review, pricing_rule_save|approve|retire, transfer_destination_save|set_active, phone_number_save, agent_release_approve
+- DB RPCs (service_role): tool_credential_lookup|rotate, tool_call_begin (is_new)|finish, tool_conversation_lang, lead_upsert_for_conversation, callback_request, urgent_intent, agent_release_create, link_conversation_artifacts, call_transfer_checks (process.ts calls it after link; loop audit `call.loop_suspected`)
+- Tests: pgTAP 009_receptionist, 010_transfer; integration tools, receptionist-link, calls-loop-alert; unit fixed-lines, receptionist-{say,i18n,lookup}, pricing-evaluate, tool-auth, route-access, compile, releases, transfer-destination, tool-handler, tools-spanish-gate
+- Wave 2 (not here): L1 booking tool, L2 S4 seams (consent, urgent alert), L3 screens, L4 Phonic admin push (BLK-02), L5 evals, L6 views

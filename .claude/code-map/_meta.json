@@ -1,5 +1,5 @@
 {
-  "mappedSha": "281f6d1306345cf20a368d73daf3ee2e1aa5c63c",
+  "mappedSha": "2bd2152663091dbeb287683de1d6c8814214206e",
   "updatedAt": "2026-12-11",
-  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at S4 texts, P26 scheduling, S5 billing, S8 pwa, S7 ops; B4 and B7 wait on feat/s6-admin"
+  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at S3 receptionist, S4 texts, P26, S5, S7, S8; B4 and B7 wait on feat/s6-admin"
 }
