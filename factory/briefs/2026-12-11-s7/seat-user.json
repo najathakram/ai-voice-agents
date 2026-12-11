@@ -1,0 +1,47 @@
+{
+  "seat": "user",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "src/modules/calls/recording.ts:7 @4d04470 promises the audio 'appears here once it has been copied' and no code copies it (pack B3, calls_and_inbox.sql:264); screen-refresh.tsx:63-64 says 'Updated 11:02' while ingest may be hours behind, so the owner is told the screen is current with no way to learn otherwise."
+    },
+    "O1": {
+      "score": 2,
+      "evidence": "Same shared status copy as O2 (options.md:166-167) but no sweep that ends 'pending' (options.md:141-145 has none), so a dead copy can leave recording.ts:7 promising forever; recording_error lands on member-readable calls (options.md:144), one missed column grant puts platform error text in front of an owner."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "options.md:151 maintenance sweep turns pending older than 26 h into failed, so the panel stops promising; options.md:153 ops_tenant_status returns only a status word, a since time and the tenant's own count, so lag P95 never reaches a business owner. Loses a point for the separate /status page (options.md:166) against docs/24-dashboard-design-system.md:7 'header with ... receptionist health' and :13 'Show ... freshness'."
+    },
+    "O3": {
+      "score": 2,
+      "evidence": "Same user-facing status and recording copy as O2 (options.md:164-167), but about 3,200 lines plus a data migration (options.md:161) rewrite tested ingest before any owner sees a stored recording or a delay note; neutral for users, only slower."
+    }
+  },
+  "top": "O2",
+  "giveUp": "The standalone /status page, the green 'Up to date' word and any tenant-facing count of internal backlog. Owners get one calm note in the place they already look, or nothing.",
+  "veto": {
+    "option": "O0",
+    "reason": "a customer-facing claim the code does not prove: recording.ts:7 @4d04470 tells the owner the recording 'appears here once it has been copied to secure storage' and nothing on main copies it; after 1 day the provider URL expires (provider-contracts.md:146) so the promise can never be kept."
+  },
+  "risks": [
+    "The existing 'Updated 11:02' line (src/components/refresh/screen-refresh.tsx:63-64, used on Today page.tsx:113 and Calls page.tsx:46) reads as 'this is current' while calls are delayed. A /status page the owner never opens leaves that false comfort in place. The delay note must sit beside this line.",
+    "ScreenRefresh re-renders every 60 s (screen-refresh.tsx:7). A delay note in an aria-live or role=status region would be re-announced to screen readers every minute and could flicker on and off at a threshold boundary.",
+    "'Not checked yet' is platform language. Before a phone line is connected an owner seeing it will think something is broken.",
+    "Failed recording copy with a 'Try again' button would be a control that cannot work for the owner (ui-quality rule: all visible controls must work).",
+    "Delayed copy that says the receptionist 'is still answering' or 'nothing is lost' would be a claim ingest lag metrics do not prove (the call may never have reached Phonic; Twilio reconcile is LATER, options.md:127)."
+  ],
+  "bundle": ["A8 (BUGS-brief-1.md:71-73, recording panel truth, same recording.ts and recording-player.tsx)", "P16 (TASKS.csv:25, recording test double text match on mobile, same panel)"],
+  "changes": [
+    "Placement: no tenant /status page and no nav link. Render the tenant status as one line directly under the existing 'Updated' line on Today and on Calls (same component slot, phone and desktop). When status is normal, show nothing extra. Platform staff keep the full metrics on the JSON route and the S6 admin panel only.",
+    "Tenant wording when Delayed (exact, no dashes): 'New calls are taking longer than usual to show here. They will appear once this clears. If something is urgent, check your phone for recent calls.' Amber icon plus text, never color alone. No times, no percentiles, no counts of inbox rows.",
+    "Tenant never sees 'Up to date' or 'Not checked yet'. With no evidence (no reconcile run, no key) the tenant line shows nothing; 'Not checked yet' appears only in the platform panel.",
+    "Hysteresis: the note appears after 2 consecutive Delayed evaluations and clears after 2 consecutive normal ones, with a test per boundary in thresholds.ts, so it does not flicker with the 60 s refresh.",
+    "Accessibility: the note is a plain paragraph inside the page heading region, not aria-live; it is read once in normal reading order. Keyboard order unchanged. axe plus a manual screen reader pass at 390 px and 1280 px recorded with screenshots.",
+    "Per-call: a call with has_full_snapshot = false older than 1 h shows a muted row label 'Details still coming' in the Calls list and Today queue, instead of a tenant-level count.",
+    "Recording panel copy in recording.ts (exact): pending 'The recording is being saved. It will appear here soon.'; failed 'The recording could not be saved from the phone service.' followed, only when has_full_snapshot is true, by 'The transcript below is complete.'; no Try again button on failed (nothing the owner can do); 'Try again' stays only on the unavailable link state per A8.",
+    "The 26 h sweep from pending to failed is required (do not ship O2 without it), with a test that a pending call at 26 h 1 min renders the failed copy.",
+    "Error text from recording or inbox jobs (last_error, reason) is never selectable by members; a test reads the call as a member and asserts no error field.",
+    "Shipped copy check: a unit test greps the new copy constants and fails on any en dash or em dash."
+  ]
+}
