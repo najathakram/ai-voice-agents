@@ -1,5 +1,5 @@
 {
-  "mappedSha": "304e16d12b6bee7bc4838585d6da6e633cd97941",
+  "mappedSha": "2b231365c4b113dc80aa2e577871f40d202e9d85",
   "updatedAt": "2026-12-11",
-  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at P2 calendar, S3 receptionist, S4 texts, P26, S5, S7, S8, P32 (first-listing jitter note in scheduling.md, test helper w.listIn); B4 and B7 wait on feat/s6-admin; S4-F3/S6-F2 db follow-ups (migration 0700, pgTAP 023/024)"
+  "note": "S7 schedules (ops.md; contracts section 18) merged with S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings), P2 calendar, S3 receptionist, S4 texts, P26, S5, S8, P32 (first-listing jitter note in scheduling.md, test helper w.listIn); B4 and B7 wait on feat/s6-admin; S4-F3/S6-F2 db follow-ups (migration 0700, pgTAP 023/024)"
 }
