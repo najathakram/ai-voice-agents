@@ -6,7 +6,6 @@
 - L-003 · domain · verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
 - L-005 · testing · assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
 - L-006 · testing · give each project its own seeded record for any test that writes.
-- L-007 · tooling · Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
 - L-008 · testing · under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
 - L-010 · security · audited writes go through one SECURITY DEFINER RPC (check membership, update, insert audit); clients get SELECT only. Dead-lettered payloads are scrubbed and redelivery requeues them.
 - L-012 · process · create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
@@ -42,3 +41,4 @@
 - L-046 · integrations · list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
 - L-047 · integrations · a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
 - L-051 · domain · put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
+- L-052 · tooling · after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
