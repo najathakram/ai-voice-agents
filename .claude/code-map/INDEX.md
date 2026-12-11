@@ -3,13 +3,16 @@
 |---|---|---|
 | Routes (app) | src/app/(app)/ | Shell layout, Today `/`, Calls `/calls`, `/calls/[id]`, Customers `/customers`, `error.tsx`; query params in each page.tsx |
 | Routes (auth) | src/app/auth/ | login, forgot/update password, confirm (safeRedirectPath), error (fixed copy) |
-| API | src/app/api/ | health; webhooks/phonic (verify, inbox, after()); jobs/process-inbox, jobs/scheduling, jobs/maintenance (all bearer, POST/GET) |
+| API | src/app/api/ | health; webhooks/phonic (verify, inbox, after()); jobs/process-inbox, jobs/scheduling, jobs/maintenance (all bearer, POST/GET); exports/calls (CSV, owner/manager) |
 | Calls module | src/modules/calls/ | ingest, process, triage (`needReason`, `isHandled`: the one who-needs-owner rule), queries, actions, outcome-filter, feedback (measurement.md) |
 | Customers module | src/modules/customers/ | types, triage (`customerNeedsYou`), queries (view `customer_list`), actions (one per audited RPC), result, present |
 | Scheduling | src/modules/scheduling/ | Appointments, slots, staff/hours settings, Google settle jobs. Detail: .claude/code-map/scheduling.md (under redesign on fix/s2) |
-| Measurement | src/modules/measurement/ | usage signals, call feedback, purge job. Detail: .claude/code-map/measurement.md |
+| Measurement | src/modules/measurement/ | usage signals, call feedback, purge job, Calls Last 7 days strip, calls CSV (src/lib/csv.ts, api/exports). Detail: .claude/code-map/measurement.md |
 | Google | src/integrations/google/ | oauth, tokens, calendar provider; src/server/crypto.ts. Detail: .claude/code-map/google.md |
-| Tenancy | src/modules/tenancy/ | model (chooseActiveMembership, roleAllows), context (requireMembership/requireRole) |
+| Tenancy | src/modules/tenancy/ | model (choose/pickSwitchTarget), context (requireRole, setActiveTenant), actions (switchTenant) |
+| Settings | src/app/(app)/settings/, src/modules/settings/ | /settings area, Business and Scheduling sections, shell nav by role. Detail: settings.md |
+| Team | src/modules/team/, src/app/join/, settings/team | Invitations, roster, roles, /join, expired-link offer. Detail: team.md |
+| Pause | src/modules/pause/, src/integrations/voice-routing/, settings/pause | Manual and scheduled pause, routing tick (provider seam: not connected until S3/S8), Today banner. Detail: pause.md |
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix) |
 | Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer |
 | Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format |

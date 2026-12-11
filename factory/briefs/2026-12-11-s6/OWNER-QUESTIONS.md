@@ -15,3 +15,9 @@ S6 code charges, credits or sends paid messages.
 3. **Who pays for the minutes when paused calls are forwarded to the owner's voicemail?**
    Recommended (built): decide in S8 when real routing exists; S6 forwards nothing (the routing adapter says "not
    connected"). Alternatives: include forwarded minutes in the monthly fee at pilot volume; pass them through.
+
+## Not money (lead ruling 2026-12-11: config.jsonc is on the owner's never list)
+
+4. **Enable TOTP enroll and verify in supabase/config.jsonc (two lines, local and CI only) so the admin one-time-code
+   step can be tested? Production Supabase is set separately.** Until then B4 (platform admin) and B7 (pilot review,
+   which sits behind it) stay out of the S6 pull request, on their own branch `feat/s6-admin`.
