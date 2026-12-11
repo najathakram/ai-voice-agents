@@ -19,6 +19,7 @@ export interface CallListItem {
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
   summary: string | null;
+  hasFullSnapshot: boolean;
 }
 
 export interface CallListPage {
@@ -49,7 +50,7 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
   }
 }
 
-const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary";
+const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary, has_full_snapshot";
 
 interface ListRow {
   id: string;
@@ -62,6 +63,7 @@ interface ListRow {
   disposition: string;
   follow_up_status: string;
   summary: string | null;
+  has_full_snapshot: boolean;
 }
 
 function toListItem(r: ListRow): CallListItem {
@@ -76,6 +78,7 @@ function toListItem(r: ListRow): CallListItem {
     disposition: r.disposition as CallDisposition,
     followUpStatus: r.follow_up_status as FollowUpStatus,
     summary: r.summary,
+    hasFullSnapshot: r.has_full_snapshot,
   };
 }
 

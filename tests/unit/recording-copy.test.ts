@@ -1,0 +1,280 @@
+import { describe, expect, it, vi } from "vitest";
+import { Readable } from "node:stream";
+import { createGzip, gzipSync } from "node:zlib";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  MAX_AUDIO_BYTES,
+  audioKey,
+  copyRecording,
+  runRecordingCopyBatch,
+  type AudioSource,
+  type CopyDeps,
+  type RecordingFailReason,
+} from "@/modules/calls/recording-copy";
+
+const TENANT = "11111111-1111-4111-8111-111111111111";
+const CALL = "22222222-2222-4222-8222-222222222222";
+const JOB = { tenant_id: TENANT, call_id: CALL, conversation_id: "conv_synthetic_1" };
+const SYNTHETIC_LINK = "https://audio.synthetic.test/link-with-a-secret-token";
+
+function wavBytes(size = 64): Buffer {
+  const b = Buffer.alloc(size, 7);
+  b.write("RIFF", 0, "ascii");
+  return b;
+}
+
+async function gzipOfZeros(totalBytes: number): Promise<Buffer> {
+  const mb = Buffer.alloc(16 * 1024);
+  function* pieces() {
+    for (let sent = 0; sent < totalBytes; sent += mb.length) yield mb;
+  }
+  const chunks: Buffer[] = [];
+  for await (const c of Readable.from(pieces()).pipe(createGzip())) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
+}
+
+interface Harness {
+  deps: CopyDeps;
+  uploaded: Array<{ key: string; size: number }>;
+  removed: string[];
+  failed: RecordingFailReason[];
+  stored: string[];
+  fetched: string[];
+}
+
+function harness(over: {
+  body?: Buffer | null;
+  status?: number;
+  source?: AudioSource;
+  call?: { recordingState: string; consentState: string } | null;
+  discard?: boolean;
+} = {}): Harness {
+  const h: Harness = { deps: undefined as unknown as CopyDeps, uploaded: [], removed: [], failed: [], stored: [], fetched: [] };
+  h.deps = {
+    audio:
+      over.source ??
+      ({ getConversationAudio: async () => ({ status: "ok", audioUrl: SYNTHETIC_LINK, audioDeletedAt: null }) } satisfies AudioSource),
+    fetchAudio: async (url) => {
+      h.fetched.push(url);
+      return new Response(over.body === null ? null : new Uint8Array(over.body ?? wavBytes()), { status: over.status ?? 200 });
+    },
+    store: {
+      upload: async (key, blob) => {
+        h.uploaded.push({ key, size: blob.size });
+      },
+      remove: async (key) => {
+        h.removed.push(key);
+      },
+      exists: async () => false,
+    },
+    loadCall: async () =>
+      over.call === null
+        ? null
+        : { recordingState: over.call?.recordingState ?? "pending", consentState: over.call?.consentState ?? "unknown", providerConversationId: "conv_synthetic_1" },
+    markStored: async (_t, _c, key) => {
+      h.stored.push(key);
+      return over.discard ? "discard" : "stored";
+    },
+    markFailed: async (_t, _c, reason) => {
+      h.failed.push(reason);
+    },
+  };
+  return h;
+}
+
+const signal = () => new AbortController().signal;
+
+describe("copyRecording", () => {
+  it("stores a plain wav at the fixed key and records it as stored", async () => {
+    const h = harness();
+    const outcome = await copyRecording(JOB, h.deps, signal());
+    expect(outcome).toEqual({ kind: "stored" });
+    expect(h.uploaded).toEqual([{ key: audioKey(TENANT, CALL), size: 64 }]);
+    expect(h.uploaded[0]!.key).toBe(`${TENANT}/${CALL}/audio.wav`);
+    expect(h.stored).toEqual([`${TENANT}/${CALL}/audio.wav`]);
+    expect(h.failed).toEqual([]);
+  });
+
+  it("gunzips a wav.gz answer and stores the decompressed bytes", async () => {
+    const h = harness({ body: gzipSync(wavBytes(1000)) });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "stored" });
+    expect(h.uploaded[0]!.size).toBe(1000);
+  });
+
+  it("the default cap is 100 MB", () => {
+    expect(MAX_AUDIO_BYTES).toBe(104857600);
+  });
+
+  it("gzip stream over the cap decompressed aborts as too_large and uploads nothing", async () => {
+    const cap = 64 * 1024;
+    const compressed = await gzipOfZeros(cap + 64 * 1024);
+    expect(compressed.length).toBeLessThan(cap);
+    const h = harness({ body: compressed });
+    h.deps.maxBytes = cap;
+    const outcome = await copyRecording(JOB, h.deps, signal());
+    expect(outcome).toEqual({ kind: "failed", reason: "too_large" });
+    expect(h.failed).toEqual(["too_large"]);
+    expect(h.uploaded).toEqual([]);
+    expect(h.stored).toEqual([]);
+  });
+
+  it("a plain body whose declared length is over the cap is too_large without reading it", async () => {
+    const h = harness();
+    h.deps.fetchAudio = async () =>
+      new Response(new Uint8Array(wavBytes()), { headers: { "content-length": String(MAX_AUDIO_BYTES + 1) } });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "failed", reason: "too_large" });
+    expect(h.uploaded).toEqual([]);
+  });
+
+  it("provider 404 is a final provider_deleted with one lookup and no download", async () => {
+    const lookups = vi.fn(async () => ({ status: "not_found" as const }));
+    const h = harness({ source: { getConversationAudio: lookups } });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "failed", reason: "provider_deleted" });
+    expect(lookups).toHaveBeenCalledTimes(1);
+    expect(h.fetched).toEqual([]);
+    expect(h.failed).toEqual(["provider_deleted"]);
+  });
+
+  it("a set audio deletion date is a final provider_deleted", async () => {
+    const h = harness({
+      source: { getConversationAudio: async () => ({ status: "ok", audioUrl: SYNTHETIC_LINK, audioDeletedAt: "2026-12-01T00:00:00.000Z" }) },
+    });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "failed", reason: "provider_deleted" });
+    expect(h.fetched).toEqual([]);
+  });
+
+  it("a missing audio link is retried, and final no_audio only on the last attempt", async () => {
+    const h = harness({ source: { getConversationAudio: async () => ({ status: "ok", audioUrl: null, audioDeletedAt: null }) } });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "retry", error: "no_audio_yet" });
+    expect(h.failed).toEqual([]);
+    expect(await copyRecording(JOB, h.deps, signal(), { lastAttempt: true })).toEqual({ kind: "failed", reason: "no_audio" });
+  });
+
+  it("a failed-mark error on too_large is retried, not thrown", async () => {
+    const h = harness({ body: gzipSync(Buffer.alloc(5000, 1)) });
+    h.deps.maxBytes = 1000;
+    h.deps.markFailed = async () => {
+      throw new Error("rpc down");
+    };
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "retry", error: "failed_rpc_failed" });
+  });
+
+  it("a discard answer deletes the object it just wrote", async () => {
+    const h = harness({ discard: true });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "discarded" });
+    expect(h.removed).toEqual([audioKey(TENANT, CALL)]);
+  });
+
+  it("skips a call that is gone, already available, or refused, without any provider call", async () => {
+    for (const call of [null, { recordingState: "available", consentState: "unknown" }, { recordingState: "pending", consentState: "refused" }]) {
+      const lookups = vi.fn();
+      const h = harness({ call, source: { getConversationAudio: lookups } });
+      expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "skipped" });
+      expect(lookups).not.toHaveBeenCalled();
+    }
+  });
+
+  it("a failed call is copied again (a late copy is kept)", async () => {
+    const h = harness({ call: { recordingState: "failed", consentState: "unknown" } });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "stored" });
+  });
+
+  it("a download error is retried and says nothing about the link", async () => {
+    const h = harness({ status: 403 });
+    const outcome = await copyRecording(JOB, h.deps, signal());
+    expect(outcome).toEqual({ kind: "retry", error: "download_status_403" });
+    expect(JSON.stringify(outcome)).not.toContain("synthetic.test");
+    expect(h.failed).toEqual([]);
+  });
+
+  it("an aborted copy (lease nearly over) is retried and never uploads", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const h = harness();
+    expect(await copyRecording(JOB, h.deps, controller.signal)).toMatchObject({ kind: "retry" });
+    expect(h.uploaded).toEqual([]);
+  });
+});
+
+function fakeDb(rows: unknown[]) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const db = {
+    rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      if (name === "inbox_claim") return { data: rows, error: null };
+      if (name === "inbox_complete") return { data: true, error: null };
+      return { data: "failed", error: null };
+    }),
+  } as unknown as SupabaseClient;
+  return { db, calls };
+}
+
+const claimed = (over: Partial<{ attempts: number; max_attempts: number; payload: unknown }> = {}) => ({
+  id: 41,
+  payload: JOB,
+  attempts: 1,
+  max_attempts: 8,
+  claim_token: "33333333-3333-4333-8333-333333333333",
+  ...over,
+});
+
+describe("runRecordingCopyBatch", () => {
+  it("claims one job of its own type from lane job and settles with the claim token", async () => {
+    const { db, calls } = fakeDb([claimed()]);
+    const h = harness();
+    const result = await runRecordingCopyBatch(db, h.deps, { leaseSeconds: 330 });
+    expect(result).toMatchObject({ claimed: 1, stored: 1 });
+    expect(calls[0]).toEqual({
+      name: "inbox_claim",
+      args: { p_batch: 1, p_lease_seconds: 330, p_lane: "job", p_event_type: "recording.copy" },
+    });
+    expect(calls[1]).toEqual({
+      name: "inbox_complete",
+      args: { p_id: 41, p_tenant_id: TENANT, p_claim_token: "33333333-3333-4333-8333-333333333333" },
+    });
+  });
+
+  it("provider audio deleted ends after one attempt: completed, never failed for retry", async () => {
+    const { db, calls } = fakeDb([claimed({ attempts: 1 })]);
+    const h = harness({ source: { getConversationAudio: async () => ({ status: "not_found" }) } });
+    const result = await runRecordingCopyBatch(db, h.deps, { leaseSeconds: 330 });
+    expect(result).toMatchObject({ claimed: 1, failed: 1, retried: 0 });
+    expect(h.failed).toEqual(["provider_deleted"]);
+    expect(calls.map((c) => c.name)).toEqual(["inbox_claim", "inbox_complete"]);
+  });
+
+  it("a transient error is failed for retry with the token; the last attempt also marks the call failed", async () => {
+    const early = fakeDb([claimed({ attempts: 2 })]);
+    const h1 = harness({ status: 500 });
+    expect(await runRecordingCopyBatch(early.db, h1.deps, { leaseSeconds: 330 })).toMatchObject({ retried: 1 });
+    expect(early.calls[1]).toMatchObject({ name: "inbox_fail", args: { p_permanent: false, p_claim_token: "33333333-3333-4333-8333-333333333333" } });
+    expect(h1.failed).toEqual([]);
+
+    const last = fakeDb([claimed({ attempts: 8, max_attempts: 8 })]);
+    const h2 = harness({ status: 500 });
+    await runRecordingCopyBatch(last.db, h2.deps, { leaseSeconds: 330 });
+    expect(h2.failed).toEqual(["provider_error"]);
+  });
+
+  it("a payload that does not parse is dead-lettered, never copied", async () => {
+    const { db, calls } = fakeDb([claimed({ payload: { tenant_id: "nope" } })]);
+    const h = harness();
+    await runRecordingCopyBatch(db, h.deps, { leaseSeconds: 330 });
+    expect(calls[1]).toMatchObject({ name: "inbox_fail", args: { p_permanent: true } });
+    expect(h.fetched).toEqual([]);
+  });
+
+  it("never puts the provider link in a queue call, an error or the log", async () => {
+    const log = vi.spyOn(console, "log");
+    const warn = vi.spyOn(console, "warn");
+    const err = vi.spyOn(console, "error");
+    const { db, calls } = fakeDb([claimed()]);
+    const h = harness({ status: 403 });
+    await runRecordingCopyBatch(db, h.deps, { leaseSeconds: 330 });
+    expect(JSON.stringify(calls)).not.toContain("synthetic.test");
+    expect(log).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    expect(err).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+});

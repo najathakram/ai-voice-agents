@@ -15,6 +15,7 @@ const call = (over: Partial<CallListItem> = {}): CallListItem => ({
   disposition: "lead_captured",
   followUpStatus: "none",
   summary: null,
+  hasFullSnapshot: true,
   ...over,
 });
 const cells = (csv: string) => Papa.parse<string[]>(csv, { skipEmptyLines: true }).data;
