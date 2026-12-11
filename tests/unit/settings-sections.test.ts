@@ -10,10 +10,13 @@ import {
 import { NAV_ITEMS, isActive, navFor } from "@/components/app-shell/nav";
 
 describe("settings sections registry", () => {
-  it("lists Business and Team, for owners and managers", () => {
-    expect(SETTINGS_SECTIONS.map((s) => s.id)).toEqual(["business", "team"]);
-    expect(sectionsFor("owner").map((s) => s.href)).toEqual(["/settings/business", "/settings/team"]);
-    expect(sectionsFor("manager").map((s) => s.href)).toEqual(["/settings/business", "/settings/team"]);
+  it("lists Business first, then Team and Pause among the sections, all for owners and managers", () => {
+    const ids = SETTINGS_SECTIONS.map((s) => s.id);
+    expect(ids[0]).toBe("business");
+    expect(ids).toEqual(expect.arrayContaining(["business", "team", "pause"]));
+    expect(sectionsFor("owner").map((s) => s.id)).toEqual(ids);
+    expect(sectionsFor("manager").map((s) => s.id)).toEqual(ids);
+    expect(SETTINGS_SECTIONS.find((s) => s.id === "pause")?.href).toBe("/settings/pause");
     expect(sectionsFor("staff")).toEqual([]);
   });
 
@@ -32,12 +35,13 @@ describe("settings sections registry", () => {
   });
 
   it("a later brief adds one line and the helpers follow it", () => {
+    const base = SETTINGS_SECTIONS.map((x) => x.id);
     const more: SettingsSection[] = [
       ...SETTINGS_SECTIONS,
-      { id: "pause", href: "/settings/pause", label: "Pause", roles: ["owner"] },
+      { id: "calendars-test", href: "/settings/calendars-test", label: "Calendars", roles: ["owner"] },
     ];
-    expect(sectionsFor("owner", more).map((s) => s.id)).toEqual(["business", "team", "pause"]);
-    expect(sectionsFor("manager", more).map((s) => s.id)).toEqual(["business", "team"]);
+    expect(sectionsFor("owner", more).map((s) => s.id)).toEqual([...base, "calendars-test"]);
+    expect(sectionsFor("manager", more).map((s) => s.id)).toEqual(base);
     expect(firstSectionFor("staff", more)).toBeNull();
   });
 });

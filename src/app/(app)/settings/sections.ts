@@ -16,6 +16,8 @@ export interface SettingsSection {
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "business", href: "/settings/business", label: "Business", roles: ["owner", "manager"] },
   { id: "team", href: "/settings/team", label: "Team", roles: ["owner", "manager"] },
+  { id: "scheduling", href: "/settings/scheduling", label: "Scheduling", roles: ["owner", "manager"] },
+  { id: "pause", href: "/settings/pause", label: "Pause", roles: ["owner", "manager"] },
   // Later briefs: pause (B3), scheduling (B6), calendars (B8). One line each.
 ];
 
