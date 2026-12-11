@@ -52,6 +52,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "0.0.1",
+    "stripe": "23.3.0",
     "svix": "2.11.2",
     "tailwind-merge": "3.7.3",
     "temporal-polyfill": "1.0.9",

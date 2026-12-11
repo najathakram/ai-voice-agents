@@ -1,0 +1,117 @@
+{
+  "seat": "bug",
+  "scores": {
+    "O0": {
+      "score": 1,
+      "evidence": "No ledger, no dedupe, D4 kept in a diary: SRS-12 asks for 'duplicate webhook tests' (docs/13-srs.md:17 @4d04470) and economics asks 'no double count; disclose rounding' (docs/10-economics.md:13 @4d04470); every money figure is typed by a person, nothing can be proven by a test."
+    },
+    "O1": {
+      "score": 2,
+      "evidence": "Fixes ingest, dedupe and compare-and-set subscription state, but overage and the D4 refund are typed by hand (options O1 'Weak spot'); the reference runbook refunds 'the whole first payment' (routeflow.md:18 @wt), not the setup fee, and with no usage_entries a duration rewritten by apply_call_snapshot (0200:255 @4d04470, coalesce overwrite) silently changes an already shown or charged month."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "Best on my criteria: unique call_id per usage entry plus append-only adjustments, plan terms snapshotted per period, refund of the recorded figure with a forward-only refund_transition compare-and-set and an amount_refunded check (L-010, L-017, L-019, L-027). Not a 4 because overage on a draft subscription invoice is not in the contract register (pack.md:115, register has no row) and three money holes remain open (refund ignores discounts, re-subscribe predicate, lease vs batch), listed in risks."
+    },
+    "O3": {
+      "score": 0,
+      "evidence": "Two homes for one number: the page shows our ledger, Stripe charges the meter, and the meter rounding lives in an aggregation formula whose 'enum not fully listed' (contract-register.csv:26 @4d04470); metered plus licensed in one Checkout is UNVERIFIED (contract-register.csv:49 @4d04470); meter events also expire after 35 days (stripe-facts.md 7)."
+    }
+  },
+  "top": "O2",
+  "giveUp": "I give up refund_mode=auto for S5: every D4 refund stays dry_run or platform-admin approve until first_real_call is fed by S3/S8 and a test-clock run passes on a real test account (BLK-03). Costs one admin click per refund and a few days of owner patience; buys no money moved on an 'unknown' predicate.",
+  "veto": {
+    "option": "O3",
+    "reason": "wrong money/tax/units figure possible: the overage charged comes from Stripe meter aggregation (rounding formula not fully documented, register :26; metered plus licensed Checkout UNVERIFIED, register :49) while the usage page shows our ledger's period_ceil figure, so the customer can be charged minutes the page did not show, and a meter event lost after 35 days is never charged or is pushed twice with no ledger link to the invoice."
+  },
+  "risks": [
+    {
+      "case": "double charge (two tabs, customer pays twice)",
+      "scenario": "Owner opens Checkout in two tabs before either completes; 'refuse if a non-terminal subscription exists' passes for both because no subscription exists yet; two subscriptions, two setup fees, two D4 rows. The params-hash Idempotency-Key only covers identical params within 24 h.",
+      "test": "tests/integration/stripe-checkout.test.ts :: second checkout.session.completed for a tenant with an active subscription is flagged and the second subscription is not activated :: billing_subscriptions rows for tenant = 2 and setup_fee_refunds rows = 2 -> 1 active subscription, second session recorded as 'duplicate_payment' and platform admin alerted"
+    },
+    {
+      "case": "setup-fee refund amount (discount)",
+      "scenario": "A coupon or promotion code discounts the setup line. O2 records 'the setup line amount plus its tax'; the invoice line amount is pre-discount, so the refund exceeds what was paid for setup and eats into month one. The guard amount_refunded + amount <= amount_captured only caps at the whole charge.",
+      "test": "tests/unit/billing-refund-amount.test.ts :: setup line with a 100% discount refunds 0 and ends the row :: refund amount 59900 -> 0 (row state 'none', no Stripe call); and 50% discount 59900 -> 29950 plus its tax share"
+    },
+    {
+      "case": "setup-fee refund amount (manual partial refund already made)",
+      "scenario": "Support refunded 10000 cents in the Stripe dashboard as goodwill; D4 job then refunds the full setup figure because 10000 + 59900 <= 89800 captured. Total refunded on the payment exceeds the setup fee.",
+      "test": "tests/integration/billing-refund.test.ts :: existing non-D4 refund on the PaymentIntent blocks automatic D4 refund :: refund submitted 59900 -> state 'proposed' with reason 'prior_refund', platform admin alerted, no Stripe refund call"
+    },
+    {
+      "case": "double refund (job and webhook race, key expiry)",
+      "scenario": "Job moves approved -> submitted, calls Stripe, crashes before writing stripe_refund_id; refund.created webhook arrives with no matching row; next day the job retries after the 24 h Idempotency-Key retention, creating a second refund (L-027: a begun write with no recorded outcome is unknown).",
+      "test": "tests/integration/billing-refund.test.ts :: submitted row without stripe_refund_id lists refunds on the PaymentIntent by metadata refund_row_id before any create :: stripe.refunds.create calls 2 -> 1, row adopts the existing refund id and moves to succeeded"
+    },
+    {
+      "case": "concurrency: two jobs on one refund row",
+      "scenario": "Two cron invocations of jobs/billing overlap; both read the row as approved and both call refunds.create.",
+      "test": "supabase/tests/database/007_billing.test.sql :: parallel refund_transition(approved->submitted) succeeds exactly once :: successful transitions 2 -> 1 (L-017 parallel rounds; second call returns false)"
+    },
+    {
+      "case": "concurrency: lease shorter than the batch (two workers on one inbox row)",
+      "scenario": "process-inbox claims 25 rows with one 60 s lease (process.ts:109-112, route.ts:14 @4d04470) and handles them one by one; Stripe re-fetches put row 20+ past the lease, a second worker reclaims and both apply. Without a claim token the stale worker's inbox_complete still matches (0200:184 'where id = p_id and state = processing').",
+      "test": "supabase/tests/database/008_inbox_fence.test.sql :: inbox_complete with a superseded claim_token is a no-op :: row state 'processed' by stale worker -> stays 'processing' owned by the new claim; plus tests/unit/process-inbox.test.ts :: row whose lease has passed is skipped, not applied :: applyEvent calls 2 -> 1"
+    },
+    {
+      "case": "units and rounding",
+      "scenario": "Per-call Math.round(duration_ms/1000) (normalize.ts:60 @4d04470) then period_ceil; a builder computing ceil per call for display and per period for the charge (or minutes as float) shows one figure and charges another; 0.25 stored as a float rate gives noise.",
+      "test": "tests/unit/billing-usage.test.ts :: 1,000 min allowance with 60,001 used seconds bills 1 overage minute at 25 cents :: overage_cents 0 or 25.000000004 -> 25; and 60,000 seconds -> 0 overage; display minutes equal charged minutes for both rounding modes"
+    },
+    {
+      "case": "old data: completed call with null duration",
+      "scenario": "conversation.ended with duration_ms null (schema allows nullish, webhook-schema.ts:45) writes status completed and duration null; the sweep books it as 0 under unique call_id, so the real duration that arrives later can never be booked as a 'call' entry.",
+      "test": "tests/integration/billing-usage-book.test.ts :: completed call with null duration_seconds is not booked until a duration exists :: usage_entries billable_seconds 0 for that call -> no row, then 125 after the duration lands"
+    },
+    {
+      "case": "old data: duration or status changes after period close",
+      "scenario": "A dead-lettered conversation.ended is requeued (inbox_enqueue resets dead rows, 0300:180-182) after the period closed and the overage item was added; apply_call_snapshot overwrites duration (0200:255) and can flip completed to failed (0200:259-260 only blocks regress to in_progress).",
+      "test": "tests/integration/billing-usage-book.test.ts :: duration change after close books an adjustment in the open period and never edits the closed one :: closed period used_seconds changes 3000 -> stays 3000, open period gains adjustment +/-delta; completed->failed flip gives a negative adjustment, overage_minutes never below 0"
+    },
+    {
+      "case": "late webhook near the 14-day window",
+      "scenario": "A real call starts at paid_at + 13 d 23 h, its webhook is retried with backoff (up to 3600 s per try, 0200:189-209) and lands after window_ends_at; the job must not refund. Boundary: a call starting exactly at window_ends_at.",
+      "test": "tests/integration/billing-refund.test.ts :: call started before window_ends_at but ingested after it ends eligibility within settle_hours :: state 'due' and refund submitted -> 'ended_live', no Stripe call; call at exactly paid_at + 14 x 24 h is outside the window (documented [paid_at, window_ends_at))"
+    },
+    {
+      "case": "cancelled then re-subscribed",
+      "scenario": "A tenant that was live, cancels, re-subscribes and pays a second setup fee. O2's predicate counts only calls with started_at > paid_at, so a quiet 14 days after re-subscribing refunds a customer who was already live (D4: 'no refund once live', OWNER-DECISIONS.md:8).",
+      "test": "tests/integration/billing-refund.test.ts :: tenant with a real call under an earlier subscription is not eligible on re-subscribe :: second setup_fee_refunds row state 'eligible' -> 'ended_live' (or 'none'), pending the owner box on whether a second setup fee is charged at all"
+    },
+    {
+      "case": "tenancy: Stripe event writing another tenant's rows",
+      "scenario": "checkout.session.completed carries client_reference_id or metadata of tenant B while the customer id maps to tenant A (tampered or reused customer); or one Stripe customer linked to two tenants because Customer create was keyed by email.",
+      "test": "tests/integration/stripe-ingest.test.ts :: tenant is resolved only from billing_customers and a mismatch is a PermanentError :: tenant B billing_subscriptions rows 1 -> 0 and tenant A unchanged; supabase/tests/database/007_billing.test.sql :: unique billing_customers.stripe_customer_id rejects a second tenant :: insert succeeds -> unique_violation"
+    },
+    {
+      "case": "out-of-order and duplicate Stripe events",
+      "scenario": "customer.subscription.updated (past_due) arrives before an older customer.subscription.created (active), or invoice.paid is replayed; a handler that trusts the payload regresses state or books a second payment row.",
+      "test": "tests/integration/stripe-ingest.test.ts :: older re-fetched subscription never overwrites a newer synced_at and a replayed invoice.paid books one billing_payments row :: billing_state 'active' after a later past_due -> 'grace'; billing_payments count 2 -> 1"
+    },
+    {
+      "case": "overage invoiced twice or not at all",
+      "scenario": "invoice.created processed after Stripe finalized the draft (inbox backoff), first add-to-draft attempt succeeded at Stripe but our write failed; retry falls to the pending-item path with a different Idempotency-Key, or the key expired after 24 h: the period is billed twice. Draft-window behaviour is not a register row yet.",
+      "test": "tests/integration/billing-overage.test.ts :: before creating any overage item the job lists the customer's invoice items with metadata period_id :: invoiceItems.create calls 2 -> 1 and period billed_state 'billed' (not 'billed_late' with a second item)"
+    },
+    {
+      "case": "suspended lockout and service on exhausted minutes",
+      "scenario": "A lapsed or past_due handler sets tenants.status='suspended', which makes is_member/has_role false (0100:92 @4d04470) and locks the owner out of call history; Gate D forbids silent suspension (docs/18-release.md:9).",
+      "test": "supabase/tests/database/007_billing.test.sql :: no billing RPC writes public.tenants :: tenants.status 'active' -> 'suspended' after billing_apply_subscription(canceled) must stay 'active'; plus 100% threshold sends exactly one usage_100 notify per period (dedupe usage_100:<period_id>) :: 2 -> 1"
+    },
+    {
+      "case": "transferred and failed calls counted as AI minutes",
+      "scenario": "The offer sells '1,000 AI-handled minutes' and 'actual AI session seconds' (docs/10-economics.md:13); O2 counts the full recorded duration of transferred calls, and nothing proves Phonic's duration_ms stops at transfer. A customer-facing minutes figure the code does not prove.",
+      "test": "tests/unit/billing-usage.test.ts :: failed calls are excluded and transferred calls use the documented rule shown on the page :: failed call 300 s counted -> 0; transferred call rule asserted against a recorded Phonic fixture (P15) before the page states 'AI-handled'"
+    }
+  ],
+  "bundle": [
+    "Fence token: webhook_inbox.claim_token set by inbox_claim; inbox_complete/inbox_fail match (id, state='processing', claim_token) (0200:172-209, 0300:194-220 @4d04470), new migration only; tell P14.",
+    "process.ts:42 hard reject of non-phonic becomes a dispatch map {phonic, stripe} in the SAME brief as the Stripe webhook route, so no Stripe row is dead-lettered as unsupported_provider (sandbox retries only 3 times, stripe-facts 6).",
+    "Lease sized to the slowest handler (RouteFlow routeflow.md:15 b): per-row lease check or a smaller Stripe batch so rows past locked_until are skipped (process.ts:109-112, jobs/process-inbox/route.ts:14).",
+    "inbox_complete scrub keeps dedupe_key like inbox_claim's dead scrub does (0200:183 vs 0300:203), so a processed Stripe row still names its event id for reconciliation.",
+    "Usage booking reads calls.status and duration at book time and treats completed<->failed flips from apply_call_snapshot (0200:259-260) as adjustments; no edit to the Phonic path.",
+    "Money in cents helper from P28 (toCents/fromCents, routeflow.md:19) used for every plan term and refund figure; integer cents only in tables."
+  ]
+}

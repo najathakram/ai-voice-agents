@@ -14,7 +14,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const tz = timeZoneLabel(tenant.timezone);
   return (
     <SidebarProvider>
-      <AppSidebar tenantName={tenant.name} footer={<SignOutButton />} />
+      <AppSidebar tenantName={tenant.name} role={ctx.active.role} footer={<SignOutButton />} />
       <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur md:px-6">
           <SidebarTrigger className="-ml-1 size-11 md:size-8" aria-label="Show or hide navigation" />

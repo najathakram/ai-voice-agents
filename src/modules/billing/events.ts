@@ -1,0 +1,695 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  StripeApiError,
+  type StripeBilling,
+  type StripeCharge,
+  type StripeInvoice,
+  type StripeInvoiceLine,
+  type StripeSubscription,
+} from "@/integrations/stripe/billing";
+import { getStripeBilling } from "@/integrations/stripe/client";
+import { createServiceClient } from "@/server/supabase-admin";
+import { StripeInboxPayload } from "./ingest";
+import { parsePlanRow } from "./plan";
+import { deriveBillingState } from "./state";
+import { isTerminalSubscriptionStatus, SUBSCRIPTION_STATUSES, type BillingPlan } from "./types";
+
+/**
+ * Handlers for the eleven Stripe event types. Each one treats the event as a TRIGGER: it re-fetches the object from
+ * Stripe through the adapter, resolves the tenant ONLY from billing_customers, then calls the one SQL RPC that owns the
+ * write (L-010, L-019). The inbox scrubs the payload after success, so nothing is lost by keeping only ids in it.
+ * Derives nothing about money beyond reading Stripe's integer cents. Never logs payloads.
+ */
+
+// ---------------------------------------------------------------- errors and alerts
+
+/** A failure that no retry can fix. process.ts turns it into its own PermanentError (the row goes dead, scrubbed). */
+export class BillingPermanentError extends Error {
+  constructor(public readonly code: string) {
+    super(code);
+    this.name = "BillingPermanentError";
+  }
+}
+
+export type BillingAlertKind =
+  | "checkout_tenant_mismatch"
+  | "duplicate_payment"
+  | "unknown_plan"
+  | "currency_mismatch"
+  | "setup_fee_held"
+  | "first_payment_missing"
+  | "payment_failed"
+  | "billing_lapsed"
+  | "refund_failed"
+  | "setup_fee_refunded"
+  | "dispute_opened"
+  | "stripe_inbox_dead"
+  | "billing_job_stale";
+
+/**
+ * Raises an alert. The ids are ids only (tenant, invoice, subscription, inbox row), never names or amounts. Alerts are
+ * idempotent per (kind, ids): a repeated call must not send a second message (the receiver dedupes).
+ */
+export type BillingAlert = (kind: BillingAlertKind, ids: Record<string, string>) => void | Promise<void>;
+
+let configuredAlert: BillingAlert = () => undefined;
+
+/** Wires the real notifier (S5-C, S4's private.notify). Until then alerts are a no-op. Called once at startup. */
+export function setBillingAlert(alert: BillingAlert): void {
+  configuredAlert = alert;
+}
+
+/** The configured alert (a no-op until setBillingAlert is called). */
+export function getBillingAlert(): BillingAlert {
+  return configuredAlert;
+}
+
+/** An alert function that never throws: an alert failure must not fail the money path. */
+export function safeAlert(alert: BillingAlert): BillingAlert {
+  return async (kind, ids) => {
+    try {
+      await alert(kind, ids);
+    } catch {
+      // The row is still processed; the reconcile sweep raises the alert again.
+    }
+  };
+}
+
+// ---------------------------------------------------------------- store (the only code that touches our tables)
+
+export interface SubscriptionRef {
+  id: string;
+  stripe_subscription_id: string;
+  status: string;
+}
+
+export interface ApplySubscriptionArgs {
+  customerId: string;
+  subscriptionId: string;
+  planCode: string;
+  status: string;
+  pauseCollection: boolean;
+  cancelAtPeriodEnd: boolean;
+  periodStart: string | null;
+  periodEnd: string | null;
+  canceledAt: string | null;
+  /** The compare-and-set key (see syncSubscription). */
+  updatedKey: string;
+}
+
+export interface FirstPaymentArgs {
+  customerId: string;
+  subscriptionId: string;
+  invoiceId: string;
+  paymentIntentId: string | null;
+  chargeId: string | null;
+  currency: string;
+  setupLineCents: number | null;
+  setupTaxCents: number;
+  capturedCents: number;
+  refundedCents: number;
+  paidAt: string;
+}
+
+export interface RefundEventArgs {
+  customerId: string;
+  chargeId: string;
+  refundId: string;
+  status: string;
+  chargeRefundedCents: number;
+  rowId: string | null;
+}
+
+export interface OverageHold {
+  id: string;
+  overage_state: string;
+}
+
+export interface BillingEventStore {
+  tenantForCustomer(stripeCustomerId: string): Promise<string | null>;
+  listSubscriptions(tenantId: string): Promise<SubscriptionRef[]>;
+  planCodeForPrices(priceIds: string[]): Promise<string | null>;
+  planForSubscription(stripeSubscriptionId: string): Promise<BillingPlan | null>;
+  applySubscription(args: ApplySubscriptionArgs): Promise<{ applied: boolean; reason?: string }>;
+  recordFirstPayment(args: FirstPaymentArgs): Promise<{
+    recorded: boolean;
+    reason?: string;
+    d4?: string;
+    d4Id?: string;
+    d4State?: string;
+  }>;
+  recordRefundEvent(args: RefundEventArgs): Promise<{ applied: boolean; reason?: string; d4Id?: string; d4State?: string }>;
+  holdForDispute(customerId: string, chargeId: string): Promise<{ applied: boolean; held: boolean; reason?: string }>;
+  /** Closed periods of one subscription whose overage waits for a charge. */
+  periodsAwaitingOverage(subscriptionRowId: string): Promise<OverageHold[]>;
+  overageToFinalReview(periodId: string, from: string): Promise<boolean>;
+}
+
+type Row = Record<string, unknown>;
+
+function rpcFailure(error: { code?: string }): never {
+  // 22023 invalid input, 23503 unknown plan, 23505 another tenant's row, 23514 a check: no retry can fix these.
+  if (error.code === "22023" || error.code === "23503" || error.code === "23505" || error.code === "23514") {
+    throw new BillingPermanentError(`billing_rpc_rejected_${error.code}`);
+  }
+  throw new Error("billing_rpc_failed");
+}
+
+function rowOf(data: unknown): Row {
+  return data && typeof data === "object" ? (data as Row) : {};
+}
+
+export function createBillingEventStore(db: SupabaseClient = createServiceClient()): BillingEventStore {
+  return {
+    async tenantForCustomer(stripeCustomerId) {
+      const { data, error } = await db
+        .from("billing_customers")
+        .select("tenant_id")
+        .eq("stripe_customer_id", stripeCustomerId)
+        .maybeSingle();
+      if (error) throw new Error("billing_read_failed");
+      return data ? String((data as Row).tenant_id) : null;
+    },
+    async listSubscriptions(tenantId) {
+      const { data, error } = await db
+        .from("billing_subscriptions")
+        .select("id, stripe_subscription_id, status")
+        .eq("tenant_id", tenantId);
+      if (error) throw new Error("billing_read_failed");
+      return (data ?? []) as SubscriptionRef[];
+    },
+    async planCodeForPrices(priceIds) {
+      if (priceIds.length === 0) return null;
+      const { data, error } = await db.from("billing_plans").select("code").in("monthly_price_id", priceIds).limit(1);
+      if (error) throw new Error("billing_read_failed");
+      const first = (data ?? [])[0] as Row | undefined;
+      return first ? String(first.code) : null;
+    },
+    async planForSubscription(stripeSubscriptionId) {
+      const { data: sub, error } = await db
+        .from("billing_subscriptions")
+        .select("plan_code")
+        .eq("stripe_subscription_id", stripeSubscriptionId)
+        .maybeSingle();
+      if (error) throw new Error("billing_read_failed");
+      if (!sub) return null;
+      const { data: plan, error: planError } = await db
+        .from("billing_plans")
+        .select("*")
+        .eq("code", (sub as Row).plan_code as string)
+        .maybeSingle();
+      if (planError) throw new Error("billing_read_failed");
+      if (!plan) return null;
+      try {
+        return parsePlanRow(plan);
+      } catch {
+        throw new BillingPermanentError("plan_row_invalid");
+      }
+    },
+    async applySubscription(a) {
+      const { data, error } = await db.rpc("billing_apply_subscription", {
+        p_stripe_customer_id: a.customerId,
+        p_stripe_subscription_id: a.subscriptionId,
+        p_plan_code: a.planCode,
+        p_status: a.status,
+        p_pause_collection: a.pauseCollection,
+        p_cancel_at_period_end: a.cancelAtPeriodEnd,
+        p_current_period_start: a.periodStart,
+        p_current_period_end: a.periodEnd,
+        p_canceled_at: a.canceledAt,
+        p_stripe_updated_at: a.updatedKey,
+      });
+      if (error) rpcFailure(error);
+      const r = rowOf(data);
+      return { applied: r.applied === true, ...(typeof r.reason === "string" ? { reason: r.reason } : {}) };
+    },
+    async recordFirstPayment(a) {
+      const { data, error } = await db.rpc("billing_record_first_payment", {
+        p_stripe_customer_id: a.customerId,
+        p_stripe_subscription_id: a.subscriptionId,
+        p_stripe_invoice_id: a.invoiceId,
+        p_payment_intent_id: a.paymentIntentId,
+        p_charge_id: a.chargeId,
+        p_currency: a.currency,
+        p_setup_line_cents: a.setupLineCents,
+        p_setup_tax_cents: a.setupTaxCents,
+        p_amount_captured_cents: a.capturedCents,
+        p_amount_refunded_cents: a.refundedCents,
+        p_paid_at: a.paidAt,
+      });
+      if (error) rpcFailure(error);
+      const r = rowOf(data);
+      return {
+        recorded: r.recorded === true,
+        ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+        ...(typeof r.d4 === "string" ? { d4: r.d4 } : {}),
+        ...(typeof r.d4_id === "string" ? { d4Id: r.d4_id } : {}),
+        ...(typeof r.d4_state === "string" ? { d4State: r.d4_state } : {}),
+      };
+    },
+    async recordRefundEvent(a) {
+      const { data, error } = await db.rpc("billing_record_refund_event", {
+        p_stripe_customer_id: a.customerId,
+        p_stripe_charge_id: a.chargeId,
+        p_stripe_refund_id: a.refundId,
+        p_refund_status: a.status,
+        p_charge_refunded_cents: a.chargeRefundedCents,
+        p_row_id: a.rowId,
+      });
+      if (error) rpcFailure(error);
+      const r = rowOf(data);
+      return {
+        applied: r.applied === true,
+        ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+        ...(typeof r.d4_id === "string" ? { d4Id: r.d4_id } : {}),
+        ...(typeof r.d4_state === "string" ? { d4State: r.d4_state } : {}),
+      };
+    },
+    async holdForDispute(customerId, chargeId) {
+      const { data, error } = await db.rpc("billing_hold_for_dispute", {
+        p_stripe_customer_id: customerId,
+        p_stripe_charge_id: chargeId,
+      });
+      if (error) rpcFailure(error);
+      const r = rowOf(data);
+      return {
+        applied: r.applied === true,
+        held: r.held === true,
+        ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+      };
+    },
+    async periodsAwaitingOverage(subscriptionRowId) {
+      const { data, error } = await db
+        .from("usage_periods")
+        .select("id, overage_state")
+        .eq("subscription_id", subscriptionRowId)
+        .in("overage_state", ["billing", "awaiting_approval"]);
+      if (error) throw new Error("billing_read_failed");
+      return (data ?? []) as OverageHold[];
+    },
+    async overageToFinalReview(periodId, from) {
+      const { data, error } = await db.rpc("overage_transition", {
+        p_period_id: periodId,
+        p_from: from,
+        p_to: "final_review",
+      });
+      if (error) rpcFailure(error);
+      return data === true;
+    },
+  };
+}
+
+// ---------------------------------------------------------------- context
+
+export interface EventDeps {
+  stripe: StripeBilling;
+  store: BillingEventStore;
+  alert: BillingAlert;
+  /** Epoch milliseconds. */
+  now: () => number;
+}
+
+export interface EventContext extends EventDeps {
+  alert: BillingAlert;
+}
+
+export interface HandlerResult {
+  /** The tenant the event belonged to, resolved from billing_customers; null for an event that is not ours. */
+  tenantId: string | null;
+  outcome: string;
+}
+
+/** Fills the defaults: the real adapter, our database, the configured alert (wrapped so it never throws), the clock. */
+export function createEventContext(partial: Partial<EventDeps> = {}): EventContext {
+  let stripe = partial.stripe;
+  if (!stripe) {
+    const available = getStripeBilling();
+    // Transient on purpose: with keys set later the retry succeeds.
+    if (!available.ok) throw new Error("stripe_not_configured");
+    stripe = available.stripe;
+  }
+  return {
+    stripe,
+    store: partial.store ?? createBillingEventStore(),
+    alert: safeAlert(partial.alert ?? configuredAlert),
+    now: partial.now ?? Date.now,
+  };
+}
+
+/** A Stripe call that says "no such object" cannot be fixed by a retry; every other Stripe failure is retried. */
+async function fetched<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof StripeApiError && error.status === 404) throw new BillingPermanentError("stripe_not_found");
+    throw error;
+  }
+}
+
+function iso(unixSeconds: number | null): string | null {
+  return unixSeconds === null ? null : new Date(unixSeconds * 1000).toISOString();
+}
+
+// ---------------------------------------------------------------- subscriptions
+
+/**
+ * Re-fetches one subscription and applies it. The compare-and-set key is the time taken just BEFORE the fetch, not
+ * event.created: whichever apply fetched later carries the later key and wins, so a late event never overwrites newer
+ * state with older, and a reconcile pass can never be beaten by an event it has already seen.
+ */
+export async function syncSubscription(ctx: EventContext, subscriptionId: string): Promise<HandlerResult> {
+  const fetchStartedAt = ctx.now();
+  const sub: StripeSubscription = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
+  if (!(SUBSCRIPTION_STATUSES as readonly string[]).includes(sub.status)) {
+    throw new BillingPermanentError("subscription_status_unknown");
+  }
+  const tenantId = await ctx.store.tenantForCustomer(sub.customerId);
+  // A customer we never linked is not a oiee customer (the dashboard may hold others): nothing to do.
+  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
+
+  // A second live subscription for the same business is never activated (decision: Checkout).
+  if (!isTerminalSubscriptionStatus(sub.status)) {
+    const held = await ctx.store.listSubscriptions(tenantId);
+    const other = held.some((r) => r.stripe_subscription_id !== sub.id && !isTerminalSubscriptionStatus(r.status));
+    if (other) {
+      await ctx.alert("duplicate_payment", { tenant_id: tenantId, subscription_id: sub.id });
+      return { tenantId, outcome: "duplicate_payment" };
+    }
+  }
+
+  const planCode = await ctx.store.planCodeForPrices(sub.priceIds);
+  if (!planCode) {
+    // The prices are part of the key: the same subscription moved to another unknown price is a new problem.
+    await ctx.alert("unknown_plan", { tenant_id: tenantId, subscription_id: sub.id, price_ids: [...sub.priceIds].sort().join("+") });
+    throw new BillingPermanentError("unknown_plan");
+  }
+
+  const hasPeriod =
+    sub.currentPeriodStart !== null && sub.currentPeriodEnd !== null && sub.currentPeriodEnd > sub.currentPeriodStart;
+  const result = await ctx.store.applySubscription({
+    customerId: sub.customerId,
+    subscriptionId: sub.id,
+    planCode,
+    status: sub.status,
+    pauseCollection: sub.pauseCollection,
+    cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+    periodStart: hasPeriod ? iso(sub.currentPeriodStart) : null,
+    periodEnd: hasPeriod ? iso(sub.currentPeriodEnd) : null,
+    canceledAt: iso(sub.canceledAt),
+    updatedKey: new Date(fetchStartedAt).toISOString(),
+  });
+  if (!result.applied && result.reason === "unknown_customer") return { tenantId: null, outcome: "unknown_customer" };
+
+  // Lapse: unpaid or canceled. (The grace clock running out is time-driven: jobs/billing runLapseAlerts raises that one.)
+  const state = deriveBillingState(
+    {
+      status: sub.status,
+      pauseCollection: sub.pauseCollection,
+      cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+      pastDueSince: null,
+    },
+    { graceDays: 0, now: ctx.now() },
+  );
+  if (result.applied && state === "lapsed") {
+    // The episode is named in the key: a canceled subscription by when it ended, an unpaid one by the billing cycle that
+    // went unpaid. A subscription that pays again and later lapses again is a new alert; a repeat delivery is not.
+    const episode = sub.canceledAt !== null ? `canceled_${sub.canceledAt}` : `cycle_${sub.currentPeriodStart ?? "none"}`;
+    await ctx.alert("billing_lapsed", { tenant_id: tenantId, subscription_id: sub.id, episode });
+  }
+  return { tenantId, outcome: result.applied ? "applied" : (result.reason ?? "not_applied") };
+}
+
+/**
+ * The subscription was deleted: our own pending overage invoice items for it are deleted and the periods that waited for
+ * a charge go to final_review, where a platform admin decides. Never an automatic charge, and never left on the customer
+ * for a later re-subscription invoice (red team F3). An item already attached to an invoice is left alone: the sweep
+ * follows that invoice.
+ */
+export async function cleanUpOverageAfterCancel(
+  ctx: EventContext,
+  tenantId: string,
+  stripeSubscriptionId: string,
+  customerId: string,
+): Promise<number> {
+  const subs = await ctx.store.listSubscriptions(tenantId);
+  const row = subs.find((s) => s.stripe_subscription_id === stripeSubscriptionId);
+  if (!row) return 0;
+  const periods = await ctx.store.periodsAwaitingOverage(row.id);
+  if (periods.length === 0) return 0;
+
+  const items = await ctx.stripe.invoiceItems.list({ customerId });
+  let moved = 0;
+  for (const period of periods) {
+    // The period id travels in the item metadata; matched on the value, so the key name is not load-bearing.
+    const ours = items.filter((i) => Object.values(i.metadata).includes(period.id));
+    if (ours.some((i) => i.invoiceId !== null)) continue;
+    for (const item of ours) await ctx.stripe.invoiceItems.delete(item.id);
+    if (await ctx.store.overageToFinalReview(period.id, period.overage_state)) moved += 1;
+  }
+  return moved;
+}
+
+// ---------------------------------------------------------------- first payment
+
+/**
+ * The setup line's amount after discount and its tax, from the raw line fields the adapter exposes.
+ *
+ * Uses `subtotalCents - discountCents`, NOT `amountCents`. The contract register (Stripe, invoice line amount versus
+ * discount and tax) says subtotal is "before discounts and taxes" and that whether `amount` is already after discounts is
+ * UNVERIFIED. Subtracting the line's own discount_amounts from the documented pre-discount figure gives the same answer
+ * whichever way `amount` behaves. The refund is this figure plus the line's tax, so it can never exceed what the buyer
+ * paid for the line; the caller also refuses a total above the invoice's amount paid.
+ */
+export function setupLineFigures(line: StripeInvoiceLine): { lineCents: number; taxCents: number } {
+  return {
+    lineCents: Math.max(0, line.subtotalCents - line.discountCents),
+    taxCents: Math.max(0, line.taxCents),
+  };
+}
+
+async function chargeForPayment(
+  ctx: EventContext,
+  payment: { paymentIntentId: string | null; chargeId: string | null } | undefined,
+): Promise<StripeCharge | null> {
+  if (!payment) return null;
+  if (payment.chargeId) return fetched(() => ctx.stripe.charges.retrieve(payment.chargeId as string));
+  if (payment.paymentIntentId) {
+    const charges = await fetched(() => ctx.stripe.charges.listForPaymentIntent(payment.paymentIntentId as string));
+    return charges.find((c) => c.amountCapturedCents > 0) ?? charges[0] ?? null;
+  }
+  return null;
+}
+
+/** Records the first payment of a subscription from its invoice. Safe to call any number of times (the RPC dedupes). */
+export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId: string): Promise<HandlerResult> {
+  const invoice: StripeInvoice = await fetched(() => ctx.stripe.invoices.retrieve(invoiceId, { expandPayments: true }));
+  const tenantId = invoice.customerId ? await ctx.store.tenantForCustomer(invoice.customerId) : null;
+  if (!tenantId || !invoice.customerId) return { tenantId: null, outcome: "unknown_customer" };
+  if (invoice.billingReason !== "subscription_create") return { tenantId, outcome: "not_first_invoice" };
+  // The event said paid; the object says otherwise. Retry later rather than book a payment that did not happen.
+  if (invoice.status !== "paid") throw new Error("invoice_not_paid");
+  if (!invoice.subscriptionId) throw new BillingPermanentError("invoice_without_subscription");
+  if (invoice.paidAt === null) throw new Error("invoice_paid_at_missing");
+
+  // invoice.paid can arrive before customer.subscription.created: make sure the subscription row exists first.
+  const synced = await syncSubscription(ctx, invoice.subscriptionId);
+  if (synced.outcome === "duplicate_payment") return synced;
+
+  const plan = await ctx.store.planForSubscription(invoice.subscriptionId);
+  if (!plan) throw new Error("subscription_not_applied");
+
+  const setupLine = plan.setupPriceId ? invoice.lines.find((l) => l.priceId === plan.setupPriceId) : undefined;
+  let setupLineCents: number | null = null;
+  let setupTaxCents = 0;
+  if (setupLine) {
+    const figures = setupLineFigures(setupLine);
+    // A refund of more than the invoice collected is impossible: treat the line as not found (a held row, an alert).
+    if (figures.lineCents + figures.taxCents <= invoice.amountPaidCents) {
+      setupLineCents = figures.lineCents;
+      setupTaxCents = figures.taxCents;
+    }
+  }
+
+  const payments = invoice.payments ?? [];
+  const payment = payments.find((p) => p.status === "paid") ?? payments[0];
+  const charge = await chargeForPayment(ctx, payment);
+  if (charge && charge.customerId && charge.customerId !== invoice.customerId) {
+    throw new BillingPermanentError("charge_customer_mismatch");
+  }
+  const capturedCents = charge ? charge.amountCapturedCents : invoice.amountPaidCents;
+  const refundedCents = charge ? Math.min(charge.amountRefundedCents, capturedCents) : 0;
+
+  const result = await ctx.store.recordFirstPayment({
+    customerId: invoice.customerId,
+    subscriptionId: invoice.subscriptionId,
+    invoiceId: invoice.id,
+    paymentIntentId: payment?.paymentIntentId ?? charge?.paymentIntentId ?? null,
+    chargeId: charge?.id ?? payment?.chargeId ?? null,
+    currency: invoice.currency,
+    setupLineCents,
+    setupTaxCents,
+    capturedCents,
+    refundedCents,
+    paidAt: new Date(invoice.paidAt * 1000).toISOString(),
+  });
+
+  if (!result.recorded) {
+    if (result.reason === "unknown_subscription") throw new Error("subscription_not_applied");
+    return { tenantId, outcome: result.reason ?? "not_recorded" };
+  }
+  if (result.d4 === "none" && result.reason === "currency_mismatch") {
+    await ctx.alert("currency_mismatch", { tenant_id: tenantId, invoice_id: invoice.id });
+  } else if (result.d4 === "created" && result.d4State === "held") {
+    await ctx.alert("setup_fee_held", { tenant_id: tenantId, invoice_id: invoice.id, ...(result.d4Id ? { d4_id: result.d4Id } : {}) });
+  }
+  return { tenantId, outcome: "first_payment_recorded" };
+}
+
+// ---------------------------------------------------------------- refunds and disputes
+
+const REFUND_STATUSES = ["pending", "requires_action", "succeeded", "failed", "canceled"] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Re-fetches the charge and its refunds and feeds each through billing_record_refund_event. With a refundId only that
+ * refund is used; without one (charge.refunded, reconcile) every refund on the PaymentIntent is.
+ */
+export async function syncRefunds(
+  ctx: EventContext,
+  input: { chargeId: string | null; paymentIntentId: string | null; refundId: string | null },
+): Promise<HandlerResult> {
+  let charge: StripeCharge | null = null;
+  if (input.chargeId) charge = await fetched(() => ctx.stripe.charges.retrieve(input.chargeId as string));
+  else if (input.paymentIntentId) {
+    const list = await fetched(() => ctx.stripe.charges.listForPaymentIntent(input.paymentIntentId as string));
+    charge = list.find((c) => c.amountCapturedCents > 0) ?? list[0] ?? null;
+  }
+  if (!charge) throw new BillingPermanentError("charge_missing");
+  if (!charge.customerId) return { tenantId: null, outcome: "no_customer" };
+  const tenantId = await ctx.store.tenantForCustomer(charge.customerId);
+  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
+  const paymentIntentId = charge.paymentIntentId ?? input.paymentIntentId;
+  if (!paymentIntentId) return { tenantId, outcome: "no_payment_intent" };
+
+  const refunds = await ctx.stripe.refunds.list({ paymentIntentId });
+  const targets = input.refundId ? refunds.filter((r) => r.id === input.refundId) : refunds;
+  // The event named a refund Stripe does not list yet: retry.
+  if (input.refundId && targets.length === 0) throw new Error("refund_not_listed");
+
+  let outcome = "no_refunds";
+  for (const refund of targets) {
+    const status = refund.status ?? "pending";
+    if (!(REFUND_STATUSES as readonly string[]).includes(status)) throw new BillingPermanentError("refund_status_unknown");
+    const rowMeta = refund.metadata.refund_row_id;
+    const result = await ctx.store.recordRefundEvent({
+      customerId: charge.customerId,
+      chargeId: charge.id,
+      refundId: refund.id,
+      status,
+      chargeRefundedCents: charge.amountRefundedCents,
+      rowId: rowMeta && UUID.test(rowMeta) ? rowMeta : null,
+    });
+    outcome = result.applied ? "refund_recorded" : (result.reason ?? "not_applied");
+    if (result.applied && result.d4Id) {
+      // The Stripe refund id is in the key: a retried refund R2 that fails is a new alert, not R1's again.
+      const ids = { tenant_id: tenantId, d4_id: result.d4Id, refund_id: refund.id };
+      if (result.d4State === "failed" && (status === "failed" || status === "canceled")) {
+        await ctx.alert("refund_failed", ids);
+      } else if (result.d4State === "succeeded" && status === "succeeded") {
+        await ctx.alert("setup_fee_refunded", ids);
+      }
+    }
+  }
+  return { tenantId, outcome };
+}
+
+async function holdForDispute(ctx: EventContext, chargeId: string, disputeId: string): Promise<HandlerResult> {
+  const charge = await fetched(() => ctx.stripe.charges.retrieve(chargeId));
+  if (!charge.customerId) return { tenantId: null, outcome: "no_customer" };
+  const tenantId = await ctx.store.tenantForCustomer(charge.customerId);
+  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
+  const result = await ctx.store.holdForDispute(charge.customerId, charge.id);
+  if (result.applied) await ctx.alert("dispute_opened", { tenant_id: tenantId, charge_id: charge.id, dispute_id: disputeId });
+  return { tenantId, outcome: result.applied ? (result.held ? "held" : "disputed") : (result.reason ?? "not_applied") };
+}
+
+// ---------------------------------------------------------------- one entry point
+
+async function checkoutCompleted(ctx: EventContext, p: StripeInboxPayload): Promise<HandlerResult> {
+  if (!p.customer_id) return { tenantId: null, outcome: "no_customer" };
+  const tenantId = await ctx.store.tenantForCustomer(p.customer_id);
+  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
+  // The tenant is the one billing_customers names. What Checkout carried must agree, or nothing is written.
+  if (p.client_reference_id !== tenantId) {
+    await ctx.alert("checkout_tenant_mismatch", { tenant_id: tenantId, session_id: p.object_id });
+    throw new BillingPermanentError("client_reference_mismatch");
+  }
+  if (p.payment_status !== "paid" || !p.subscription_id) return { tenantId, outcome: "not_paid_yet" };
+  // syncSubscription refuses a second live subscription, returns "duplicate_payment" and raises the alert itself.
+  const synced = await syncSubscription(ctx, p.subscription_id);
+  return { tenantId, outcome: synced.outcome };
+}
+
+async function invoicePaymentFailed(ctx: EventContext, p: StripeInboxPayload): Promise<HandlerResult> {
+  const invoice = await fetched(() => ctx.stripe.invoices.retrieve(p.object_id));
+  const tenantId = invoice.customerId ? await ctx.store.tenantForCustomer(invoice.customerId) : null;
+  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
+  if (!invoice.subscriptionId) return { tenantId, outcome: "not_a_subscription_invoice" };
+  await syncSubscription(ctx, invoice.subscriptionId);
+  // A stale event for an invoice that has since been paid raises nothing.
+  if (invoice.status === "paid") return { tenantId, outcome: "already_paid" };
+  await ctx.alert("payment_failed", { tenant_id: tenantId, invoice_id: invoice.id });
+  return { tenantId, outcome: "payment_failed" };
+}
+
+/**
+ * Applies one inbox row. Returns the tenant it belonged to (for inbox_complete), or null for an event that is not ours.
+ * Throws BillingPermanentError when no retry can help, any other Error when a retry might.
+ */
+export async function handleStripeInboxRow(
+  row: { event_type?: string; payload: unknown },
+  deps?: Partial<EventDeps>,
+): Promise<string | null> {
+  const parsed = StripeInboxPayload.safeParse(row.payload);
+  if (!parsed.success) throw new BillingPermanentError("payload_schema_mismatch");
+  const p = parsed.data;
+  const ctx = createEventContext(deps);
+
+  let result: HandlerResult;
+  switch (p.event_type) {
+    case "checkout.session.completed":
+      result = await checkoutCompleted(ctx, p);
+      break;
+    case "customer.subscription.created":
+    case "customer.subscription.updated":
+      result = await syncSubscription(ctx, p.object_id);
+      break;
+    case "customer.subscription.deleted": {
+      result = await syncSubscription(ctx, p.object_id);
+      if (result.tenantId && p.customer_id) {
+        await cleanUpOverageAfterCancel(ctx, result.tenantId, p.object_id, p.customer_id);
+      }
+      break;
+    }
+    case "invoice.paid":
+      result = await recordFirstPaymentForInvoice(ctx, p.object_id);
+      break;
+    case "invoice.payment_failed":
+      result = await invoicePaymentFailed(ctx, p);
+      break;
+    case "refund.created":
+    case "refund.updated":
+    case "refund.failed":
+      result = await syncRefunds(ctx, { chargeId: p.charge_id, paymentIntentId: p.payment_intent_id, refundId: p.object_id });
+      break;
+    case "charge.refunded":
+      result = await syncRefunds(ctx, { chargeId: p.object_id, paymentIntentId: p.payment_intent_id, refundId: null });
+      break;
+    case "charge.dispute.created":
+      if (!p.charge_id) throw new BillingPermanentError("dispute_without_charge");
+      result = await holdForDispute(ctx, p.charge_id, p.object_id);
+      break;
+  }
+  return result.tenantId;
+}
