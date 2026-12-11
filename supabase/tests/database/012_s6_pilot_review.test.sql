@@ -1,4 +1,4 @@
--- S6 B7 (migration 20261212040700_pilot_review.sql): the weekly pilot review for one business.
+-- S6 B7 (migration 20261212100100_pilot_review.sql): the weekly pilot review for one business.
 -- The review is refused below aal2, for members and for a stale totp sign-in; it is audited; it holds counts only (no user
 -- id); a call_feedback or usage_signals cell built from fewer than 3 people is suppressed; metrics without a source are listed
 -- as not measured. Synthetic data only. One transaction; rolled back.

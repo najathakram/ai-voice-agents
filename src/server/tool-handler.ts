@@ -1,0 +1,287 @@
+import "server-only";
+import { after, NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { z } from "zod";
+import { toE164 } from "@/integrations/phonic/normalize";
+import { line } from "@/modules/receptionist/say";
+import { resolveLang, sha256Hex } from "@/modules/receptionist/i18n";
+import {
+  CallInfoSchema,
+  SERVICE_RPC,
+  TOOL_BUDGET_MS,
+  TOOL_STATUSES,
+  type Lang,
+  type ToolEnvelope,
+  type ToolName,
+  type ToolReason,
+  type ToolStatus,
+} from "@/modules/receptionist/types";
+import { createServiceClient } from "@/server/supabase-admin";
+import { authenticateTool } from "@/server/tool-auth";
+
+/**
+ * The one wrapper every /api/tools route goes through: auth, body checks, language, idempotency, time budget.
+ * Every answer is HTTP 200 with `{ status, say, data }`; the only other response is an empty 401.
+ * Payloads, phone numbers and secrets are never logged.
+ */
+
+const MAX_BODY_BYTES = 16_384;
+const noStore = { "Cache-Control": "no-store" };
+
+export interface ToolOutcome {
+  status: ToolStatus;
+  say: string;
+  reason?: ToolReason;
+  data?: Record<string, unknown>;
+}
+
+export interface ToolCtx {
+  db: SupabaseClient;
+  tenantId: string;
+  agentId: string;
+  conversationId: string;
+  /** Caller id as E.164, or null when withheld or unusable. */
+  callerE164: string | null;
+  /** The language this call is served in (sticky Spanish already applied). */
+  lang: Lang;
+  /** The tool call had no usable `lang` and was served English. */
+  langMissing: boolean;
+  /** Spanish because an earlier call in this conversation asked for it. */
+  langSticky: boolean;
+  now: Date;
+}
+
+export interface ToolDef<S extends z.ZodType> {
+  tool: ToolName;
+  /** Parameters at the body root (call_info and lang are handled by the wrapper). */
+  schema: S;
+  topic?: (params: z.output<S>) => string | null;
+  /**
+   * Safety tools (the emergency line). Given the raw body, this returns the constant line to say. The wrapper
+   * uses it for every failure, timeout and pending path, never answers from a stored result, and answers even
+   * for a bad `lang` or when the idempotency record cannot be written.
+   */
+  safetyAnswer?: (body: Record<string, unknown>) => string;
+  run: (ctx: ToolCtx, params: z.output<S>) => Promise<ToolOutcome>;
+}
+
+function respond(body: ToolEnvelope): NextResponse {
+  return NextResponse.json(body, { status: 200, headers: noStore });
+}
+
+function plain(status: ToolStatus, lang: Lang, key: "error" | "fallback" = "error"): ToolEnvelope {
+  return { status, say: line(key, lang), data: null };
+}
+
+function envelopeOf(o: ToolOutcome, extra: Record<string, unknown> = {}): ToolEnvelope {
+  const data = { ...(o.reason ? { reason: o.reason } : {}), ...(o.data ?? {}), ...extra };
+  return { status: o.status, say: o.say, data: Object.keys(data).length > 0 ? data : null };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function isEnvelope(v: unknown): v is ToolEnvelope {
+  return (
+    isRecord(v) &&
+    typeof v.say === "string" &&
+    typeof v.status === "string" &&
+    (TOOL_STATUSES as readonly string[]).includes(v.status)
+  );
+}
+
+function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(",")}]`;
+  if (isRecord(v)) {
+    return `{${Object.keys(v)
+      .filter((k) => v[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
+/** Digits to E.164 (US default). Anything that does not look like a phone number is dropped. */
+export function spokenToE164(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const digits = raw.replace(/[^\d]/g, "");
+  if (raw.trim().startsWith("+")) return /^[1-9]\d{6,14}$/.test(digits) ? `+${digits}` : null;
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  return null;
+}
+
+async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) return null;
+  const text = await request.text();
+  if (text.length > MAX_BODY_BYTES) return null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+interface BeginRow {
+  id: string;
+  existing_result: unknown;
+  created?: boolean;
+  is_new?: boolean;
+}
+
+/** Runs follow-up work after the response is sent; outside a request scope (tests) it runs inline. */
+async function later(fn: () => Promise<void>): Promise<void> {
+  try {
+    after(fn);
+  } catch {
+    await fn();
+  }
+}
+
+export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Request) => Promise<Response> {
+  return async function POST(request: Request): Promise<Response> {
+    const started = Date.now();
+    const safe = def.safetyAnswer;
+    // What the budget timer answers with: filled in as the request is understood.
+    const seen: { lang: Lang; body: Record<string, unknown> } = { lang: "en", body: {} };
+    const safeEnvelope = (): ToolEnvelope => ({ status: "ok", say: safe!(seen.body), data: null });
+    const failure = (status: ToolStatus = "error", key: "error" | "fallback" = "error"): ToolEnvelope =>
+      safe ? safeEnvelope() : plain(status, seen.lang, key);
+
+    // The body is read first, before authentication, so a safety fallback always knows the kind.
+    const bodyRead = readJson(request).catch(() => null);
+    void bodyRead.then((b) => {
+      if (b) seen.body = b;
+    });
+
+    const pipeline = async (): Promise<Response> => {
+      const body = await bodyRead;
+      let auth;
+      try {
+        auth = await authenticateTool(request.headers);
+      } catch {
+        return respond(failure());
+      }
+      if (!auth) return new Response(null, { status: 401, headers: noStore });
+      if (!body) return respond(failure());
+
+      const choice = resolveLang(body.lang);
+      seen.lang = choice.lang;
+      const callInfo = CallInfoSchema.safeParse(body.call_info);
+      if (!callInfo.success) return respond(failure()); // nothing is written without a conversation
+
+      const db = createServiceClient();
+      const conversationId = callInfo.data.conversation_id;
+
+      // Sticky Spanish: one es call makes every later call in the conversation es.
+      let sticky = false;
+      if (!(choice.ok && choice.lang === "es")) {
+        const { data, error } = await db.rpc(SERVICE_RPC.conversationLang, {
+          p_tenant_id: auth.tenantId,
+          p_conversation_id: conversationId,
+        });
+        if (error && !safe) return respond(plain("error", choice.lang));
+        sticky = !error && data === "es";
+      }
+      const lang: Lang = sticky ? "es" : choice.lang === "es" ? "es" : "en";
+      seen.lang = lang;
+      const langMissing = choice.ok && choice.reason === "lang_missing";
+      const badLang = !choice.ok && !sticky;
+      if (badLang && !safe) {
+        return respond({ status: "needs_info", say: line("error", "en"), data: { reason: "bad_lang" } });
+      }
+
+      const parsed = def.schema.safeParse(body);
+      if (!parsed.success) return respond(failure());
+      const params = parsed.data as z.output<S>;
+
+      const explicitKey = typeof body.request_key === "string" && body.request_key.length > 0 ? body.request_key.slice(0, 80) : null;
+      const requestKey = explicitKey ?? sha256Hex(stableJson({ tool: def.tool, lang, params }));
+      const topic = def.topic?.(params) ?? null;
+
+      // Idempotency: an existing answer is returned as it was; a begun but unfinished call is pending.
+      // A safety tool never takes these shortcuts: it always answers with the line.
+      let recordId: string | null = null;
+      const begun = await db.rpc(SERVICE_RPC.toolCallBegin, {
+        p_tenant_id: auth.tenantId,
+        p_conversation_id: conversationId,
+        p_tool: def.tool,
+        p_request_key: requestKey,
+        p_lang: lang,
+        p_topic: topic,
+      });
+      if (begun.error) {
+        if (!safe) return respond(plain("error", lang));
+      } else {
+        const row = (Array.isArray(begun.data) ? begun.data[0] : begun.data) as BeginRow | undefined;
+        if (row) {
+          recordId = row.id;
+          if (!safe) {
+            if (row.existing_result !== null && row.existing_result !== undefined) {
+              return respond(isEnvelope(row.existing_result) ? row.existing_result : plain("pending", lang));
+            }
+            if (row.created === false || row.is_new === false) return respond(plain("pending", lang));
+          }
+        }
+      }
+
+      const ctx: ToolCtx = {
+        db,
+        tenantId: auth.tenantId,
+        agentId: auth.agentId,
+        conversationId,
+        callerE164: toE164(callInfo.data.from_phone_number),
+        lang,
+        langMissing: langMissing || (badLang && Boolean(safe)),
+        langSticky: sticky,
+        now: new Date(),
+      };
+
+      const ran = (async (): Promise<ToolOutcome> => {
+        try {
+          return await def.run(ctx, params);
+        } catch (e) {
+          console.error(`tool_failed ${def.tool} ${e instanceof Error ? e.name : "Error"}`);
+          return safe ? { status: "ok", say: safe(body) } : { status: "error", say: line("error", lang) };
+        }
+      })();
+
+      // Finishing the record happens after the response, and still happens when the budget cut the answer short:
+      // a retry then gets the stored answer.
+      void later(async () => {
+        const outcome = await ran;
+        if (!recordId) return;
+        const envelope = envelopeOf(outcome, langMissing ? { lang_missing: true } : {});
+        const { error } = await db.rpc(SERVICE_RPC.toolCallFinish, {
+          p_tenant_id: auth.tenantId,
+          p_id: recordId,
+          p_status: outcome.status,
+          p_reason: outcome.reason ?? (badLang ? "bad_lang" : langMissing ? "lang_missing" : null),
+          p_result: envelope,
+          p_duration_ms: Date.now() - started,
+        });
+        if (error) console.error(`tool_finish_failed ${def.tool}`);
+      }).catch(() => undefined);
+
+      const outcome = await ran;
+      return respond(envelopeOf(outcome, langMissing ? { lang_missing: true } : {}));
+    };
+
+    // The whole request is under one budget: auth, the sticky read, the idempotency record and the work.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<Response>((resolve) => {
+      timer = setTimeout(() => resolve(respond(safe ? safeEnvelope() : plain("pending", seen.lang))), TOOL_BUDGET_MS);
+    });
+    try {
+      return await Promise.race([pipeline(), late]);
+    } catch {
+      return respond(failure());
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}

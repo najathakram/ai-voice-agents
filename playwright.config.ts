@@ -18,6 +18,9 @@ export default defineConfig({
   use: {
     baseURL,
     trace: "off",
+    // The app registers a service worker in production builds. A worker with a fetch handler hides requests from
+    // page.route and context.route, which many specs use to slow or cut responses. Only pwa.spec.ts allows it.
+    serviceWorkers: "block",
     screenshot: "only-on-failure",
     // Optional: use an installed branded browser (e.g. PW_CHANNEL=msedge) instead of the
     // downloaded pinned Chromium build. CI uses the pinned build.

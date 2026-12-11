@@ -84,13 +84,13 @@ test("the only owner cannot be demoted or removed, and the page says why", async
   const row = memberRow(page, `owner ${world.suffix}`);
   await expect(row.getByLabel(/^Role for/)).toBeDisabled();
   await expect(row.getByRole("button", { name: /^Remove/ })).toBeDisabled();
-  await expect(page.getByText("Your business needs at least one owner.")).toBeVisible();
+  await expect(page.getByText("Your business needs at least one owner.").filter({ visible: true })).toBeVisible();
 });
 
 test("a manager reads the team and is told only an owner can change it; staff get the permission state", async ({ page }) => {
   await open(page, "manager", "/settings/team");
   await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
-  await expect(page.getByText(/Only an owner can invite/)).toBeVisible();
+  await expect(page.getByText(/Only an owner can invite/).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Invite someone" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
   await open(page, "staff", "/settings/team");

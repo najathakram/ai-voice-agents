@@ -1,0 +1,229 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { RESERVED_PARAMETER_NAMES, compileAgent, type CompileInput } from "@/modules/receptionist/compile";
+import { FIXED_LINES, PROMPT_SAFETY, PROMPT_SWITCH, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
+import { sha256Hex } from "@/modules/receptionist/i18n";
+import { KnowledgeContentSchema, corePathsOf, pathsOf, type KnowledgeContent, type TranslationRow } from "@/modules/receptionist/types";
+
+const PUBLISHED = "2026-12-05T12:00:00Z";
+
+const FULL: KnowledgeContent = KnowledgeContentSchema.parse({
+  companyName: "Example Plumbing",
+  greeting: "Thanks for calling Example Plumbing. I'm the virtual receptionist. How can I help you today?",
+  recordingNotice: "This call may be recorded.",
+  about: "A family plumbing company.",
+  services: [
+    { id: "drain", name: "Drain cleaning", description: "Clears sinks and main lines.", offered: true },
+    { id: "repipe", name: "Repiping", description: "Whole house repipes.", offered: true },
+    { id: "roof", name: "Roofing", description: "", offered: false },
+  ],
+  serviceArea: { summary: "The east side of the county.", zips: ["55501", "55502"] },
+  faqs: [{ id: "free-quote", question: "Do you give free quotes?", answer: "Yes, call us for a visit." }],
+  policies: [{ id: "payment", topic: "Payment", text: "We take cards and checks." }],
+  emergency: { script: "Stay away from the area until we arrive.", escalateTo: "callback" },
+  neverSay: ["We are the cheapest", "We guarantee same day service"],
+});
+
+const MINIMAL: KnowledgeContent = KnowledgeContentSchema.parse({
+  companyName: "Example Plumbing",
+  greeting: "Thanks for calling Example Plumbing.",
+  recordingNotice: null,
+  about: "",
+  services: [],
+  serviceArea: { summary: "", zips: [] },
+  faqs: [],
+  policies: [],
+  emergency: { script: "", escalateTo: "callback" },
+  neverSay: [],
+});
+
+const row = (path: string, en: string, over: Partial<TranslationRow> = {}): TranslationRow => ({
+  path,
+  enSha256: sha256Hex(en),
+  esText: `ES ${en}`,
+  reviewedBy: "u1",
+  reviewedAt: "2026-12-01T10:00:00Z",
+  ...over,
+});
+
+const coreRows = (k: KnowledgeContent): TranslationRow[] => {
+  const by = new Map(pathsOf(k).map((p) => [p.path, p.en]));
+  return corePathsOf(k).map((p) => row(p, by.get(p) as string));
+};
+
+const input = (over: Partial<CompileInput> = {}): CompileInput => ({
+  tenant: { name: "Example Plumbing", timezone: "America/Chicago" },
+  knowledge: FULL,
+  publishedAt: PUBLISHED,
+  translations: [],
+  tools: { baseUrl: "https://app.example.test" },
+  spanishEvalPassed: false,
+  ...over,
+});
+
+const original = { ...SPANISH_REVIEW };
+const review = () => {
+  SPANISH_REVIEW.reviewedBy = "Reviewer Example";
+  SPANISH_REVIEW.reviewedAt = "2026-12-02T00:00:00Z";
+  SPANISH_REVIEW.sha256 = sha256Hex(spanishCanonical());
+};
+beforeEach(() => Object.assign(SPANISH_REVIEW, original));
+afterEach(() => Object.assign(SPANISH_REVIEW, original));
+
+describe("compileAgent", () => {
+  it("owner emergency script empty still compiles the English fixed lines verbatim; Spanish lines absent while the gate is off", () => {
+    const { agent } = compileAgent(input({ knowledge: MINIMAL }));
+    for (const line of [FIXED_LINES.safety_gas, FIXED_LINES.safety_co, FIXED_LINES.safety_other]) {
+      expect(agent.system_prompt).toContain(line.en);
+      expect(agent.system_prompt).not.toContain(line.es);
+    }
+    expect(agent.system_prompt).toContain(PROMPT_SAFETY);
+    expect(agent.system_prompt).not.toContain(PROMPT_SWITCH);
+    expect(agent.system_prompt).toContain("Answer in English. Pass lang en to every tool.");
+  });
+
+  it("gate on: Spanish safety lines and the language switch are compiled in, and facts come only from tools in Spanish", () => {
+    review();
+    const { agent } = compileAgent(input({ translations: coreRows(FULL), spanishEvalPassed: true }));
+    for (const line of [FIXED_LINES.safety_gas, FIXED_LINES.safety_co, FIXED_LINES.safety_other]) {
+      expect(agent.system_prompt).toContain(line.en);
+      expect(agent.system_prompt).toContain(line.es);
+    }
+    expect(agent.system_prompt).toContain(PROMPT_SWITCH);
+    expect(agent.system_prompt).not.toContain("Answer in English. Pass lang en to every tool.");
+    expect(agent.system_prompt).toContain(
+      "For a caller speaking Spanish, company facts, hours and prices come only from the tools; never translate the English facts yourself.",
+    );
+    expect(agent.system_prompt).toContain("Approved facts:");
+  });
+
+  it("gate off: no Spanish facts instruction (nothing to translate)", () => {
+    const { agent } = compileAgent(input());
+    expect(agent.system_prompt).not.toContain("never translate the English facts yourself");
+  });
+
+  it("a reviewer name with a stale hash keeps the Spanish lines out of the prompt", () => {
+    review();
+    SPANISH_REVIEW.sha256 = "0".repeat(64);
+    const { agent } = compileAgent(input({ translations: coreRows(FULL), spanishEvalPassed: true }));
+    expect(agent.system_prompt).not.toContain(FIXED_LINES.safety_gas.es);
+  });
+
+  it("additional_languages [] when SPANISH_REVIEW.sha256 is null or stale", () => {
+    const k = FULL;
+    const base = input({ translations: coreRows(k), spanishEvalPassed: true });
+    expect(compileAgent(base).additionalLanguages).toEqual([]);
+    review();
+    SPANISH_REVIEW.sha256 = "0".repeat(64);
+    expect(compileAgent(base).additionalLanguages).toEqual([]);
+    SPANISH_REVIEW.reviewedBy = null;
+    SPANISH_REVIEW.sha256 = sha256Hex(spanishCanonical());
+    expect(compileAgent(base).additionalLanguages).toEqual([]);
+  });
+
+  it("additional_languages [] when core set lacks reviewed Spanish", () => {
+    review();
+    const rows = coreRows(FULL).slice(1);
+    const out = compileAgent(input({ translations: rows, spanishEvalPassed: true }));
+    expect(out.additionalLanguages).toEqual([]);
+    expect(out.agent.additional_languages).toEqual([]);
+    expect(out.spanishCoverage.missingCore).toEqual(["about"]);
+    expect(out.spanishCoverage.ready).toBe(corePathsOf(FULL).length - 1);
+  });
+
+  it("a stale translation (English changed) does not count", () => {
+    review();
+    const rows = coreRows(FULL).map((r) => (r.path === "about" ? { ...r, enSha256: sha256Hex("old text") } : r));
+    expect(compileAgent(input({ translations: rows, spanishEvalPassed: true })).additionalLanguages).toEqual([]);
+  });
+
+  it("additional_languages [] when spanishEvalPassed is false", () => {
+    review();
+    expect(compileAgent(input({ translations: coreRows(FULL), spanishEvalPassed: false })).additionalLanguages).toEqual([]);
+  });
+
+  it("additional_languages ['es'] when all three hold", () => {
+    review();
+    const out = compileAgent(input({ translations: coreRows(FULL), spanishEvalPassed: true }));
+    expect(out.additionalLanguages).toEqual(["es"]);
+    expect(out.agent.additional_languages).toEqual(["es"]);
+    expect(out.spanishCoverage).toEqual({ ready: 4, total: 4, missingCore: [] });
+  });
+
+  it("welcome is the fixed English greeting with the recording notice, generate_welcome_message false", () => {
+    const { agent } = compileAgent(input());
+    expect(agent.generate_welcome_message).toBe(false);
+    expect(agent.welcome_message).toBe(`${FULL.greeting} ${FULL.recordingNotice}`);
+    expect(compileAgent(input({ knowledge: MINIMAL })).agent.welcome_message).toBe(MINIMAL.greeting);
+  });
+
+  it("agent body uses only contract fields, no configuration_endpoint", () => {
+    const { agent } = compileAgent(input());
+    expect(Object.keys(agent).sort()).toEqual(
+      [
+        "additional_languages",
+        "default_language",
+        "generate_welcome_message",
+        "multilingual_mode",
+        "system_prompt",
+        "timezone",
+        "tools",
+        "welcome_message",
+      ].sort(),
+    );
+    expect(agent.multilingual_mode).toBe("request");
+    expect(agent.default_language).toBe("en");
+    expect(agent.timezone).toBe("America/Chicago");
+  });
+
+  it("prompt is English only when the gate is off and never contains a price figure", () => {
+    for (const k of [FULL, MINIMAL]) {
+      const { agent } = compileAgent(input({ knowledge: k }));
+      expect(agent.system_prompt).toContain("Answer in English. Pass lang en to every tool.");
+      expect(agent.system_prompt).not.toMatch(/\$\s?\d/);
+      expect(agent.system_prompt).not.toMatch(/\d[\d,.]*\s*(dollars|usd|bucks|cents)/i);
+      expect(agent.system_prompt).not.toMatch(/\bpesos\b/i);
+    }
+    expect(compileAgent(input()).agent.system_prompt).toContain("We are the cheapest");
+  });
+
+  it("booking is described as not available", () => {
+    expect(compileAgent(input()).agent.system_prompt).toMatch(/online booking is not available yet/i);
+  });
+
+  it("tool definitions: custom_webhook POST, bearer header, lang on every tool, no reserved names", () => {
+    const { tools, agent } = compileAgent(input());
+    expect(tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
+    expect(agent.tools).toEqual(tools.map((t) => t.name));
+    for (const t of tools) {
+      expect(t.type).toBe("custom_webhook");
+      expect(t.endpoint_method).toBe("POST");
+      expect(t.endpoint_url).toBe(`https://app.example.test/api/tools/${t.name}`);
+      expect(t.endpoint_headers).toEqual({ Authorization: "Bearer {{tool_secret}}" });
+      const lang = t.parameters.find((p) => p.name === "lang");
+      expect(lang?.type).toBe("enum");
+      expect(lang?.enum_values).toEqual(["en", "es"]);
+      for (const p of t.parameters) {
+        expect((RESERVED_PARAMETER_NAMES as readonly string[]).includes(p.name), `${t.name}.${p.name}`).toBe(false);
+        expect(p.location).toBe("request_body");
+      }
+    }
+  });
+
+  it("a trailing slash on the base url does not double up", () => {
+    expect(compileAgent(input({ tools: { baseUrl: "https://app.example.test/" } })).tools[0]?.endpoint_url).toBe(
+      "https://app.example.test/api/tools/knowledge",
+    );
+  });
+
+  it("is deterministic: same input, same bytes", () => {
+    expect(JSON.stringify(compileAgent(input()))).toBe(JSON.stringify(compileAgent(input())));
+  });
+
+  it("snapshot: full knowledge set", () => {
+    expect(compileAgent(input({ knowledge: FULL }))).toMatchSnapshot();
+  });
+
+  it("snapshot: minimal knowledge set", () => {
+    expect(compileAgent(input({ knowledge: MINIMAL }))).toMatchSnapshot();
+  });
+});

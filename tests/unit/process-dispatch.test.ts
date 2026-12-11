@@ -1,0 +1,175 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// A plain recorder, not vi.fn: a spy that returns a rejected promise is reported by vitest as an unhandled error.
+const handler = {
+  calls: 0,
+  impl: async (): Promise<string | null> => null,
+};
+vi.mock("@/modules/billing/events", () => {
+  class BillingPermanentError extends Error {}
+  return {
+    BillingPermanentError,
+    handleStripeInboxRow: async () => {
+      handler.calls += 1;
+      return handler.impl();
+    },
+  };
+});
+
+const twilio = { calls: 0, impl: async (): Promise<string | null> => null };
+vi.mock("@/modules/texts/inbound", () => {
+  class InboundPermanentError extends Error {}
+  return {
+    InboundPermanentError,
+    applyTwilioInboxRow: async () => {
+      twilio.calls += 1;
+      return twilio.impl();
+    },
+  };
+});
+
+import { BillingPermanentError } from "@/modules/billing/events";
+import { InboundPermanentError } from "@/modules/texts/inbound";
+import { processInboxBatch } from "@/modules/calls/process";
+
+interface Row {
+  id: number;
+  provider: string;
+  event_type: string;
+  payload: unknown;
+  claim_token: string;
+}
+
+/** Live rows come from lane `event`; lane `reconcile` is empty. inbox_complete answers `completed` (false = fenced). */
+function fakeDb(rows: Row[], failState: "failed" | "dead" = "failed", completed = true) {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const db = {
+    rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      if (name === "inbox_claim") return { data: args.p_lane === "event" ? rows : [], error: null };
+      if (name === "inbox_fail") return { data: failState, error: null };
+      if (name === "inbox_complete") return { data: completed, error: null };
+      return { data: null, error: null };
+    }),
+  };
+  return { db: db as never, calls, of: (n: string) => calls.filter((c) => c.name === n) };
+}
+
+const stripeRow = (over: Partial<Row> = {}): Row => ({
+  id: 1,
+  provider: "stripe",
+  event_type: "invoice.paid",
+  payload: { v: 1 },
+  claim_token: "tok-1",
+  ...over,
+});
+
+beforeEach(() => {
+  handler.calls = 0;
+  handler.impl = async () => null;
+  twilio.calls = 0;
+  twilio.impl = async () => null;
+});
+
+describe("processInboxBatch provider dispatch", () => {
+  it("dispatches a stripe row to the billing handler once instead of dead-lettering it", async () => {
+    handler.impl = async () => "tenant-1";
+    const { db, of } = fakeDb([stripeRow()]);
+    const result = await processInboxBatch({}, db);
+    expect(handler.calls).toBe(1);
+    expect(of("inbox_complete")[0]?.args).toEqual({ p_id: 1, p_tenant_id: "tenant-1", p_claim_token: "tok-1" });
+    expect(of("inbox_fail")).toHaveLength(0);
+    expect(result).toMatchObject({ claimed: 1, processed: 1, dead: 0 });
+  });
+
+  it("completes a stripe row that is not ours (null tenant) without failing it", async () => {
+    handler.impl = async () => null;
+    const { db, of } = fakeDb([stripeRow()]);
+    await processInboxBatch({}, db);
+    expect(of("inbox_complete")[0]?.args).toEqual({ p_id: 1, p_tenant_id: null, p_claim_token: "tok-1" });
+  });
+
+  it("dead-letters a row from a provider with no handler as permanent", async () => {
+    const { db, of } = fakeDb([stripeRow({ provider: "not-a-provider" })], "dead");
+    const result = await processInboxBatch({}, db);
+    expect(handler.calls).toBe(0);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "unsupported_provider" });
+    expect(result.dead).toBe(1);
+  });
+
+  it("does not let an object-prototype name pass as a provider", async () => {
+    const { db, of } = fakeDb([stripeRow({ provider: "constructor" })], "dead");
+    await processInboxBatch({}, db);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "unsupported_provider" });
+  });
+
+  it("fails a stripe row permanently when the handler says no retry can help", async () => {
+    handler.impl = async () => {
+      throw new BillingPermanentError("client_reference_mismatch");
+    };
+    const { db, of } = fakeDb([stripeRow()], "dead");
+    await processInboxBatch({}, db);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "client_reference_mismatch" });
+  });
+
+  it("fails a stripe row transiently when the handler throws an ordinary error", async () => {
+    handler.impl = async () => {
+      throw new Error("stripe_timeout");
+    };
+    const { db, of } = fakeDb([stripeRow()]);
+    const result = await processInboxBatch({}, db);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: false });
+    expect(result.retried).toBe(1);
+  });
+
+  it("keeps the phonic path: a phonic row is still parsed by the phonic schema", async () => {
+    const { db, of } = fakeDb([{ id: 5, provider: "phonic", event_type: "x", payload: { nope: true }, claim_token: "tok-5" }], "dead");
+    await processInboxBatch({}, db);
+    expect(handler.calls).toBe(0);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "payload_schema_mismatch" });
+  });
+});
+
+describe("Stripe rows under the S7 claim-token fence", () => {
+  it("carries the claim token into inbox_fail, with no tenant when the handler failed before resolving one", async () => {
+    handler.impl = async () => {
+      throw new Error("stripe_timeout");
+    };
+    const { db, of } = fakeDb([stripeRow()]);
+    await processInboxBatch({}, db);
+    expect(of("inbox_fail")[0]?.args).toEqual({
+      p_id: 1,
+      p_error: "stripe_timeout",
+      p_permanent: false,
+      p_claim_token: "tok-1",
+      p_tenant_id: null,
+    });
+  });
+
+  it("counts a row whose lease another worker took as fenced, not processed", async () => {
+    handler.impl = async () => "tenant-1";
+    const { db } = fakeDb([stripeRow()], "failed", false);
+    const result = await processInboxBatch({}, db);
+    expect(handler.calls).toBe(1);
+    expect(result).toMatchObject({ claimed: 1, processed: 0, fenced: 1 });
+  });
+
+  it("dispatches a twilio row to the texts handler, never to billing", async () => {
+    twilio.impl = async () => "tenant-2";
+    const { db, of } = fakeDb([stripeRow({ provider: "twilio", event_type: "message.inbound" })]);
+    const result = await processInboxBatch({}, db);
+    expect(twilio.calls).toBe(1);
+    expect(handler.calls).toBe(0);
+    expect(of("inbox_complete")[0]?.args).toEqual({ p_id: 1, p_tenant_id: "tenant-2", p_claim_token: "tok-1" });
+    expect(result).toMatchObject({ claimed: 1, processed: 1, dead: 0 });
+  });
+
+  it("dead-letters a twilio row whose handler says it can never apply", async () => {
+    twilio.impl = async () => {
+      throw new InboundPermanentError("unsupported_twilio_event");
+    };
+    const { db, of } = fakeDb([stripeRow({ provider: "twilio" })], "dead");
+    await processInboxBatch({}, db);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "unsupported_twilio_event" });
+  });
+});

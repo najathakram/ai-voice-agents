@@ -1,40 +1,16 @@
 # Lessons learned (ai-receptionist)
 Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format: Symptom / Root cause / Lesson / Guard.
 
-## L-001 tooling: shadcn CLI can rewrite imports to a bogus package
-- Symptom: generated components imported `cn` from "cn" and package.json gained an unrelated `cn` npm package; globals.css gained a .dark block.
-- Root cause: shadcn@4.24.1 resolved the utils alias wrongly for this layout.
-- Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
-- Guard: typecheck fails on the missing export; review the package.json diff.
-
 ## L-003 domain: svix@2.11 Webhook.verify returns undefined
 - Symptom: every verified webhook was rejected as `invalid_envelope`.
 - Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
 - Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
 - Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
 
-## L-004 ui: flex children need min-w-0 next to a fixed sidebar
-- Symptom: 240 px horizontal overflow at 768 px (the sidebar width).
-- Root cause: SidebarInset is a flex item with min-width:auto, so it never shrinks below its content.
-- Lesson: any flex/grid child that holds tables or nowrap text gets `min-w-0`.
-- Guard: tests/e2e/screenshots.spec.ts asserts zero overflow at 360-1440.
-
-## L-005 testing: streamed pages cannot return 404 after the shell flushes
-- Symptom: `notFound()` for a cross-tenant call returned HTTP 200.
-- Root cause: with Cache Components/PPR the 200 status is committed before the Suspense boundary resolves.
-- Lesson: assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
-- Guard: tests/e2e/calls.spec.ts cross-tenant test.
-
 ## L-006 testing: parallel Playwright projects must not share mutable rows
 - Symptom: desktop follow-up click timed out after the mobile project toggled the same call.
 - Lesson: give each project its own seeded record for any test that writes.
 - Guard: global-setup writes aCallIds per project.
-
-## L-007 tooling: Windows host quirks
-- Docker Desktop crash loop on undeletable stale AF_UNIX socket reparse points: stop Docker, rename the folder aside (run, docker-secrets-engine), restart; never factory-reset.
-- Vitest aliases on Windows need fileURLToPath, not URL.pathname ("/C:/...").
-- Playwright pinned Chromium may be missing or blocked from launching; PW_CHANNEL=msedge uses the installed browser locally. CI uses the pinned build.
-- Next 16 with cacheComponents rejects `export const runtime`; Node is already the default.
 
 ## L-008 testing: privileged-role assertions must be scoped to the test's own rows
 - Symptom: pgTAP passed on a fresh DB, failed after E2E/seed data existed (admin saw 19 tenants, turns 82).
@@ -42,22 +18,10 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
 - Guard: 001/002 pgTAP scoped counts; verify chain runs pgTAP after integration/E2E.
 
-## L-009 security: validate a redirect target AFTER URL normalization
-- Symptom: `/.//evil.com` (and `..`, `%2e` variants) passed safeRedirectPath and became `Location: //evil.com`.
-- Root cause: checks ran on the raw string; WHATWG URL normalization then produced a protocol-relative path.
-- Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
-- Guard: tests/unit/safe-redirect.test.ts normalization cases.
-
 ## L-010 security: an audit row must be in the same transaction as the change it records
 - Symptom: column UPDATE grant let members change follow-up via PostgREST with no audit; the app's separate audit insert was unchecked.
 - Lesson: audited writes go through one SECURITY DEFINER RPC (check membership, update, insert audit); clients get SELECT only. Dead-lettered payloads are scrubbed and redelivery requeues them.
 - Guard: supabase/tests/database/003_security_hardening.test.sql; integration RPC + audit assertions.
-
-## L-011 tooling: never use sed with a delimiter that appears in the replacement
-- Symptom: a README line lost its comment and a stray file named "rites .env.local ..." appeared in the repo root.
-- Root cause: `s#...#... # writes ...#`: the "#" in the text ended the command early and sed read "w" as its write-to-file flag.
-- Lesson: for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
-- Guard: `git status` before every commit; unexpected untracked files are investigated, never ignored.
 
 ## L-012 process: branch work lives in a git worktree, and its builders must be able to enter it
 - Symptom: the guard hook refused a branch switch in the shared checkout; then a builder agent stopped without building because it was boxed into its own empty worktree (no node_modules, no .env.local).
@@ -117,16 +81,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
 - Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
 
-## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
-- Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
-- Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
-- Guard: SWARM.md gates; verification record in commit 38f6202.
-
-## L-024 ui: pin an implicit selection before anything refreshes the page
-- Symptom: Today showed the top card in the pane when no call was chosen; an automatic refresh after a new call arrived moved the pane to the new call, closed an open form, and Done then marked the wrong call.
-- Lesson: whenever a screen refreshes itself, every selection it shows must be named in the URL (replace, no history entry); a refresh only re-renders what the URL names. Test with "new data arrives during an open form".
-- Guard: tests/e2e/refresh.spec.ts (pane on A, form open, B arrives, refresh: still A).
-
 ## L-025 domain: a form only trusts a version it loaded or wrote
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
 - Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
@@ -147,42 +101,16 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
 - Guard: none; helpers in this repo are Node.
 
-## L-029 tooling: pnpm's global virtual store breaks this stack
-- Symptom: with enable-global-virtual-store, packages are symlinked from outside the project; the Next build failed ("Could not find the Next.js package", files outside the workspace root are not compiled) and vitest could not resolve a dependency.
-- Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
-- Guard: comment in .npmrc; PROCESS.md section 5.
-
-## L-030 tooling: a hook finds its own repository and is proven in a clone
-- Symptom: the new hooks depended on a shell variable and on being run from the repository root; from a subfolder or another shell they did nothing, silently. The work branch that most needed the commit guard had no hooks at all.
-- Lesson: a hook or process script resolves its root itself (project folder, else git top level), is written so no shell has to expand anything, and fails loudly or not at all by design. Prove every change to the gate in a throwaway clone, and sync the gate into every long-lived branch the day it lands.
-- Guard: scripts/test-process-gate.sh (pnpm test:gate); repoRoot() in scripts/lib/tasks.mjs.
-
-## L-031 testing: the suite is green only in the browser CI uses
-- Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
-- Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
-- Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
-
 ## L-032 domain: setting state to the value it already holds does nothing
 - Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
 - Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
 - Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
-
-## L-033 testing: the browser suite runs the last build, not the working tree
-- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
-- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
-- Guard: CI builds before the browser suite; this entry.
 
 ## L-034 testing: only role locators skip the hidden copy a streamed page holds
 - Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
 - Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
 - Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
 - Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
-
-## L-035 domain: a one-click action that destroys a value says what it saw
-- Symptom: Done on a next step cleared a step a colleague had just saved; the screen was up to 60 s old and Done sent nothing to compare. A second path: a form coming back from a picker saved old text at a newer version.
-- Root cause: only forms carried a version. A button with no form sent no evidence of what the person was looking at, and a draft was re-created from fresh props.
-- Lesson: every write that replaces or clears a value sends what the screen showed (the value or the version), the database compares after locking the parent, and a draft keeps the version it was loaded at for its whole life.
-- Guard: `lead_complete_next_step` expected text and due; pgTAP 004c; tests/unit/customers-loaded-version.test.ts; tests/e2e/customers-bugs1.spec.ts.
 
 ## L-036 tooling: a check for "a record newer than the event" can never pass when the record travels with the event
 - Symptom: the stop hook reported "merge(s) without a measured row" after every merge, including the merge of the pull request that carried the row (seen for c2aa477, then 95d9651).
@@ -208,8 +136,92 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before a poller advances past a window, cross-check it against what we already hold for that window; if we hold data the provider did not list, stop and report (fail closed), and treat a check that errors as a mismatch.
 - Guard: `heldInSlice` and `slice_matched` in src/modules/calls/reconcile.ts; tests/unit/reconcile.test.ts "a listing that ignores the project parameter does not move the cursor".
 
-## L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
-- Symptom (S7, before commit): the new route src/app/api/jobs/recordings/route.ts was missing from `git status`; every gate passed because they read the disk, not the index.
-- Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
-- Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
-- Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
+## L-041 testing: a feature that adds a page-wide element or a service worker changes every browser test, not only its own
+- Symptom (S8 CI): 83 E2E failures in customers and Today specs that S8 never touched: `getByRole('status')` matched two elements, and skeleton tests that delay responses with `context.route` saw no delay.
+- Root cause: the offline bar mounted an empty `role="status"` region on every app page, and the registered service worker (fetch handler) hid requests from Playwright routing.
+- Lesson: anything mounted in a shared layout must not reuse a role that existing specs query by role (use `aria-live` without the role); a service worker is blocked for all specs (`serviceWorkers: "block"`) and allowed only in the spec that tests it.
+- Guard: playwright.config.ts `serviceWorkers: "block"`; tests/e2e/pwa.spec.ts `test.use({ serviceWorkers: "allow" })`; src/components/pwa/offline-bar.tsx has no role.
+
+## L-042 testing: data a spec changes belongs to the Playwright worker, not to the project name
+- Symptom: with `--repeat-each=10` on mobile, 14 of 100 runs of tests/e2e/shell-bugs1.spec.ts failed (duplicate phone number 23505 in the name-search test, the pane showing "Not sorted yet" instead of the older call's reason, an unexpected `?pane=` in the URL). In CI the same shapes appear as rare one-off reds.
+- Root cause: rows were keyed by project ("desktop" or "mobile") and by fixed phone numbers. Two workers running the same test, or two specs sharing the Today group rows, changed each other's data, so a pass alone proved nothing (L-026 was applied per spec, not per worker).
+- Lesson: a spec that creates or changes rows takes them from the worker-scoped `mine` fixture (tests/e2e/fixtures.ts): phone numbers come from the worker's own slot, every row is removed when the worker ends, and stale rows of a crashed worker are cleared at start. Name and phone assertions use `mine`, never a literal number.
+- Guard: tests/e2e/fixtures.ts; tests/e2e/shell-bugs1.spec.ts passes `--repeat-each=3` on both projects with 2 workers. Pending: the other specs (today, today-race, refresh, customers, measurement, shots) still use project-keyed rows from `world`.
+
+## L-043 testing: axe reads document.title once, and the title is briefly absent while a screen refreshes
+- Symptom: CI on 6eac152: axe reported `document-title` on /customers right after `toHaveTitle` had passed.
+- Root cause: measured with a MutationObserver on a 4x CPU-throttled browser: after `router.refresh()` (the screen's own refresh) or a soft URL change, React deletes the old `<title>` and adds the new one in a later commit; `document.title` is empty for 1 to 120 ms. Static metadata, `htmlLimitedBots: /.*/` (blocking metadata) made no difference. Not caused by a streamed title being moved: the title is in `<head>` from the first byte.
+- Lesson: a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
+- Guard: waitForSettledTitle in tests/e2e/helpers.ts; tests/e2e/helpers-title.spec.ts proves a page with no title still fails. The page itself still has the one-commit gap (framework behaviour, open).
+
+## L-044 testing: SQL that no one has run is not reviewed
+- Symptom: two migrations passed two read-only reviews, then failed to parse on the first real apply: `as $` and `$;` where `$$` was meant, and pgTAP expectations that no run had checked.
+- Root cause: the builders were told not to start a database stack (laptop load), so the only parse of the SQL was the reviewers' eyes; a lone `$` reads like a typo-free line.
+- Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
+- Guard: S4 review-db-2, review-final and review-fixes apply all migrations in a throwaway supabase/postgres container; CI runs pgTAP on every push.
+
+## L-046 integrations: a retry of a failed money call never adopts the failed object
+- Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
+- Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
+- Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
+- Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
+
+## L-047 integrations: an alert dedupe key names the episode, not only the subject
+- Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
+- Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
+- Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
+- Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
+
+## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
+- Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
+- Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
+- Lesson: every read a destructive plan depends on fails closed: an error aborts that pass with zero writes and counts an error; a key missing from an answer is unknown (plan nothing for it), and only the row's own explicit null means "none". Prove it by injecting the error and asserting zero deletes.
+- Guard: tests/unit/scheduling-reconcile-errors.test.ts; `visitsFor` in src/modules/scheduling/sync.ts.
+
+## L-049 testing: a browser test goes offline only when the page is quiet
+- Symptom: CI e2e desktop pwa.spec.ts "shows the offline bar" failed its first attempt on the S4 branch (the page was the /offline page) and passed on retry; main passed first time.
+- Root cause: just after load, Today records its pane in the URL with router.replace (a server fetch) and the S4 bell asks for its count. When the test cut the connection while the router's fetch was in flight, Next fell back to a full page load and the service worker answered with /offline. More requests at load (the bell) widened the window. A first diagnostic guess (the bell's server action) was only part of it; logging main-frame navigations and console errors in CI named the replace.
+- Lesson: before a test cuts the connection, wait until the page has no request in flight (networkidle); and when a browser test fails only on its first attempt, log navigations and console errors for that test in CI before changing product code.
+- Guard: networkidle wait in tests/e2e/pwa.spec.ts before setOffline; the bell polls a GET route with fetch, never a server action (tests/unit/notifications-bell-route.test.ts).
+
+## L-051 domain: a language or feature gate is one function, called at every output path, with a test per path
+- Symptom: review 1 of S3 found unreviewed Spanish fixed lines in the compiled agent prompt and in two tool routes, while the flag that said "Spanish off" was correct. A route test passed against a nonexistent column because the fixture never published the version it read.
+- Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
+- Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
+- Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
+
+## L-052 tooling: after a merge that changes the lockfile, prove the build from a clean install and a cold typecheck
+- Symptom: PR 13 was green locally (tsc 0) and red in every CI job with "Cannot find module 'phonic'". main had removed the package as unused while the branch added a type-only import of it.
+- Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
+- Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
+- Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
+
+## L-057 testing: a toast outside an open Radix modal is hidden from assistive tech and unreachable
+- Symptom (P2 review 1): after "Move here" the drawer (Radix Sheet, modal) stayed open; the toast host had role=status but no aria-live, so Radix hideOthers set aria-hidden on it and the focus trap kept Tab from its Undo button. The E2E getByRole("button", {name: "Undo"}) could never resolve.
+- Root cause: Radix modal content marks every element outside it aria-hidden, sparing only [aria-live] and [data-radix-aria-hidden-exclude], and traps focus inside; feedback rendered in a page-level host while a modal is open is invisible to screen readers and out of keyboard reach.
+- Lesson: feedback that follows an action taken inside a modal either closes the modal first (then focuses the feedback control) or renders inside it; a page-level toast host carries aria-live so it is never hidden. Test the keyboard path to the toast control, not only its text.
+- Guard: aria-live on src/components/appointments/toast-host.tsx; keyboard Undo test in tests/e2e/appointments.spec.ts.
+
+## L-058 testing: a test that needs a scheduled run inside N simulated minutes pins when that run is due
+- Symptom: tests/integration/scheduling-ledger.test.ts T2 ("the old event goes after the new one is recorded") failed in CI on three branches and passed on others: the old generation's Google event was left next to the new one after three simulated minutes. Locally 3 of 6 repeats failed. A stray event looked like an engine bug.
+- Root cause: not the engine. `calendar_connection_save_service` first lists a new calendar 0 to 4 minutes after it is saved (`hashtext(connection id) % 5`, so calendars do not all fall due together). The old generation is removed by the listing of the OLD calendar, once the new copy is synced. When the random id gave 4 minutes, the first listing came after the test's third minute. The engine removed the event at minute 4, within five minutes of the new copy syncing.
+- Lesson: when production spreads first runs by a hash or jitter, a test whose assertion needs that first run inside its few simulated minutes pins the moment (`w.listIn`), and a second test covers the worst jitter with the bound the design gives (five minutes after the new copy syncs). Before calling an intermittent "left behind" result an engine bug or a timing bug, print the due times of the clocks involved for a failing repeat; both answers then come from evidence.
+- Guard: `w.listIn` in tests/support/scheduling-world.ts; T2 (pinned) and T2b (worst jitter, event gone within five minutes of the new copy syncing) in tests/integration/scheduling-ledger.test.ts.
+
+## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
+- Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
+- Root cause: the spec filled date and time inputs in a streamed section before React attached; hydration reset the controlled values to state, so the screen never saw the edit.
+- Lesson: before fill() on a form in a streamed or client section, wait until that form carries React props (the signInWithForm pattern); a typed value that vanishes is hydration, not the product.
+- Guard: open() in tests/e2e/pause.spec.ts and tests/e2e/settings-scheduling.spec.ts waits for the form; signInWithForm in tests/e2e/helpers.ts.
+
+## L-054 testing: a PostgREST bulk insert sends null for a column one row omits and another names
+- Symptom: CI on 1b7dbec: the Last 7 days strip integration test failed with a not-null error on leads.created_at, a column with a default.
+- Root cause: inserting an array of rows sends the union of their keys; a row without created_at sent an explicit null, so the column default never applied.
+- Lesson: in a multi-row insert, every row names the same columns; give each row the defaulted value explicitly, or insert the odd row on its own.
+- Guard: tests/integration/measurement.test.ts seeds every lead and visit with created_at.
+
+## L-056 domain: a time written after waiting for a lock is never earlier than a time another writer committed
+- Symptom: CI on 0559d3c: under parallel pause, resume and schedule calls, pause_resume failed the check `ended_at >= started_at` (23514).
+- Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
+- Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
+- Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.

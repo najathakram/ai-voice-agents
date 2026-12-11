@@ -1,0 +1,788 @@
+import { describe, expect, it } from "vitest";
+import type { StripeCharge, StripeInvoice, StripeSubscription } from "@/integrations/stripe/billing";
+import { StripeApiError } from "@/integrations/stripe/billing";
+import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
+import {
+  BillingPermanentError,
+  handleStripeInboxRow,
+  safeAlert,
+  setupLineFigures,
+  type BillingAlertKind,
+  type BillingEventStore,
+  type EventDeps,
+} from "@/modules/billing/events";
+import { isHeartbeatStale, runBillingReconcile, type ReconcileStore } from "@/modules/billing/reconcile";
+import { notificationForAlert } from "@/modules/billing/notifier";
+import { parsePlanRow } from "@/modules/billing/plan";
+import type { StripeInboxPayload } from "@/modules/billing/ingest";
+
+const TENANT_A = "11111111-1111-4111-8111-111111111111";
+const TENANT_B = "22222222-2222-4222-8222-222222222222";
+const PERIOD = "33333333-3333-4333-8333-333333333333";
+const NOW = Date.parse("2026-12-11T12:00:00.000Z");
+
+// Test-only figures; the real ones live in the billing_plans row.
+const plan = parsePlanRow({
+  code: "test_plan",
+  currency: "usd",
+  monthly_price_id: "price_monthly1",
+  setup_price_id: "price_setup1",
+  portal_configuration_id: null,
+  monthly_cents: 12_300,
+  setup_cents: 45_600,
+  allowance_minutes: 100,
+  overage_cents_per_minute: 10,
+  alert_thresholds: [80, 100],
+  grace_days: 7,
+  rounding: "period_ceil",
+  min_real_call_seconds: 10,
+  refund_window_hours: 336,
+  settle_hours: 2,
+  refund_mode: "approve",
+  auto_approve_after_hours: 72,
+  overage_mode: "off",
+  cancel_after_refund: false,
+  second_setup_fee: false,
+  excluded_dispositions: [],
+});
+
+function payload(over: Partial<StripeInboxPayload>): StripeInboxPayload {
+  return {
+    v: 1,
+    event_id: "evt_1",
+    event_type: "customer.subscription.updated",
+    created: 1,
+    livemode: false,
+    object_id: "sub_1",
+    customer_id: "cus_A",
+    subscription_id: null,
+    charge_id: null,
+    payment_intent_id: null,
+    client_reference_id: null,
+    payment_status: null,
+    ...over,
+  };
+}
+
+function sub(over: Partial<StripeSubscription> = {}): StripeSubscription {
+  return {
+    id: "sub_1",
+    customerId: "cus_A",
+    status: "active",
+    pauseCollection: false,
+    cancelAtPeriodEnd: false,
+    canceledAt: null,
+    currentPeriodStart: 1_790_000_000,
+    currentPeriodEnd: 1_792_592_000,
+    priceIds: ["price_monthly1"],
+    created: 1_790_000_000,
+    ...over,
+  };
+}
+
+function invoice(over: Partial<StripeInvoice> = {}): StripeInvoice {
+  return {
+    id: "in_1",
+    customerId: "cus_A",
+    subscriptionId: "sub_1",
+    status: "paid",
+    billingReason: "subscription_create",
+    currency: "usd",
+    amountPaidCents: 57_900,
+    paidAt: 1_790_000_100,
+    lines: [
+      { id: "il_m", priceId: "price_monthly1", amountCents: 12_300, subtotalCents: 12_300, discountCents: 0, taxCents: 0 },
+      { id: "il_s", priceId: "price_setup1", amountCents: 45_600, subtotalCents: 45_600, discountCents: 0, taxCents: 0 },
+    ],
+    payments: [{ paymentIntentId: "pi_1", chargeId: "ch_1", status: "paid" }],
+    ...over,
+  };
+}
+
+function charge(over: Partial<StripeCharge> = {}): StripeCharge {
+  return {
+    id: "ch_1",
+    amountCents: 57_900,
+    amountCapturedCents: 57_900,
+    amountRefundedCents: 0,
+    currency: "usd",
+    disputed: false,
+    paymentIntentId: "pi_1",
+    customerId: "cus_A",
+    ...over,
+  };
+}
+
+interface Harness {
+  deps: EventDeps;
+  alerts: Array<{ kind: BillingAlertKind; ids: Record<string, string> }>;
+  writes: Record<string, unknown[]>;
+  fake: ReturnType<typeof createStrictStripeFake>;
+}
+
+function harness(opts: {
+  stripe?: Parameters<typeof createStrictStripeFake>[0];
+  customers?: Record<string, string>;
+  held?: Array<{ id: string; stripe_subscription_id: string; status: string }>;
+  planCode?: string | null;
+  periods?: Array<{ id: string; overage_state: string }>;
+  clock?: () => number;
+  refundResult?: { applied: boolean; d4Id?: string; d4State?: string };
+  firstPayment?: { recorded: boolean; reason?: string; d4?: string; d4Id?: string; d4State?: string };
+}): Harness {
+  const writes: Record<string, unknown[]> = {};
+  const record = (name: string, arg: unknown) => {
+    (writes[name] ??= []).push(arg);
+  };
+  const customers = opts.customers ?? { cus_A: TENANT_A };
+  const alerts: Harness["alerts"] = [];
+  const store: BillingEventStore = {
+    tenantForCustomer: async (id) => customers[id] ?? null,
+    listSubscriptions: async () => opts.held ?? [],
+    planCodeForPrices: async () => (opts.planCode === undefined ? "test_plan" : opts.planCode),
+    planForSubscription: async () => plan,
+    applySubscription: async (a) => {
+      record("applySubscription", a);
+      return { applied: true };
+    },
+    recordFirstPayment: async (a) => {
+      record("recordFirstPayment", a);
+      return opts.firstPayment ?? { recorded: true, d4: "created", d4Id: "d4-1", d4State: "eligible" };
+    },
+    recordRefundEvent: async (a) => {
+      record("recordRefundEvent", a);
+      return opts.refundResult ?? { applied: true };
+    },
+    holdForDispute: async (c, ch) => {
+      record("holdForDispute", { c, ch });
+      return { applied: true, held: true };
+    },
+    periodsAwaitingOverage: async () => opts.periods ?? [],
+    overageToFinalReview: async (id, from) => {
+      record("overageToFinalReview", { id, from });
+      return true;
+    },
+  };
+  const fake = createStrictStripeFake(opts.stripe);
+  return {
+    deps: {
+      stripe: fake.stripe,
+      store,
+      alert: (kind, ids) => {
+        alerts.push({ kind, ids });
+      },
+      now: opts.clock ?? (() => NOW),
+    },
+    alerts,
+    writes,
+    fake,
+  };
+}
+
+describe("subscription events", () => {
+  it("re-fetches the subscription and applies it for the tenant billing_customers names", async () => {
+    const h = harness({ stripe: { subscriptions: { retrieve: async () => sub() } } });
+    const tenant = await handleStripeInboxRow({ payload: payload({}) }, h.deps);
+    expect(tenant).toBe(TENANT_A);
+    expect(h.fake.callsOf("subscriptions.retrieve")).toHaveLength(1);
+    expect(h.writes.applySubscription?.[0]).toMatchObject({
+      customerId: "cus_A",
+      subscriptionId: "sub_1",
+      planCode: "test_plan",
+      status: "active",
+      periodStart: new Date(1_790_000_000 * 1000).toISOString(),
+    });
+  });
+
+  it("stamps the compare-and-set key with the time taken before the re-fetch, not the event time", async () => {
+    let tick = NOW;
+    const clock = () => (tick += 1000);
+    const stamps: string[] = [];
+    const h = harness({ clock, stripe: { subscriptions: { retrieve: async () => sub() } } });
+    const original = h.deps.store.applySubscription;
+    h.deps.store.applySubscription = async (a) => {
+      stamps.push(a.updatedKey);
+      return original(a);
+    };
+    // An event created long ago, processed second, still carries a LATER key than the one processed first.
+    await handleStripeInboxRow({ payload: payload({ created: 100 }) }, h.deps);
+    await handleStripeInboxRow({ payload: payload({ created: 1 }) }, h.deps);
+    expect(stamps).toHaveLength(2);
+    expect(Date.parse(stamps[1] as string)).toBeGreaterThan(Date.parse(stamps[0] as string));
+    expect(stamps[0]).toBe(new Date(NOW + 1000).toISOString());
+  });
+
+  it("treats a customer it never linked as not ours: completes, writes nothing", async () => {
+    const h = harness({
+      customers: {},
+      stripe: { subscriptions: { retrieve: async () => sub({ customerId: "cus_foreign" }) } },
+    });
+    expect(await handleStripeInboxRow({ payload: payload({}) }, h.deps)).toBeNull();
+    expect(h.writes.applySubscription).toBeUndefined();
+  });
+
+  it("never activates a second live subscription, and alerts duplicate_payment", async () => {
+    const h = harness({
+      held: [{ id: "row1", stripe_subscription_id: "sub_first", status: "active" }],
+      stripe: { subscriptions: { retrieve: async () => sub({ id: "sub_second" }) } },
+    });
+    await handleStripeInboxRow({ payload: payload({ object_id: "sub_second" }) }, h.deps);
+    expect(h.writes.applySubscription).toBeUndefined();
+    expect(h.alerts.map((a) => a.kind)).toEqual(["duplicate_payment"]);
+  });
+
+  it("still applies an update to the subscription it already holds", async () => {
+    const h = harness({
+      held: [{ id: "row1", stripe_subscription_id: "sub_1", status: "active" }],
+      stripe: { subscriptions: { retrieve: async () => sub() } },
+    });
+    await handleStripeInboxRow({ payload: payload({}) }, h.deps);
+    expect(h.writes.applySubscription).toHaveLength(1);
+  });
+
+  it("a price that matches no plan is permanent and alerts", async () => {
+    const h = harness({ planCode: null, stripe: { subscriptions: { retrieve: async () => sub() } } });
+    await expect(handleStripeInboxRow({ payload: payload({}) }, h.deps)).rejects.toBeInstanceOf(BillingPermanentError);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["unknown_plan"]);
+    expect(h.writes.applySubscription).toBeUndefined();
+  });
+
+  it("an object Stripe says is missing is permanent; any other Stripe failure is retried", async () => {
+    const missing = harness({
+      stripe: {
+        subscriptions: {
+          retrieve: async () => {
+            throw new StripeApiError("resource_missing", 404);
+          },
+        },
+      },
+    });
+    await expect(handleStripeInboxRow({ payload: payload({}) }, missing.deps)).rejects.toBeInstanceOf(BillingPermanentError);
+    const flaky = harness({
+      stripe: {
+        subscriptions: {
+          retrieve: async () => {
+            throw new StripeApiError("api_connection_error", 503);
+          },
+        },
+      },
+    });
+    const error = await handleStripeInboxRow({ payload: payload({}) }, flaky.deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(StripeApiError);
+    expect(error).not.toBeInstanceOf(BillingPermanentError);
+  });
+
+  it("an alert that throws never fails the money path", async () => {
+    const h = harness({ planCode: null, stripe: { subscriptions: { retrieve: async () => sub() } } });
+    h.deps.alert = () => {
+      throw new Error("notifier down");
+    };
+    // The permanent error still comes through; the throwing alert did not replace it.
+    await expect(handleStripeInboxRow({ payload: payload({}) }, h.deps)).rejects.toBeInstanceOf(BillingPermanentError);
+    await expect(safeAlert(() => Promise.reject(new Error("x")))("unknown_plan", {})).resolves.toBeUndefined();
+  });
+
+  it("alerts billing_lapsed when Stripe reports the subscription canceled", async () => {
+    const h = harness({ stripe: { subscriptions: { retrieve: async () => sub({ status: "canceled" }) } } });
+    await handleStripeInboxRow({ payload: payload({}) }, h.deps);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["billing_lapsed"]);
+  });
+
+  it("passes pause_collection and cancel_at_period_end to the ledger", async () => {
+    const h = harness({
+      stripe: { subscriptions: { retrieve: async () => sub({ pauseCollection: true, cancelAtPeriodEnd: true }) } },
+    });
+    await handleStripeInboxRow({ payload: payload({}) }, h.deps);
+    expect(h.writes.applySubscription?.[0]).toMatchObject({ pauseCollection: true, cancelAtPeriodEnd: true });
+  });
+});
+
+describe("checkout.session.completed", () => {
+  const completed = (over: Partial<StripeInboxPayload> = {}) =>
+    payload({
+      event_type: "checkout.session.completed",
+      object_id: "cs_test_1",
+      subscription_id: "sub_1",
+      client_reference_id: TENANT_A,
+      payment_status: "paid",
+      ...over,
+    });
+
+  it("applies the subscription when client_reference_id agrees with billing_customers", async () => {
+    const h = harness({ stripe: { subscriptions: { retrieve: async () => sub() } } });
+    expect(await handleStripeInboxRow({ payload: completed() }, h.deps)).toBe(TENANT_A);
+    expect(h.writes.applySubscription).toHaveLength(1);
+  });
+
+  it("writes nothing when the session names tenant B but the customer is tenant A's", async () => {
+    const h = harness({});
+    await expect(
+      handleStripeInboxRow({ payload: completed({ client_reference_id: TENANT_B }) }, h.deps),
+    ).rejects.toBeInstanceOf(BillingPermanentError);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["checkout_tenant_mismatch"]);
+    expect(h.fake.calls).toHaveLength(0);
+    expect(Object.keys(h.writes)).toHaveLength(0);
+  });
+
+  it("a session with no client_reference_id is a mismatch too", async () => {
+    const h = harness({});
+    await expect(
+      handleStripeInboxRow({ payload: completed({ client_reference_id: null }) }, h.deps),
+    ).rejects.toBeInstanceOf(BillingPermanentError);
+  });
+
+  it("an unpaid session activates nothing", async () => {
+    const h = harness({});
+    await handleStripeInboxRow({ payload: completed({ payment_status: "unpaid" }) }, h.deps);
+    expect(h.fake.calls).toHaveLength(0);
+    expect(h.writes.applySubscription).toBeUndefined();
+  });
+
+  it("a second paid session for a business with a live subscription is duplicate_payment", async () => {
+    const h = harness({
+      held: [{ id: "row1", stripe_subscription_id: "sub_first", status: "active" }],
+      stripe: { subscriptions: { retrieve: async () => sub({ id: "sub_second" }) } },
+    });
+    await handleStripeInboxRow({ payload: completed({ subscription_id: "sub_second" }) }, h.deps);
+    expect(h.writes.applySubscription).toBeUndefined();
+    expect(h.alerts.filter((a) => a.kind === "duplicate_payment")).toHaveLength(1);
+  });
+});
+
+describe("invoice.paid (first payment)", () => {
+  const paid = payload({ event_type: "invoice.paid", object_id: "in_1" });
+  const stripeFor = (inv: StripeInvoice, ch: StripeCharge | null = charge()) => ({
+    invoices: { retrieve: async () => inv },
+    subscriptions: { retrieve: async () => sub() },
+    charges: { retrieve: async () => ch as StripeCharge },
+  });
+
+  it("records the setup line, the PaymentIntent, the charge, the currency and paid_at", async () => {
+    const h = harness({ stripe: stripeFor(invoice()) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({
+      customerId: "cus_A",
+      subscriptionId: "sub_1",
+      invoiceId: "in_1",
+      paymentIntentId: "pi_1",
+      chargeId: "ch_1",
+      currency: "usd",
+      setupLineCents: 45_600,
+      setupTaxCents: 0,
+      capturedCents: 57_900,
+      refundedCents: 0,
+      paidAt: new Date(1_790_000_100 * 1000).toISOString(),
+    });
+  });
+
+  it("applies the subscription first, so invoice.paid before customer.subscription.created works", async () => {
+    const h = harness({ stripe: stripeFor(invoice()) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.fake.callsOf("subscriptions.retrieve")).toHaveLength(1);
+    expect(h.writes.applySubscription).toHaveLength(1);
+  });
+
+  it("computes the setup amount after discount from subtotal minus the line's discount, plus tax apart", async () => {
+    const discounted = invoice({
+      amountPaidCents: 47_900,
+      lines: [
+        { id: "il_m", priceId: "price_monthly1", amountCents: 12_300, subtotalCents: 12_300, discountCents: 0, taxCents: 0 },
+        // `amountCents` deliberately wrong: the code must not trust it.
+        { id: "il_s", priceId: "price_setup1", amountCents: 999_999, subtotalCents: 45_600, discountCents: 10_000, taxCents: 100 },
+      ],
+    });
+    const h = harness({ stripe: stripeFor(discounted) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: 35_600, setupTaxCents: 100 });
+    expect(setupLineFigures(discounted.lines[1]!)).toEqual({ lineCents: 35_600, taxCents: 100 });
+  });
+
+  it("never lets a discount push the figure below zero", () => {
+    expect(
+      setupLineFigures({ id: "il", priceId: "p", amountCents: 0, subtotalCents: 100, discountCents: 500, taxCents: 0 }),
+    ).toEqual({ lineCents: 0, taxCents: 0 });
+  });
+
+  it("passes no setup line when the setup Price is not on the invoice", async () => {
+    const noSetup = invoice({ lines: [invoice().lines[0]!], amountPaidCents: 12_300 });
+    const h = harness({ stripe: stripeFor(noSetup, charge({ amountCapturedCents: 12_300 })), firstPayment: { recorded: true, d4: "created", d4Id: "d4-1", d4State: "held" } });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: null });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_held"]);
+  });
+
+  it("treats a setup figure larger than the amount paid as not found", async () => {
+    const odd = invoice({ amountPaidCents: 100 });
+    const h = harness({ stripe: stripeFor(odd, charge({ amountCapturedCents: 100 })) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: null, setupTaxCents: 0 });
+  });
+
+  it("alerts and opens no D4 row on a currency mismatch (the RPC says so)", async () => {
+    const h = harness({
+      stripe: stripeFor(invoice({ currency: "eur" })),
+      firstPayment: { recorded: true, d4: "none", reason: "currency_mismatch" },
+    });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["currency_mismatch"]);
+  });
+
+  it("a renewal invoice records nothing", async () => {
+    const h = harness({ stripe: stripeFor(invoice({ billingReason: "subscription_cycle" })) });
+    expect(await handleStripeInboxRow({ payload: paid }, h.deps)).toBe(TENANT_A);
+    expect(h.writes.recordFirstPayment).toBeUndefined();
+  });
+
+  it("an invoice that is not paid yet is retried, not booked", async () => {
+    const h = harness({ stripe: stripeFor(invoice({ status: "open" })) });
+    const error = await handleStripeInboxRow({ payload: paid }, h.deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(BillingPermanentError);
+    expect(h.writes.recordFirstPayment).toBeUndefined();
+  });
+
+  it("a charge that belongs to another customer is permanent", async () => {
+    const h = harness({ stripe: stripeFor(invoice(), charge({ customerId: "cus_other" })) });
+    await expect(handleStripeInboxRow({ payload: paid }, h.deps)).rejects.toBeInstanceOf(BillingPermanentError);
+    expect(h.writes.recordFirstPayment).toBeUndefined();
+  });
+
+  it("a replay calls the same RPC, which books one payment (the RPC dedupes)", async () => {
+    const h = harness({
+      stripe: stripeFor(invoice()),
+      firstPayment: { recorded: false, reason: "duplicate" },
+    });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment).toHaveLength(2);
+    expect(h.alerts).toHaveLength(0);
+  });
+});
+
+describe("invoice.payment_failed", () => {
+  it("alerts payment_failed once the subscription is synced", async () => {
+    const h = harness({
+      stripe: {
+        invoices: { retrieve: async () => invoice({ status: "open", billingReason: "subscription_cycle" }) },
+        subscriptions: { retrieve: async () => sub({ status: "past_due" }) },
+      },
+    });
+    await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
+    expect(h.writes.applySubscription?.[0]).toMatchObject({ status: "past_due" });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["payment_failed"]);
+  });
+
+  it("a stale event for an invoice that has since been paid raises nothing", async () => {
+    const h = harness({
+      stripe: {
+        invoices: { retrieve: async () => invoice({ status: "paid", billingReason: "subscription_cycle" }) },
+        subscriptions: { retrieve: async () => sub() },
+      },
+    });
+    await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
+    expect(h.alerts).toHaveLength(0);
+  });
+});
+
+describe("refund and dispute events", () => {
+  const refundEvent = payload({
+    event_type: "refund.updated",
+    object_id: "re_1",
+    charge_id: "ch_1",
+    payment_intent_id: "pi_1",
+    customer_id: null,
+  });
+  const refundStripe = (status: string, metadata: Record<string, string> = {}) => ({
+    charges: { retrieve: async () => charge({ amountRefundedCents: 45_600 }) },
+    refunds: {
+      list: async () => [
+        { id: "re_1", status, amountCents: 45_600, currency: "usd", chargeId: "ch_1", paymentIntentId: "pi_1", metadata, failureReason: null },
+      ],
+    },
+  });
+
+  it("records the refund with the charge's fresh refunded total and our row id from metadata", async () => {
+    const rowId = "44444444-4444-4444-8444-444444444444";
+    const h = harness({ stripe: refundStripe("succeeded", { refund_row_id: rowId }), refundResult: { applied: true, d4Id: "d4-1", d4State: "succeeded" } });
+    await handleStripeInboxRow({ payload: refundEvent }, h.deps);
+    expect(h.writes.recordRefundEvent?.[0]).toMatchObject({
+      customerId: "cus_A",
+      chargeId: "ch_1",
+      refundId: "re_1",
+      status: "succeeded",
+      chargeRefundedCents: 45_600,
+      rowId,
+    });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_refunded"]);
+  });
+
+  it("ignores a metadata refund_row_id that is not a uuid", async () => {
+    const h = harness({ stripe: refundStripe("pending", { refund_row_id: "not-a-uuid" }) });
+    await handleStripeInboxRow({ payload: refundEvent }, h.deps);
+    expect(h.writes.recordRefundEvent?.[0]).toMatchObject({ rowId: null });
+  });
+
+  it("a failed refund alerts refund_failed", async () => {
+    const h = harness({ stripe: refundStripe("failed"), refundResult: { applied: true, d4Id: "d4-1", d4State: "failed" } });
+    await handleStripeInboxRow({ payload: { ...refundEvent, event_type: "refund.failed" } }, h.deps);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["refund_failed"]);
+  });
+
+  it("a refund Stripe does not list yet is retried", async () => {
+    const h = harness({
+      stripe: { charges: { retrieve: async () => charge() }, refunds: { list: async () => [] } },
+    });
+    const error = await handleStripeInboxRow({ payload: refundEvent }, h.deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(BillingPermanentError);
+  });
+
+  it("charge.refunded feeds every refund on the PaymentIntent through the same RPC", async () => {
+    const h = harness({
+      stripe: {
+        charges: { retrieve: async () => charge({ amountRefundedCents: 3 }) },
+        refunds: {
+          list: async () => [
+            { id: "re_1", status: "succeeded", amountCents: 1, currency: "usd", chargeId: "ch_1", paymentIntentId: "pi_1", metadata: {}, failureReason: null },
+            { id: "re_2", status: "pending", amountCents: 2, currency: "usd", chargeId: "ch_1", paymentIntentId: "pi_1", metadata: {}, failureReason: null },
+          ],
+        },
+      },
+    });
+    await handleStripeInboxRow(
+      { payload: payload({ event_type: "charge.refunded", object_id: "ch_1", charge_id: "ch_1", payment_intent_id: "pi_1", customer_id: "cus_A" }) },
+      h.deps,
+    );
+    expect(h.writes.recordRefundEvent).toHaveLength(2);
+  });
+
+  it("a dispute holds the row through the RPC and alerts", async () => {
+    const h = harness({ stripe: { charges: { retrieve: async () => charge({ disputed: true }) } } });
+    await handleStripeInboxRow(
+      { payload: payload({ event_type: "charge.dispute.created", object_id: "dp_1", charge_id: "ch_1", customer_id: null }) },
+      h.deps,
+    );
+    expect(h.writes.holdForDispute?.[0]).toEqual({ c: "cus_A", ch: "ch_1" });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["dispute_opened"]);
+  });
+});
+
+describe("customer.subscription.deleted", () => {
+  const deleted = payload({ event_type: "customer.subscription.deleted", object_id: "sub_1" });
+  const held = [{ id: "row1", stripe_subscription_id: "sub_1", status: "canceled" }];
+  const item = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    customerId: "cus_A",
+    amountCents: 500,
+    currency: "usd",
+    invoiceId: null,
+    metadata: { period_id: PERIOD },
+    ...over,
+  });
+
+  it("deletes our unattached overage item and moves the period to final_review", async () => {
+    const deletedIds: string[] = [];
+    const h = harness({
+      held,
+      periods: [{ id: PERIOD, overage_state: "billing" }],
+      stripe: {
+        subscriptions: { retrieve: async () => sub({ status: "canceled" }) },
+        invoiceItems: {
+          list: async () => [item("ii_1"), item("ii_other", { metadata: { period_id: "someone-else" } })],
+          delete: async (id: string) => {
+            deletedIds.push(id);
+          },
+        },
+      },
+    });
+    await handleStripeInboxRow({ payload: deleted }, h.deps);
+    expect(deletedIds).toEqual(["ii_1"]);
+    expect(h.writes.overageToFinalReview).toEqual([{ id: PERIOD, from: "billing" }]);
+  });
+
+  it("leaves an item already attached to an invoice, and does not move its period", async () => {
+    const h = harness({
+      held,
+      periods: [{ id: PERIOD, overage_state: "billing" }],
+      stripe: {
+        subscriptions: { retrieve: async () => sub({ status: "canceled" }) },
+        invoiceItems: { list: async () => [item("ii_1", { invoiceId: "in_9" })] },
+      },
+    });
+    await handleStripeInboxRow({ payload: deleted }, h.deps);
+    expect(h.fake.callsOf("invoiceItems.delete")).toHaveLength(0);
+    expect(h.writes.overageToFinalReview).toBeUndefined();
+  });
+
+  it("an approval-pending period with no item yet goes to final_review without a delete", async () => {
+    const h = harness({
+      held,
+      periods: [{ id: PERIOD, overage_state: "awaiting_approval" }],
+      stripe: {
+        subscriptions: { retrieve: async () => sub({ status: "canceled" }) },
+        invoiceItems: { list: async () => [] },
+      },
+    });
+    await handleStripeInboxRow({ payload: deleted }, h.deps);
+    expect(h.writes.overageToFinalReview).toEqual([{ id: PERIOD, from: "awaiting_approval" }]);
+  });
+
+  it("with no waiting period it never lists Stripe's invoice items", async () => {
+    const h = harness({ held, stripe: { subscriptions: { retrieve: async () => sub({ status: "canceled" }) } } });
+    await handleStripeInboxRow({ payload: deleted }, h.deps);
+    expect(h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+  });
+});
+
+describe("handleStripeInboxRow", () => {
+  it("a payload that is not ours is permanent and touches nothing", async () => {
+    const h = harness({});
+    await expect(handleStripeInboxRow({ payload: { scrubbed: true } }, h.deps)).rejects.toBeInstanceOf(BillingPermanentError);
+    expect(h.fake.calls).toHaveLength(0);
+  });
+
+  it("the strict fake fails loudly when a handler calls an operation the test did not expect", async () => {
+    const h = harness({});
+    await expect(handleStripeInboxRow({ payload: payload({}) }, h.deps)).rejects.toBeInstanceOf(StrictFakeError);
+  });
+});
+
+describe("isHeartbeatStale", () => {
+  const MIN = 60_000;
+  it("is stale after more than twice the interval, and not before", () => {
+    const last = new Date(NOW - 30 * MIN).toISOString();
+    expect(isHeartbeatStale(last, 15, NOW)).toBe(false);
+    expect(isHeartbeatStale(last, 14, NOW)).toBe(true);
+  });
+  it("a job that never ran is stale", () => {
+    expect(isHeartbeatStale(null, 15, NOW)).toBe(true);
+    expect(isHeartbeatStale("not a date", 15, NOW)).toBe(true);
+  });
+});
+
+// An alert's dedupe key is built from its kind and ids (notificationForAlert), and a key is kept forever. So each key must
+// name its episode: a second, separate occurrence must not be swallowed, and a repeat delivery must not be sent twice.
+describe("alert keys name their episode", () => {
+  const keyOf = (a: { kind: BillingAlertKind; ids: Record<string, string> }) => notificationForAlert(a.kind, a.ids).dedupeKey;
+  const d4Row = { applied: true, d4Id: "44444444-4444-4444-8444-444444444444", d4State: "failed" };
+  const refundWorld = (refundId: string) => ({
+    charges: { retrieve: async () => charge({ amountRefundedCents: 0 }) },
+    refunds: {
+      list: async () => [
+        { id: refundId, status: "failed", amountCents: 1, currency: "usd", chargeId: "ch_1", paymentIntentId: "pi_1", metadata: {}, failureReason: null },
+      ],
+    },
+  });
+  const refundFailed = (refundId: string) =>
+    payload({ event_type: "refund.failed", object_id: refundId, charge_id: "ch_1", payment_intent_id: "pi_1", customer_id: null });
+
+  it("a retried refund R2 that fails is a new alert, and a repeat delivery of R1 is the same key", async () => {
+    const keys: string[] = [];
+    for (const refundId of ["re_1", "re_1", "re_2"]) {
+      const h = harness({ stripe: refundWorld(refundId), refundResult: d4Row });
+      await handleStripeInboxRow({ payload: refundFailed(refundId) }, h.deps);
+      keys.push(keyOf(h.alerts[0] as never));
+    }
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("a second dispute on the same charge is a new alert; the same dispute twice is not", async () => {
+    const keys: string[] = [];
+    for (const disputeId of ["dp_1", "dp_1", "dp_2"]) {
+      const h = harness({ stripe: { charges: { retrieve: async () => charge({ disputed: true }) } } });
+      await handleStripeInboxRow(
+        { payload: payload({ event_type: "charge.dispute.created", object_id: disputeId, charge_id: "ch_1", customer_id: null }) },
+        h.deps,
+      );
+      keys.push(keyOf(h.alerts[0] as never));
+    }
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("the same subscription lapsing twice (unpaid in two billing cycles) is two alerts; a repeat delivery is one", async () => {
+    const keys: string[] = [];
+    for (const start of [1_790_000_000, 1_790_000_000, 1_792_600_000]) {
+      const h = harness({
+        stripe: { subscriptions: { retrieve: async () => sub({ status: "unpaid", currentPeriodStart: start, currentPeriodEnd: start + 2_592_000 }) } },
+      });
+      await handleStripeInboxRow({ payload: payload({}) }, h.deps);
+      keys.push(keyOf(h.alerts[0] as never));
+    }
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("a payment failure is keyed per invoice", async () => {
+    const keys: string[] = [];
+    for (const invoiceId of ["in_a", "in_a", "in_b"]) {
+      const h = harness({
+        stripe: {
+          invoices: { retrieve: async () => invoice({ id: invoiceId, status: "open", billingReason: "subscription_cycle" }) },
+          subscriptions: { retrieve: async () => sub({ status: "past_due" }) },
+        },
+      });
+      await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: invoiceId }) }, h.deps);
+      keys.push(keyOf(h.alerts.find((a) => a.kind === "payment_failed") as never));
+    }
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  describe("reconcile alerts", () => {
+    function reconcileStore(over: Partial<ReconcileStore>): ReconcileStore {
+      return {
+        listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }],
+        getCursor: async () => null,
+        putState: async () => undefined,
+        listSubscriptionSummaries: async () => [],
+        deadStripeRows: async () => [],
+        heartbeatOf: async () => null,
+        ...over,
+      };
+    }
+    async function sweep(over: Partial<ReconcileStore>, nowMs: number) {
+      const alerts: Array<{ kind: BillingAlertKind; ids: Record<string, string> }> = [];
+      const alert = (kind: BillingAlertKind, ids: Record<string, string>) => {
+        alerts.push({ kind, ids });
+      };
+      const fake = createStrictStripeFake({ subscriptions: { list: async () => [] } });
+      await runBillingReconcile({
+        store: reconcileStore(over),
+        event: { stripe: fake.stripe, store: harness({}).deps.store, alert, now: () => nowMs },
+        alert,
+        now: () => nowMs,
+      });
+      return alerts;
+    }
+
+    it("a stall in March is a new billing_job_stale alert, not the January one; the same stall twice is one key", async () => {
+      const jan = "2026-01-10T00:00:00.000Z";
+      const mar = "2026-03-10T00:00:00.000Z";
+      const a1 = await sweep({ heartbeatOf: async () => jan }, Date.parse("2026-01-12T00:00:00.000Z"));
+      const a2 = await sweep({ heartbeatOf: async () => jan }, Date.parse("2026-01-12T06:00:00.000Z"));
+      const a3 = await sweep({ heartbeatOf: async () => mar }, Date.parse("2026-03-12T00:00:00.000Z"));
+      const stale = (a: typeof a1) => keyOf(a.find((x) => x.kind === "billing_job_stale") as never);
+      expect(stale(a1)).toBe(stale(a2));
+      expect(stale(a3)).not.toBe(stale(a1));
+    });
+
+    it("a job that never ran is its own key", async () => {
+      const never = await sweep({ heartbeatOf: async () => null }, NOW);
+      const once = await sweep({ heartbeatOf: async () => "2026-01-10T00:00:00.000Z" }, NOW);
+      const k = (a: typeof never) => keyOf(a.find((x) => x.kind === "billing_job_stale") as never);
+      expect(k(never)).not.toBe(k(once));
+    });
+
+    it("a dead inbox row that dies again on a later day is a new alert; the same day twice is one", async () => {
+      const dead = async () => [{ id: 7 }];
+      const d1 = await sweep({ deadStripeRows: dead, heartbeatOf: async () => new Date(NOW).toISOString() }, Date.parse("2026-12-11T01:00:00.000Z"));
+      const d1b = await sweep({ deadStripeRows: dead, heartbeatOf: async () => new Date(NOW).toISOString() }, Date.parse("2026-12-11T20:00:00.000Z"));
+      const d2 = await sweep({ deadStripeRows: dead, heartbeatOf: async () => new Date(NOW).toISOString() }, Date.parse("2026-12-12T01:00:00.000Z"));
+      const k = (a: typeof d1) => keyOf(a.find((x) => x.kind === "stripe_inbox_dead") as never);
+      expect(k(d1)).toBe(k(d1b));
+      expect(k(d2)).not.toBe(k(d1));
+    });
+  });
+});

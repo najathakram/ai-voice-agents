@@ -2,9 +2,9 @@ import type { MemberRole } from "@/modules/tenancy/model";
 
 /**
  * The Settings sections: one registry. A later brief adds exactly one line here for its section (and its page under
- * src/app/(app)/settings/<id>/). The section list, the redirect from /settings and the nav item all read this array,
- * so nothing else needs to change. `roles` are the roles that may open the section at all; what each role may change
- * inside it is decided by the section's own page and database functions.
+ * src/app/(app)/settings/(sections)/<id>/, inside the gated route group). The section list, the redirect from /settings
+ * and the nav item all read this array, so nothing else needs to change. `roles` are the roles that may open the
+ * section at all; what each role may change inside it is decided by the section's own page and database functions.
  */
 export interface SettingsSection {
   id: string;
@@ -18,7 +18,8 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "team", href: "/settings/team", label: "Team", roles: ["owner", "manager"] },
   { id: "scheduling", href: "/settings/scheduling", label: "Scheduling", roles: ["owner", "manager"] },
   { id: "pause", href: "/settings/pause", label: "Pause", roles: ["owner", "manager"] },
-  // Later briefs: pause (B3), scheduling (B6), calendars (B8). One line each.
+  // Later briefs: calendars (B8), one line each. Alert settings (every role) live outside the group, at
+  // /settings/notifications.
 ];
 
 export function sectionsFor(role: MemberRole, all: readonly SettingsSection[] = SETTINGS_SECTIONS): SettingsSection[] {

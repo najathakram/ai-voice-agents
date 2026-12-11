@@ -1,0 +1,231 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StripeBilling } from "@/integrations/stripe/billing";
+import { createServiceClient } from "@/server/supabase-admin";
+import type { BillingNotifier } from "./notifier";
+import { runOverage, type OverageStore, type OverageSummary } from "./overage";
+import { runRefundSteps, type RefundStore, type RefundSummary } from "./refund";
+import {
+  BILLING_JOB_HEARTBEAT_SCOPE,
+  BILLING_RECONCILE_INTERVAL_MINUTES,
+  RECONCILE_HEARTBEAT_SCOPE,
+  STRIPE_PROVIDER,
+  isHeartbeatStale,
+} from "./reconcile";
+import { runUsageAlerts, runUsageBooking, type AlertSummary, type BookingSummary, type UsageStore } from "./usage";
+import type { BillingPlan } from "./types";
+
+/**
+ * The billing job: book usage, send alerts, close periods and bill overage, run the D4 refund steps. Each step is isolated:
+ * one that throws is counted and the others still run (a stuck refund must not stop usage booking). After the steps the job
+ * writes its own heartbeat and checks the Stripe reconcile job's heartbeat, alerting `billing_job_stale` when that one has
+ * not run for twice its interval. The schedule itself lives outside the repo until hosting (H01), so the heartbeats are what
+ * notices a job that stopped.
+ */
+
+// The scopes, providers and intervals are written once, next to the reconcile job (src/modules/billing/reconcile.ts).
+
+export interface HeartbeatStore {
+  lastRun(scope: string): Promise<Date | null>;
+  write(scope: string, at: Date, result: string): Promise<void>;
+}
+
+export function createHeartbeatStore(client: SupabaseClient = createServiceClient()): HeartbeatStore {
+  return {
+    async lastRun(scope) {
+      const { data, error } = await client
+        .from("provider_sync_state")
+        .select("last_run_at")
+        .eq("provider", STRIPE_PROVIDER)
+        .eq("scope", scope)
+        .maybeSingle();
+      if (error) throw new Error("heartbeat read failed");
+      const at = (data as { last_run_at: string | null } | null)?.last_run_at;
+      return at ? new Date(at) : null;
+    },
+    async write(scope, at, result) {
+      const { error } = await client
+        .from("provider_sync_state")
+        .upsert(
+          { provider: STRIPE_PROVIDER, scope, last_run_at: at.toISOString(), last_result: result },
+          { onConflict: "provider,scope" },
+        );
+      if (error) throw new Error("heartbeat write failed");
+    },
+  };
+}
+
+/** A past due subscription whose grace period is over. */
+export interface LapsedSubscription {
+  subscriptionId: string;
+  tenantId: string;
+  /** When this spell of past due began. A subscription that recovers and lapses again has a new one, so a new alert. */
+  pastDueSince: string;
+}
+
+export interface LapseStore {
+  /** Subscriptions still past_due whose past_due_since plus graceDays is at or before `now`. */
+  listGraceOver(graceDays: number, now: Date): Promise<LapsedSubscription[]>;
+}
+
+export function createLapseStore(client: SupabaseClient = createServiceClient()): LapseStore {
+  return {
+    async listGraceOver(graceDays, now) {
+      const cutoff = new Date(now.getTime() - graceDays * 86_400_000).toISOString();
+      const { data, error } = await client
+        .from("billing_subscriptions")
+        .select("id, tenant_id, past_due_since")
+        .eq("status", "past_due")
+        .not("past_due_since", "is", null)
+        .lte("past_due_since", cutoff)
+        .order("past_due_since")
+        .limit(200);
+      if (error) throw new Error("billing read failed");
+      return ((data ?? []) as Array<{ id: string; tenant_id: string; past_due_since: string }>).map((r) => ({
+        subscriptionId: r.id,
+        tenantId: r.tenant_id,
+        pastDueSince: r.past_due_since,
+      }));
+    },
+  };
+}
+
+/** One alert per subscription per spell of past due: the key names the spell, because the receiver keeps a key forever. */
+export function lapseAlertKey(row: { subscriptionId: string; pastDueSince: string }): string {
+  return `lapsed:${row.subscriptionId}:${row.pastDueSince}`;
+}
+
+export interface LapseSummary {
+  found: number;
+  alerted: number;
+}
+
+/**
+ * Grace is over: the owner and the platform admin are told once per subscription (dedupe `lapsed:<subscription id>:<past_due_since>`). The
+ * billing state is derived on read, so nothing is stored here and nothing about service changes; this is only the alert.
+ */
+export async function runLapseAlerts(deps: { store: LapseStore; notifier: BillingNotifier; plan: BillingPlan; now: Date }): Promise<LapseSummary> {
+  const rows = await deps.store.listGraceOver(deps.plan.graceDays, deps.now);
+  const summary: LapseSummary = { found: rows.length, alerted: 0 };
+  for (const row of rows) {
+    const result = await deps.notifier.notify({
+      kind: "billing_lapsed",
+      tenantId: row.tenantId,
+      subjectId: row.subscriptionId,
+      dedupeKey: lapseAlertKey(row),
+    });
+    if (result === "sent") summary.alerted += 1;
+  }
+  return summary;
+}
+
+export interface BillingJobDeps {
+  usage: UsageStore;
+  overage: OverageStore;
+  refund: RefundStore;
+  lapse: LapseStore;
+  heartbeat: HeartbeatStore;
+  /** How many recorded alerts have not been delivered (the notifier's own table). */
+  countUndelivered: () => Promise<number>;
+  /** Null when Stripe is not configured. */
+  stripe: StripeBilling | null;
+  getPlan: () => Promise<BillingPlan>;
+  notifier: BillingNotifier;
+  now: () => Date;
+}
+
+export interface BillingJobResult {
+  booking: BookingSummary | { error: true };
+  alerts: AlertSummary | { error: true };
+  overage: OverageSummary | { error: true };
+  refunds: RefundSummary | { error: true };
+  lapses: LapseSummary | { error: true };
+  reconcileStale: boolean;
+  /** Alerts nobody has been told about, from billing_alerts. -1 when it could not be read. */
+  undelivered_alerts: number;
+  errors: number;
+}
+
+async function isolated<T>(fn: () => Promise<T>): Promise<T | { error: true }> {
+  try {
+    return await fn();
+  } catch {
+    return { error: true };
+  }
+}
+
+function failed(x: unknown): boolean {
+  return typeof x === "object" && x !== null && "error" in x && (x as { error?: unknown }).error === true;
+}
+
+/** Counts the notifications that came back "failed" (not delivered and not written down), so the job reports them as errors. */
+function countFailures(notifier: BillingNotifier): { notifier: BillingNotifier; failures: () => number } {
+  let failed = 0;
+  return {
+    notifier: {
+      async notify(n) {
+        const result = await notifier.notify(n);
+        if (result === "failed") failed += 1;
+        return result;
+      },
+    },
+    failures: () => failed,
+  };
+}
+
+export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJobResult> {
+  const counted = countFailures(rawDeps.notifier);
+  const deps: BillingJobDeps = { ...rawDeps, notifier: counted.notifier };
+  const now = deps.now();
+  let planPromise: Promise<BillingPlan> | null = null;
+  const plan = () => (planPromise ??= deps.getPlan());
+
+  const booking = await isolated(() => runUsageBooking({ store: deps.usage }));
+  const alerts = await isolated(async () =>
+    runUsageAlerts({ store: deps.usage, notifier: deps.notifier, plan: await plan(), now }),
+  );
+  const overage = await isolated(async () =>
+    runOverage({ store: deps.overage, stripe: deps.stripe, plan: await plan(), notifier: deps.notifier, now }),
+  );
+  const refunds = await isolated(async () =>
+    runRefundSteps({ store: deps.refund, stripe: deps.stripe, plan: await plan(), notifier: deps.notifier, now }),
+  );
+
+  const lapses = await isolated(async () =>
+    runLapseAlerts({ store: deps.lapse, notifier: deps.notifier, plan: await plan(), now }),
+  );
+
+  let reconcileStale = false;
+  try {
+    reconcileStale = isHeartbeatStale((await deps.heartbeat.lastRun(RECONCILE_HEARTBEAT_SCOPE))?.toISOString() ?? null, BILLING_RECONCILE_INTERVAL_MINUTES, now.getTime());
+    if (reconcileStale) {
+      const day = now.toISOString().slice(0, 10);
+      await deps.notifier.notify({
+        kind: "billing_job_stale",
+        tenantId: null,
+        subjectId: null,
+        dedupeKey: `billing_job_stale:${RECONCILE_HEARTBEAT_SCOPE}:${day}`,
+      });
+    }
+  } catch {
+    // A heartbeat that cannot be read is reported as stale in the answer; the other steps already ran.
+    reconcileStale = true;
+  }
+
+  // Counted last, so alerts this very run recorded are included.
+  let undelivered = -1;
+  try {
+    undelivered = await deps.countUndelivered();
+  } catch {
+    // Reported as -1 and counted as an error below.
+  }
+
+  const errors = [booking, alerts, overage, refunds, lapses].filter(failed).length + (undelivered < 0 ? 1 : 0) + counted.failures();
+  try {
+    await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors === 0 ? "ok" : `errors:${errors}`);
+  } catch {
+    // The heartbeat is how a stopped job is noticed; failing to write it is itself an error in the answer.
+    return { booking, alerts, overage, refunds, lapses, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
+  }
+  return { booking, alerts, overage, refunds, lapses, reconcileStale, undelivered_alerts: undelivered, errors };
+}

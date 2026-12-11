@@ -110,7 +110,7 @@ export function PeopleSection({ people, types, staffTypes, members, show }: Peop
           {sorted.map((p) => {
             const linked = memberName(p.userId);
             return (
-              <li key={p.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between" data-testid={`person-${p.name}`}>
+              <li key={p.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-start lg:justify-between" data-testid={`person-${p.name}`}>
                 <div className="flex min-w-0 flex-col gap-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     <span aria-hidden="true" className={`size-3 shrink-0 rounded-full ${COLOR_CLASS[p.color]}`} />

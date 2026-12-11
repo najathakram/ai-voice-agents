@@ -88,8 +88,8 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
         <p className="text-sm text-muted-foreground">Holidays and days off. Your receptionist offers no time on these days, even inside your opening hours.</p>
       </div>
 
-      <form noValidate onSubmit={add} className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-end">
-        <Field id={`${ids}-day`} label="Day" error={problem ?? undefined} className="sm:w-48">
+      <form noValidate onSubmit={add} className="flex flex-col gap-3 rounded-lg border bg-card p-4 xl:flex-row xl:items-end">
+        <Field id={`${ids}-day`} label="Day" error={problem ?? undefined} className="xl:w-48">
           <Input
             id={`${ids}-day`}
             name="day"
@@ -105,7 +105,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
             }}
           />
         </Field>
-        <Field id={`${ids}-reason`} label="Reason (optional)" className="sm:flex-1">
+        <Field id={`${ids}-reason`} label="Reason (optional)" className="xl:flex-1">
           <Input
             id={`${ids}-reason`}
             name="reason"
@@ -132,7 +132,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border bg-card" data-testid="sched-closed-list">
           {upcoming.map((c) => (
-            <li key={c.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between" data-testid={`closed-${c.day}`}>
+            <li key={c.id} className="flex flex-col gap-2 p-4 lg:flex-row lg:items-center lg:justify-between" data-testid={`closed-${c.day}`}>
               <div className="flex min-w-0 flex-col gap-0.5">
                 <p className="text-sm font-medium">{dayLabel(c.day)}</p>
                 {c.reason && <p className="text-sm text-muted-foreground break-words">{c.reason}</p>}

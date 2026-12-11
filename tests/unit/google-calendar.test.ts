@@ -97,10 +97,22 @@ describe("events.insert", () => {
 
   it("H6: a 4xx the contracts do not record is `unknown`; a recorded refusal is `failed`", async () => {
     expect(await make(script(json(418, {})).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
-    expect(await make(script(envelope(403, "forbidden")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
+    expect(await make(script(envelope(403, "forbidden")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown", denied: true });
     expect(await make(script(envelope(400, "invalid")).fetchStub).createEvent("primary", event)).toEqual({ kind: "unknown" });
     expect(await make(script(envelope(400, "timeRangeEmpty")).fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 400, reason: "timeRangeEmpty" });
     expect(await make(script(envelope(403, "forbiddenForNonOrganizer")).fetchStub).createEvent("primary", event)).toEqual({ kind: "failed", status: 403, reason: "forbiddenForNonOrganizer" });
+  });
+
+  it("denied: a plain 403 (no rate reason, no documented refusal) is unknown and marked denied on every call; other unclear 4xx are not", async () => {
+    // Guard: the 403 mapping in the adapter. The resolver counts a denied answer as a failed attempt toward a dead connection.
+    for (const call of [
+      (c: ReturnType<typeof make>) => c.getEvent("primary", event.id),
+      (c: ReturnType<typeof make>) => c.patchEvent("primary", event.id, { startsAt: event.startsAt, endsAt: event.endsAt, timeZone: event.timeZone }),
+      (c: ReturnType<typeof make>) => c.deleteEvent("primary", event.id),
+    ]) {
+      expect(await call(make(script(envelope(403, "forbidden")).fetchStub))).toEqual({ kind: "unknown", denied: true });
+      expect(await call(make(script(envelope(409, "conflict")).fetchStub))).toEqual({ kind: "unknown" });
+    }
   });
 
   it("retries a rate limit (403 or 429 rateLimitExceeded) with backoff up to the bound, then reports rate_limited", async () => {
@@ -134,7 +146,7 @@ describe("events.insert", () => {
 describe("events.get, patch, delete", () => {
   it("get: 404 notFound and a cancelled event are not_found; nothing else is", async () => {
     expect(await make(script(envelope(404, "notFound")).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found" });
-    expect(await make(script(json(200, { id: event.id, status: "cancelled" })).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found" });
+    expect(await make(script(json(200, { id: event.id, status: "cancelled" })).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "not_found", cancelled: true });
     // A 404 or 410 with no recorded envelope is not a recorded fact.
     expect(await make(script(json(404, {})).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "unknown" });
     expect(await make(script(envelope(410, "deleted")).fetchStub).getEvent("primary", event.id)).toEqual({ kind: "unknown" });
@@ -287,5 +299,64 @@ describe("J1: the abort signal is checked before every send", () => {
     const out = await withCallBudget(slow, 30).createEvent("primary", event);
     expect(out).toEqual({ kind: "unknown", timedOut: true });
     expect(seen?.aborted).toBe(true);
+  });
+});
+
+describe("P26: private properties and events.list (provider-contracts.md section 15)", () => {
+  const stamp = { tenant: "11111111-2222-3333-4444-555555555555", version: 7 };
+  const live = { id: event.id, start: { dateTime: "2026-12-10T10:00:00-05:00" }, end: { dateTime: "2026-12-10T11:00:00-05:00" } };
+
+  it("writes send sendUpdates=none and no attendees; insert and patch carry our stamp as strings, and a reply carries it back", async () => {
+    const { fetchStub, calls } = script(
+      json(200, { ...live, extendedProperties: { private: { rcpt_tenant: stamp.tenant, rcpt_v: "7" } } }),
+      json(200, { ...live, extendedProperties: { private: { rcpt_tenant: stamp.tenant, rcpt_v: "8" } } }),
+      new Response(null, { status: 204 }),
+    );
+    const g = make(fetchStub);
+    const created = await g.createEvent("primary", { ...event, stamp });
+    expect(created).toEqual({ kind: "ok", value: { eventId: event.id, startsAt: event.startsAt, endsAt: event.endsAt, tenant: stamp.tenant, version: 7 } });
+    await g.patchEvent("primary", event.id, { startsAt: event.startsAt, endsAt: event.endsAt, timeZone: event.timeZone, stamp: { ...stamp, version: 8 } });
+    await g.deleteEvent("primary", event.id);
+    for (const c of calls) {
+      expect(c.url.searchParams.get("sendUpdates")).toBe("none");
+      expect(JSON.stringify(c.body ?? {})).not.toMatch(/attendees/);
+    }
+    expect((calls[0]!.body as { extendedProperties: unknown }).extendedProperties).toEqual({ private: { rcpt_tenant: stamp.tenant, rcpt_v: "7" } });
+    expect((calls[1]!.body as { extendedProperties: unknown }).extendedProperties).toEqual({ private: { rcpt_tenant: stamp.tenant, rcpt_v: "8" } });
+  });
+
+  it("list: ONE privateExtendedProperty, bounded by time, no syncToken and no showDeleted; a page maps to events and a token", async () => {
+    const { fetchStub, calls } = script(
+      json(200, {
+        items: [
+          { ...live, extendedProperties: { private: { rcpt_tenant: stamp.tenant, rcpt_v: "3" } } },
+          { id: "cancelledid", status: "cancelled" },
+          { id: "nostamp", start: { dateTime: "2026-12-10T10:00:00-05:00" }, end: { dateTime: "2026-12-10T11:00:00-05:00" } },
+        ],
+        nextPageToken: "tok-2",
+      }),
+    );
+    const out = await make(fetchStub).listEvents("primary", { timeMin: "2026-12-09T00:00:00.000Z", timeMax: "2027-06-01T00:00:00.000Z", privateProperty: `rcpt_tenant=${stamp.tenant}` });
+    const c = calls[0]!;
+    expect(c.method).toBe("GET");
+    expect(c.url.searchParams.getAll("privateExtendedProperty")).toEqual([`rcpt_tenant=${stamp.tenant}`]);
+    expect(c.url.searchParams.has("syncToken")).toBe(false);
+    expect(c.url.searchParams.get("showDeleted")).toBe("false");
+    expect(c.url.searchParams.get("maxResults")).toBe("250");
+    expect(out.kind).toBe("ok");
+    if (out.kind !== "ok") return;
+    expect(out.value.nextPageToken).toBe("tok-2");
+    expect(out.value.events.map((e) => [e.id, e.cancelled, e.tenant, e.version])).toEqual([
+      [event.id, false, stamp.tenant, 3],
+      ["cancelledid", true, null, null],
+      ["nostamp", false, null, null],
+    ]);
+  });
+
+  it("list: a body without items is unknown, a 500 on a read is retried, a refusal is not invented", async () => {
+    const q = { timeMin: "2026-12-09T00:00:00.000Z", timeMax: "2027-06-01T00:00:00.000Z", privateProperty: "rcpt_tenant=x" };
+    expect(await make(script(json(200, {})).fetchStub).listEvents("primary", q)).toEqual({ kind: "unknown" });
+    expect((await make(script(backend500(), json(200, { items: [] })).fetchStub).listEvents("primary", q)).kind).toBe("ok");
+    expect(await make(script(envelope(403, "forbidden")).fetchStub).listEvents("primary", q)).toEqual({ kind: "unknown", denied: true });
   });
 });

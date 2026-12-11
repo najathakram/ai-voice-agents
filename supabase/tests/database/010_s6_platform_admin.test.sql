@@ -1,4 +1,4 @@
--- S6 B4 (migration 20261212040400_platform_admin.sql): platform admin with MFA.
+-- S6 B4 (migration 20261212100000_platform_admin.sql): platform admin with MFA.
 -- is_platform_admin needs the row, aal2 and a totp amr entry no older than 8 hours; the grant needs a verified factor;
 -- tenant create and status change are audited and refused below aal2; nothing a platform admin reads is unrecorded.
 -- Synthetic data only. One transaction; rolled back.

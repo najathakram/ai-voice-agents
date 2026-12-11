@@ -71,10 +71,26 @@ async function seedMatchingReading() {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * The Pause section streams in and hydrates after the first paint. A date typed before React has attached to the
+ * form is wiped when it does (the field is controlled), so wait for hydration before touching the form. (Playwright's
+ * `fill` fires its events before hydration and the screen state never sees the value.)
+ */
+async function hydrated(page: Page) {
+  await page.waitForFunction(() => {
+    const form = document.querySelector('form[aria-label="Schedule a pause"]');
+    return form !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$"));
+  });
+}
+
 async function open(page: Page, role: Role, path: string) {
   await page.context().addCookies(world.cookies[role]);
   await page.goto(path);
+  if (path === "/settings/pause" && role !== "staff") await hydrated(page);
 }
+
+/** L-034: on a streamed page a locator can also match the hidden copy; only the visible one counts. */
+const vis = { visible: true } as const;
 
 const dayWords = (day: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${day}T00:00:00Z`));
@@ -87,19 +103,20 @@ test.describe("owner: the Pause section", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Pause" })).toBeVisible();
     const sw = page.getByRole("switch", { name: "Answer calls" });
     await expect(sw).toBeChecked();
-    await expect(page.getByTestId("pause-view")).toContainText("Your receptionist is answering calls");
+    await expect(page.getByTestId("pause-view").filter(vis)).toContainText("Your receptionist is answering calls");
 
     await sw.click();
-    await expect(page.getByText("Pause saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pause saved.", { exact: true }).filter(vis)).toBeVisible();
     await expect(sw).not.toBeChecked();
     await expect.poll(async () => (await openRows()).length).toBe(1);
-    const view = page.getByTestId("pause-view");
+    const view = page.getByTestId("pause-view").filter(vis);
     await expect(view).toContainText("Pause saved, not active yet");
     await expect(view).toContainText("Call routing is not connected, so your receptionist still answers calls.");
-    await expect(view).not.toContainText(/calls go to your voicemail/i);
+    // An absence check counts every copy, the hidden streamed one too.
+    await expect(page.getByTestId("pause-view").filter({ hasText: /calls go to your voicemail/i })).toHaveCount(0);
 
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByText("Pause taken back.")).toBeVisible();
+    await expect(page.getByText("Pause taken back.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await openRows()).length).toBe(0);
     await expect(sw).toBeChecked();
   });
@@ -110,10 +127,10 @@ test.describe("owner: the Pause section", () => {
     const sw = page.getByRole("switch", { name: "Answer calls" });
     await expect(sw).not.toBeChecked();
     await sw.click();
-    await expect(page.getByText("Pause ended.")).toBeVisible();
+    await expect(page.getByText("Pause ended.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await openRows()).length).toBe(0);
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByText("Pause put back.")).toBeVisible();
+    await expect(page.getByText("Pause put back.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await openRows()).length).toBe(1);
     await expect(sw).not.toBeChecked();
   });
@@ -123,7 +140,7 @@ test.describe("owner: the Pause section", () => {
     await open(page, "owner", "/settings/pause");
     const sw = page.getByRole("switch", { name: "Answer calls" });
     await expect(sw).toBeDisabled();
-    await expect(page.getByText("Add a voicemail number in Business settings to be able to pause.")).toBeVisible();
+    await expect(page.getByText("Add a voicemail number in Business settings to be able to pause.").filter(vis)).toBeVisible();
     await expect(page.getByRole("button", { name: "Schedule pause" })).toBeDisabled();
     await page.getByRole("link", { name: "Go to Business settings" }).click();
     await expect(page).toHaveURL(/\/settings\/business$/);
@@ -134,44 +151,44 @@ test.describe("owner: the Pause section", () => {
     const last = tenantDay(7);
     const after = tenantDay(8);
     await open(page, "owner", "/settings/pause");
-    await expect(page.getByText("No pauses are scheduled.")).toBeVisible();
-    await page.getByLabel("First day").fill(first);
-    await page.getByLabel("Last day").fill(last);
-    await expect(page.getByTestId("pause-confirm-line")).toHaveText(
+    await expect(page.getByText("No pauses are scheduled.").filter(vis)).toBeVisible();
+    await page.getByLabel("First day").filter(vis).fill(first);
+    await page.getByLabel("Last day").filter(vis).fill(last);
+    await expect(page.getByTestId("pause-confirm-line").filter(vis)).toHaveText(
       `Your receptionist stops answering on ${dayWords(first)} at 12:00 am and answers again on ${dayWords(after)} at 12:00 am (Eastern Time). It is saved but not active until call routing is connected.`,
     );
     await page.getByRole("button", { name: "Schedule pause" }).click();
-    await expect(page.getByText("Pause scheduled.")).toBeVisible();
-    const list = page.getByTestId("pause-scheduled");
+    await expect(page.getByText("Pause scheduled.").filter(vis)).toBeVisible();
+    const list = page.getByTestId("pause-scheduled").filter(vis);
     await expect(list).toContainText(`from ${dayWords(first)} at 12:00 am until ${dayWords(after)} at 12:00 am`);
     const rows = await openRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "scheduled", first_day: first, last_day: last, timezone: "America/New_York" });
 
     await page.getByRole("button", { name: "Cancel pause" }).click();
-    await expect(page.getByText("Scheduled pause cancelled.")).toBeVisible();
-    await expect(page.getByText("No pauses are scheduled.")).toBeVisible();
+    await expect(page.getByText("Scheduled pause cancelled.").filter(vis)).toBeVisible();
+    await expect(page.getByText("No pauses are scheduled.").filter(vis)).toBeVisible();
     expect(await openRows()).toHaveLength(0);
-    await expect(page.getByTestId("pause-history")).toContainText("Cancelled a scheduled pause");
+    await expect(page.getByTestId("pause-history").filter(vis)).toContainText("Cancelled a scheduled pause");
   });
 
   test("days that cannot work are explained, and nothing is saved", async ({ page }) => {
     await open(page, "owner", "/settings/pause");
-    await page.getByLabel("First day").fill(tenantDay(9));
-    await page.getByLabel("Last day").fill(tenantDay(9));
+    await page.getByLabel("First day").filter(vis).fill(tenantDay(9));
+    await page.getByLabel("Last day").filter(vis).fill(tenantDay(9));
     await page.getByRole("button", { name: "Schedule pause" }).click();
-    await expect(page.getByText("Pause scheduled.")).toBeVisible();
+    await expect(page.getByText("Pause scheduled.").filter(vis)).toBeVisible();
     // The same days again overlap the pause just made.
-    await page.getByLabel("First day").fill(tenantDay(9));
-    await page.getByLabel("Last day").fill(tenantDay(10));
+    await page.getByLabel("First day").filter(vis).fill(tenantDay(9));
+    await page.getByLabel("Last day").filter(vis).fill(tenantDay(10));
     await page.getByRole("button", { name: "Schedule pause" }).click();
-    await expect(page.getByText("Another scheduled pause already covers some of those days.")).toBeVisible();
+    await expect(page.getByText("Another scheduled pause already covers some of those days.").filter(vis)).toBeVisible();
     expect(await openRows()).toHaveLength(1);
     // A last day before the first day is caught before anything is sent.
-    await page.getByLabel("First day").fill(tenantDay(12));
-    await page.getByLabel("Last day").fill(tenantDay(11));
+    await page.getByLabel("First day").filter(vis).fill(tenantDay(12));
+    await page.getByLabel("Last day").filter(vis).fill(tenantDay(11));
     await page.getByRole("button", { name: "Schedule pause" }).click();
-    await expect(page.getByText("The last day cannot be before the first day.")).toBeVisible();
+    await expect(page.getByText("The last day cannot be before the first day.").filter(vis)).toBeVisible();
   });
 
   test("the whole screen works from the keyboard", async ({ page }) => {
@@ -180,25 +197,25 @@ test.describe("owner: the Pause section", () => {
     await sw.focus();
     await expect(sw).toBeFocused();
     await page.keyboard.press("Space");
-    await expect(page.getByText("Pause saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pause saved.", { exact: true }).filter(vis)).toBeVisible();
     await expect(sw).not.toBeChecked();
     // Undo is reachable by keyboard and focus does not fall to the page body.
     await page.getByRole("button", { name: "Undo" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByText("Pause taken back.")).toBeVisible();
+    await expect(page.getByText("Pause taken back.").filter(vis)).toBeVisible();
     await expect(sw).toBeChecked();
     await expect(sw).toBeFocused();
-    await page.getByLabel("First day").focus();
-    await expect(page.getByLabel("First day")).toBeFocused();
+    await page.getByLabel("First day").filter(vis).focus();
+    await expect(page.getByLabel("First day").filter(vis)).toBeFocused();
   });
 
   test("recent changes say who and when", async ({ page }) => {
     // The business is shared by this file's earlier tests, so history is never empty here: count, then expect one more.
     await open(page, "owner", "/settings/pause");
-    const items = page.getByTestId("pause-history").locator("li");
+    const items = page.getByTestId("pause-history").filter(vis).locator("li");
     const before = await items.count();
     await page.getByRole("switch", { name: "Answer calls" }).click();
-    await expect(page.getByText("Pause saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pause saved.", { exact: true }).filter(vis)).toBeVisible();
     await expect(items).toHaveCount(before + 1);
     await expect(items.first()).toContainText("Paused the receptionist");
     await expect(items.first()).toContainText("@synthetic.test");
@@ -216,8 +233,9 @@ test.describe("owner: the Pause section", () => {
     const creds = await createMemberSessionCreds(client, data.id as string, "owner", `owner ${suffix}`);
     await signInWithForm(page, creds);
     await page.goto("/settings/pause");
+    await hydrated(page);
     await expect(page.getByRole("heading", { level: 1, name: "Pause" })).toBeVisible();
-    await expect(page.getByText("No changes yet.")).toBeVisible();
+    await expect(page.getByText("No changes yet.").filter(vis)).toBeVisible();
   });
 
   test("a screen reader hears what the switch means: saved, not active yet", async ({ page }) => {
@@ -233,11 +251,11 @@ test.describe("owner: the Pause section", () => {
     await open(page, "owner", "/settings/pause");
     const sw = page.getByRole("switch", { name: "Answer calls" });
     await sw.click();
-    await expect(page.getByText("Pause saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pause saved.", { exact: true }).filter(vis)).toBeVisible();
     // A scheduled pause begins while the owner's page is open.
     await db().from("receptionist_pauses").insert({ tenant_id: world.tenantId, kind: "scheduled", first_day: tenantDay(0), last_day: tenantDay(1), timezone: "America/New_York" });
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByText("Pause taken back.")).toBeVisible();
+    await expect(page.getByText("Pause taken back.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await openRows()).map((r) => r.kind)).toEqual(["scheduled"]);
   });
 
@@ -245,7 +263,7 @@ test.describe("owner: the Pause section", () => {
     await seedManualPause();
     await db().from("receptionist_pauses").insert({ tenant_id: world.tenantId, kind: "scheduled", first_day: tenantDay(20), last_day: tenantDay(22), timezone: "America/New_York" });
     await open(page, "owner", "/settings/pause");
-    await expect(page.getByTestId("pause-scheduled")).toBeVisible();
+    await expect(page.getByTestId("pause-scheduled").filter(vis)).toBeVisible();
     await expectNoSeriousA11yViolations(page);
   });
 });
@@ -256,13 +274,13 @@ test.describe("manager and staff", () => {
   test("a manager can pause from the Pause section", async ({ page }) => {
     await open(page, "manager", "/settings/pause");
     await page.getByRole("switch", { name: "Answer calls" }).click();
-    await expect(page.getByText("Pause saved.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Pause saved.", { exact: true }).filter(vis)).toBeVisible();
     await expect.poll(async () => (await openRows()).length).toBe(1);
   });
 
   test("staff get the permission state at the Pause address and no pause is made", async ({ page }) => {
     await open(page, "staff", "/settings/pause");
-    await expect(page.getByTestId("settings-permission-state")).toContainText("Only owners and managers can change settings.");
+    await expect(page.getByTestId("settings-permission-state").filter(vis)).toContainText("Only owners and managers can change settings.");
     await expect(page.getByRole("switch")).toHaveCount(0);
     expect(await openRows()).toHaveLength(0);
   });
@@ -282,10 +300,10 @@ test.describe("the banner on Today", () => {
   test("a saved pause with no provider lever says not active yet, and the owner can open Pause", async ({ page }) => {
     await seedManualPause();
     await open(page, "owner", "/");
-    const banner = page.getByTestId("pause-banner");
+    const banner = page.getByTestId("pause-banner").filter(vis);
     await expect(banner).toContainText("Pause saved, not active yet");
     await expect(banner).toContainText("Call routing is not connected, so your receptionist still answers calls.");
-    await expect(banner).not.toContainText(/calls go to your voicemail/i);
+    await expect(page.getByTestId("pause-banner").filter({ hasText: /calls go to your voicemail/i })).toHaveCount(0);
     await banner.getByRole("link", { name: "Manage pause" }).click();
     await expect(page).toHaveURL(/\/settings\/pause$/);
   });
@@ -295,7 +313,7 @@ test.describe("the banner on Today", () => {
     await seedMatchingReading();
 
     await open(page, "owner", "/");
-    const ownerBanner = page.getByTestId("pause-banner");
+    const ownerBanner = page.getByTestId("pause-banner").filter(vis);
     await expect(ownerBanner).toContainText(`Calls go to your voicemail at ${VOICEMAIL_SHOWN}`);
     await expect(ownerBanner).toContainText("Until you resume.");
     await expect(ownerBanner.getByRole("link", { name: "Manage pause" })).toBeVisible();
@@ -303,7 +321,7 @@ test.describe("the banner on Today", () => {
 
     await page.context().clearCookies();
     await open(page, "staff", "/");
-    const staffBanner = page.getByTestId("pause-banner");
+    const staffBanner = page.getByTestId("pause-banner").filter(vis);
     await expect(staffBanner).toContainText(`Calls go to your voicemail at ${VOICEMAIL_SHOWN}`);
     await expect(staffBanner.getByRole("link")).toHaveCount(0);
     await expect(staffBanner.getByRole("button")).toHaveCount(0);
@@ -314,13 +332,13 @@ test.describe("the banner on Today", () => {
     // First day tomorrow in the business's zone: it starts at the coming midnight, which is within 24 hours.
     await db().from("receptionist_pauses").insert({ tenant_id: world.tenantId, kind: "scheduled", first_day: tenantDay(1), last_day: tenantDay(2), timezone: "America/New_York" });
     await open(page, "staff", "/");
-    await expect(page.getByTestId("pause-banner")).toContainText("Pause scheduled for tomorrow at 12:00 am, not active yet");
+    await expect(page.getByTestId("pause-banner").filter(vis)).toContainText("Pause scheduled for tomorrow at 12:00 am, not active yet");
   });
 
   test("the banner text is not clipped on a small screen", async ({ page }) => {
     await seedManualPause();
     await open(page, "owner", "/");
-    const banner = page.getByTestId("pause-banner");
+    const banner = page.getByTestId("pause-banner").filter(vis);
     await expect(banner).toBeVisible();
     const box = await banner.boundingBox();
     const viewport = page.viewportSize();

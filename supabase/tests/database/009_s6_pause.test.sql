@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(147);
+select plan(152);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -372,6 +372,32 @@ select is((select count(*)::int from public.receptionist_routing), 1, 'staff A r
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
 select is((select count(*)::int from public.receptionist_routing where tenant_id = '11111111-1111-4111-8111-1111111111a1'), 0, '[X] owner B reads no routing row of A');
 reset role;
+
+-- A change that waited for the business lock uses the time it got the lock, not the time its transaction began (L-017).
+-- Another writer that started later and committed first is modelled by rows timed after this transaction began.
+insert into auth.users (id, email, aud, role, raw_user_meta_data) values
+  ('d0000000-0000-4000-8000-0000000000d1', 'owner-d@synthetic.test', 'authenticated', 'authenticated', '{}');
+insert into public.tenants (id, slug, name, timezone, status, voicemail_number) values
+  ('44444444-4444-4444-8444-4444444444d4', 'pause-delta', 'Pause Delta (synthetic)', 'America/New_York', 'active', '+15550100444');
+insert into public.memberships (tenant_id, user_id, role, active) values
+  ('44444444-4444-4444-8444-4444444444d4', 'd0000000-0000-4000-8000-0000000000d1', 'owner', true);
+insert into public.receptionist_pauses (id, tenant_id, kind, started_at, created_by) values
+  ('dddddddd-dddd-4ddd-8ddd-dddddddddd01', '44444444-4444-4444-8444-4444444444d4', 'manual', now() + interval '200 milliseconds', 'd0000000-0000-4000-8000-0000000000d1');
+select pg_sleep(0.4);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000000d1","role":"authenticated"}';
+select lives_ok($$select public.pause_resume('44444444-4444-4444-8444-4444444444d4')$$, 'resuming a pause that started after this call began does not fail');
+reset role;
+select is((select count(*)::int from public.receptionist_pauses where tenant_id = '44444444-4444-4444-8444-4444444444d4' and ended_at is null), 0, 'that pause is ended');
+select ok((select ended_at >= started_at from public.receptionist_pauses where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01'), 'it ends no earlier than it started');
+update public.receptionist_pauses set ended_at = clock_timestamp() where id = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000000d1","role":"authenticated"}';
+select is(public.pause_now('44444444-4444-4444-8444-4444444444d4')->>'already', 'false', 'pausing again opens a new pause');
+reset role;
+select ok((select n.started_at >= o.ended_at from public.receptionist_pauses n, public.receptionist_pauses o
+  where n.tenant_id = o.tenant_id and n.tenant_id = '44444444-4444-4444-8444-4444444444d4' and n.ended_at is null and o.id = 'dddddddd-dddd-4ddd-8ddd-dddddddddd01'),
+  'a new pause starts no earlier than the one before it ended');
 
 select * from finish();
 rollback;

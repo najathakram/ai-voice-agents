@@ -52,9 +52,22 @@ async function businessRow() {
   return data;
 }
 
+/** L-034: on a streamed page a text locator can also match the hidden copy; only the visible one counts. */
+const vis = { visible: true } as const;
+
+/**
+ * L-050: the business form is controlled, so typing before hydration is wiped when React takes over. The owner's form
+ * is waited for until the visible copy carries React's props.
+ */
 async function open(page: Page, role: Role, path: string) {
   await page.context().addCookies(world.cookies[role]);
   await page.goto(path);
+  if (role !== "owner" || !/^\/settings(\/business)?$/.test(path)) return;
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('section[aria-labelledby="business-heading"] form')].some(
+      (form) => (form as HTMLElement).offsetParent !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$")),
+    ),
+  );
 }
 
 const isMobile = () => test.info().project.name === "mobile";
@@ -73,13 +86,13 @@ test.describe("owner", () => {
     await page.getByLabel("Voicemail number").fill("(555) 010-0142");
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    await expect(page.getByText("Business settings saved.")).toBeVisible();
+    await expect(page.getByText("Business settings saved.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await businessRow()).name).toBe(`${START.name} renamed`);
     expect((await businessRow()).voicemail_number).toBe("+15550100142");
     await expect(page.getByLabel("Voicemail number")).toHaveValue("(555) 010-0142");
 
     await page.getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByText("Business settings put back.")).toBeVisible();
+    await expect(page.getByText("Business settings put back.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await businessRow()).name).toBe(START.name);
     expect((await businessRow()).voicemail_number).toBeNull();
     await expect(name).toHaveValue(START.name);
@@ -90,14 +103,14 @@ test.describe("owner", () => {
     await open(page, "owner", "/settings/business");
     await page.getByLabel("Voicemail number").fill("call me");
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByText("Enter a phone number with area code, like (512) 555-0142.")).toBeVisible();
+    await expect(page.getByText("Enter a phone number with area code, like (512) 555-0142.").filter(vis)).toBeVisible();
     expect((await businessRow()).voicemail_number).toBeNull();
   });
 
   test("Save says why it is off until something changes", async ({ page }) => {
     await open(page, "owner", "/settings/business");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
-    await expect(page.getByText("Nothing to save yet.")).toBeVisible();
+    await expect(page.getByText("Nothing to save yet.").filter(vis)).toBeVisible();
     await page.getByLabel("Business name").fill(`${START.name} x`);
     await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
@@ -110,7 +123,7 @@ test.describe("owner", () => {
 
     await page.getByLabel("Business name").fill(`${START.name} mine`);
     await page.getByRole("button", { name: "Save changes" }).click();
-    await expect(page.getByText("Someone else changed these settings. Load the latest and try again.")).toBeVisible();
+    await expect(page.getByText("Someone else changed these settings. Load the latest and try again.").filter(vis)).toBeVisible();
     expect((await businessRow()).name).toBe(`${START.name} by someone else`);
 
     await page.getByRole("button", { name: "Load latest" }).click();
@@ -131,7 +144,7 @@ test.describe("owner", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByText("Business settings saved.")).toBeVisible();
+    await expect(page.getByText("Business settings saved.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await businessRow()).name).toBe(`${START.name} keys`);
   });
 
@@ -171,7 +184,7 @@ test.describe("manager", () => {
     await expect(page).toHaveURL(/\/settings\/business$/);
     await expect(page.getByRole("heading", { level: 1, name: "Business" })).toBeVisible();
     await expect(page.getByTestId("business-name-value")).toHaveText(START.name);
-    await expect(page.getByText("Only an owner can change business settings.")).toBeVisible();
+    await expect(page.getByText("Only an owner can change business settings.").filter(vis)).toBeVisible();
     await expect(page.getByLabel("Business name")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
@@ -183,7 +196,7 @@ test.describe("staff", () => {
     for (const path of ["/settings", "/settings/business"]) {
       await open(page, "staff", path);
       await expect(page.getByTestId("settings-permission-state").first()).toBeVisible();
-      await expect(page.getByText("Only owners and managers can change settings.")).toBeVisible();
+      await expect(page.getByText("Only owners and managers can change settings.").filter(vis)).toBeVisible();
       await expect(page.getByLabel("Business name")).toHaveCount(0);
     }
     await expectNoSeriousA11yViolations(page);

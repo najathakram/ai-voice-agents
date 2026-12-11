@@ -61,8 +61,8 @@ const audit = async (tenantId: string, action: string) =>
   (await db.from("audit_log").select("action, actor_kind, actor_user_id, metadata").eq("tenant_id", tenantId).eq("action", action)).data ?? [];
 
 beforeAll(async () => {
-  a = await createTenant(db, "pauseA");
-  b = await createTenant(db, "pauseB");
+  a = await createTenant(db, "pause-a");
+  b = await createTenant(db, "pause-b");
   const mk = async (t: SyntheticTenant, role: "owner" | "manager" | "staff"): Promise<Member> => {
     const m = await createMemberSession(db, t.tenantId, role);
     userIds.push(m.userId);
@@ -183,6 +183,9 @@ describe("pause through the actions", () => {
   });
 
   it("many people pausing, resuming and scheduling at once never leave two open manual pauses (L-017)", async () => {
+    const manualRows = async () =>
+      ((await db.from("receptionist_pauses").select("id, started_at, ended_at").eq("tenant_id", a.tenantId).eq("kind", "manual").order("started_at").order("ended_at", { ascending: true, nullsFirst: false })).data ?? []) as { id: string; started_at: string; ended_at: string | null }[];
+    const before = new Set((await manualRows()).map((r) => r.id));
     for (let round = 0; round < 10; round += 1) {
       const rpc = (m: Member, fn: string, args: Record<string, unknown>) => m.client.rpc(fn, { p_tenant_id: a.tenantId, ...args });
       const day = addDays(today(), 30 + round * 3);
@@ -200,6 +203,15 @@ describe("pause through the actions", () => {
       expect(same.length).toBeGreaterThanOrEqual(1);
       await rpc(owner, "pause_resume", {});
     }
+    // The manual pauses these rounds made run one after another: each ends no earlier than it starts and starts no earlier
+    // than the one before it ended (L-056).
+    const made = (await manualRows()).filter((r) => !before.has(r.id));
+    expect(made.length).toBeGreaterThan(0);
+    made.forEach((r, i) => {
+      if (r.ended_at !== null) expect(Date.parse(r.ended_at)).toBeGreaterThanOrEqual(Date.parse(r.started_at));
+      const prev = made[i - 1];
+      if (prev) expect(prev.ended_at === null ? Number.POSITIVE_INFINITY : Date.parse(prev.ended_at)).toBeLessThanOrEqual(Date.parse(r.started_at));
+    });
     // Every scheduled day was taken once, never twice.
     const days = (await db.from("receptionist_pauses").select("first_day").eq("tenant_id", a.tenantId).eq("kind", "scheduled").is("cancelled_at", null).is("ended_at", null)).data ?? [];
     const seen = days.map((d) => d.first_day as string);
@@ -355,7 +367,7 @@ describe("the routing tick against the database", () => {
   });
 
   it("a suspended business is read and recorded but its provider is never changed", async () => {
-    const s = await createTenant(db, "pauseS");
+    const s = await createTenant(db, "pause-s");
     try {
       await db.from("tenants").update({ voicemail_number: VM, status: "suspended" }).eq("id", s.tenantId);
       await db.from("receptionist_pauses").insert({ tenant_id: s.tenantId, kind: "manual", started_at: new Date().toISOString() });

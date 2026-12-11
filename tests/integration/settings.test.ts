@@ -58,10 +58,10 @@ const auditRows = async (tenantId: string) =>
 const same = (x: string, y: string) => new Date(x).getTime() === new Date(y).getTime();
 
 beforeAll(async () => {
-  a = await createTenant(db, "setA");
-  b = await createTenant(db, "setB");
-  c = await createTenant(db, "setC");
-  s = await createTenant(db, "setS");
+  a = await createTenant(db, "set-a");
+  b = await createTenant(db, "set-b");
+  c = await createTenant(db, "set-c");
+  s = await createTenant(db, "set-s");
   await db.from("tenants").update({ status: "suspended" }).eq("id", s.tenantId);
   const mk = async (t: SyntheticTenant, role: "owner" | "manager" | "staff"): Promise<Member> => {
     const m = await createMemberSession(db, t.tenantId, role);
@@ -74,9 +74,9 @@ beforeAll(async () => {
   outsider = await mk(b, "owner");
   multi = await mk(a, "owner");
   const extra = await db.from("memberships").insert([
-    { tenant_id: b.tenantId, user_id: multi.userId, role: "staff" },
+    { tenant_id: b.tenantId, user_id: multi.userId, role: "staff", active: true },
     { tenant_id: c.tenantId, user_id: multi.userId, role: "owner", active: false },
-    { tenant_id: s.tenantId, user_id: multi.userId, role: "owner" },
+    { tenant_id: s.tenantId, user_id: multi.userId, role: "owner", active: true },
   ]);
   if (extra.error) throw extra.error;
 });
@@ -192,7 +192,7 @@ describe("the tenant switcher", () => {
     as(multi, a.tenantId);
     // not a member at all
     expect(await switchTenant({ tenantId: outsider.userId })).toEqual({ ok: false, code: "forbidden" });
-    const other = await createTenant(db, "setX");
+    const other = await createTenant(db, "set-x");
     try {
       expect(await switchTenant({ tenantId: other.tenantId })).toEqual({ ok: false, code: "forbidden" });
       // a membership that was removed (active = false)

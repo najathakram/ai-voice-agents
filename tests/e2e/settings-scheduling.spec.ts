@@ -141,6 +141,13 @@ async function closedRows() {
 async function open(page: Page, role: Role, path = "/settings/scheduling") {
   await page.context().addCookies(world.cookies[role]);
   await page.goto(path);
+  // A value typed before React has attached is thrown away when it does (the form is controlled): wait for it.
+  if (role !== "staff" && path === "/settings/scheduling") {
+    await page.waitForFunction(() => {
+      const form = document.querySelector('[data-testid="sched-hours"] form');
+      return form !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$"));
+    });
+  }
 }
 
 const dialog = (page: Page, name: string | RegExp) => page.getByRole("dialog", { name });
@@ -537,7 +544,7 @@ test.describe("staff", () => {
     await expect(page.getByText("Only owners and managers can change settings.").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Scheduling" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Add a person" })).toHaveCount(0);
-    await expect(page.getByText(`Hidden ${world.suffix}`).filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByText(`Hidden ${world.suffix}`)).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -569,9 +576,9 @@ test.describe("another business", () => {
     await expect(page.getByTestId("hours-Tuesday").filter({ visible: true }).getByLabel("Tuesday opens").filter({ visible: true })).toHaveValue("06:00");
     await expect(page.getByTestId("hours-Monday").filter({ visible: true })).toContainText("Closed");
     await expect(page.getByTestId(`closed-${world.other.closedDay}`).filter({ visible: true })).toContainText("B holiday");
-    await expect(page.getByText(`Only A ${world.suffix}`).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByText(`Only A type ${world.suffix}`).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByText("Only A holiday").filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByText(`Only A ${world.suffix}`)).toHaveCount(0);
+    await expect(page.getByText(`Only A type ${world.suffix}`)).toHaveCount(0);
+    await expect(page.getByText("Only A holiday")).toHaveCount(0);
 
     // And the other way: B's owner cannot read or write A's rows through the database.
     const b = await memberClient(world.otherOwner!);
@@ -588,9 +595,9 @@ test.describe("another business", () => {
   test("the owner of the first business sees none of the second business's rows", async ({ page }) => {
     await open(page, "owner");
     await expect(page.getByTestId("sched-people-empty").filter({ visible: true })).toBeVisible();
-    await expect(page.getByText(world.other.person).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByText(world.other.type).filter({ visible: true })).toHaveCount(0);
-    await expect(page.getByText("B holiday").filter({ visible: true })).toHaveCount(0);
+    await expect(page.getByText(world.other.person)).toHaveCount(0);
+    await expect(page.getByText(world.other.type)).toHaveCount(0);
+    await expect(page.getByText("B holiday")).toHaveCount(0);
   });
 });
 
@@ -623,14 +630,18 @@ test("evidence: Scheduling settings at the six target widths, with no sideways s
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `Scheduling settings at ${width}px has horizontal overflow`).toBeLessThanOrEqual(0);
     if (width === 768) {
-      // The actions of a person sit beside the text without overlapping it, and the page does not run past the edge.
+      // The actions of a person sit beside or below the text without overlapping it, and nothing runs past the edge.
       const item = row(page, "sched-people-list", `Ada Estimator ${world.suffix}`);
       const edit = await item.getByRole("button", { name: /^Edit/ }).boundingBox();
       const off = await item.getByRole("button", { name: /^Deactivate/ }).boundingBox();
       const text = await item.locator("p").first().boundingBox();
+      expect(edit && off && text, "the person row, its text and both buttons are laid out at 768px").toBeTruthy();
       expect((edit?.x ?? 0) + (edit?.width ?? 0), "Edit runs past the right edge at 768px").toBeLessThanOrEqual(768);
       expect((off?.x ?? 0) + (off?.width ?? 0), "Deactivate runs past the right edge at 768px").toBeLessThanOrEqual(768);
-      expect((text?.x ?? 0) + (text?.width ?? 0), "the person's text overlaps the buttons at 768px").toBeLessThanOrEqual(edit?.x ?? 0);
+      // Side by side, the text ends before the buttons; stacked, the text ends above them. Either way they do not overlap.
+      const besideOk = (text?.x ?? 0) + (text?.width ?? 0) <= (edit?.x ?? 0);
+      const aboveOk = (text?.y ?? 0) + (text?.height ?? 0) <= (edit?.y ?? 0);
+      expect(besideOk || aboveOk, "the person's text overlaps the buttons at 768px").toBe(true);
     }
     if (CAPTURE) await page.screenshot({ path: `${OUT}/settings-scheduling-${width}.png`, fullPage: true });
   }

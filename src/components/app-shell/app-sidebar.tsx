@@ -13,6 +13,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { isActive, navFor } from "./nav";
 
@@ -47,6 +48,7 @@ export function AppSidebar({ tenantName, role, footer }: { tenantName: string; r
                   </SidebarMenuItem>
                 );
               })}
+              <NotificationBell />
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

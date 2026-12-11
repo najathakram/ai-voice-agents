@@ -1,11 +1,12 @@
--- Scheduling (migration 0500): RLS and grants, token table, overlap exclusion, buffers, stale holds, state machine,
--- confirm/move/cancel/finish, settings, calendar connections, tenant isolation, one audit row per write.
+-- Scheduling (migrations 0500 and 0700): RLS and grants, token table, overlap exclusion, buffers, stale holds, state machine,
+-- confirm/move/cancel/finish, settings, calendar connections, the sync columns and the record function (P26: the visit row
+-- is the truth, one function is the only place a visit is confirmed by the calendar), tenant isolation, one audit row per write.
 -- Synthetic data only. Times are built from now() in the tenant time zone, so the file does not age.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(426);
+select plan(488);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000a', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -57,6 +58,7 @@ grant all on res to public;
 select is((select count(*)::int from pg_class where relnamespace = 'public'::regnamespace and relrowsecurity
            and relname in ('staff', 'appointment_types', 'staff_appointment_types', 'business_hours', 'closed_dates',
                            'appointments', 'calendar_connections', 'calendar_tokens')), 8, 'RLS is on for all eight scheduling tables');
+select is(to_regclass('public.calendar_events'), null, 'P26: the event ledger table is gone (the visit row is the only truth)');
 select is((select count(*)::int from information_schema.role_table_grants
            where table_schema = 'public' and grantee = 'authenticated' and privilege_type <> 'SELECT'
              and table_name in ('staff', 'appointment_types', 'staff_appointment_types', 'business_hours', 'closed_dates',
@@ -113,16 +115,82 @@ insert into ids select 't2', (j ->> 'id')::uuid from res where k = 't2';
 insert into ids select 't3', (j ->> 'id')::uuid from res where k = 't3';
 create function pg_temp.id(p_k text) returns uuid language sql stable as $f$ select v from ids where k = p_k $f$;
 grant execute on function pg_temp.id(text) to public;
--- Fixed connection ids (the caller chooses the id before it encrypts: H10), one fixed claim token, event ids by seq.
+-- Fixed connection ids (the caller chooses the id before it encrypts: H10), event ids by generation.
 insert into ids values ('c2', 'cd000000-0000-4000-8000-000000000001'), ('c2b', 'cd000000-0000-4000-8000-000000000002'), ('c2c', 'cd000000-0000-4000-8000-000000000003');
-create function pg_temp.tk() returns uuid language sql immutable as $f$ select 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'::uuid $f$;
-create function pg_temp.ev(p_k text, p_seq integer) returns text language sql stable as $f$
-  select replace(pg_temp.id(p_k)::text, '-', '') || lpad(to_hex(p_seq), 2, '0') $f$;
-create function pg_temp.claim(p_k text) returns boolean language sql as $f$
-  select public.appointment_claim_settle_service(pg_temp.ta(), pg_temp.id(p_k), pg_temp.tk(), 60) $f$;
-create function pg_temp.unclaim(p_k text) returns boolean language sql as $f$
-  select public.appointment_release_settle_service(pg_temp.ta(), pg_temp.id(p_k), pg_temp.tk()) $f$;
-grant execute on function pg_temp.tk(), pg_temp.ev(text, integer), pg_temp.claim(text), pg_temp.unclaim(text) to public;
+create function pg_temp.ev(p_k text, p_gen integer) returns text language sql stable as $f$
+  select replace(pg_temp.id(p_k)::text, '-', '') || lpad(to_hex(p_gen), 2, '0') $f$;
+grant execute on function pg_temp.ev(text, integer) to public;
+
+-- One fixed refresh token (the holder of a token refresh claim).
+create function pg_temp.tk() returns uuid language sql immutable as $f$ select 'ee000000-0000-4000-8000-0000000000e1'::uuid $f$;
+grant execute on function pg_temp.tk() to public;
+
+-- Sync helpers. lx: a direct write to the visits as the test's own set-up (the write flag, switched off again).
+create function pg_temp.lx(p_sql text) returns void language plpgsql as $f$
+begin
+  perform pg_catalog.set_config('app.appointment_write', 'on', true);
+  execute p_sql;
+  perform pg_catalog.set_config('app.appointment_write', '', true);
+end; $f$;
+-- The screen's word for a visit's outside calendar, a visit's status, and its sync columns as text "gen/version/synced/problem".
+create function pg_temp.cal(p_k text) returns text language sql stable as $f$
+  select public.appointment_calendar_state(a) from public.appointments a where a.id = pg_temp.id(p_k) $f$;
+create function pg_temp.vs(p_k text) returns text language sql stable as $f$
+  select a.status from public.appointments a where a.id = pg_temp.id(p_k) $f$;
+create function pg_temp.sy(p_k text) returns text language sql stable as $f$
+  select a.calendar_event_gen || '/' || a.sync_version || '/' || coalesce(a.synced_version::text, '-') || '/' || coalesce(a.sync_problem, '-')
+  from public.appointments a where a.id = pg_temp.id(p_k) $f$;
+-- What the engine passes to the record function for a visit, taken from the visit as it is now.
+create function pg_temp.rec(p_k text, p_kind text, p_problem text default null, p_version integer default null) returns jsonb language sql as $f$
+  select public.calendar_sync_record_service(pg_temp.ta(), a.id, coalesce(p_version, a.sync_version), a.calendar_connection_id, a.calendar_event_gen::integer,
+    p_kind, a.starts_at, a.ends_at, p_problem)
+  from public.appointments a where a.id = pg_temp.id(p_k) $f$;
+-- Build a visit in any state (superuser set-up; the visit has no hold when it is not held). `p_synced`: the copy is current.
+create function pg_temp.mkvisit(p_key text, p_status text, p_staff text, p_day integer, p_hhmm text, p_conn uuid, p_synced boolean, p_problem text default null)
+  returns uuid language plpgsql as $f$
+declare
+  v_id uuid := gen_random_uuid();
+  v_start timestamptz := pg_temp.slot(p_day, p_hhmm);
+  v_first text := case when p_status in ('pending_external', 'reconciliation_required') then 'held' else p_status end;
+begin
+  perform pg_catalog.set_config('app.appointment_write', 'on', true);
+  insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end,
+                                   status, hold_expires_at, finished_at, created_by_kind, calendar_connection_id)
+  values (v_id, pg_temp.ta(), pg_temp.id(p_staff), pg_temp.id('t2'), v_start, v_start + interval '30 minutes', v_start,
+          v_start + interval '30 minutes', v_first, case when v_first = 'held' then now() + interval '1 hour' end,
+          case when v_first in ('completed', 'no_show') then now() end, 'user', p_conn);
+  if p_status in ('pending_external', 'reconciliation_required') then
+    update public.appointments set status = 'pending_external', hold_expires_at = null where id = v_id;
+  end if;
+  if p_status = 'reconciliation_required' then
+    update public.appointments set status = 'reconciliation_required' where id = v_id;
+  end if;
+  update public.appointments
+  set sync_version = 1, synced_version = case when p_synced then 1 end,
+      sync_dirty_since = case when p_synced then null else now() end, sync_problem = p_problem
+  where id = v_id;
+  perform pg_catalog.set_config('app.appointment_write', '', true);
+  delete from ids where k = p_key;
+  insert into ids values (p_key, v_id);
+  return v_id;
+end; $f$;
+-- A person, and a connection of a person with the given status and calendar id (superuser set-up).
+create function pg_temp.mkstaff(p_key text) returns void language plpgsql as $f$
+declare v_staff uuid := gen_random_uuid();
+begin
+  insert into public.staff (id, tenant_id, name) values (v_staff, pg_temp.ta(), 'Set-up ' || p_key);
+  insert into ids values (p_key, v_staff);
+end; $f$;
+create function pg_temp.mkconn(p_key text, p_staff text, p_status text, p_cal text) returns void language plpgsql as $f$
+declare v_id uuid := gen_random_uuid();
+begin
+  insert into public.calendar_connections (id, tenant_id, staff_id, provider_calendar_id, status)
+  values (v_id, pg_temp.ta(), pg_temp.id(p_staff), p_cal, p_status);
+  insert into ids values (p_key, v_id);
+end; $f$;
+grant execute on function pg_temp.lx(text), pg_temp.cal(text), pg_temp.vs(text), pg_temp.sy(text), pg_temp.tk(),
+  pg_temp.rec(text, text, text, integer), pg_temp.mkvisit(text, text, text, integer, text, uuid, boolean, text), pg_temp.mkstaff(text),
+  pg_temp.mkconn(text, text, text, text) to public;
 select is((select (j ->> 'id') is not null from res where k = 't1'), true, 'a visit type was created');
 
 -- ------------------------------------------------------------ settings: who may write
@@ -301,11 +369,11 @@ select results_eq($$
                      ('cancelled'), ('completed'), ('no_show')) b(t)
   where private.appointment_edge_allowed(f, t) order by 1, 2$$,
   $$values ('completed', 'confirmed'), ('confirmed', 'cancelled'), ('confirmed', 'completed'), ('confirmed', 'no_show'),
-           ('confirmed', 'reconciliation_required'), ('held', 'cancelled'), ('held', 'confirmed'), ('held', 'expired'),
-           ('held', 'pending_external'), ('no_show', 'confirmed'), ('pending_external', 'confirmed'),
+           ('held', 'cancelled'), ('held', 'confirmed'), ('held', 'expired'),
+           ('held', 'pending_external'), ('no_show', 'confirmed'), ('pending_external', 'cancelled'), ('pending_external', 'confirmed'),
            ('pending_external', 'failed'), ('pending_external', 'reconciliation_required'),
            ('reconciliation_required', 'cancelled'), ('reconciliation_required', 'confirmed'), ('reconciliation_required', 'failed')$$,
-  'exactly the 16 allowed edges exist (docs/05 plus the brief), all 65 others are refused');
+  'exactly the 16 allowed edges exist (no revert edge confirmed to reconciliation_required; pending_external to cancelled added), all 65 others are refused');
 insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, finished_at, created_by_kind) values
   ('bb000000-0000-4000-8000-000000000001', pg_temp.ta(), pg_temp.id('s3'), pg_temp.id('t2'), pg_temp.slot(20, '10:00'), pg_temp.slot(20, '10:30'), pg_temp.slot(20, '10:00'), pg_temp.slot(20, '10:30'), 'cancelled', null, 'user'),
   ('bb000000-0000-4000-8000-000000000002', pg_temp.ta(), pg_temp.id('s3'), pg_temp.id('t2'), pg_temp.slot(20, '11:00'), pg_temp.slot(20, '11:30'), pg_temp.slot(20, '11:00'), pg_temp.slot(20, '11:30'), 'failed', null, 'user'),
@@ -321,7 +389,8 @@ select throws_ok($$update public.appointments set status = 'pending_external' wh
 -- H8: an allowed edge is not enough; a guarded column changes only inside the write helpers (flag), for every role.
 select throws_ok($$update public.appointments set status = 'cancelled' where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: direct SQL cannot take an allowed edge without the write flag');
 select throws_ok($$update public.appointments set starts_at = starts_at + interval '1 hour' where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: nor change the time');
-select throws_ok($$update public.appointments set external_event_id = 'abcde' where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: nor an outside-calendar column');
+select throws_ok($$update public.appointments set synced_version = 0 where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: nor the synced version (only the record function writes it)');
+select throws_ok($$update public.appointments set calendar_event_gen = 1 where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: nor the event generation');
 select throws_ok($$update public.appointments set staff_id = pg_temp.id('s1') where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: nor the person');
 set local role service_role;
 select throws_ok($$update public.appointments set status = 'cancelled' where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'H8: the service role is refused too');
@@ -454,180 +523,156 @@ select throws_ok($$insert into public.calendar_connections (tenant_id, staff_id,
 select is(pg_temp.new_audit(), 'calendar.token_rotated', 'audit: one row for the rotation, none for the refused save');
 select is((select count(*)::int from public.audit_log where tenant_id = pg_temp.ta() and metadata::text ~ 'CIPHER|IV-|TAG-|alex@synthetic'), 0, 'no audit row holds a token or an e-mail address');
 
--- an outside calendar write: held, begin, pending, confirm
+-- an outside calendar write: held, confirm (waiting, connection recorded), then the record function is the one place it becomes confirmed
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 insert into res select 'v', public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(10, '10:00'));
 insert into ids select 'v', (j ->> 'id')::uuid from res where k = 'v';
 select is(pg_temp.new_audit(), 'appointment.held', 'audit: hold on a connected person');
-select is(public.appointment_confirm(pg_temp.ta(), pg_temp.id('v')), jsonb_build_object('id', pg_temp.id('v'), 'status', 'held', 'needs_external', true), 'with a calendar connected, confirm only says needs_external');
-select is((select status from public.appointments where id = pg_temp.id('v')), 'held', 'nothing was confirmed');
-select is(pg_temp.new_audit(), '', 'audit: needs_external wrote nothing');
-select throws_ok($$select public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk())$$, '42501', null, 'a member cannot begin an external write');
-reset role;
-set local role service_role;
-select is(public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk()) ->> 'error', 'not_claimed', 'H1: begin without the live claim is refused');
-select is(pg_temp.claim('v'), true, 'H1: the engine claims the visit');
-select is(pg_temp.claim('v'), false, 'H1: a second claim on the same visit loses');
-insert into res select 'vb', public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk());
-select is(pg_temp.unclaim('v'), true, 'the claim is given back');
-reset role;
-select is((select j ->> 'status' from res where k = 'vb'), 'pending_external', 'begin: pending_external');
-select is((select j #>> '{external,event_id}' from res where k = 'vb'), pg_temp.ev('v', 0), 'the event id is the visit uuid without hyphens plus two hex digits of the sequence');
-select is((select j #>> '{external,connection_id}' from res where k = 'vb'), pg_temp.id('c2')::text, 'and the connection recorded is the one the write will go to');
-select is((select j #>> '{external,calendar_id}' from res where k = 'vb'), 'primary', 'and the calendar is the connected one');
+select is(pg_temp.cal('v'), 'none', 'a held visit has no outside calendar state');
+select is(public.appointment_confirm(pg_temp.ta(), pg_temp.id('v')) ->> 'status', 'pending_external', 'with a calendar connected, confirm moves held to pending_external (nothing is confirmed before the calendar says so)');
+select is((select calendar_connection_id from public.appointments where id = pg_temp.id('v')), pg_temp.id('c2'), 'and the visit records the connection the write will go to');
 select is((select hold_expires_at from public.appointments where id = pg_temp.id('v')), null, 'a pending visit no longer has a hold timer');
+select is(pg_temp.sy('v'), '0/2/-/-', 'generation 0, version 2 (the connection and the status each moved it), nothing synced, no problem');
+select is(pg_temp.cal('v'), 'syncing', 'a visit whose event is not confirmed on the calendar is syncing');
 select is(pg_temp.new_audit(), 'appointment.external_begun', 'audit: appointment.external_begun');
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.appointment_confirm(pg_temp.ta(), pg_temp.id('v')) ->> 'needs_external', 'true', 'confirming a waiting visit again says it still waits');
+select is(pg_temp.new_audit(), '', 'audit: the second confirm wrote nothing');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(10, '10:00')), '{"error": "slot_taken"}'::jsonb, 'a pending visit blocks its slot');
-select is(public.appointment_cancel(pg_temp.ta(), pg_temp.id('v'), null) ->> 'error', 'invalid_state', 'a pending visit cannot be cancelled by hand');
-select is(public.appointment_confirm(pg_temp.ta(), pg_temp.id('v')) ->> 'error', 'invalid_state', 'nor confirmed by hand');
-select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '12:00'), null) ->> 'error', 'invalid_state', 'nor moved');
+select is(public.appointment_cancel(pg_temp.ta(), '99999999-9999-4999-8999-999999999999', null) ->> 'error', 'not_found', 'cancelling an unknown visit is not_found');
+select throws_ok($$select public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2'), 0, 'present', pg_temp.slot(10, '10:00'), pg_temp.slot(10, '11:00'), null)$$,
+  '42501', null, 'a member cannot call the record function');
 reset role;
+-- the record function, on this visit
 set local role service_role;
-select is(pg_temp.claim('v'), true, 'claimed again for the confirm');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', 'NOT-VALID') ->> 'error', 'invalid', 'a bad event id is invalid');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), gen_random_uuid(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 0)) ->> 'error', 'not_claimed', 'H1: confirm with someone else token is refused');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 7)) ->> 'error', 'invalid', 'H1: confirm with an event id other than the one recorded is refused');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2b'), 'primary', pg_temp.ev('v', 0)) ->> 'error', 'invalid', 'H5: nor with another connection');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 0)) ->> 'status', 'confirmed', 'confirm after the outside write: confirmed');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 0)) ->> 'error', 'invalid_state', 'confirm accepts only pending_external: a second one changes nothing');
-select is(pg_temp.unclaim('v'), true, 'claim released');
+select is(public.calendar_sync_load_service(pg_temp.ta(), pg_temp.id('v')) ->> 'connection_id', pg_temp.id('c2')::text, 'the engine reads the visit with its connection');
+select is(pg_temp.rec('v', 'maybe') ->> 'error', 'invalid', 'an unknown kind is invalid');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2'), 256, 'present', pg_temp.slot(10, '10:00'), pg_temp.slot(10, '11:00'), null) ->> 'error', 'invalid', 'a generation over 255 is invalid');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2'), 0, 'present', null, null, null) ->> 'error', 'invalid', 'present needs the seen times');
+select is(pg_temp.rec('v', 'problem', 'bogus') ->> 'error', 'invalid', 'a problem is one of the named words');
+select is(pg_temp.rec('v', 'present', null, 7) ->> 'recorded', 'false', 'a version that moved on is stale: nothing is recorded');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2b'), 0, 'present', pg_temp.slot(10, '10:00'), pg_temp.slot(10, '11:00'), null) ->> 'recorded', 'false', 'another connection is stale too');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2'), 0, 'present', pg_temp.slot(10, '10:30'), pg_temp.slot(10, '11:30'), null) ->> 'recorded', 'false',
+  'INV-2: the calendar shows other times than the row: not recorded, the visit is NOT confirmed');
 reset role;
-select is(pg_temp.new_audit(), 'appointment.confirmed', 'audit: one confirmed row, the refused ones wrote nothing');
-select is((select external_event_id from public.appointments where id = pg_temp.id('v')), pg_temp.ev('v', 0), 'the confirmed visit records its event');
-select is((select external_connection_id from public.appointments where id = pg_temp.id('v')), pg_temp.id('c2'), 'and its connection');
+select is(pg_temp.vs('v'), 'pending_external', 'it is still waiting');
+select is(pg_temp.new_audit(), '', 'audit: the refused records wrote nothing');
+set local role service_role;
+select is(pg_temp.rec('v', 'present') ->> 'recorded', 'true', 'the calendar shows the visit''s times: recorded');
+select is(pg_temp.rec('v', 'present') ->> 'status', 'confirmed', 'and the visit is confirmed (the one place that happens)');
+select is(pg_temp.rec('v', 'present') ->> 'recorded', 'true', 'recording the same proof again is harmless');
+reset role;
+select is(pg_temp.new_audit(), 'appointment.confirmed', 'audit: one confirmed row, the refused and repeated records wrote nothing');
+select is(pg_temp.sy('v'), '0/2/2/-', 'the copy is current: synced version = version');
+select is(pg_temp.cal('v'), 'synced', 'and the visit is synced');
 
--- failed: the slot is free again
+-- a booking that cannot be settled: it waits (a failed answer never fails a visit), and after 30 minutes it goes to a person
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 insert into res select 'w', public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(11, '10:00'));
 insert into ids select 'w', (j ->> 'id')::uuid from res where k = 'w';
+select is(public.appointment_confirm(pg_temp.ta(), pg_temp.id('w')) ->> 'status', 'pending_external', 'a second visit waits for its calendar');
+select is(pg_temp.new_audit(), 'appointment.held,appointment.external_begun', 'audit: hold and wait');
 reset role;
 set local role service_role;
-select is(pg_temp.claim('w'), true, 'claimed');
-select is(public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('w'), pg_temp.tk()) ->> 'status', 'pending_external', 'begin on the second visit');
-select is(public.appointment_fail_service(pg_temp.ta(), pg_temp.id('w'), gen_random_uuid(), 'provider_failed') ->> 'error', 'not_claimed', 'H1: failing without the live claim is refused');
-select is(public.appointment_fail_service(pg_temp.ta(), pg_temp.id('w'), pg_temp.tk(), 'provider_failed') ->> 'status', 'failed', 'the outside calendar refused: failed');
-select is(public.appointment_fail_service(pg_temp.ta(), pg_temp.id('w'), pg_temp.tk(), 'provider_failed') ->> 'replayed', 'true', 'failing twice is a replay');
-select is(public.appointment_fail_service(pg_temp.ta(), pg_temp.id('w'), pg_temp.tk(), 'because i said so') ->> 'error', 'invalid', 'a free-text failure code is invalid');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('w'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('w', 0)) ->> 'error', 'invalid_state', 'a failed visit cannot be confirmed later');
-select is(pg_temp.unclaim('w'), true, 'claim released');
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('c2'), false, pg_temp.id('w')), true, 'a failed try is noted on the connection (backoff 1, 2, 4, 8, 10 minutes)');
+select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('c2')), true, 'and the connection is in backoff');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 0, 'a visit on a connection in backoff is not due');
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('c2'), true, null), true, 'a good answer clears the backoff');
+select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('c2')), false, 'the connection is out of backoff');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 0, 'T: a visit whose try failed waits its own minute (M2), whatever the connection says');
 reset role;
-select is(pg_temp.new_audit(), 'appointment.held,appointment.external_begun,appointment.failed', 'audit: hold, begin, failed (code is an enum)');
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(11, '10:00')) ->> 'status', 'held', 'after a failure the slot is free again');
-select is(pg_temp.new_audit(), 'appointment.held', 'audit: the new hold');
-
--- reconciliation_required still blocks, and can still be confirmed
-insert into res select 'x', public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(12, '10:00'));
-insert into ids select 'x', (j ->> 'id')::uuid from res where k = 'x';
-reset role;
+select pg_temp.lx(format($q$update public.appointments set next_sync_at = now() - interval '1 second' where id = %L$q$, pg_temp.id('w')));
 set local role service_role;
-select is(pg_temp.claim('x'), true, 'claimed');
-select is(public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk()) ->> 'status', 'pending_external', 'begin on the third visit');
-select is(public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('x'), gen_random_uuid()) ->> 'error', 'not_claimed', 'H1: reconcile without the live claim is refused');
-select is(public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk(), 'free text') ->> 'error', 'invalid', 'the reason is an enum');
-select is(public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk()) ->> 'status', 'reconciliation_required', 'an unknown outside answer: reconciliation_required');
-select is(public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk()) ->> 'replayed', 'true', 'reconcile twice is a replay');
-select is(pg_temp.unclaim('x'), true, 'claim released');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 1, 'T: and is due again once its own wait has passed');
 reset role;
-select is(pg_temp.new_audit(), 'appointment.held,appointment.external_begun,appointment.reconciliation_required', 'audit: hold, begin, reconciliation_required');
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(12, '10:00')), '{"error": "slot_taken"}'::jsonb, 'an unresolved visit keeps blocking its slot');
-select is(public.appointment_cancel(pg_temp.ta(), pg_temp.id('x'), null) ->> 'error', 'invalid_state', 'and cannot be cancelled by the ordinary cancel (only the owner decision below)');
-reset role;
+select is(pg_temp.vs('w'), 'pending_external', 'still waiting: nothing concluded');
+select is(pg_temp.new_audit(), '', 'audit: nothing for the notes');
+-- T3 flag (a): pending too long
+select pg_temp.lx(format($q$update public.appointments set sync_dirty_since = now() - interval '31 minutes' where id = %L$q$, pg_temp.id('w')));
 set local role service_role;
-select is(pg_temp.claim('x'), true, 'claimed');
-select is(public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('x', 0)) ->> 'error', 'invalid_state', 'confirm accepts only pending_external: a visit that needs checking is not confirmed by it');
-select is(public.appointment_resolve_found_service(pg_temp.ta(), pg_temp.id('x'), gen_random_uuid(), pg_temp.id('c2'), pg_temp.ev('x', 0)) ->> 'error', 'not_claimed', 'resolve_found needs the live claim');
-select is(public.appointment_resolve_found_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk(), pg_temp.id('c2'), pg_temp.ev('x', 5)) ->> 'error', 'invalid', 'and the recorded event id');
-select is(public.appointment_resolve_found_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk(), pg_temp.id('c2'), pg_temp.ev('x', 0)) ->> 'status', 'confirmed', 'once the live event is read back with the right times, it is confirmed');
-select is(public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('x'), pg_temp.tk()) ->> 'error', 'invalid_state', 'a confirmed visit with nothing pending cannot be reconciled');
-select is(pg_temp.unclaim('x'), true, 'claim released');
+select cmp_ok((public.appointments_flag_stale_service() ->> 'pending_stale')::int, '>=', 1, 'T3: the flag job moves a visit that waited more than 30 minutes');
 reset role;
-select is(pg_temp.new_audit(), 'appointment.confirmed', 'audit: confirmed');
-
--- a move that waits for the outside calendar
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '14:00'), null) ->> 'pending', 'true', 'moving a visit that has an outside event waits for the calendar');
-select is((select external_seq from public.appointments where id = pg_temp.id('v')), 1, 'H6: a pending move takes the next event sequence, so an event id is never reused');
-select is((select (pending_change ->> 'starts_at')::timestamptz from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '10:00'), 'the old time is kept in pending_change');
-select is((select starts_at from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '14:00'), 'the row already has the new time (and blocks it)');
-select is((select status from public.appointments where id = pg_temp.id('v')), 'confirmed', 'the visit stays confirmed while the move waits');
-select is(pg_temp.new_audit(), 'appointment.moved', 'audit: appointment.moved');
-select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '15:00'), null) ->> 'error', 'change_pending', 'a second move while one is waiting is refused');
-select is(public.appointment_cancel(pg_temp.ta(), pg_temp.id('v'), null) ->> 'error', 'change_pending', 'so is cancel');
-select is(public.appointment_finish(pg_temp.ta(), pg_temp.id('v'), 'completed') ->> 'error', 'change_pending', 'so is mark done');
-reset role;
-set local role service_role;
-select is(pg_temp.claim('v'), true, 'claimed');
-select is(public.appointment_apply_change_service(pg_temp.ta(), pg_temp.id('v'), gen_random_uuid(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 1), false) ->> 'error', 'not_claimed', 'H1: apply without the live claim is refused');
-select is(public.appointment_apply_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', null, false) ->> 'error', 'invalid', 'a connection without an event id is invalid');
-select is(public.appointment_apply_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 1), false) ->> 'pending', 'false', 'the outside calendar accepted: the change is applied');
-select is(public.appointment_apply_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', pg_temp.ev('v', 1), false) ->> 'replayed', 'true', 'applying twice is a replay');
-select is(pg_temp.unclaim('v'), true, 'claim released');
-reset role;
-select is(pg_temp.new_audit(), 'appointment.change_applied', 'audit: one change_applied row');
-select is((select pending_change from public.appointments where id = pg_temp.id('v')), null, 'pending_change is cleared');
-select is((select external_event_id from public.appointments where id = pg_temp.id('v')), pg_temp.ev('v', 1), 'H6: the event id is the new sequence, never the old one');
-
--- refused by the outside calendar: old times come back
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '15:00'), null) ->> 'pending', 'true', 'another waiting move');
-reset role;
-set local role service_role;
-select is(pg_temp.claim('v'), true, 'claimed');
-select is(public.appointment_revert_change_service(pg_temp.ta(), pg_temp.id('v'), gen_random_uuid()) ->> 'error', 'not_claimed', 'H1: revert without the live claim is refused');
-select is(public.appointment_revert_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk()) ->> 'reverted', 'true', 'the outside calendar refused: reverted');
-reset role;
-select is((select starts_at from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '14:00'), 'the old time is back');
-select is((select pending_change from public.appointments where id = pg_temp.id('v')), null, 'nothing is pending');
-select is(pg_temp.new_audit(), 'appointment.moved,appointment.change_reverted', 'audit: moved, change_reverted');
-set local role service_role;
-select is(public.appointment_revert_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk()) ->> 'error', 'invalid_state', 'reverting nothing is invalid_state');
-select is(pg_temp.unclaim('v'), true, 'claim released');
-reset role;
-
--- the old slot was taken meanwhile: the visit keeps the new time and needs checking
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '16:30'), null) ->> 'pending', 'true', 'a waiting move to 16:30');
-select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(10, '14:00')) ->> 'status', 'held', 'someone takes the old 14:00 slot meanwhile');
-select is(pg_temp.new_audit(), 'appointment.moved,appointment.held', 'audit: the move and the hold');
-reset role;
-set local role service_role;
-select is(pg_temp.claim('v'), true, 'claimed');
-select is(public.appointment_revert_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk()) ->> 'status', 'reconciliation_required', 'revert finds the old slot taken: reconciliation_required');
-reset role;
-select is((select starts_at from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '16:30'), 'the visit keeps the new time');
-select isnt((select pending_change from public.appointments where id = pg_temp.id('v')), null, 'the old times stay on record');
+select is(pg_temp.vs('w'), 'reconciliation_required', 'T3: it is reconciliation_required');
+select is((select metadata ->> 'reason' from public.audit_log where tenant_id = pg_temp.ta() and action = 'appointment.reconciliation_required' and resource_id = pg_temp.id('w')::text), 'stale', 'T3: reason stale');
 select is(pg_temp.new_audit(), 'appointment.reconciliation_required', 'audit: reconciliation_required');
-set local role service_role;
-select is(public.appointment_resolve_found_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), (select external_event_id from public.appointments where id = pg_temp.id('v'))) ->> 'status', 'confirmed', 'once the live event is read back right, resolve_found settles it');
-select is(pg_temp.unclaim('v'), true, 'claim released');
-reset role;
-select is((select pending_change from public.appointments where id = pg_temp.id('v')), null, 'and clears the old times');
-select is(pg_temp.new_audit(), 'appointment.confirmed', 'audit: confirmed');
-
--- given to a person with no calendar: the event leaves the calendar on apply
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '16:30'), pg_temp.id('s1')) ->> 'pending', 'true', 'giving an outside-calendar visit to someone else waits for the calendar');
+select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t1'), pg_temp.slot(11, '10:00')), '{"error": "slot_taken"}'::jsonb, 'an unresolved visit keeps blocking its slot');
+reset role;
+-- the calendar answers later and shows the event: confirmed from reconciliation_required (same rule as any other)
+set local role service_role;
+select is(pg_temp.rec('w', 'present') ->> 'status', 'confirmed', 'a later proof confirms a visit that needed a person');
+reset role;
+select is(pg_temp.sy('w'), '0/2/2/-', 'and it is synced with no problem left');
+select is(pg_temp.new_audit(), 'appointment.confirmed', 'audit: confirmed');
+
+-- a move: final in our records, the version moves, the calendar follows; a record of an older version is stale
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '14:00'), null) ->> 'pending', 'true', 'moving a visit that has an outside event: the calendar follows, so it is syncing');
+select is((select starts_at from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '14:00'), 'the visit already has the new time (final in our records)');
+select is((select status from public.appointments where id = pg_temp.id('v')), 'confirmed', 'and stays confirmed while the calendar catches up');
+select is(pg_temp.sy('v'), '0/3/2/-', 'the version moved (3), the synced version did not (2): the copy is behind');
+select is(pg_temp.new_audit(), 'appointment.moved', 'audit: appointment.moved');
+select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '15:00'), null) ->> 'pending', 'true', 'a second move while the first is still syncing is accepted');
+select is(pg_temp.sy('v'), '0/4/2/-', 'the version is 4 now');
+select is(public.appointment_finish(pg_temp.ta(), pg_temp.id('v'), 'completed') ->> 'error', 'too_early', 'mark done is judged on the visit alone, not on the calendar');
 reset role;
 set local role service_role;
-select is(pg_temp.claim('v'), true, 'claimed');
-select is(public.appointment_apply_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), null, null, null, false) ->> 'pending', 'false', 'applied');
-select is(pg_temp.unclaim('v'), true, 'claim released');
+select is(pg_temp.rec('v', 'present', null, 3) ->> 'recorded', 'false', 'a write that was sent for version 3 is stale after version 4: not recorded');
+select is(pg_temp.rec('v', 'present') ->> 'pending', 'false', 'the write for the latest times is recorded: synced');
 reset role;
-select is((select external_provider is null and external_event_id is null from public.appointments where id = pg_temp.id('v')), true, 'the new person has no calendar, so no outside event is recorded');
-select is((select staff_id from public.appointments where id = pg_temp.id('v')), pg_temp.id('s1'), 'and the visit belongs to the new person');
-select is(pg_temp.new_audit(), 'appointment.moved,appointment.change_applied', 'audit: moved, change_applied');
+select is(pg_temp.sy('v'), '0/4/4/-', 'synced version = version');
+select is(pg_temp.new_audit(), 'appointment.moved', 'audit: the second move; the records wrote nothing');
+
+-- no revert: a person's edit in Google is recorded as a problem; the visit keeps its time and a card is asked
+set local role service_role;
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 4, pg_temp.id('c2'), 0, 'problem', pg_temp.slot(10, '17:00'), pg_temp.slot(10, '18:00'), 'edited_in_google') ->> 'sync_problem', 'edited_in_google', 'a person moved the event: edited_in_google, with what Google shows');
+reset role;
+select is(pg_temp.cal('v'), 'needs_person', 'INV-3: the calendar state says needs_person');
+select is((select starts_at from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '15:00'), 'INV-3: and the visit keeps its time: there is no revert');
+select is((select sync_seen_starts_at from public.appointments where id = pg_temp.id('v')), pg_temp.slot(10, '17:00'), 'the card has what Google shows');
+select is(pg_temp.vs('v'), 'confirmed', 'it stays confirmed');
+select is(pg_temp.new_audit(), 'appointment.sync_problem', 'audit: appointment.sync_problem (a code, no event text)');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('v'), 'keep') ->> 'error', 'not_found', 'plain staff cannot answer a card');
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), gen_random_uuid(), 'keep') ->> 'error', 'not_found', 'an unknown visit is not_found');
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('v'), 'maybe') ->> 'error', 'invalid', 'an unknown answer is invalid');
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('v'), 'put_back') ->> 'calendar', 'syncing', 'put back: the visit writes its own times again (a new version, still confirmed)');
+select is(pg_temp.sy('v'), '0/5/4/-', 'the problem is cleared and the version moved');
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('v'), 'keep') ->> 'error', 'invalid_state', 'a visit with no problem has nothing to answer');
+select is(pg_temp.new_audit(), 'appointment.sync_resolved', 'audit: appointment.sync_resolved (a manual decision)');
+reset role;
+set local role service_role;
+select is(pg_temp.rec('v', 'present') ->> 'recorded', 'true', 'the engine writes it again and records it');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 5, pg_temp.id('c2'), 0, 'problem', pg_temp.slot(10, '09:00'), pg_temp.slot(10, '10:00'), 'removed_in_google') ->> 'sync_problem', 'removed_in_google', 'a person deleted the event: removed_in_google');
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('v'), 'put_back') ->> 'calendar', 'syncing', 'put back after a delete: the next generation is written (the old id cannot be used again)');
+select is(pg_temp.sy('v'), '1/6/-/-', 'generation 1, version 5, nothing synced');
+select is(pg_temp.new_audit(), 'appointment.sync_problem,appointment.sync_resolved', 'audit: the problem and its answer');
+reset role;
+-- a move to a person on another calendar takes the next generation; to a person with none, the visit has no calendar
+select pg_temp.mkstaff('g1');
+select pg_temp.mkconn('cg1', 'g1', 'connected', 'primary-g1');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '09:00'), pg_temp.id('g1')) ->> 'calendar', 'syncing', 'giving the visit to a person on another calendar: syncing');
+reset role;
+select is(pg_temp.sy('v'), '2/7/-/-', 'T10: the next generation (2), never a reused id');
+select is((select calendar_connection_id from public.appointments where id = pg_temp.id('v')), pg_temp.id('cg1'), 'and the visit follows the new person''s connection');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.appointment_move(pg_temp.ta(), pg_temp.id('v'), pg_temp.slot(10, '09:00'), pg_temp.id('s1')) ->> 'calendar', 'none', 'giving the visit to a person with no calendar: no outside calendar');
+reset role;
+select is((select calendar_connection_id from public.appointments where id = pg_temp.id('v')), null, 'the visit has no connection');
+select is(pg_temp.cal('v'), 'none', 'and the screen says none');
+select is((select staff_id from public.appointments where id = pg_temp.id('v')), pg_temp.id('s1'), 'and it belongs to the new person');
+select is(pg_temp.new_audit(), 'appointment.moved,appointment.moved', 'audit: the two moves');
 
 -- withdrawn access deletes the tokens
 set local role service_role;
@@ -705,17 +750,16 @@ select is(pg_temp.new_audit(), 'appointment.held', 'audit: one row for the recep
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 select throws_ok($$select public.appointment_hold_service(pg_temp.ta(), pg_temp.id('s3'), pg_temp.id('t1'), pg_temp.slot(14, '10:00'))$$, '42501', null, 'a member cannot call the receptionist hold');
-select throws_ok($$select public.appointment_confirm_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'primary', 'abcde')$$, '42501', null, 'a member cannot call confirm_service');
-select throws_ok($$select public.appointment_fail_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), 'provider_failed')$$, '42501', null, 'a member cannot call fail_service');
-select throws_ok($$select public.appointment_apply_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), null, null, null, false)$$, '42501', null, 'a member cannot call apply_change_service');
-select throws_ok($$select public.appointment_claim_settle_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), 60)$$, '42501', null, 'H1: a member cannot take the claim');
-select throws_ok($$select public.appointment_release_settle_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk())$$, '42501', null, 'nor give it back');
-select throws_ok($$select public.appointment_resolve_found_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), pg_temp.id('c2'), 'abcde')$$, '42501', null, 'nor call resolve_found_service');
-select throws_ok($$select public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk())$$, '42501', null, 'nor reconcile_service');
-select throws_ok($$select public.appointment_revert_change_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk())$$, '42501', null, 'nor revert_change_service');
+select throws_ok($$select public.calendar_sync_load_service(pg_temp.ta(), pg_temp.id('v'))$$, '42501', null, 'a member cannot call load_service');
+select throws_ok($$select public.calendar_sync_due_service(5)$$, '42501', null, 'a member cannot ask which visits are due');
+select throws_ok($$select public.calendar_reconcile_due_service(5)$$, '42501', null, 'nor which calendars are due');
+select throws_ok($$select public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('c2'), false, null)$$, '42501', null, 'nor note a failed try');
+select throws_ok($$select public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('c2'))$$, '42501', null, 'nor ask about the backoff');
+select throws_ok($$select public.appointments_flag_stale_service()$$, '42501', null, 'nor run the flag job');
+select throws_ok($$select public.appointment_state_service(pg_temp.ta(), pg_temp.id('v'))$$, '42501', null, 'nor state_service');
 select throws_ok($$select public.job_lease_acquire_service('scheduling', 90)$$, '42501', null, 'a member cannot take the job lease');
-select throws_ok($$select public.calendar_refresh_claim_service(pg_temp.ta(), pg_temp.id('c2b'), pg_temp.tk(), 30)$$, '42501', null, 'a member cannot claim a token refresh');
-select throws_ok($$select public.calendar_refresh_failed_service(pg_temp.ta(), pg_temp.id('c2b'), pg_temp.tk())$$, '42501', null, 'nor count a failed refresh');
+select throws_ok($$select public.calendar_refresh_claim_service(pg_temp.ta(), pg_temp.id('c2b'), gen_random_uuid(), 30)$$, '42501', null, 'a member cannot claim a token refresh');
+select throws_ok($$select public.calendar_refresh_failed_service(pg_temp.ta(), pg_temp.id('c2b'), gen_random_uuid())$$, '42501', null, 'nor count a failed refresh');
 select throws_ok($$select public.calendar_connection_note_available_service(pg_temp.ta(), pg_temp.id('c2b'), false)$$, '42501', null, 'nor note availability');
 select throws_ok($$select * from public.job_leases$$, '42501', null, 'a member cannot read the job lease table');
 select throws_ok($$select public.calendar_connection_set_status_service(pg_temp.ta(), pg_temp.id('v'), 'revoked', null)$$, '42501', null, 'a member cannot call set_status_service');
@@ -725,7 +769,7 @@ select throws_ok($$select public.appointment_hold(pg_temp.ta(), pg_temp.id('s1')
 reset role;
 set local role anon;
 select throws_ok($$select public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1'), pg_temp.slot(14, '10:00'))$$, '42501', null, 'anon cannot hold');
-select throws_ok($$select public.appointment_claim_settle_service(pg_temp.ta(), pg_temp.id('v'), pg_temp.tk(), 60)$$, '42501', null, 'anon cannot take the claim');
+select throws_ok($$select public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2'), 0, 'present', now(), now(), null)$$, '42501', null, 'anon cannot call the record function');
 select throws_ok($$select public.job_lease_acquire_service('scheduling', 90)$$, '42501', null, 'anon cannot take the job lease');
 reset role;
 
@@ -764,14 +808,15 @@ insert into res select 'r2', public.appointment_hold(pg_temp.ta(), pg_temp.id('s
 reset role;
 insert into ids select 'r1', (j ->> 'id')::uuid from res where k = 'r1';
 insert into ids select 'r2', (j ->> 'id')::uuid from res where k = 'r2';
--- Put both into reconciliation_required the way the engine does it: claim, begin, reconcile (the connection c2b is live).
+-- Put both into reconciliation_required the way the engine does it: confirm (waiting), then the flag job after 31 minutes (c2b is live).
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select public.appointment_confirm(pg_temp.ta(), pg_temp.id('r1'));
+select public.appointment_confirm(pg_temp.ta(), pg_temp.id('r2'));
+reset role;
+select pg_temp.lx(format($q$update public.appointments set sync_dirty_since = now() - interval '31 minutes' where id in (%L, %L)$q$, pg_temp.id('r1'), pg_temp.id('r2')));
 set local role service_role;
-select pg_temp.claim('r1');
-select pg_temp.claim('r2');
-select public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('r1'), pg_temp.tk());
-select public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('r2'), pg_temp.tk());
-select public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('r1'), pg_temp.tk());
-select public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('r2'), pg_temp.tk());
+select public.appointments_flag_stale_service();
 reset role;
 select is((select status from public.appointments where id = pg_temp.id('r1')), 'reconciliation_required', 'r1 needs checking');
 select pg_temp.new_audit();
@@ -779,47 +824,43 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000c","role":"authenticated"}';
 select is(public.appointment_resolve(pg_temp.ta(), pg_temp.id('r1'), 'keep'), '{"error": "not_found"}'::jsonb, 'H4: plain staff cannot decide');
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_resolve(pg_temp.ta(), pg_temp.id('r1'), 'keep') ->> 'error', 'busy', 'H4: while the engine holds the claim the owner is told it is busy');
-reset role;
-select pg_temp.unclaim('r1');
-select pg_temp.unclaim('r2');
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
 select is(public.appointment_resolve(pg_temp.ta(), pg_temp.id('r1'), 'later') ->> 'error', 'invalid', 'H4: an unknown choice is invalid');
 select is(public.appointment_resolve(pg_temp.ta(), pg_temp.id('r1'), 'keep') ->> 'status', 'confirmed', 'H4: keep: confirmed');
-select is((select external_stale from public.appointments where id = pg_temp.id('r1')), true, 'H4: and flagged stale (the screen says change it in Google Calendar by hand)');
+select is(pg_temp.cal('r1'), 'none', 'H4: "Keep, not on Google": nothing more is written to Google for it');
+select is((select sync_problem from public.appointments where id = pg_temp.id('r1')), 'off', 'H4: and the visit says so (off)');
 select is(public.appointment_resolve(pg_temp.ta(), pg_temp.id('r1'), 'keep') ->> 'error', 'invalid_state', 'H4: a visit that no longer needs checking cannot be resolved again');
 select is(public.appointment_resolve(pg_temp.ta(), pg_temp.id('r2'), 'cancel') ->> 'status', 'cancelled', 'H4: cancel: cancelled');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t2'), pg_temp.slot(17, '10:00')) ->> 'status', 'held', 'H4: and the slot is free again');
 select is(pg_temp.new_audit(), 'appointment.resolved,appointment.resolved,appointment.held', 'H4: audit: two resolved rows and the new hold');
 select is((select count(*)::int from public.audit_log where action = 'appointment.resolved' and resource_id in (pg_temp.id('r1')::text, pg_temp.id('r2')::text)
            and metadata ->> 'manual' = 'true' and metadata ->> 'choice' in ('keep', 'cancel')), 2, 'H4: each is audited as a manual decision with the choice (an enum)');
+reset role;
 
--- ------------------------------------------------------------ H4: cancel and move after Disconnect (dead connection: stale mode)
-reset role;
-insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status,
-                                 external_provider, external_calendar_id, external_event_id, external_connection_id, created_by_kind)
-values ('dd000000-0000-4000-8000-000000000001', pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t2'), pg_temp.slot(18, '10:00'), pg_temp.slot(18, '10:30'),
-        pg_temp.slot(18, '10:00'), pg_temp.slot(18, '10:30'), 'confirmed', 'google', 'primary', 'dd00000000004000800000000000000100', pg_temp.id('c2'), 'user'),
-       ('dd000000-0000-4000-8000-000000000002', pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t2'), pg_temp.slot(18, '12:00'), pg_temp.slot(18, '12:30'),
-        pg_temp.slot(18, '12:00'), pg_temp.slot(18, '12:30'), 'confirmed', 'google', 'primary', 'dd00000000004000800000000000000200', pg_temp.id('c2'), 'user'),
-       ('dd000000-0000-4000-8000-000000000003', pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t2'), pg_temp.slot(18, '14:00'), pg_temp.slot(18, '14:30'),
-        pg_temp.slot(18, '14:00'), pg_temp.slot(18, '14:30'), 'confirmed', 'google', 'primary', 'dd00000000004000800000000000000300', pg_temp.id('c2b'), 'user');
+-- ------------------------------------------------------------ H4, INV-5: cancel always succeeds in our records
+select pg_temp.mkvisit('dd1', 'confirmed', 's2', 18, '10:00', pg_temp.id('c2'), true);
+select pg_temp.mkvisit('dd2', 'confirmed', 's1', 18, '12:00', pg_temp.id('c2'), true);
+select pg_temp.mkvisit('dd3', 'confirmed', 's2', 18, '14:00', pg_temp.id('c2b'), true);
+select is(pg_temp.cal('dd1'), 'synced', 'a booked visit with its event on the calendar is synced');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
--- c2 is withdrawn (revoked above): dead. c2b is live: a plain cancel there needs the engine (calendar_unavailable).
-select is(public.appointment_cancel(pg_temp.ta(), 'dd000000-0000-4000-8000-000000000001', 'gone') ->> 'stale', 'true', 'H4: cancel after Disconnect works, flagged stale');
-select is((select status from public.appointments where id = 'dd000000-0000-4000-8000-000000000001'), 'cancelled', 'H4: the visit is cancelled in our calendar');
-select is(public.appointment_move(pg_temp.ta(), 'dd000000-0000-4000-8000-000000000002', pg_temp.slot(18, '13:00'), null) ->> 'stale', 'true', 'H4: move after Disconnect goes ahead, flagged stale');
-select is((select pending_change from public.appointments where id = 'dd000000-0000-4000-8000-000000000002'), null, 'H4: and does not wait for a calendar that is gone');
-select is(public.appointment_cancel(pg_temp.ta(), 'dd000000-0000-4000-8000-000000000003', null) ->> 'error', 'calendar_unavailable', 'H4: a live connection still needs the engine for a cancel');
+-- c2 is withdrawn (revoked above): dead. c2b is live. Neither matters for a cancel.
+select is(public.appointment_cancel(pg_temp.ta(), 'dd000000-0000-4000-8000-000000000000', 'gone') ->> 'error', 'not_found', 'cancelling a visit that does not exist is not_found');
+select is(public.appointment_cancel(pg_temp.ta(), pg_temp.id('dd1'), 'gone') ->> 'status', 'cancelled', 'INV-5: cancel after Disconnect works');
+select is(public.appointment_cancel(pg_temp.ta(), pg_temp.id('dd3'), null) ->> 'status', 'cancelled', 'INV-5: cancel with a live connection works at once');
+select is(public.appointment_cancel(pg_temp.ta(), pg_temp.id('dd3'), null) ->> 'error', 'invalid_state', 'a cancelled visit cannot be cancelled again');
+select is(public.appointment_move(pg_temp.ta(), pg_temp.id('dd2'), pg_temp.slot(18, '13:00'), null) ->> 'status', 'confirmed', 'H4: move after Disconnect goes ahead');
 reset role;
-update public.calendar_connections set unavailable_since = now() - interval '31 minutes', unavailable_count = 3 where id = pg_temp.id('c2b');
-set local role authenticated;
-set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
-select is(public.appointment_cancel(pg_temp.ta(), 'dd000000-0000-4000-8000-000000000003', null) ->> 'stale', 'true', 'H4: unreachable for more than 30 minutes counts as gone');
+select is(pg_temp.cal('dd3'), 'syncing', 'a cancelled visit''s live event is left until the pass removes it');
+select pg_temp.new_audit();
+-- the removal is recorded by the one function: a cancelled visit is settled when its event is gone
+set local role service_role;
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('dd3'), (select sync_version from public.appointments where id = pg_temp.id('dd3')),
+  pg_temp.id('c2b'), 0, 'removed', null, null, null) ->> 'recorded', 'true', 'T4: the pass removed the event and recorded it');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('dd2'), (select sync_version from public.appointments where id = pg_temp.id('dd2')),
+  (select calendar_connection_id from public.appointments where id = pg_temp.id('dd2')), 0, 'removed', null, null, null) ->> 'recorded', 'false', 'T4: a live visit is never "removed" (that is a stale answer)');
 reset role;
-update public.calendar_connections set unavailable_since = null where id = pg_temp.id('c2b');
+select is(pg_temp.cal('dd3'), 'synced', 'T4: the cancelled visit is settled');
+select is(pg_temp.vs('dd3'), 'cancelled', 'T4: the visit is cancelled all the same');
 select pg_temp.new_audit();
 
 -- ------------------------------------------------------------ H9: finish reversal sweeps stale holds first
@@ -879,17 +920,19 @@ insert into res select 'k2', public.appointment_hold(p_tenant_id => pg_temp.ta()
   p_starts_at => pg_temp.slot(6, '11:00'), p_contact_id => 'c0000000-0000-4000-8000-000000000001', p_source_call_id => 'ca000000-0000-4000-8000-000000000002');
 insert into ids select 'k2', (j ->> 'id')::uuid from res where k = 'k2';
 reset role;
-set local role service_role;
-select is(pg_temp.claim('k2'), true, 'H13: claimed');
-select is(public.appointment_begin_external_service(pg_temp.ta(), pg_temp.id('k2'), pg_temp.tk()) ->> 'status', 'pending_external', 'H13: begun');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.appointment_confirm(pg_temp.ta(), pg_temp.id('k2')) ->> 'status', 'pending_external', 'H13: confirm with a calendar: waiting');
 reset role;
 select is((select disposition from public.calls where id = 'ca000000-0000-4000-8000-000000000002'), 'booking_pending', 'H13: pending_external still means booking_pending');
+select pg_temp.lx(format($q$update public.appointments set sync_dirty_since = now() - interval '31 minutes' where id = %L$q$, pg_temp.id('k2')));
 set local role service_role;
-select is(public.appointment_reconcile_service(pg_temp.ta(), pg_temp.id('k2'), pg_temp.tk()) ->> 'status', 'reconciliation_required', 'H13: unclear outside answer');
+select public.appointments_flag_stale_service();
 reset role;
+select is(pg_temp.vs('k2'), 'reconciliation_required', 'H13: unclear outside answer: reconciliation_required');
 select is((select disposition from public.calls where id = 'ca000000-0000-4000-8000-000000000002'), 'booking_pending', 'H13: reconciliation_required still means booking_pending');
 set local role service_role;
-select is(public.appointment_resolve_found_service(pg_temp.ta(), pg_temp.id('k2'), pg_temp.tk(), pg_temp.id('c2b'), pg_temp.ev('k2', 0)) ->> 'status', 'confirmed', 'H13: the event was found');
+select is(pg_temp.rec('k2', 'present') ->> 'status', 'confirmed', 'H13: found and confirmed');
 reset role;
 select is((select disposition from public.calls where id = 'ca000000-0000-4000-8000-000000000002'), 'booked', 'H13: found and confirmed: booked');
 insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, created_by_kind, source_call_id) values
@@ -912,17 +955,212 @@ select is((select count(*)::int from public.contact_events where kind in ('visit
 -- ------------------------------------------------------------ J5: a reconnect replaces, never re-points
 select is(pg_temp.new_audit(), pg_temp.new_audit(), 'J5: (audit mark)');
 set local role service_role;
-select is(public.calendar_connection_save_service(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('c2c'), 'primary', null, 'CIPHER-6', 'IV-6', 'TAG-6', now()) ->> 'id', pg_temp.id('c2c')::text, 'J5: a reconnect makes a NEW connection with the new id');
-select is(public.appointment_reattach_service(pg_temp.ta(), pg_temp.id('v'), gen_random_uuid(), pg_temp.id('c2c')) ->> 'error', 'not_claimed', 'J5: re-attach needs the live claim');
+select is(public.calendar_connection_save_service(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('c2c'), 'primary', null, 'CIPHER-6', 'IV-6', 'TAG-6', now()) ->> 'id', pg_temp.id('c2c')::text, 'J5: a reconnect makes a NEW connection with the nominated id');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('k2'), (select sync_version from public.appointments where id = pg_temp.id('k2')), pg_temp.id('c2b'),
+  (select calendar_event_gen::int from public.appointments where id = pg_temp.id('k2')), 'present', pg_temp.slot(6, '11:00'), pg_temp.slot(6, '11:30'), null) ->> 'recorded', 'false',
+  'J5: a write that went to the replaced connection is stale: it records nothing');
 reset role;
 select is((select status from public.calendar_connections where id = pg_temp.id('c2b')), 'replaced', 'J5: the earlier live connection is replaced');
 select is((select count(*)::int from public.calendar_tokens where connection_id = pg_temp.id('c2b')), 0, 'J5: its tokens are deleted');
-select is(private.connection_dead(pg_temp.ta(), pg_temp.id('c2b')), true, 'J5: a replaced connection is dead (changes go ahead in our calendar alone, flagged)');
+select is(private.connection_dead(pg_temp.ta(), pg_temp.id('c2b')), true, 'J5: a replaced connection is dead');
 select is((select count(*)::int from public.calendar_connections where tenant_id = pg_temp.ta() and staff_id = pg_temp.id('s2') and status not in ('revoked', 'replaced')), 1, 'J5: still exactly one live connection');
+select is((select calendar_connection_id from public.appointments where id = pg_temp.id('k2')), pg_temp.id('c2c'), 'J5: the person''s visits follow the new connection (their events are found by id, or written again)');
 set local role service_role;
 select is(public.calendar_connection_set_status_service(pg_temp.ta(), pg_temp.id('c2b'), 'connected', null) ->> 'error', 'invalid_state', 'J5: a replaced connection is never revived');
 reset role;
 select is((select count(*)::int from public.audit_log where tenant_id = pg_temp.ta() and action = 'calendar.replaced' and resource_id = pg_temp.id('c2b')::text), 1, 'J5: the replacement is audited');
+
+-- ------------------------------------------------------------ the sync columns: structure and guard
+select is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'appointments'
+           and (column_name like 'external\_%' escape '\' or column_name in ('recheck_after', 'recheck_op', 'pending_change'))
+           and column_name <> 'external_conflict'), 0, 'the visit keeps no event id, recheck or pending change columns');
+select hasnt_column('public', 'appointments', 'current_event', 'P26: the visit no longer points at a ledger row');
+select hasnt_column('public', 'appointments', 'settle_token', 'P26: and takes no claim');
+select has_column('public', 'appointments', 'calendar_event_gen', 'P26: the visit carries the generation of its event id');
+select has_column('public', 'appointments', 'sync_version', 'P26: and the version of its content');
+select has_column('public', 'appointments', 'synced_version', 'P26: and the version Google was last shown');
+select is(to_regprocedure('public.calendar_event_begin_service(uuid, uuid, uuid)'), null, 'P26: the step protocol functions are gone');
+select is(to_regprocedure('public.appointment_claim_settle_service(uuid, uuid, uuid, integer)'), null, 'P26: and the claim functions');
+select throws_ok($$insert into public.appointments (tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, created_by_kind)
+  values (pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1'), pg_temp.slot(50, '10:00'), pg_temp.slot(50, '11:00'), pg_temp.slot(50, '10:00'), pg_temp.slot(50, '11:00'), 'pending_external', 'user')$$,
+  '23514', null, 'a pending_external visit must have a connection');
+select throws_ok($$select pg_temp.lx(format('update public.appointments set calendar_event_gen = 300 where id = %L', pg_temp.id('v')))$$,
+  '23514', null, 'H6: the generation is at most 255 (two hex digits of the event id)');
+select throws_ok($$select pg_temp.lx(format('update public.appointments set synced_version = sync_version + 1 where id = %L', pg_temp.id('v')))$$,
+  '23514', null, 'the synced version is never ahead of the version');
+select throws_ok($$select pg_temp.lx(format('update public.appointments set calendar_connection_id = %L where id = %L', gen_random_uuid(), pg_temp.id('v')))$$,
+  '23503', null, 'the connection must be one of this tenant''s (composite key)');
+set local role service_role;
+select throws_ok($$update public.appointments set sync_problem = 'off' where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'a service-role update of the problem is refused without the write flag');
+select throws_ok($$update public.appointments set calendar_connection_id = gen_random_uuid() where id = 'bb000000-0000-4000-8000-000000000005'$$, '55000', 'direct_write_refused', 'nor the connection');
+reset role;
+select is((select current_setting('app.appointment_write', true)), '', 'the write flag is off again');
+-- a whole tenant can still be removed (test clean-up)
+insert into public.tenants (id, slug, name, status, timezone) values ('33333333-3333-4333-8333-333333333333', 'gamma-cleanup', 'Gamma (synthetic)', 'active', 'UTC');
+insert into public.staff (id, tenant_id, name) values ('33333333-3333-4333-8333-333333333334', '33333333-3333-4333-8333-333333333333', 'Gamma person');
+insert into public.appointment_types (id, tenant_id, name, duration_minutes) values ('33333333-3333-4333-8333-333333333335', '33333333-3333-4333-8333-333333333333', 'Gamma visit', 30);
+insert into public.calendar_connections (id, tenant_id, staff_id, provider_calendar_id) values ('33333333-3333-4333-8333-333333333336', '33333333-3333-4333-8333-333333333333', '33333333-3333-4333-8333-333333333334', 'primary');
+insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, created_by_kind, calendar_connection_id)
+values ('33333333-3333-4333-8333-333333333337', '33333333-3333-4333-8333-333333333333', '33333333-3333-4333-8333-333333333334', '33333333-3333-4333-8333-333333333335',
+        now() + interval '1 day', now() + interval '1 day 30 minutes', now() + interval '1 day', now() + interval '1 day 30 minutes', 'confirmed', 'user',
+        '33333333-3333-4333-8333-333333333336');
+select lives_ok($$delete from public.tenants where id = '33333333-3333-4333-8333-333333333333'$$, 'deleting a whole tenant (with its visits and connections) still works');
+
+-- ------------------------------------------------------------ the flag job: dead connections, stale copies, the 60 minute put-back
+select pg_temp.mkstaff('sg');
+select pg_temp.mkconn('cg', 'sg', 'connected', 'cal-g');
+select pg_temp.mkstaff('sx');
+select pg_temp.mkconn('cx', 'sx', 'error', 'cal-x');
+select pg_temp.new_audit();
+select pg_temp.mkvisit('fl1', 'pending_external', 'sx', 23, '09:00', pg_temp.id('cx'), false);
+select pg_temp.mkvisit('fl2', 'confirmed', 'sx', 23, '10:00', pg_temp.id('cx'), true);
+select pg_temp.mkvisit('fl3', 'pending_external', 'sg', 23, '11:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('fl4', 'cancelled', 'sx', 23, '12:00', pg_temp.id('cx'), false);
+set local role service_role;
+insert into res select 'flag1', public.appointments_flag_stale_service();
+reset role;
+select is(pg_temp.vs('fl1'), 'reconciliation_required', 'T3: a pending visit on a dead connection goes to reconciliation_required at once');
+select is((select metadata ->> 'reason' from public.audit_log where tenant_id = pg_temp.ta() and action = 'appointment.reconciliation_required' and resource_id = pg_temp.id('fl1')::text), 'no_calendar', 'T3: reason no_calendar');
+select is(pg_temp.sy('fl1'), '0/1/-/no_calendar', 'T3: and the visit says no_calendar');
+select is(pg_temp.vs('fl2') || '/' || pg_temp.sy('fl2'), 'confirmed/0/1/1/no_calendar', 'T3: a confirmed visit on a dead connection stays confirmed, marked no_calendar');
+select is(pg_temp.cal('fl2'), 'none', 'T3: the screen shows no calendar for it (nothing can be written)');
+select is(pg_temp.vs('fl3'), 'pending_external', 'T3: a recent pending visit on a healthy connection is left alone');
+select is(pg_temp.sy('fl4'), '0/1/1/-', 'T3: a cancelled visit on a dead connection is simply settled (there is nothing to remove through it)');
+select ok((select (j ? 'dead') and (j ? 'pending_stale') and (j ? 'confirmed_stale') and (j ? 'put_back') from res where k = 'flag1'), 'the flag job reports its counts');
+select cmp_ok((select (j ->> 'dead')::int from res where k = 'flag1'), '>=', 3, 'and counted the three visits on the dead connection');
+select pg_temp.new_audit();
+-- a copy that has been behind for 31 minutes is flagged stale, a recent one is not
+select pg_temp.mkvisit('st1', 'confirmed', 'sg', 24, '09:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('st2', 'confirmed', 'sg', 24, '10:00', pg_temp.id('cg'), false);
+select pg_temp.lx(format($q$update public.appointments set sync_dirty_since = now() - interval '31 minutes' where id = %L$q$, pg_temp.id('st1')));
+set local role service_role;
+select cmp_ok((public.appointments_flag_stale_service() ->> 'confirmed_stale')::int, '>=', 1, 'T3: the flag job flags a confirmed visit whose copy is 31 minutes behind');
+reset role;
+select is(pg_temp.sy('st1'), '0/1/-/stale', 'T3: it says stale');
+select is(pg_temp.cal('st1'), 'needs_person', 'T3: and the screen asks a person');
+select is(pg_temp.sy('st2'), '0/1/-/-', 'T3: a recent one is left alone');
+select pg_temp.new_audit();
+-- an Edited-in-Google card unanswered when the visit is within 60 minutes is put back
+select pg_temp.mkvisit('pb1', 'confirmed', 'sg', 0, '09:00', pg_temp.id('cg'), true);
+select pg_temp.mkvisit('pb2', 'confirmed', 'sg', 24, '12:00', pg_temp.id('cg'), true, 'edited_in_google');
+select pg_temp.lx(format($q$update public.appointments set starts_at = now() + interval '45 minutes', ends_at = now() + interval '75 minutes',
+  block_start = now() + interval '45 minutes', block_end = now() + interval '75 minutes' where id = %L$q$, pg_temp.id('pb1')));
+select pg_temp.lx(format($q$update public.appointments set sync_problem = 'edited_in_google', sync_problem_at = now(), synced_version = sync_version where id = %L$q$, pg_temp.id('pb1')));
+set local role service_role;
+select cmp_ok((public.appointments_flag_stale_service() ->> 'put_back')::int, '>=', 1, 'T: the flag job puts back a visit whose ask is unanswered within 60 minutes of the visit');
+reset role;
+select is(pg_temp.sy('pb1'), '0/3/2/-', 'T: the ask is cleared and the version moved: the planner writes our times again');
+select is(pg_temp.sy('pb2'), '0/1/1/edited_in_google', 'T: a visit further away keeps its ask');
+select is(pg_temp.new_audit(), 'appointment.sync_put_back', 'audit: appointment.sync_put_back');
+
+-- ------------------------------------------------------------ who may do what
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('pb2'), 'keep'), '{"error": "not_found"}'::jsonb, 'another tenant cannot answer a card');
+select throws_ok($$select public.appointments_flag_stale_service()$$, '42501', null, 'a member cannot run the flag job');
+select throws_ok($$select public.calendar_sync_due_service(10)$$, '42501', null, 'nor ask which visits are due');
+select throws_ok($$select public.calendar_sync_load_service(pg_temp.ta(), pg_temp.id('v'))$$, '42501', null, 'nor read a visit for the engine');
+select throws_ok($$select public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('v'), 1, pg_temp.id('c2'), 0, 'removed', null, null, null)$$, '42501', null, 'nor record a calendar answer');
+select throws_ok($$select public.appointment_state_service(pg_temp.ta(), pg_temp.id('v'))$$, '42501', null, 'nor state_service');
+reset role;
+select pg_temp.new_audit();
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-00000000000a","role":"authenticated"}';
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('pb2'), 'keep') ->> 'calendar', 'none', 'Keep, not on Google: the visit stays confirmed and nothing more is written');
+select is(pg_temp.sy('pb2'), '0/1/1/off', 'the visit says off');
+select is(public.calendar_sync_problem_resolve(pg_temp.ta(), pg_temp.id('st1'), 'cancel') ->> 'status', 'cancelled', 'Cancel on a card cancels the visit');
+reset role;
+select pg_temp.new_audit();
+
+-- ------------------------------------------------------------ the job's lists (what the engine works on)
+select pg_temp.mkvisit('du_b1', 'pending_external', 'sg', 25, '09:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('du_b2', 'reconciliation_required', 'sg', 25, '10:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('du_u1', 'confirmed', 'sg', 25, '11:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('du_u2', 'cancelled', 'sg', 25, '12:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('du_c1', 'confirmed', 'sg', 25, '13:00', pg_temp.id('cg'), true);
+select pg_temp.mkvisit('du_e1', 'confirmed', 'sg', 25, '14:00', pg_temp.id('cg'), false, 'edited_in_google');
+select pg_temp.mkvisit('du_o1', 'confirmed', 'sg', 25, '15:00', pg_temp.id('cg'), false, 'off');
+select pg_temp.mkvisit('du_d1', 'confirmed', 'sx', 25, '09:00', pg_temp.id('cx'), false);
+select pg_temp.mkvisit('du_h1', 'held', 'sg', 25, '16:00', pg_temp.id('cg'), false);
+set local role service_role;
+select is((select string_agg(i.k, ',' order by i.k) from jsonb_array_elements(public.calendar_sync_due_service(500)) d
+           join ids i on i.v = (d ->> 'appointment_id')::uuid where i.k like 'du\_%'),
+  'du_b1,du_b2,du_u1,du_u2', 'due visits: pending, needs-checking, behind, and a dead visit that must lose its event; not converged, asked-about, kept-off, on a dead connection or held');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(1))), 1, 'the limit is honoured');
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, null), true, 'a failed try puts the connection in backoff');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(500)) d join ids i on i.v = (d ->> 'appointment_id')::uuid where i.k like 'du\_%'), 0, 'and none of its visits is due');
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), true, null), true, 'a good answer ends the backoff');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(500)) d join ids i on i.v = (d ->> 'appointment_id')::uuid where i.k like 'du\_%'), 4, 'and they are due again');
+reset role;
+-- calendars due for a listing: one entry per (tenant, calendar, account), claimed for 5 minutes
+select pg_temp.mkstaff('sa');
+select pg_temp.mkconn('ka_1', 'sa', 'connected', 'shared-cal');
+select pg_temp.mkstaff('sb');
+select pg_temp.mkconn('kb_1', 'sb', 'connected', 'shared-cal');
+update public.calendar_connections set account_email = 'one@synthetic.test' where id in (pg_temp.id('ka_1'), pg_temp.id('kb_1'));
+update public.calendar_connections set next_reconcile_at = now() - interval '1 minute' where tenant_id = pg_temp.ta();
+set local role service_role;
+insert into res select 'rd1', public.calendar_reconcile_due_service(200);
+select is((select count(*)::int from res r, jsonb_array_elements(r.j) d where r.k = 'rd1' and d ->> 'calendar_id' = 'shared-cal'), 1, 'two people on one calendar and one account are listed once');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_reconcile_due_service(200)) d where d ->> 'calendar_id' = 'shared-cal'), 0, 'and it is not due again (claimed for five minutes)');
+reset role;
+select cmp_ok((select next_reconcile_at from public.calendar_connections where id = pg_temp.id('ka_1')), '>', now() + interval '4 minutes', 'the claim is about five minutes');
+select pg_temp.new_audit();
+
+-- ------------------------------------------------------------ the record function: gone, gen cap, refusals
+select pg_temp.mkvisit('rm1', 'cancelled', 'sg', 26, '09:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('rm2', 'confirmed', 'sg', 26, '10:00', pg_temp.id('cg'), true);
+select pg_temp.mkvisit('big', 'confirmed', 'sg', 27, '09:00', pg_temp.id('cg'), true);
+select pg_temp.lx(format($q$update public.appointments set calendar_event_gen = 255 where id = %L$q$, pg_temp.id('big')));
+set local role service_role;
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('rm1'), 0, pg_temp.id('cg'), 0, 'removed', null, null, null) ->> 'recorded', 'false', 'a "removed" for a version that moved on is stale');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('rm1'), (select sync_version from public.appointments where id = pg_temp.id('rm1')), pg_temp.id('cg'), 0, 'removed') ->> 'recorded', 'true', 'removed is recorded for the current version of a cancelled visit');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('rm2'), 1, pg_temp.id('cg'), 0, 'removed') ->> 'recorded', 'false', 'a live visit is never recorded as removed');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('rm2'), 1, pg_temp.id('cg'), 0, 'bump_gen') ->> 'gen', '1', 'bump_gen: the next generation (a cancelled event holds the id)');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('rm2'), 1, pg_temp.id('cg'), 0, 'present', pg_temp.slot(26, '10:00'), pg_temp.slot(26, '10:30')) ->> 'recorded', 'false', 'a record made for the old generation is stale');
+select is(public.calendar_sync_record_service(pg_temp.ta(), pg_temp.id('big'), 1, pg_temp.id('cg'), 255, 'bump_gen') ->> 'sync_problem', 'refused', 'the 255 limit: no further generation, the visit asks a person');
+select is((select calendar_event_gen::int from public.appointments where id = pg_temp.id('big')), 255, 'and the generation did not move');
+reset role;
+select is(pg_temp.sy('rm2'), '1/2/-/-', 'the bumped visit: generation 1, version 2, nothing synced');
+select is(pg_temp.new_audit(), 'appointment.sync_generation', 'audit: the new generation (a number only)');
+
+-- ------------------------------------------------------------ P26 review 1, M1: a move through a person without a calendar
+select pg_temp.mkstaff('sd');
+select pg_temp.mkconn('mvd', 'sd', 'connected', 'dave-cal');
+select pg_temp.mkvisit('mv', 'confirmed', 'sg', 28, '09:00', pg_temp.id('cg'), true);
+select pg_temp.mkvisit('mvn', 'confirmed', 'sg', 28, '10:00', null, false);
+select is(pg_temp.sy('mv'), '0/1/1/-', 'M1: a visit synced on the first calendar (generation 0, copy current)');
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = null where id = %L$q$, pg_temp.id('mv')));
+select is(pg_temp.sy('mv'), '0/2/1/-', 'M1: moved to a person with no calendar: still generation 0 (the pass removes the old event), version moves');
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('mvd'), pg_temp.id('mv')));
+select is(pg_temp.sy('mv'), '1/3/-/-', 'M1: then to a person with another calendar: the next generation, nothing synced (no stale patch, no false removed_in_google)');
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('cg'), pg_temp.id('mvn')));
+select is(pg_temp.sy('mvn'), '1/2/-/-', 'M1-R: a confirmed visit that regains a calendar spends a generation even with no recorded copy (a begun write may exist)');
+select pg_temp.mkvisit('mvh', 'held', 'sg', 28, '11:00', null, false);
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('cg'), pg_temp.id('mvh')));
+select is(pg_temp.sy('mvh'), '0/2/-/-', 'M1-R: a held visit has written nothing, so its first calendar is generation 0');
+
+-- ------------------------------------------------------------ P26 review 1, M2: a visit that always fails holds nobody
+select pg_temp.mkvisit('nv1', 'confirmed', 'sg', 29, '09:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('nv2', 'confirmed', 'sg', 29, '10:00', pg_temp.id('cg'), false);
+set local role service_role;
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, pg_temp.id('nv1'), true), true, 'M2: a refusal of one visit is noted on the visit');
+select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('cg')), false, 'M2: and the connection is not in backoff');
+select is((select string_agg(i.k, ',' order by i.k) from jsonb_array_elements(public.calendar_sync_due_service(500)) d
+           join ids i on i.v = (d ->> 'appointment_id')::uuid where i.k in ('nv1', 'nv2')), 'nv2', 'M2: the refused visit waits its own turn; the other visit on the connection is still due');
+reset role;
+select cmp_ok((select next_sync_at from public.appointments where id = pg_temp.id('nv1')), '>', now() + interval '30 seconds', 'M2: the refused visit has its own next try (1 minute)');
+set local role service_role;
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, pg_temp.id('nv1'), true), true, 'M2: refused again');
+reset role;
+select cmp_ok((select next_sync_at from public.appointments where id = pg_temp.id('nv1')), '>', now() + interval '90 seconds', 'M2: the wait doubles (2 minutes)');
+select is((select sync_attempts::int from public.appointments where id = pg_temp.id('nv1')), 2, 'M2: two tries counted');
+set local role service_role;
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, pg_temp.id('nv2')), true, 'M2: a failure that says something about the connection (not visit-only)');
+select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('cg')), true, 'M2: puts the connection in backoff');
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), true, null), true, 'M2: and a good answer ends it');
+reset role;
+select pg_temp.new_audit();
 
 select * from finish();
 rollback;

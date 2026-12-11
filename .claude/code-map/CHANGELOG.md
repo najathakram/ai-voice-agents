@@ -1,5 +1,17 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** P32: scheduling-ledger T2 flaked on the 0-4 minute first-listing jitter of a new calendar (not an engine bug); `w.listIn` in scheduling-world.ts, T2 pinned, T2b worst case; scheduling.md note; L-058.
+- **2026-12-11** P2 calendar screen: new area appointments-ui.md (route /appointments with freeTimes action; components/appointments range, present, words, model and the screen parts); nav gains Appointments; FullCalendar v7 is one package, @fullcalendar/react with sub-path plugins. L-057.
+- **2026-12-11** S3: new area file receptionist.md (knowledge, fixed lines, prices, voice tools, compile, releases, transfer); INDEX rows for receptionist, tools API, server tool-auth/handler, migrations 20261212010000/010100.
+- **2026-12-11** S4 merge with P26: provider-contracts Twilio section renumbered 16 (sms.ts cites it); 007/008 fixtures give pending_external visits a calendar and model moves by sync_version; bell GET route, L-049.
+- **2026-12-11** S4 notifications and texts: new area file texts.md; INDEX rows for modules, routes and migrations 020100/020200.
+- **2026-12-11** P26 fix round 2: trigger bumps the generation on every null->connection change of a non-held visit (M1-R); planner deletes older generations of a visit with no calendar; property INV-7b (no stray event on a calendar the visit is not assigned to).
+- **2026-12-11** P26 fix round 1: sync.ts visitsFor fails closed (B1), trigger regen on null->connection (M1), per-visit next_sync_at and visit_only note (M2); tests/unit/scheduling-reconcile-errors.test.ts; L-048. tests/support/confirm-proof.ts: INV-2 proof snapshots the calendar when the record is answered (CI seeds 1003 and 1006 were a check race, not an engine fault).
+- **2026-12-11** P26 migration ruling: 0500 restored byte for byte; new 20261209000550_scheduling_v2.sql drops the 0500 scheduling objects and creates the branch version. scheduling.md rows.
+- **2026-12-11** P26: scheduling.md rewritten for the O2 reconciler (sync.ts planner and engine, record RPC, migration 0700); event ledger removed. provider-contracts section 15 added.
+- **2026-12-11** S5 billing: new area billing.md (Stripe adapter, billing module, migration 20261212050000); INDEX rows Billing, API, DB, Routes; calls/process.ts dispatch map.
+- **2026-12-11** flakes: tests/e2e/fixtures.ts (worker-scoped `mine` data); shell-bugs1.spec.ts moved onto it. Row in core.md. scripts/validate-lessons.mjs --digest reads this project's "## L-NNN category:" and "- Lesson:" shapes (it wrote an empty digest).
+- **2026-12-11** S8 installable app: app/manifest.ts (oiee), public/sw.js (static-only cache, /offline fallback), components/pwa (install store, install item, offline bar in (app) layout), /sw.js and /offline public, scripts/render-icons.mjs. Area file pwa.md.
 - **2026-12-11** S6 B3: pause (receptionist_pauses, receptionist_routing, 7 public + 2 service RPCs, migration 20261212040300), src/modules/pause, voice-routing seam, /api/jobs/routing, /settings/pause, Today banner. New area file pause.md.
 - **2026-12-11** S6 B6: /settings/scheduling (people, visit types, opening hours, closed days) on the existing settings RPCs, Scheduling line in sections.ts, revalidate path fix in scheduling/actions.ts. Rows in settings.md.
 - **2026-12-11** S6 B2: team (invitations table, 10 RPCs, migration 20261212040200), src/modules/team, /settings/team, /join, expired-link offer, APP_BASE_URL. New area file team.md.
@@ -18,9 +30,5 @@
 - **2026-12-10** Recording player applies a renewed link that comes back identical (no signature change). Map stamped to f866467.
 - **2026-12-10** Task list gains does, estimate, eta; scripts/tasks-board.mjs writes factory/TASKS.md; resume calls out overdue tasks.
 - **2026-12-10** Task triggers: tasks-trigger.mjs (PostToolUse, UserPromptSubmit), Stop rule 5, check-tasks --overdue, tasks.yml; tasks-board exports renderBoard, syncBoard.
-- **2026-12-10** Unattended runs: AUTOPILOT.md, next-task.mjs, autopilot.mjs (lock), nextTask() in lib/tasks.mjs; owner column: group and owner rows are never picked.
-- **2026-12-10** CI split: job verify keeps the non-browser checks; job e2e runs one runner per Playwright project (desktop, mobile). Map stamped to 73bd445.
-- **2026-12-10** queue-toast: pause is a stable callback (no signature change). CI job e2e caches the Playwright browser (actions/cache).
-- **2026-12-10** Customers: completeNextStep and lead_complete_next_step take the text and due date the screen showed; loaded-version gains startState (a draft keeps its loaded version).
-- **2026-12-10** c2aa477: customers startState entry; mappedSha at the merge of pull request 1.
-- **2026-12-10** 1f9edaa: unmeasured-merges and docs-sync strip GIT_* from git children; pre-push and test-process-gate.sh clear GIT_* (L-037).
+
+Older entries: `git log -- .claude/code-map`

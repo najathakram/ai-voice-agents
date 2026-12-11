@@ -51,9 +51,33 @@ export async function signIn(page: Page, creds: { email: string; password: strin
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
-export async function expectNoSeriousA11yViolations(page: Page) {
+/**
+ * Waits until the page has a title and the same title has stayed for 250 ms. A screen that refreshes itself (or changes
+ * its URL) removes the old <title> and adds the new one in a later commit, so document.title is empty for a moment
+ * (measured 1 to 120 ms, L-043); axe reads it once. Fails the test if no title ever appears within `timeout`.
+ */
+export async function waitForSettledTitle(page: Page, timeout = 10_000) {
+  let seen = "";
+  let since = 0;
+  await expect
+    .poll(
+      async () => {
+        const title = (await page.title()).trim();
+        if (title === "" || title !== seen) {
+          seen = title;
+          since = Date.now();
+          return false;
+        }
+        return Date.now() - since >= 250;
+      },
+      { message: "the page has no stable title", timeout, intervals: [50] },
+    )
+    .toBe(true);
+}
+
+export async function expectNoSeriousA11yViolations(page: Page, opts: { titleTimeout?: number } = {}) {
   // The page title streams in after the first content; check the finished document, not a half-streamed one.
-  await expect(page).toHaveTitle(/\S/);
+  await waitForSettledTitle(page, opts.titleTimeout);
   // A message that is still fading in has half its contrast for a moment; check the settled screen.
   await page.evaluate(() =>
     Promise.all(
@@ -63,8 +87,8 @@ export async function expectNoSeriousA11yViolations(page: Page) {
         .map((a) => a.finished.catch(() => undefined)),
     ),
   );
-  // The title can be moved while the page settles: ask for it again at the moment of the check.
-  await expect(page).toHaveTitle(/\S/);
+  // The title can be moved while the page settles: it must still be the settled one at the moment of the check.
+  await waitForSettledTitle(page, opts.titleTimeout);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   const serious = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   expect(serious.map((v) => `${v.id}: ${v.nodes.length} node(s), first: ${v.nodes[0]?.html.slice(0, 160)}`)).toEqual([]);
