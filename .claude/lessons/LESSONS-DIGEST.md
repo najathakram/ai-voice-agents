@@ -8,7 +8,6 @@
 - L-006 · testing · give each project its own seeded record for any test that writes.
 - L-007 · tooling · Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
 - L-008 · testing · under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
-- L-009 · security · re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
 - L-010 · security · audited writes go through one SECURITY DEFINER RPC (check membership, update, insert audit); clients get SELECT only. Dead-lettered payloads are scrubbed and redelivery requeues them.
 - L-011 · tooling · for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
 - L-012 · process · create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
@@ -28,6 +27,7 @@
 - L-027 · integrations · persist "a write has begun" before sending it, and treat any begun write without a recorded outcome as timed out: wait, then look up. Never conclude "absent" from a lookup made before the write's deadline has passed.
 - L-028 · tooling · run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
 - L-029 · tooling · keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
+- L-031 · testing · local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
 - L-032 · domain · work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
 - L-033 · testing · after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
 - L-034 · testing · on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
@@ -40,5 +40,5 @@
 - L-041 · testing · anything mounted in a shared layout must not reuse a role that existing specs query by role (use `aria-live` without the role); a service worker is blocked for all specs (`serviceWorkers: "block"`) and allowed only in the spec that tests it.
 - L-042 · testing · a spec that creates or changes rows takes them from the worker-scoped `mine` fixture (tests/e2e/fixtures.ts): phone numbers come from the worker's own slot, every row is removed when the worker ends, and stale rows of a crashed worker are cleared at start. Name and phone assertions use `mine`, never a literal number.
 - L-043 · testing · a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
-- L-045 · integrations · list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
-- L-046 · integrations · a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
+- L-046 · integrations · list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
+- L-047 · integrations · a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
