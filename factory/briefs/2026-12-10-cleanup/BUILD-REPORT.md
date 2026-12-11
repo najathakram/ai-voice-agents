@@ -46,3 +46,10 @@ INDEX.md rows (Lib, Scripts, CI) edited, four rows added to core.md, CHANGELOG l
 - No squawk migration lint (reason above).
 - Integration, e2e and the CI job itself were not run locally (CI only).
 - supabase/config.jsonc shows as modified in this worktree; I did not touch it and it must not be staged.
+
+## Fix round 1 (REVIEW-1)
+- scripts/audit-gate.mjs now fails closed. Only network codes (ECONNREFUSED, ECONNRESET, ETIMEDOUT, ENOTFOUND, EAI_AGAIN), a 5xx audit response, or RouteFlow's outage texts warn and pass, after one retry; the skip is also written to $GITHUB_STEP_SUMMARY. Unparseable or empty output, other pnpm errors (for example a lockfile error), a spawn error and a 4xx answer exit 2. 120 s timeout per attempt. `main` takes an injectable runner so tests need no network.
+- tests/unit/ci-guards.test.ts: outage code warns and retries once, retry success is judged, non network error and garbage and empty output and spawn error fail. The old test that treated empty output as unavailable is replaced.
+- toCents: strings must match plain decimal digits (rejects 0x10, 1e3, 0b11, signs, ".5"); result must be a safe integer. Tests added.
+- redact-addresses ReDoS test now includes ":" x 50000 and "a:" x 25000.
+- Gates: lint exit 0, typecheck exit 0, ci-guards + money + redact-addresses tests 24 passed. Not committed. Finding 4 (make `guards` a required check) is an owner step after merge.

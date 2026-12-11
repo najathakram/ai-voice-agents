@@ -1,2 +1,6 @@
-export function judge(stdout: string): { status: "pass" | "fail" | "unavailable"; high: number; critical: number };
-export function main(): number;
+export function judge(
+  stdout: string | undefined,
+  spawnErrorCode?: string,
+): { status: "pass" | "fail" | "outage" | "error"; high?: number; critical?: number; why?: string };
+export function runPnpmAudit(): { stdout: string | undefined; errorCode: string | undefined };
+export function main(run?: () => { stdout: string | undefined; errorCode?: string }): number;

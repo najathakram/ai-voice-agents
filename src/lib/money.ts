@@ -15,17 +15,22 @@ export function roundMoney(n: number): number {
   return (sign * cents) / 100;
 }
 
+const DECIMAL = /^\d+(\.\d+)?$/;
+
 /**
  * Dollars to integer cents. Refuses what is not a real price (non finite, empty string, negative) so a bad
  * input fails before it reaches a provider call instead of billing $0. Accepts a numeric string.
  */
 export function toCents(dollars: number | string): number {
-  const n = typeof dollars === "string" ? (dollars.trim() === "" ? NaN : Number(dollars)) : dollars;
+  // A string must be plain decimal digits: Number() would turn "0x10" into 16 and "1e3" into 1000.
+  const n = typeof dollars === "string" ? (DECIMAL.test(dollars.trim()) ? Number(dollars) : NaN) : dollars;
   if (typeof n !== "number" || !Number.isFinite(n)) {
     throw new RangeError(`toCents: not a finite amount: ${String(dollars)}`);
   }
   if (n < 0) throw new RangeError(`toCents: a price cannot be negative: ${n}`);
-  return Math.round(roundMoney(n) * 100);
+  const cents = Math.round(roundMoney(n) * 100);
+  if (!Number.isSafeInteger(cents)) throw new RangeError(`toCents: amount too large: ${String(dollars)}`);
+  return cents;
 }
 
 /** Integer cents to a dollar figure. A fraction or non finite input is a bug upstream and throws. */

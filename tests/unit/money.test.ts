@@ -32,6 +32,14 @@ describe("toCents and fromCents", () => {
     expect(() => toCents(undefined as unknown as number)).toThrow(RangeError);
   });
 
+  it("refuses hex, exponent, signed and other non decimal strings, and unsafe sizes", () => {
+    for (const bad of ["0x10", "1e3", "0b11", "0o7", "+5", "-5", ".5", "5.", "1,5", "Infinity"]) {
+      expect(() => toCents(bad), bad).toThrow(RangeError);
+    }
+    expect(() => toCents(1e20)).toThrow(RangeError);
+    expect(() => toCents("99999999999999999999")).toThrow(RangeError);
+  });
+
   it("fromCents turns whole cents back into dollars; a fraction or NaN throws", () => {
     expect(fromCents(1999)).toBe(19.99);
     expect(fromCents(0)).toBe(0);

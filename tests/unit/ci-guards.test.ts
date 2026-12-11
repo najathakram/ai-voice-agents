@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { judge } from "../../scripts/audit-gate.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { judge, main } from "../../scripts/audit-gate.mjs";
 import { findEditedMigrations, main as checkMigrations } from "../../scripts/check-migrations-immutable.mjs";
 import { scrubbedGitEnv } from "../../scripts/lib/scrubbed-git-env.mjs";
 
@@ -16,19 +16,45 @@ describe("scrubbedGitEnv", () => {
   });
 });
 
-describe("audit gate judge", () => {
+describe("audit gate", () => {
   const report = (v: object) => JSON.stringify({ metadata: { vulnerabilities: v } });
+  const answer = (stdout: string, errorCode?: string) => () => ({ stdout, errorCode });
+  const quiet = () => vi.spyOn(console, "log").mockImplementation(() => undefined);
+
   it("passes with nothing high or critical", () => {
     expect(judge(report({ low: 2, moderate: 3, high: 0, critical: 0 })).status).toBe("pass");
+    quiet();
+    expect(main(answer(report({ high: 0, critical: 0 })))).toBe(0);
   });
   it("fails on a high or a critical advisory", () => {
-    expect(judge(report({ high: 1, critical: 0 })).status).toBe("fail");
-    expect(judge(report({ high: 0, critical: 1 })).status).toBe("fail");
+    quiet();
+    expect(main(answer(report({ high: 1, critical: 0 })))).toBe(1);
+    expect(main(answer(report({ high: 0, critical: 1 })))).toBe(1);
   });
-  it("treats an unreadable answer (registry outage) as unavailable, not as a finding", () => {
-    expect(judge("").status).toBe("unavailable");
-    expect(judge("<html>502 Bad Gateway</html>").status).toBe("unavailable");
-    expect(judge(JSON.stringify({ error: { code: "ERR_PNPM_AUDIT_BAD_RESPONSE" } })).status).toBe("unavailable");
+  it("a known network code warns and passes, after one retry", () => {
+    quiet();
+    const run = vi.fn(answer(JSON.stringify({ error: { code: "ECONNREFUSED" } })));
+    expect(main(run)).toBe(0);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(main(answer("", "ETIMEDOUT"))).toBe(0);
+    expect(main(answer(JSON.stringify({ error: { code: "ERR_PNPM_AUDIT_BAD_RESPONSE", message: "responded with 503" } })))).toBe(0);
+  });
+  it("a retry that succeeds is judged on the second answer", () => {
+    quiet();
+    const run = vi
+      .fn()
+      .mockReturnValueOnce({ stdout: JSON.stringify({ error: { code: "ECONNRESET" } }) })
+      .mockReturnValueOnce({ stdout: report({ high: 2, critical: 0 }) });
+    expect(main(run)).toBe(1);
+  });
+  it("fails closed on a non network error, garbage, empty output or a spawn error", () => {
+    quiet();
+    expect(main(answer(JSON.stringify({ error: { code: "ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY" } })))).toBe(2);
+    expect(main(answer(JSON.stringify({ error: { code: "ERR_PNPM_AUDIT_BAD_RESPONSE", message: "responded with 404" } })))).toBe(2);
+    expect(main(answer("<html>nope</html>"))).toBe(2);
+    expect(main(answer(""))).toBe(2);
+    expect(main(answer("", "ENOENT"))).toBe(2);
+    expect(main(answer("{}"))).toBe(2);
   });
 });
 

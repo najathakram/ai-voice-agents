@@ -40,7 +40,7 @@ describe("redactAddresses", () => {
   });
 
   it("a 50k character hostile string with no @ completes quickly", () => {
-    for (const filler of ["a".repeat(50_000), "a.".repeat(25_000), '"'.repeat(50_000)]) {
+    for (const filler of ["a".repeat(50_000), "a.".repeat(25_000), '"'.repeat(50_000), ":".repeat(50_000), "a:".repeat(25_000)]) {
       const c0 = process.cpuUsage();
       redactAddresses(filler);
       const c = process.cpuUsage(c0);
