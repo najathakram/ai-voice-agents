@@ -30,7 +30,9 @@ const { setCallFeedback, withdrawCallFeedback } = await import("@/modules/calls/
 const { feedbackForCalls } = await import("@/modules/calls/feedback-queries");
 const { recordSignalAction } = await import("@/modules/measurement/actions");
 const { purgeUsageSignals } = await import("@/modules/measurement/maintenance");
-const { queryToday, listCalls } = await import("@/modules/calls/queries");
+const { queryToday, listCalls, queryLast7, queryCallsForExport } = await import("@/modules/calls/queries");
+const { CALL_DISPOSITIONS, FOLLOW_UP_STATUSES } = await import("@/modules/calls/types");
+const { HANDLED_FILTER, NEEDS_OWNER_FILTER, isHandled, needsOwner } = await import("@/modules/calls/triage");
 
 const db = serviceClient();
 let tenant: SyntheticTenant;
@@ -248,4 +250,189 @@ describe("parallel rounds (L-017)", () => {
       expect(n.count).toBe(200);
     }
   }, 120_000);
+});
+
+// ================================================================ S6 B5: the Last 7 days strip (decision section 5)
+
+describe("the last 7 days strip", () => {
+  const DAY = 86_400_000;
+  const now = Date.now();
+  const inWindow = new Date(now - 1 * DAY).toISOString();
+  const outsideWindow = new Date(now - 8 * DAY).toISOString();
+  const STATUSES = ["in_progress", "completed", "failed"] as const;
+  let own: SyntheticTenant; // the business whose strip is read
+  let other: SyntheticTenant; // a second business with its own rows in the same window
+  let ownOwner: Caller;
+  const inWindowCombos = new Map<string, { status: (typeof STATUSES)[number]; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
+  let apptN = 0;
+
+  async function seedCalls(t: SyntheticTenant, startedAt: string, tag: string) {
+    const rows = [];
+    for (const status of STATUSES)
+      for (const disposition of CALL_DISPOSITIONS)
+        for (const followUpStatus of FOLLOW_UP_STATUSES)
+          rows.push({
+            tenant_id: t.tenantId,
+            agent_id: t.agentId,
+            provider_conversation_id: `strip-${tag}-${status}-${disposition}-${followUpStatus}-${Math.random().toString(36).slice(2, 8)}`,
+            status,
+            disposition,
+            follow_up_status: followUpStatus,
+            started_at: startedAt,
+          });
+    const { data, error } = await db.from("calls").insert(rows).select("id, status, disposition, follow_up_status");
+    if (error) throw error;
+    return data ?? [];
+  }
+
+  async function seedJobsAndVisits(t: SyntheticTenant, callIn: string, callOut: string, staff: string, type: string) {
+    const contact = await db.from("contacts").insert({ tenant_id: t.tenantId, name: "Strip Caller (synthetic)", phone_e164: "+15550190001" }).select("id").single();
+    if (contact.error) throw contact.error;
+    const contactId = contact.data.id as string;
+    const lead = (over: Record<string, unknown>) => ({ tenant_id: t.tenantId, contact_id: contactId, stage: "new", created_at: inWindow, ...over }); // every row names created_at (L-054)
+    const jobs = await db.from("leads").insert([
+      lead({ source_call_id: callIn }), // counted
+      lead({ source_call_id: callIn }), // counted
+      lead({ source_call_id: null }), // made by hand: not from a call
+      lead({ source_call_id: callOut, created_at: outsideWindow }), // before the window
+    ]);
+    if (jobs.error) throw jobs.error;
+    const visit = (status: string, over: Record<string, unknown> = {}) => {
+      apptN += 1;
+      const start = new Date(now + (30 + apptN) * DAY);
+      const end = new Date(start.getTime() + 3600_000);
+      return {
+        tenant_id: t.tenantId,
+        staff_id: staff,
+        appointment_type_id: type,
+        starts_at: start.toISOString(),
+        ends_at: end.toISOString(),
+        block_start: start.toISOString(),
+        block_end: end.toISOString(),
+        status,
+        created_by_kind: "receptionist",
+        source_call_id: callIn,
+        created_at: inWindow,
+        ...over,
+      };
+    };
+    const past = (n: number) => {
+      const start = new Date(now - (20 + n) * DAY);
+      const end = new Date(start.getTime() + 3600_000);
+      return { starts_at: start.toISOString(), ends_at: end.toISOString(), block_start: start.toISOString(), block_end: end.toISOString() };
+    };
+    const visits = await db.from("appointments").insert([
+      visit("confirmed"), // counted
+      visit("completed", { ...past(1), finished_at: new Date(now - 19 * DAY).toISOString() }), // counted
+      visit("cancelled"), // not a confirmed visit
+      visit("confirmed", { source_call_id: null }), // made by hand
+      visit("confirmed", { created_at: outsideWindow }), // before the window
+    ]);
+    if (visits.error) throw visits.error;
+  }
+
+  beforeAll(async () => {
+    own = await createTenant(db, "strip-own");
+    other = await createTenant(db, "strip-other");
+    const s = await createMemberSession(db, own.tenantId, "owner");
+    userIds.push(s.userId);
+    ownOwner = { client: s.client, userId: s.userId, role: "owner" };
+    for (const r of await seedCalls(own, inWindow, "in")) inWindowCombos.set(r.id, { status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
+    await seedCalls(own, outsideWindow, "out");
+    await seedCalls(other, inWindow, "in");
+    for (const t of [own, other]) {
+      const pick = async (startedAt: string) => {
+        const { data, error } = await db.from("calls").select("id").eq("tenant_id", t.tenantId).eq("started_at", startedAt).eq("status", "completed").eq("disposition", "booked").limit(1).single();
+        if (error) throw error;
+        return data.id as string;
+      };
+      const callIn = await pick(inWindow);
+      const callOut = await pick(outsideWindow).catch(async () => callIn);
+      const st = await db.from("staff").insert({ tenant_id: t.tenantId, name: "Strip Staff (synthetic)" }).select("id").single();
+      if (st.error) throw st.error;
+      const ty = await db.from("appointment_types").insert({ tenant_id: t.tenantId, name: "Strip visit", duration_minutes: 60 }).select("id").single();
+      if (ty.error) throw ty.error;
+      await seedJobsAndVisits(t, callIn, callOut, st.data.id as string, ty.data.id as string);
+    }
+  });
+
+  afterAll(async () => {
+    await deleteTenant(db, own.tenantId);
+    await deleteTenant(db, other.tenantId);
+  });
+
+  it("[X] last 7 days counts only own tenant", async () => {
+    const mine = await queryLast7(ownOwner.client, own.tenantId, now);
+    // The other business has the same rows in the same window; none of them are counted here.
+    const expectedNeeds = [...inWindowCombos.values()].filter((c) => needsOwner(c)).length;
+    expect(mine).toMatchObject({ needsYou: expectedNeeds, jobs: 2, visits: 2 });
+    // Reading the other business's id through this person's session counts nothing (RLS), not even a leak of zero rows with a number.
+    expect(await queryLast7(ownOwner.client, other.tenantId, now)).toMatchObject({ answered: 0, needsYou: 0, done: 0, jobs: 0, visits: 0 });
+    // The export of the other business through this session is empty too.
+    const exported = await queryCallsForExport(ownOwner.client, other.tenantId, { outcome: "all", since: "7d", now });
+    expect(exported.items).toHaveLength(0);
+  });
+
+  it("counts follow the one triage rule over all 81 combinations, inside the window only", async () => {
+    const mine = await queryLast7(ownOwner.client, own.tenantId, now);
+    const combos = [...inWindowCombos.values()];
+    expect(combos).toHaveLength(81);
+    expect(mine.needsYou).toBe(combos.filter((c) => needsOwner(c)).length);
+    expect(mine.done).toBe(combos.filter((c) => isHandled(c)).length);
+    expect(mine.answered).toBe(combos.filter((c) => c.status === "completed" && c.disposition !== "spam").length);
+    // The strings the strip counted with are the list's own constants, not a copy.
+    expect(NEEDS_OWNER_FILTER).toContain("follow_up_status.eq.needs_action");
+    expect(HANDLED_FILTER).toContain("follow_up_status.eq.done");
+  });
+
+  it("every strip count equals the row count of the list it links to", async () => {
+    const strip = await queryLast7(ownOwner.client, own.tenantId, now);
+    const rows = async (outcome: "all" | "needs" | "done") => (await queryCallsForExport(ownOwner.client, own.tenantId, { outcome, since: "7d", now })).items;
+    const answeredList = await rows("all");
+    const needsList = await rows("needs");
+    const doneList = await rows("done");
+    expect(answeredList).toHaveLength(strip.answered);
+    expect(needsList).toHaveLength(strip.needsYou);
+    expect(doneList).toHaveLength(strip.done);
+    // And they are the right rows: the same ids the rule picks, none from outside the window.
+    const byRule = (pick: (c: { status: string; disposition: string; followUpStatus: string }) => boolean) =>
+      [...inWindowCombos].filter(([, c]) => pick(c as never)).map(([id]) => id).sort();
+    expect(answeredList.map((i) => i.id).sort()).toEqual(byRule((c) => c.status === "completed" && c.disposition !== "spam"));
+    expect(needsList.map((i) => i.id).sort()).toEqual(byRule((c) => needsOwner(c as never)));
+    expect(doneList.map((i) => i.id).sort()).toEqual(byRule((c) => isHandled(c as never)));
+    // The paged list (25 a page) walks to the same total.
+    state.caller = ownOwner;
+    state.tenantId = own.tenantId;
+    let page = await listCalls(own.tenantId, { outcome: "needs", since: "7d", now });
+    let walked = page.items.length;
+    while (page.nextCursor) {
+      page = await listCalls(own.tenantId, { outcome: "needs", since: "7d", now, cursor: page.nextCursor });
+      walked += page.items.length;
+    }
+    expect(walked).toBe(strip.needsYou);
+  });
+
+  it("jobs and visits count only those made from a call in the window, and visits only confirmed or completed", async () => {
+    const strip = await queryLast7(ownOwner.client, own.tenantId, now);
+    expect(strip.jobs).toBe(2);
+    expect(strip.visits).toBe(2);
+  });
+
+  it("the export reads page after page, newest first, and says when it was cut at the cap", async () => {
+    const all = await queryCallsForExport(ownOwner.client, own.tenantId, { outcome: "all" });
+    expect(all.items).toHaveLength(162);
+    expect(all.truncated).toBe(false);
+    const cut = await queryCallsForExport(ownOwner.client, own.tenantId, { outcome: "all" }, 100);
+    expect(cut.items).toHaveLength(100);
+    expect(cut.truncated).toBe(true);
+    const exact = await queryCallsForExport(ownOwner.client, own.tenantId, { outcome: "all" }, 162);
+    expect(exact.items).toHaveLength(162);
+    expect(exact.truncated).toBe(false);
+    // Several small pages give the same rows in the same order, none twice.
+    const paged = await queryCallsForExport(ownOwner.client, own.tenantId, { outcome: "all" }, 162, 50);
+    expect(paged.items.map((i) => i.id)).toEqual(all.items.map((i) => i.id));
+    expect(new Set(all.items.map((i) => i.id)).size).toBe(162);
+    const times = all.items.map((i) => Date.parse(i.sortAt));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+  });
 });

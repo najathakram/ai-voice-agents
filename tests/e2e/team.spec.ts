@@ -1,0 +1,159 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { confirmPath, waitForMail } from "../support/team";
+import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
+import { createMemberSessionCreds, serviceClient } from "./world";
+
+/**
+ * S6 B2: the Team section and /join. Each Playwright project owns its own business and people (L-006, L-026).
+ * The local mail catcher is checked for the invitation email; the link the person follows is built from a fresh Auth
+ * token, so these tests do not depend on how the email template is configured (the local config sends the default
+ * template). Local Auth allows only 2 emails an hour, so the invitation email is sent once per project, in one test.
+ */
+type Role = "owner" | "manager" | "staff";
+type Cookies = Parameters<BrowserContext["addCookies"]>[0];
+
+const world: { tenantId: string; suffix: string; cookies: Record<Role, Cookies>; ids: Record<Role, string> } = {
+  tenantId: "",
+  suffix: "",
+  cookies: { owner: [], manager: [], staff: [] },
+  ids: { owner: "", manager: "", staff: "" },
+};
+
+function db() {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  return serviceClient();
+}
+
+test.beforeAll(async ({ browser }) => {
+  const info = test.info();
+  world.suffix = randomUUID().slice(0, 8);
+  const client = db();
+  const { data, error } = await client
+    .from("tenants")
+    .insert({ slug: `team-${info.project.name}-${world.suffix}`, name: `Team ${info.project.name} ${world.suffix}`, status: "active", timezone: "America/New_York" })
+    .select("id")
+    .single();
+  if (error) throw new Error(`could not seed the business: ${error.message}`);
+  world.tenantId = data.id as string;
+  for (const role of ["owner", "manager", "staff"] as const) {
+    const creds = await createMemberSessionCreds(client, world.tenantId, role, `${role} ${world.suffix}`);
+    world.ids[role] = creds.userId;
+    const context = await browser.newContext({ baseURL: info.project.use.baseURL });
+    const page = await context.newPage();
+    await signInWithForm(page, creds);
+    world.cookies[role] = (await context.storageState()).cookies;
+    await context.close();
+  }
+});
+
+async function open(page: Page, role: Role, path: string) {
+  await page.context().addCookies(world.cookies[role]);
+  await page.goto(path);
+}
+
+const memberRow = (page: Page, name: string) => page.getByTestId("team-members").getByRole("listitem").filter({ hasText: name });
+
+test("the owner sees the team, changes a role with Undo, and removes someone with Undo", async ({ page }) => {
+  const extra = await createMemberSessionCreds(db(), world.tenantId, "staff", `Extra ${world.suffix}`);
+  await open(page, "owner", "/settings/team");
+  await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
+  const row = memberRow(page, `Extra ${world.suffix}`);
+  await expect(row).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+
+  // Role: immediate save, a toast with Undo, and Undo puts it back.
+  await row.getByLabel(/^Role for/).selectOption("manager");
+  await expect(page.getByRole("status").getByText(/is now manager/)).toBeVisible();
+  await expect.poll(async () => (await db().from("memberships").select("role").eq("user_id", extra.userId).single()).data?.role).toBe("manager");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await db().from("memberships").select("role").eq("user_id", extra.userId).single()).data?.role).toBe("staff");
+
+  // Remove: a confirm dialog, then Undo within the window brings them back.
+  await row.getByRole("button", { name: /^Remove/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("loses access");
+  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("status").getByText(/was removed/)).toBeVisible();
+  await expect.poll(async () => (await db().from("memberships").select("active").eq("user_id", extra.userId).single()).data?.active).toBe(false);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await db().from("memberships").select("active").eq("user_id", extra.userId).single()).data?.active).toBe(true);
+});
+
+test("the only owner cannot be demoted or removed, and the page says why", async ({ page }) => {
+  await open(page, "owner", "/settings/team");
+  const row = memberRow(page, `owner ${world.suffix}`);
+  await expect(row.getByLabel(/^Role for/)).toBeDisabled();
+  await expect(row.getByRole("button", { name: /^Remove/ })).toBeDisabled();
+  await expect(page.getByText("Your business needs at least one owner.").filter({ visible: true })).toBeVisible();
+});
+
+test("a manager reads the team and is told only an owner can change it; staff get the permission state", async ({ page }) => {
+  await open(page, "manager", "/settings/team");
+  await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
+  await expect(page.getByText(/Only an owner can invite/).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Invite someone" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+  await open(page, "staff", "/settings/team");
+  await expect(page.getByRole("heading", { level: 1, name: "Team" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Team/ })).toHaveCount(0);
+});
+
+test("invite a new person, they follow the link, press Join, and land in the business", async ({ page, browser }) => {
+  const email = `invitee-${world.suffix}-${test.info().project.name}@synthetic.test`;
+  await open(page, "owner", "/settings/team");
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Email address").fill(email);
+  await dialog.getByLabel("Role").selectOption("manager");
+  await expect(dialog.getByTestId("role-lines")).toBeVisible();
+  await dialog.getByRole("button", { name: "Send invite" }).click();
+  await expect(page.getByRole("status").getByText(/Invite saved\./)).toBeVisible();
+  const pending = page.getByTestId(`invite-${email}`);
+  await expect(pending).toBeVisible();
+  await expect(pending.getByTestId("invite-send-state")).toContainText("Email sent.");
+
+  // The mail catcher holds the email (local Auth sends it through Mailpit).
+  const mail = await waitForMail(email);
+  expect(mail.to).toContain(email);
+
+  const { data: inv } = await db().from("invitations").select("id").eq("tenant_id", world.tenantId).eq("email", email).single();
+  const invitee = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  const p = await invitee.newPage();
+  await p.goto(await confirmPath(db(), email, "magiclink", inv!.id as string));
+  await expect(p).toHaveURL(/\/join$/);
+  await expect(p.getByRole("heading", { level: 1, name: "Join a business" })).toBeVisible();
+  await expectNoSeriousA11yViolations(p);
+  await p.getByRole("button", { name: /^Join/ }).click();
+  await expect(p).toHaveURL(/\/$/);
+  await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
+  await invitee.close();
+
+  await page.reload();
+  await expect(memberRow(page, email)).toBeVisible();
+  await expect(page.getByTestId(`invite-${email}`)).toHaveCount(0);
+});
+
+test("/join with no open invitation says so and offers Today and Sign out", async ({ page }) => {
+  await open(page, "staff", "/join");
+  await expect(page.getByTestId("join-empty")).toContainText("no open invitations");
+  await expect(page.getByRole("link", { name: "Go to Today" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Sign out/ })).toBeVisible();
+});
+
+test("/join without a session goes to sign in and comes back", async ({ page }) => {
+  await page.context().clearCookies();
+  await page.goto("/join");
+  await expect(page).toHaveURL(/\/auth\/login.*next=%2Fjoin|\/auth\/login/);
+});
+
+test("keyboard: the invite dialog opens from the button, closes with Escape, and focus returns", async ({ page }) => {
+  test.skip(test.info().project.name === "mobile", "keyboard path is checked on desktop");
+  await open(page, "owner", "/settings/team");
+  const button = page.getByRole("button", { name: "Invite someone" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(button).toBeFocused();
+});

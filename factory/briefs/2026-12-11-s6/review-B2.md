@@ -1,0 +1,35 @@
+# Review B2 (team): independent, 2026-12-11
+
+Scope: uncommitted B2 files on feat/s6 over 21fc3c5, against decision.md s1, chair rulings, "B2 team" tests, brief, BUILD-NOTES, red F1, RULES.md, rules, lessons.
+Gates: typecheck exit 0; lint exit 0; `vitest run --project unit` team-model, team-send, settings-sections: 3 files, 41 tests, exit 0. pgTAP, integration, e2e read only (CI judges).
+
+## Verdict: FAIL (1 major; the fix is small)
+
+What holds: every RPC is SECURITY DEFINER with `search_path = ''`; the three service functions are revoked from public, anon and authenticated and granted to service_role only; every write locks the tenants row FOR UPDATE first and re-checks the role after the lock; the last-owner guard runs after the lock and covers self-demotion and self-removal (Undo of a role change goes through the same guarded RPC; restore can only add an owner); unknown, foreign, closed and suspended ids answer `not_found`; audit rows are in the same transaction and hold ids and enums only. `invitation_accept` matches `private.verified_email()` (JWT email = auth.users email, confirmed), is single use, refuses a different user with `not_found`, answers `expired` only to the invitation's own address, and reactivates a removed membership with the invited role. Emails come only from `team_roster` (owner, manager). `/join` needs a session, not a membership, and lists only the verified address's invitations. `inv` is UUID-checked in /auth/confirm (route.ts:31) and again in `invitationIsOpen`; it is never a redirect target (L-002, L-009 hold). Invitations has RLS on and no client grant, so 000_rls_all_tables holds. pgTAP plan(107) equals the 107 assertions. All 12 "B2 team" failing tests exist (pgTAP 008_s6_team, integration team.test.ts) and are red at 4d04470 (missing table, RPCs and `@/modules/team/*`). UI: plain copy, no en or em dashes, "oiee", confirm dialog for Remove, Undo toasts, sole-owner controls disabled with a described reason, one always-mounted `role="status"` (L-015).
+
+## Findings
+
+1. **major** src/modules/team/actions.ts:79 (Resend gap 30 s), actions.ts:201 (public gap 60 s), mailer.ts:297. Account existence leaks to the owner. An address with a confirmed account goes through `signInWithOtp`, which Supabase Auth limits per address (hosted "minimum interval per user", default 60 s, 429 `over_email_send_rate_limit`: "you can only request this after N seconds"); the admin invite path has no such per-address interval. An owner who presses Resend 30 to 60 s after the last send sees "The email did not send because too many were sent" for an existing account and "Email sent." for a new address. That is the difference red-team F1 and the decision forbid ("existence of an auth account never leaks to the owner"). Fix: make every gap at least the hosted interval plus margin (90 s) in `resendInvitation`, `requestNewLink` and the SQL clamp floor in `invitation_send_target_service` (migration:518), add "Auth minimum interval per user = 60 s" to docs/09 S6 hosting configuration, and add a unit assertion that the resend gap exceeds that documented value. Verify the 429 behaviour on staging and record it in provider-contracts.md section 14.
+
+2. minor migration:84-85. `private.active_owner_count(uuid)` is SECURITY DEFINER and granted to authenticated (schema private has USAGE for authenticated), so any signed-in user can count the owners of any tenant id. Only definer functions call it. Fix: revoke execute from authenticated (and from authenticated on `private.verified_email()`, also only called by definers).
+
+3. minor migration:142-145. `invitation_create` closes an expired open invitation with no audit row (RULES: every write is audited, L-010). Fix: add `replaced_invitation_id` to the `invitation.created` metadata, or write an `invitation.expired_closed` row.
+
+4. minor mailer.ts:308. Branches on `email_exists`, which provider-contracts.md section 14 marks UNVERIFIED; the decision says our path never branches on an undocumented error. Harmless today (the owner's answer is the same) but contrary to the ruling. Fix: drop the branch and return `send_failed`; the next Resend re-reads `account_confirmed` in SQL and takes the sign-in link path. Or record it as an accepted deviation in decision.md.
+
+5. minor actions.ts:197-206, migration:509-533, 562-572. The public "Send me a new link" path has a per-invitation gap but no total cap, and it ignores tenant status. Anyone holding one invitation id (it travels in the email link) can send 60 mails an hour to that address and drain the project-wide Auth email quota that every tenant's invites and password resets share; it also mails invitations of suspended businesses that can never be accepted. Fix: public path gap 10 minutes and at most 5 public sends per invitation per 24 h (count in SQL), and `t.status <> 'suspended'` in both service functions.
+
+6. minor team-screen.tsx:63-69 and 89-95. An owner who demotes or removes themselves (allowed while another owner exists) gets an Undo that cannot work: they are no longer an owner, so Undo shows "Only an owner can change the team." Fix: for `isMe`, confirm first ("You will lose owner access and cannot undo this yourself"), offer no Undo, and after self-removal send them to /join or sign-out.
+
+7. minor tests/integration/team.test.ts. About 17 password sign-ins in one file (beforeAll 4, plus one per `person()`/`mk()`), right after settings.test.ts in the same serial run; local Auth allows 30 per 5 minutes per IP and L-021 forbids raising it. Fix: reuse one stranger and one invitee where the test allows, and create the parallel-round owners once (already done) so the file stays under about 10.
+
+8. minor tests/e2e/team.spec.ts:113. The regex `/Email sent\.|did not send|not confirmed|not sent/` misses two real states ("We are not sure the email went out.", "The email has not been sent yet.") and names one that does not exist. Fix: assert the exact text for "sent", since `waitForMail` already requires delivery.
+
+9. minor supabase/tests/database/008_s6_team.test.sql:33. Inserts into `platform_admins` directly. If B4 implements red F3 (grant needs a verified factor) as a trigger, 008 breaks at integration. Lead: tell B4 to keep the guard in `private.grant_platform_admin` only, or have 008 seed a verified factor.
+
+10. minor supabase/templates/invite.html:2. "Someone added you to their business" contradicts "Nothing happens until you accept". Fix: "Someone invited you to join their business on oiee." Note for the lead: `magic_link.html` is the project-wide magic link template, so its "see your invitation" line and the `{{ .RedirectTo }}&` link shape apply to any future magic-link sign-in too.
+
+## Not findings (checked)
+- inviteUserByEmail / signInWithOtp is the ruled path (generateLink rejected). config.jsonc untouched (BUILD-NOTES 4); hosting steps in docs/09.
+- Parallel rounds accept `last_owner|not_found` for the loser (`not_found` only if it started after the winner committed); 1 owner is asserted every round.
+- E2E is one CI job per project: 1 invite mail per job, within local `email_sent` 2/h.

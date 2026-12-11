@@ -7,6 +7,7 @@ import { DetailFrame, TodayQueue } from "@/components/today/today-queue";
 import type { OtherCall } from "@/components/today/other-calls";
 import { DelayedNote } from "@/components/ops/delayed-note";
 import { ScreenRefresh } from "@/components/refresh/screen-refresh";
+import { PauseBanner } from "@/components/today/pause-banner";
 import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
 import { groupByCaller, mostUrgentReason } from "@/modules/calls/group";
 import { feedbackForCalls } from "@/modules/calls/feedback-queries";
@@ -108,26 +109,31 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
     }));
 
   return (
-    <TodayQueue
-      tab={tab}
-      q={q}
-      searching={data.searching}
-      shortQuery={shortQuery}
-      needsCount={data.needsCallers}
-      updated={<ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />}
-      answered7d={data.answered7d}
-      items={items}
-      truncated={data.truncated}
-      selectedId={selectedId}
-      explicit={explicitId !== null}
-      pinned={pinnedId !== null}
-    >
-      {selectedId && (
-        <Suspense key={selectedId} fallback={<DetailSkeleton />}>
-          <TodayDetail callId={selectedId} others={others} />
-        </Suspense>
-      )}
-    </TodayQueue>
+    <div className="flex flex-col gap-6">
+      <Suspense fallback={null}>
+        <PauseBanner tenantId={ctx.active.tenantId} role={ctx.active.role} />
+      </Suspense>
+      <TodayQueue
+        tab={tab}
+        q={q}
+        searching={data.searching}
+        shortQuery={shortQuery}
+        needsCount={data.needsCallers}
+        updated={<ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />}
+        answered7d={data.answered7d}
+        items={items}
+        truncated={data.truncated}
+        selectedId={selectedId}
+        explicit={explicitId !== null}
+        pinned={pinnedId !== null}
+      >
+        {selectedId && (
+          <Suspense key={selectedId} fallback={<DetailSkeleton />}>
+            <TodayDetail callId={selectedId} others={others} />
+          </Suspense>
+        )}
+      </TodayQueue>
+    </div>
   );
 }
 

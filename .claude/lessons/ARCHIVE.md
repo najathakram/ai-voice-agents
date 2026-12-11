@@ -75,3 +75,22 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Root cause: each FakeEmail and FakeSms instance counted its ids from 1 (`em_1`, `SM000...1`), and `provider_message_id` has a unique index. Another test file in the same database already held `em_1`, so the finish call hit a unique violation and the worker left the row as it was.
 - Lesson: a fake that stands in for an outside system mints ids the way the system does (random, unique across instances and test files), never from a per-instance counter, whenever our column for that id is unique.
 - Guard: randomUUID ids in tests/support/fake-email.ts and tests/support/fake-sms.ts; tests/integration/notifications-deliver.test.ts.
+
+Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts), L-033 (guarded by the CI build step) and L-040 (guarded by the .gitignore negation), among the least cited outside the register.
+
+## L-005 testing: streamed pages cannot return 404 after the shell flushes
+- Symptom: `notFound()` for a cross-tenant call returned HTTP 200.
+- Root cause: with Cache Components/PPR the 200 status is committed before the Suspense boundary resolves.
+- Lesson: assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
+- Guard: tests/e2e/calls.spec.ts cross-tenant test.
+
+## L-033 testing: the browser suite runs the last build, not the working tree
+- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
+- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
+- Guard: CI builds before the browser suite; this entry.
+
+## L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
+- Symptom (S7, before commit): the new route src/app/api/jobs/recordings/route.ts was missing from `git status`; every gate passed because they read the disk, not the index.
+- Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
+- Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
+- Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.

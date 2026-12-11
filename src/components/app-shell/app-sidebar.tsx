@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/sidebar";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import type { MemberRole } from "@/modules/tenancy/model";
-import { isActive, navItemsFor } from "./nav";
+import { isActive, navFor } from "./nav";
 
 export function AppSidebar({ tenantName, role, footer }: { tenantName: string; role: MemberRole; footer: React.ReactNode }) {
   const pathname = usePathname();
@@ -35,7 +35,7 @@ export function AppSidebar({ tenantName, role, footer }: { tenantName: string; r
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {navItemsFor(role).map((item) => {
+              {navFor(role).map((item) => {
                 const active = isActive(pathname, item.href);
                 return (
                   <SidebarMenuItem key={item.href}>

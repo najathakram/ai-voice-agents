@@ -8,7 +8,9 @@ import {
   type MemberRole,
   type MembershipRow,
   type TenantContext,
+  activeTenantCookie,
   chooseActiveMembership,
+  pickSwitchTarget,
   roleAllows,
 } from "./model";
 
@@ -76,4 +78,18 @@ export async function requireRole(
   if (!ctx.active) throw new AuthorizationError("no_membership");
   if (!roleAllows(ctx.active.role, allowed)) throw new AuthorizationError("forbidden");
   return ctx as TenantContext & { active: MembershipRow };
+}
+
+/**
+ * Remembers which of the signed-in user's businesses is open. The target must be one of the active memberships the
+ * database returned for this user (RLS), in a tenant that is not suspended; nothing else is ever written to the cookie.
+ */
+export async function setActiveTenant(tenantId: string): Promise<"ok" | "unauthenticated" | "forbidden"> {
+  const ctx = await loadContext();
+  if (!ctx) return "unauthenticated";
+  const target = pickSwitchTarget(ctx.memberships, tenantId);
+  if (!target) return "forbidden";
+  const c = activeTenantCookie(target.tenantId);
+  (await cookies()).set(c.name, c.value, c.options);
+  return "ok";
 }

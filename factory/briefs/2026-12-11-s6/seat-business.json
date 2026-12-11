@@ -1,0 +1,46 @@
+{
+"seat":"BUSINESS",
+"scores":{
+"O0":{"score":0,"evidence":"docs/13-srs.md:16,18 (SRS-11, SRS-14 are P0) and docs/09-operations.md:6 'Create tenant and invite owner': first customer cannot be onboarded without SQL; docs/18-release.md:11 weekly pilot review has no tool."},
+"O1":{"score":1,"evidence":"options.md:21-22 pause 'No routing effect (stored only)' yet D3 (OWNER-DECISIONS.md:7) promises paused calls go to voicemail; a Today banner saying paused while the receptionist still answers is a false claim. Invites also have no pending-invite roster (UC15 metric docs/26-measurement.md:50)."},
+"O2":{"score":4,"evidence":"options.md:41-47 UI says 'paused, calls go to your voicemail' only when applied, else 'Not connected yet' (RULES.md:16-32 adapters never pretend); invitations table gives owner a roster plus 7-day pending metric (docs/26:50); admin create-tenant and invite-first-owner plus aggregate pilot RPCs serve docs/18-release.md:11."},
+"O3":{"score":2,"evidence":"options.md:64-66 pause calls Phonic directly; provider-contracts.md:225 'Behaviour if Phonic itself is down: UNVERIFIED' and CLAUDE.md 'never alter live routing without approval'; invites add existing users with no consent step (options.md:63); admin via service client with MFA only at proxy for /admin/* (options.md:67-68) is weaker evidence for Gate B 'Admin MFA and audit' (docs/18:5)."}
+},
+"top":"O2",
+"giveUp":"A working pause at S6. Under O2 the pause switch, schedules, history and banner ship, but the banner says 'Not connected yet' until S3/S8 build the real provider lever, so the first owner cannot rely on vacation mode on day one. I would also accept about +2,700 lines more than O1 and slower delivery.",
+"veto":{"option":"O1","reason":"'a public or customer-facing claim the code does not prove': O1 stores paused/paused_until with no routing effect (options.md:21-22) but D3 and the Today banner tell the owner calls go to voicemail. Veto lifts only if the banner is reworded to 'saved, not yet applied'."},
+"risks":[
+"First customer calls us about pause: they will assume vacation mode works; the Not-connected state must say so in plain words and S8 forwarding setup must name the owner of the manual step.",
+"Invite email deliverability: Supabase default mailer is rate-limited and often lands in spam; an invited manager who never gets the mail is the likeliest first support call. supabase/config.jsonc:287-290 invite template is commented out, so wording is unwritten.",
+"Invites to existing users (O2 magic link, O3 direct add): owner needs a clear 'they already have an account' message, else duplicates and confusion.",
+"Last-owner guard: only O2 has it in SQL (options.md:36). Without it a lone owner can demote themselves and lock the business out; support fix is SQL, which kills operator efficiency.",
+"Google connect in Testing status: refresh tokens expire after 7 days (provider-contracts.md:494). The connect screen needs a visible 'reconnect' state or the first customer's calendar silently stops after a week. Production verification of the OAuth app is a lead-time item for the owner.",
+"Competitor parity gap after S6: owner invite, calendar connect, CSV export, pause all present; no vacation mode that actually routes (until S3/S8), no SMS/email digest or per-staff schedules in scope.",
+"Pilot review is the weekly operator ritual (docs/18:11). O2 gives counts, definitions and n only; docs/26-measurement.md:83-87 forbids per-person figures, so we cannot show 'who handled' in the review."
+],
+"moneyQuestions":[
+{"question":"Do team seats count toward a plan limit or the monthly fee? Does a paused period (manual or scheduled) reduce or hold the monthly fee?","options":["recommended: S6 does not touch billing. Unlimited seats at pilot, a paused month is billed in full (the receptionist number and agent stay provisioned), and the owner confirms both in S5 wording before the pause screen says anything about money.","seat cap tied to plan (e.g. 3 included), extra seat fee in S5; needs an entitlement column and server check in invitation_create.","paused months pause or credit the fee; needs Stripe pause_collection or proration in S5 and a billing-state read in the pause RPCs."],"why":"Pause, invites and export are the only S6 features that could touch plan limits or the monthly fee. Today nothing in S6 reads or writes billing (docs/04-integrations.md billing endpoints owner only; S5 pending). Wrong choice means a customer billed for a paused month they were told was free."},
+{"question":"Which service sends invite emails, and who pays?","options":["recommended: Supabase Auth mailer through the project's custom SMTP provider (one transactional provider already needed for S4 alerts, low-volume pilot cost, owner approves the provider and sender domain).","Supabase built-in mailer for the pilot only (free, hard rate limit, poor deliverability, not for production).","Invite link copied by the owner and sent by hand (no cost, worst experience)."],"why":"Paid email sending is a running cost and needs SPF/DKIM on a real domain before the first customer."},
+{"question":"Who pays for the pause path: forwarded calls to the owner's voicemail?","options":["recommended: Defer. At S6 nothing is sent (adapter says Not connected yet); the owner decides when S8 wires the real lever, with the per-minute forwarding cost on the Twilio/Phonic leg shown first.","Absorb forwarding minutes in the monthly fee at pilot volume.","Pass through to the customer."],"why":"Every paused call that is forwarded is a billed leg at the carrier/Twilio; volume during a two-week vacation is unbounded."},
+{"question":"Platform admin MFA and CSV export: any paid component?","options":["recommended: no cost. Supabase TOTP MFA and papaparse (MIT) are free; no SMS MFA.","SMS-based MFA (per-message carrier fees plus 10DLC) rejected."],"why":"Confirms the cost ledger for S6 is only the invite mailer."}
+],
+"claims":{
+"may":[
+"Your team can be invited by email and given an owner, manager or staff role (after invite flow is tested end to end).",
+"You can connect your Google Calendar, and bookings are checked and repaired every few minutes (decision.md:128 words), once connect passes a real-account test.",
+"You can download your calls as a CSV file.",
+"The owner sees a Last 7 days summary of calls answered, needing you, done, jobs from calls and confirmed visits, as counts.",
+"Every team and settings change is recorded in history."
+],
+"mayNot":[
+"Vacation mode, 'pause your receptionist' or 'calls go to your voicemail' as a working feature until the provider lever is applied and tested on a real number (Gate C/D).",
+"Instant or real-time calendar sync; 'never double booked'.",
+"Enterprise grade security, SOC 2 or MFA for all users (only platform admins have TOTP).",
+"Lead conversion percentages or ROI figures from the strip (counts only, under 20 cases no percentages, docs/26:83-84).",
+"Unlimited seats or a seat price, or any pause credit on the bill, before the owner answers the money question.",
+"Export of 'all your data' (calls CSV only; UC20 delete and full export not built)."
+]},
+"bundle":[
+"Bundle with O2: last-active-owner guard, Not-connected state wording for pause, invite email template text, Reconnect state on Google connect screen, platform admin 'invite first owner' as the onboarding path, pilot review page with n and definition per metric."
+]
+}

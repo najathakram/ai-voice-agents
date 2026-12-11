@@ -12,6 +12,12 @@
 - **2026-12-11** S5 billing: new area billing.md (Stripe adapter, billing module, migration 20261212050000); INDEX rows Billing, API, DB, Routes; calls/process.ts dispatch map.
 - **2026-12-11** flakes: tests/e2e/fixtures.ts (worker-scoped `mine` data); shell-bugs1.spec.ts moved onto it. Row in core.md. scripts/validate-lessons.mjs --digest reads this project's "## L-NNN category:" and "- Lesson:" shapes (it wrote an empty digest).
 - **2026-12-11** S8 installable app: app/manifest.ts (oiee), public/sw.js (static-only cache, /offline fallback), components/pwa (install store, install item, offline bar in (app) layout), /sw.js and /offline public, scripts/render-icons.mjs. Area file pwa.md.
+- **2026-12-11** S6 B3: pause (receptionist_pauses, receptionist_routing, 7 public + 2 service RPCs, migration 20261212040300), src/modules/pause, voice-routing seam, /api/jobs/routing, /settings/pause, Today banner. New area file pause.md.
+- **2026-12-11** S6 B6: /settings/scheduling (people, visit types, opening hours, closed days) on the existing settings RPCs, Scheduling line in sections.ts, revalidate path fix in scheduling/actions.ts. Rows in settings.md.
+- **2026-12-11** S6 B2: team (invitations table, 10 RPCs, migration 20261212040200), src/modules/team, /settings/team, /join, expired-link offer, APP_BASE_URL. New area file team.md.
+- **2026-12-11** S6 B2 fix round 1: 90 s send floor, public link cap, no provider-error branching, audited expired close, self step-down dialogs (no Undo).
+- **2026-12-11** S6 B5: Calls Last 7 days strip (loadLast7, outcome "done", since=7d), calls CSV (src/lib/csv.ts, /api/exports/calls, calls_export_record, migration 20261212040500), papaparse 5.7.1. Rows in measurement.md.
+- **2026-12-11** S6 B1: /settings area (sections.ts registry, Business), tenant_settings_save + voicemail_number (migration 20261212040100), tenant switcher and active_tenant cookie setter, nav by role and phone More sheet. New area file settings.md.
 - **2026-12-11** S7: new area ops.md (queue lanes and fence token, Phonic client and reconcile, recording copy and sweep, ops status and Delayed note); INDEX rows for API, calls, Phonic, UI, DB.
 - **2026-12-10** Cleanup (P27, P28): removed unused phonic and next-themes; added money, redact-addresses, html-escape, strict-fake, CI job guards (audit gate, migration immutability, test tamper report). Rows in core.md.
 - **2026-12-10** P24: scripts/lib/unmeasured-merges.mjs (+ .d.mts); docs-sync metrics check skips a merge that adds its own metrics row (numstat, one git log); a load or run failure of the merge check is reported as a problem (exit 2).
@@ -24,9 +30,5 @@
 - **2026-12-10** Recording player applies a renewed link that comes back identical (no signature change). Map stamped to f866467.
 - **2026-12-10** Task list gains does, estimate, eta; scripts/tasks-board.mjs writes factory/TASKS.md; resume calls out overdue tasks.
 - **2026-12-10** Task triggers: tasks-trigger.mjs (PostToolUse, UserPromptSubmit), Stop rule 5, check-tasks --overdue, tasks.yml; tasks-board exports renderBoard, syncBoard.
-- **2026-12-10** Unattended runs: AUTOPILOT.md, next-task.mjs, autopilot.mjs (lock), nextTask() in lib/tasks.mjs; owner column: group and owner rows are never picked.
-- **2026-12-10** CI split: job verify keeps the non-browser checks; job e2e runs one runner per Playwright project (desktop, mobile). Map stamped to 73bd445.
-- **2026-12-10** queue-toast: pause is a stable callback (no signature change). CI job e2e caches the Playwright browser (actions/cache).
-- **2026-12-10** Customers: completeNextStep and lead_complete_next_step take the text and due date the screen showed; loaded-version gains startState (a draft keeps its loaded version).
-- **2026-12-10** c2aa477: customers startState entry; mappedSha at the merge of pull request 1.
-- **2026-12-10** 1f9edaa: unmeasured-merges and docs-sync strip GIT_* from git children; pre-push and test-process-gate.sh clear GIT_* (L-037).
+
+Older entries: `git log -- .claude/code-map`

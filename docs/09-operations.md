@@ -10,3 +10,38 @@ Local: mock providers and test fixtures. Staging: separate Supabase, Stripe test
 6. Offboard: export authorized records, restore original routing and test, then disable agent/DID, revoke OAuth, apply retention policy and settle billing.
 ## Incidents
 P0 cross-tenant leak, routing loop, false pricing/booking: disable affected feature safely, alert owner, preserve audit evidence, restore approved fallback. P1 webhook failures: retry/reconcile, surface data lag. Provider outage: use tested carrier/Twilio fallback where possible. Never guarantee automatic failover until tested. Publish incident and recovery notes.
+
+## S6 hosting configuration
+Instructions for the lead at hosting time. Nothing here is read by tests, and `supabase/config.jsonc` is not edited by the builders.
+
+### Team invitations (B2)
+- Invitation links: set `auth.email.otp_expiry` to `86400` (24 hours, the longest value we use; Supabase's passwordless guide says to avoid anything longer) in `supabase/config.jsonc` for local and in the hosted project. The invitation row itself lasts 7 days; an expired link is renewed from the "Send me a new link" button on the sign-in error page.
+- Email templates: add under `auth.email.template` in `supabase/config.jsonc`, and paste the same HTML in the hosted Auth email templates:
+  `"invite": { "subject": "You have been invited to oiee", "content_path": "./supabase/templates/invite.html" }` and
+  `"magic_link": { "subject": "Your oiee sign-in link", "content_path": "./supabase/templates/magic_link.html" }`.
+  The links are built from `{{ .RedirectTo }}` (the app sends `<APP_BASE_URL>/auth/confirm?next=/join&inv=<invitation id>`) plus `token_hash` and `type`, which the app's `/auth/confirm` route already verifies.
+- Redirect allow-list: add `<APP_BASE_URL>/auth/confirm**` to `auth.additional_redirect_urls` locally (next to the two existing exact entries) and on hosted. If the address is not allowed Supabase falls back to the Site URL and the template link is wrong.
+- Environment: set `APP_BASE_URL` (the public origin of this app, no trailing slash) in every hosted environment. Without it the app records "not configured" for each invitation send and tells the owner the email did not send. Local and test runs default to `http://localhost:3000`.
+- Sending: the built-in Supabase mailer delivers only to team addresses (2 per hour). Real invitees need custom SMTP on the hosted project (owner money box 2) with a verified sender domain (SPF, DKIM). Release precondition for S6: on staging, an address outside the Supabase team receives an invitation and a sign-in link.
+- Local mail: sent mail is caught by Mailpit (http://127.0.0.1:54324). The local `auth.rate_limit.email_sent` is 2 per hour in config.jsonc; raise it for a local run that sends many invitations.
+- Per-address interval (leak guard): hosted Supabase Auth limits sign-in emails to one per address per 60 seconds (`auth.rate_limit` / "minimum interval per user", default 60 s). Only an address with an account is sent a sign-in link, so a Resend inside that interval would fail for it and work for a new address, which tells the owner which addresses have accounts. The app therefore keeps its Resend gap at 90 s (floor enforced in `invitation_send_target_service`), never shows a provider limit as a limit (it reads "The email did not send. Resend."), and gives the public "Send me a new link" 10 minutes between sends and 5 sends in total per invitation. Staging check item: on staging, press Resend twice for an address with an account and for a new address, 95 s apart; both must say "Email sent."; then confirm the provider's interval value matches 60 s and record what the 429 looks like in `docs/contracts/provider-contracts.md` section 17. If the interval is ever raised above 90 s, raise `RESEND_GAP_SECONDS` and the SQL floor with it.
+- Templates: `magic_link.html` is the project-wide magic-link template, so any future sign-in link uses it too. Its wording is neutral (it says "sign in to oiee" and mentions an invitation only as something you may see afterwards), and its link shape is `{{ .RedirectTo }}&token_hash=...&type=email`, so any sender of a magic link must pass a `redirectTo` that already has a query string (the invitation path does: `/auth/confirm?next=%2Fjoin&inv=...`).
+
+### Pause routing tick (B3)
+- Route: `POST <APP_BASE_URL>/api/jobs/routing` with `Authorization: Bearer <JOB_RUNNER_SECRET>` (the same secret `process-inbox` uses; `GET` with `CRON_SECRET` also works). It answers counts only. Every minute: it takes each business's turn (a 30 second lease, so two ticks or a "Try again" never work on one business at once), reads the voice provider, changes it only where it differs from what the pause rows say (checked again just before the change), reads again and records what it saw. Suspended businesses are read and recorded only; the job never changes their provider, so suspension does not undo a pause that is already in place. Until S3/S8 build the provider lever the adapter answers "not connected", nothing is changed anywhere, and the screens say "Pause saved, not active yet".
+- Trigger (Supabase `pg_cron` + `pg_net`, the mechanism the owner approved for P26; no new service). Run once in the hosted project's SQL editor, with the real values in place of the placeholders (the secret lives in Vault, never in this file or in Git):
+  ```sql
+  create extension if not exists pg_cron;
+  create extension if not exists pg_net;
+  select vault.create_secret('<JOB_RUNNER_SECRET>', 'job_runner_secret');   -- once
+  select cron.schedule(
+    'routing-tick', '* * * * *',
+    $$ select net.http_post(
+         url := '<APP_BASE_URL>/api/jobs/routing',
+         headers := jsonb_build_object('Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'job_runner_secret')),
+         timeout_milliseconds := 50000) $$);
+  ```
+  To stop it: `select cron.unschedule('routing-tick');`. If the P26 trigger already created the Vault secret, reuse its name.
+- Check after enabling: `select status, return_message from cron.job_run_details order by start_time desc limit 5;` shows `succeeded`, and `select adapter_status, observed_at from receptionist_routing;` shows `not_connected` rows for active businesses with a recent `updated_at`.
+- Never turn on a real provider adapter without owner approval: the first live apply changes how real callers are answered (CLAUDE.md). The S3 agent publish must never send `inbound_rollout` or the forward number; the routing adapter is the only writer of those fields.
+

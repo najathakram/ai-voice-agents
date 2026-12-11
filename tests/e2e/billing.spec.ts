@@ -84,7 +84,7 @@ const STATES: Array<{ name: string; set?: Parameters<typeof setSub>[0]; state: s
 test("the owner sees Billing in the navigation and the page in every state, with no serious accessibility problems", async ({ page }, info) => {
   await signInWithForm(page, owner);
   const isMobile = info.project.name === "mobile";
-  // Billing is not on the phone's bottom bar: the desktop sidebar carries it.
+  // Billing is not on the phone's bottom bar: the desktop sidebar carries it (on a phone it sits in the More sheet).
   if (!isMobile) await expect(page.getByRole("link", { name: "Billing" }).filter({ visible: true }).first()).toBeVisible();
 
   for (const s of STATES) {

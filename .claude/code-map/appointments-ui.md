@@ -24,5 +24,5 @@
 - visit-style.tsx: `surfaceFor` (dashed/striped/solid/alert/muted by staff colour edge), `StatusIcon`, `FOCUS_RING`
 
 ## Other
-- src/components/app-shell/nav.ts: Appointments entry (mobile bar 4 of max 5); src/app/globals.css: FullCalendar token block + `--appt-staff-*`
+- src/components/app-shell/nav.ts: Appointments entry (every role; on phones in More since the S6 merge, the bar is Today, Calls, Customers, Alerts, More); src/app/globals.css: FullCalendar token block + `--appt-staff-*`
 - tests: tests/unit/appointments-{present,range,words}.test.ts, tests/unit/nav.test.ts, tests/e2e/appointments.spec.ts (+ appointments-world.ts)
