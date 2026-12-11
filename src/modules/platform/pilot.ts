@@ -2,14 +2,18 @@ import { z } from "zod";
 
 /**
  * Pure rules for the pilot review page (no I/O): the Zod parser for `platform_pilot_review`, how a number is shown
- * (counts below 20 cases, percentages from 20, "Fewer than 3 people" for a suppressed cell) and the week list.
+ * (counts below 20 cases, percentages from 20, one fixed sentence for a hidden cell) and the week list.
  * Shared by the page, the loader and the unit tests. docs/26-measurement.md principle 3.
  */
 
 /** Below this many cases a ratio is shown as "3 of 7", never as a percentage (docs/26 principle 3). */
 export const RATIO_MIN_CASES = 20;
-/** What a cell built from fewer than 3 distinct people shows instead of its number (docs/26, red finding). */
-export const SUPPRESSED_TEXT = "Fewer than 3 people";
+/**
+ * What a hidden cell shows instead of its number, and the page legend. One sentence for every hidden cell: the database hides
+ * a cell for its own people (fewer than 3) or to keep a hidden number from being worked out from the ones shown, and does not
+ * say which (docs/26, red finding).
+ */
+export const SUPPRESSED_TEXT = "Hidden so no one person's answers can be worked out.";
 
 // ---------------------------------------------------------------- the answer
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

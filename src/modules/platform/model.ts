@@ -199,12 +199,24 @@ export function parseFirstOwnerAnswer(data: unknown): { ok: true; invitationId: 
 }
 
 /**
+ * What `platform_access` said about the admin's session: `false` only when it answered and said the session is not active.
+ * An error, or an answer that cannot be read, is `null` (not known): nothing said the session ended.
+ */
+export function sessionActiveFrom(error: unknown, data: unknown): boolean | null {
+  if (error) return null;
+  const access = parseAccess(data);
+  return access ? access.active : null;
+}
+
+/**
  * `invitation_create` answers `not_found` for several different causes: the admin's session is no longer an admin session,
  * the address is the admin's own, or the business already has an owner. The console re-reads the session, the admin's
  * address and the business's owner count after such an answer, and this says which cause is true. "Your admin session has
- * ended" is only said when the session really has. `activeOwners` is null when the business could not be read.
+ * ended" is only said when the session really has (`sessionActive` false); when that could not be read (null) the plain
+ * "failed" is said. `activeOwners` is null when the business could not be read.
  */
-export function explainInviteRefusal(input: { sessionActive: boolean; ownAddress: boolean; activeOwners: number | null }): PlatformFailCode {
+export function explainInviteRefusal(input: { sessionActive: boolean | null; ownAddress: boolean; activeOwners: number | null }): PlatformFailCode {
+  if (input.sessionActive === null) return "failed";
   if (!input.sessionActive) return "forbidden";
   if (input.activeOwners !== null && input.activeOwners > 0) return "has_owner";
   if (input.ownAddress) return "own_address";

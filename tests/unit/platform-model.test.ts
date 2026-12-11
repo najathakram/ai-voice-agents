@@ -11,6 +11,7 @@ import {
   parseTenant,
   parseTenantList,
   platformMessage,
+  sessionActiveFrom,
   slugify,
   statusChange,
   type PlatformFailCode,
@@ -104,12 +105,24 @@ describe("form helpers", () => {
     expect(statusChange("onboarding")?.to).toBe("suspended");
     expect(statusChange("suspended")).toMatchObject({ verb: "Resume", to: "active" });
   });
+  it("reads the session state from platform_access: only an answer saying it is not active means it ended", () => {
+    expect(sessionActiveFrom(null, { admin_row: true, active: false })).toBe(false);
+    expect(sessionActiveFrom(null, { admin_row: true, active: true })).toBe(true);
+    expect(sessionActiveFrom({ message: "brief PostgREST error" }, { admin_row: true, active: false })).toBeNull();
+    expect(sessionActiveFrom(null, null)).toBeNull();
+    expect(sessionActiveFrom(null, { active: "yes" })).toBeNull();
+    expect(sessionActiveFrom(null, "garbage")).toBeNull();
+  });
   it("says why the first owner invitation was refused, and says the session ended only when it did", () => {
     const base = { sessionActive: true, ownAddress: false, activeOwners: 0 };
     expect(explainInviteRefusal({ ...base, sessionActive: false })).toBe("forbidden");
     expect(explainInviteRefusal({ ...base, sessionActive: false, ownAddress: true, activeOwners: 2 })).toBe("forbidden");
     expect(explainInviteRefusal({ ...base, ownAddress: true })).toBe("own_address");
     expect(explainInviteRefusal({ ...base, activeOwners: 1 })).toBe("has_owner");
+    // The session state could not be read (an error or an answer that does not parse): the plain "failed", never "session ended".
+    expect(explainInviteRefusal({ ...base, sessionActive: null })).toBe("failed");
+    expect(explainInviteRefusal({ ...base, sessionActive: null, ownAddress: true, activeOwners: 1 })).toBe("failed");
+    expect(platformMessage("failed")).not.toBe(platformMessage("forbidden"));
     // The business could not be read and the address is not the admin's: no cause is known, so no false claim is made.
     expect(explainInviteRefusal({ ...base, activeOwners: null })).toBe("invalid");
     for (const code of ["own_address", "has_owner"] as const) {

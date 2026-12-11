@@ -9,12 +9,14 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(62);
+select plan(63);
 
 -- ------------------------------------------------------------ fixtures
 -- Admin ee..a1 (row inserted directly, as 010 does). A: owner u1, manager u2, staff u3 and u4 (America/New_York).
 -- B: one owner u5 (America/Los_Angeles). C: owner u6, staff u7 and u8 (America/Chicago), for the people rule edge cases.
 -- D: owner u6 and staff u7 (America/Denver), a business where nothing is hidden (3 people with a departed one).
+-- E: u1 to u6 (America/Chicago), six people, where every reason has 3 people but the calls flagged only with a non-commitment
+--    reason come from one person (false commitments are hidden, so every reason cell must hide with them).
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('ee000000-0000-4000-8000-0000000000a1', 'pilot-admin@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('ee000000-0000-4000-8000-0000000000b1', 'pilot-owner-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
@@ -30,7 +32,8 @@ insert into public.tenants (id, slug, name, timezone, status) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'pilot-alpha', 'Pilot Alpha (synthetic)', 'America/New_York', 'active'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'pilot-beta', 'Pilot Beta (synthetic)', 'America/Los_Angeles', 'active'),
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'pilot-gamma', 'Pilot Gamma (synthetic)', 'America/Chicago', 'active'),
-  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'pilot-delta', 'Pilot Delta (synthetic)', 'America/Denver', 'active');
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'pilot-delta', 'Pilot Delta (synthetic)', 'America/Denver', 'active'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'pilot-echo', 'Pilot Echo (synthetic)', 'America/Chicago', 'active');
 insert into public.memberships (tenant_id, user_id, role, active) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b1', 'owner', true),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b2', 'manager', true),
@@ -41,7 +44,13 @@ insert into public.memberships (tenant_id, user_id, role, active) values
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b7', 'staff', true),
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b8', 'staff', true),
   ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b6', 'owner', true),
-  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b7', 'staff', true);
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b7', 'staff', true),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'ee000000-0000-4000-8000-0000000000b1', 'owner', true),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'ee000000-0000-4000-8000-0000000000b2', 'manager', true),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'ee000000-0000-4000-8000-0000000000b3', 'staff', true),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'ee000000-0000-4000-8000-0000000000b4', 'staff', true),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'ee000000-0000-4000-8000-0000000000b5', 'staff', true),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'ee000000-0000-4000-8000-0000000000b6', 'staff', true);
 
 -- The Monday of the current week in a zone (what the function calls v_current).
 create function pg_temp.cur_monday(p_tz text) returns date language sql as $f$
@@ -136,6 +145,21 @@ insert into public.usage_signals (tenant_id, user_id, signal, area, action) valu
   ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b6', 'undo_used', 'calls', 'call.undo'),
   ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b7', 'undo_used', 'calls', 'call.undo'),
   ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', null, 'undo_used', 'customers', 'customer.undo');
+
+-- Echo: call e1 is flagged wrong_price by u1, u2, u3 and other by u4, u5, u6; call e2 is flagged other by u4 alone. Every reason
+-- that has rows has 3 people, and correction_rate has 6. The calls flagged only with a non-commitment reason (e2) are one person,
+-- so false_commitments is hidden: wrong_price (1) plus the other three commitment reasons (0) would give it back if shown.
+insert into public.calls (id, tenant_id, provider_conversation_id, status, disposition, duration_seconds, started_at) values
+  ('cc000000-0000-4000-8000-0000000000e1', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'conv_pilot-e1', 'completed', 'info_only', 60, now()),
+  ('cc000000-0000-4000-8000-0000000000e2', 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'conv_pilot-e2', 'completed', 'info_only', 60, now());
+insert into public.call_feedback (tenant_id, call_id, user_id, reason) values
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e1', 'ee000000-0000-4000-8000-0000000000b1', 'wrong_price'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e1', 'ee000000-0000-4000-8000-0000000000b2', 'wrong_price'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e1', 'ee000000-0000-4000-8000-0000000000b3', 'wrong_price'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e1', 'ee000000-0000-4000-8000-0000000000b4', 'other'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e1', 'ee000000-0000-4000-8000-0000000000b5', 'other'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e1', 'ee000000-0000-4000-8000-0000000000b6', 'other'),
+  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', 'cc000000-0000-4000-8000-0000000000e2', 'ee000000-0000-4000-8000-0000000000b4', 'other');
 
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
   select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
@@ -315,6 +339,15 @@ select is(pg_temp.val('d1', 'signal_undo_used') || '|' || (pg_temp.cell('d1', 's
 select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e
            where a.k = 'd1' and (e ->> 'key' ~ '^(feedback_|signal_)' or e ->> 'key' in ('false_commitments', 'correction_rate'))
              and (e ->> 'suppressed')::boolean), 0, 'no flag or signal cell of Delta is hidden');
+
+-- ------------------------------------------------------------ Echo: a hidden false_commitments hides every reason cell with it
+insert into answers select 'e1', public.platform_pilot_review('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5', pg_temp.cur_monday('America/Chicago'));
+select is((pg_temp.cell('e1', 'false_commitments') ->> 'suppressed') || '|'
+          || (select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e
+              where a.k = 'e1' and e ->> 'key' like 'feedback\_%' and (e ->> 'suppressed')::boolean) || '|'
+          || pg_temp.val('e1', 'correction_rate') || '|' || (pg_temp.cell('e1', 'correction_rate') ->> 'suppressed'),
+  'true|7|2 of 2|false',
+  'false commitments hidden (the other flags are one person) hides all seven reason cells, so it cannot be added up from them; the correction rate of 6 people stays shown');
 
 reset role;
 select * from finish();

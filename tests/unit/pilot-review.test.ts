@@ -52,9 +52,9 @@ describe("formatCell: counts under 20 cases, percentages from 20", () => {
   it("says there were no cases instead of 0 of 0 or a divide by zero", () => {
     expect(formatCell(metric({ value: 0, n: 0 }))).toEqual({ text: "No cases", detail: null });
   });
-  it("shows a suppressed cell as fewer than 3 people and nothing else", () => {
+  it("shows a suppressed cell as the one hidden sentence and nothing else", () => {
     expect(formatCell(metric({ suppressed: true, value: null, n: null }))).toEqual({ text: SUPPRESSED_TEXT, detail: null });
-    expect(SUPPRESSED_TEXT).toBe("Fewer than 3 people");
+    expect(SUPPRESSED_TEXT).toBe("Hidden so no one person's answers can be worked out.");
   });
   it("never prints a number for a suppressed cell even if one were passed", () => {
     expect(formatCell(metric({ suppressed: true, value: 4, n: 9 })).text).toBe(SUPPRESSED_TEXT);

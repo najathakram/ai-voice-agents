@@ -180,6 +180,10 @@ begin
                      where g.tenant_id = f.tenant_id and g.call_id = f.call_id and g.withdrawn_at is null
                        and g.reason in ('wrong_information', 'promised_something', 'wrong_price', 'booking_problem'));
   v_fc_hide := v_fc_hide or (v_rows > 0 and v_people < 3);
+  -- A hidden false_commitments is a hidden member of the reason family: the four commitment reason cells add up to it, so
+  -- shown beside it they would give it back (and, taken from correction_rate, the 1 or 2 person cell it hides). Hide all
+  -- seven reason cells with it.
+  v_reason_hit := v_reason_hit or v_fc_hide;
 
   select count(*), count(distinct f.call_id), count(distinct f.user_id) + case when bool_or(f.user_id is null) then 1 else 0 end
     into v_rows, v_cr_calls, v_people
@@ -372,7 +376,8 @@ begin
     from public.call_feedback f
     join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
     where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to and f.reason = r.k;
-    -- v_reason_hit already holds this reason's own people rule (it is true when any reason, this one included, is under 3).
+    -- v_reason_hit already holds this reason's own people rule (true when any reason, this one included, is under 3 people)
+    -- and the hidden false_commitments (see above).
     v_m := v_m || jsonb_build_array(
       private.pilot_metric('feedback_' || r.k, 'Screens', 'counter', r.l,
         'Calls this week that someone at the business flagged with this reason. Counted for the whole business, never per person.',

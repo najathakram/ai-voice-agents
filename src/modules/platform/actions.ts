@@ -11,10 +11,10 @@ import { loadTenant } from "./queries";
 import {
   explainInviteRefusal,
   normalizeOwnerEmail,
-  parseAccess,
   parseCreateAnswer,
   parseFirstOwnerAnswer,
   parseStatusAnswer,
+  sessionActiveFrom,
   type PlatformFailCode,
   type SetStatusResult,
 } from "./model";
@@ -72,11 +72,10 @@ export async function createTenant(input: { name: string; slug: string; timezone
 async function whyNotInvited(tenantId: string, email: string): Promise<PlatformFailCode> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_access");
-  const access = error ? null : parseAccess(data);
-  const sessionActive = access?.active === true;
+  const sessionActive = sessionActiveFrom(error, data);
   const { data: claims } = await supabase.auth.getClaims();
   const own = claims?.claims?.email;
-  const tenant = sessionActive ? await loadTenant(tenantId) : null;
+  const tenant = sessionActive === true ? await loadTenant(tenantId) : null;
   return explainInviteRefusal({
     sessionActive,
     ownAddress: typeof own === "string" && own.trim().toLowerCase() === email,

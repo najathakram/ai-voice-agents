@@ -12,7 +12,7 @@ import { createMemberSessionCreds, serviceClient } from "./world";
  *
  * The business has 2 answered calls (one with a callback) in the LAST full week, 1 answered call this week, ONE person who
  * flagged one call and failed four saves in the last full week. So the page must show "2 of 2" for the last week, "1 of 1"
- * for this week, and "Fewer than 3 people" instead of the flag and the failed-save counts. A business with fewer than 3 people
+ * for this week, and "Hidden so no one person's answers can be worked out." instead of the flag and the failed-save counts. A business with fewer than 3 people
  * who raised anything in the week hides every flag and signal cell, zeros included: a plain 0 would say what that one person
  * did not do (supabase/tests/database/012_s6_pilot_review.test.sql proves the rule against the database).
  */
@@ -170,13 +170,13 @@ test("the last full week shows counts, definitions and what is not measured yet"
   await expectNoSeriousA11yViolations(page);
 });
 
-test("a cell built from one person is shown as fewer than 3 people", async ({ page }) => {
+test("a cell built from one person is shown as hidden", async ({ page }) => {
   await open(page, "aal2", pilotPath());
-  await expect(value(page, "feedback_wrong_price")).toHaveText(/fewer than 3 people/i);
-  await expect(value(page, "signal_save_failed")).toHaveText(/fewer than 3 people/i);
-  await expect(value(page, "correction_rate")).toHaveText(/fewer than 3 people/i);
+  await expect(value(page, "feedback_wrong_price")).toHaveText(/hidden so no one person.s answers can be worked out/i);
+  await expect(value(page, "signal_save_failed")).toHaveText(/hidden so no one person.s answers can be worked out/i);
+  await expect(value(page, "correction_rate")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // One person raised everything this week, so even a signal nobody raised is hidden: a plain 0 would say what that person did not do.
-  await expect(value(page, "signal_undo_used")).toHaveText(/fewer than 3 people/i);
+  await expect(value(page, "signal_undo_used")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // Nobody is named anywhere on the page.
   const body = await page.locator("main").innerText();
   expect(body).not.toContain(world.ownerEmail);
@@ -193,7 +193,7 @@ test("switching the week through the address changes the numbers", async ({ page
   await expect(page.getByRole("navigation", { name: "Week" }).filter({ visible: true }).getByRole("link", { name: /this week so far/ })).toHaveAttribute("aria-current", "page");
   await expect(value(page, "calls_answered")).toHaveText("1 of 1");
   // Nobody raised anything this week, so the people cells are hidden here too, not shown as 0.
-  await expect(value(page, "signal_save_failed")).toHaveText(/fewer than 3 people/i);
+  await expect(value(page, "signal_save_failed")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // The address alone selects the same week, and an unusable value falls back to the last full week instead of an error.
   const url = page.url();
   await page.goto(url);

@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { timeZoneLabel } from "@/lib/format";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import {
+  SUPPRESSED_TEXT,
   WINDOW_LABEL,
   formatCell,
   groupMetrics,
@@ -71,8 +72,8 @@ async function PilotContent({ params, searchParams }: { params: Params; searchPa
       </nav>
 
       <p className="mt-4 max-w-3xl text-sm text-muted-foreground">
-        Counts for the whole business, never per person. A percentage appears only from 20 cases. A number built from fewer than 3
-        people is hidden. There are no links to calls or customers here.
+        Counts for the whole business, never per person. A percentage appears only from 20 cases. {SUPPRESSED_TEXT} There are no
+        links to calls or customers here.
       </p>
 
       {groups.map((g) => (

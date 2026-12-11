@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { createPlatformAdmin, nextTotpCode, type AdminPerson } from "../support/platform";
 import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
 import { createMemberSessionCreds, serviceClient } from "./world";
@@ -52,6 +52,16 @@ async function formReady(page: Page) {
       (form) => (form as HTMLElement).offsetParent !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$")),
     ),
   );
+}
+
+/**
+ * A client `type="button"` control does nothing until React has attached its handlers, the same race as the form above (L-050).
+ * Wait until the button carries React's props before the first click or key press.
+ */
+async function controlReady(control: Locator) {
+  await expect
+    .poll(() => control.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps$"))), { message: "the control is hydrated" })
+    .toBe(true);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -170,6 +180,7 @@ test("suspend and resume go through a confirm dialog and are recorded", async ({
   const status = async () => (await db().from("tenants").select("status").eq("id", world.tenantId).single()).data?.status;
   const message = (text: string) => page.getByRole("status").filter({ visible: true }).filter({ hasText: text });
 
+  await controlReady(page.getByRole("button", { name: "Suspend", exact: true }));
   await page.getByRole("button", { name: "Suspend", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("lose access");
@@ -202,6 +213,7 @@ test("the keyboard reaches the console actions and the dialog returns focus", as
 
   await page.goto(`/admin/tenants/${world.tenantId}`);
   const suspend = page.getByRole("button", { name: "Suspend", exact: true });
+  await controlReady(suspend);
   await suspend.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toBeVisible();
