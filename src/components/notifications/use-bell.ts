@@ -23,12 +23,16 @@ export function announceAlertsChanged(): void {
 /**
  * The bell's data. It asks on mount, whenever the window gets focus or becomes visible, and every 60 seconds.
  * There is no realtime socket. A failed ask keeps what was shown (a stale count is better than a blank one).
+ * While the browser is offline it does not ask at all: a server request that cannot connect can make the router fall
+ * back to a full page load, which would replace the screen (and its offline bar) with the offline page. It asks once
+ * when the connection comes back.
  */
 export function useBell(): BellState & { refresh: () => Promise<void>; patch: (fn: (s: BellState) => BellState) => void } {
   const [state, setState] = useState<BellState>({ loaded: false, unread: 0, items: [], timeZone: "UTC" });
   const alive = useRef(true);
 
   const refresh = useCallback(async () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     try {
       const r = await loadBell();
       if (alive.current && r.ok) setState({ loaded: true, unread: r.unread, items: r.items, timeZone: r.timeZone });
@@ -47,6 +51,7 @@ export function useBell(): BellState & { refresh: () => Promise<void>; patch: (f
       if (document.visibilityState === "visible") void refresh();
     };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onFocus);
     window.addEventListener(CHANGED, onFocus);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -54,6 +59,7 @@ export function useBell(): BellState & { refresh: () => Promise<void>; patch: (f
       window.clearTimeout(first);
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onFocus);
       window.removeEventListener(CHANGED, onFocus);
       document.removeEventListener("visibilitychange", onVisible);
     };
