@@ -161,12 +161,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
 - Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
 
-## L-047 integrations: an alert dedupe key names the episode, not only the subject
-- Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
-- Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
-- Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
-- Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
-
 ## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
 - Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
 - Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
@@ -184,6 +178,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
 - Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
 - Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
+
+## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
+- Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
+- Root cause: the scan's snapshot is taken before the volatile function runs as a filter; the row the function inserts belongs to a later command and is invisible to that same statement (a CTE shares the snapshot too).
+- Lesson: when a function both writes a row and returns its id, capture the id in one statement (temp table or variable) and read the row in the next.
+- Guard: temp tables `req`, `r_sched`, `r_long`, `r_short`, `r_trim`, `r_local` in supabase/tests/database/023_s7_job_schedules.test.sql.
 
 ## L-057 testing: a toast outside an open Radix modal is hidden from assistive tech and unreachable
 - Symptom (P2 review 1): after "Move here" the drawer (Radix Sheet, modal) stayed open; the toast host had role=status but no aria-live, so Radix hideOthers set aria-hidden on it and the focus trap kept Tab from its Undo button. The E2E getByRole("button", {name: "Undo"}) could never resolve.

@@ -108,10 +108,10 @@ Archived 2026-12-11 (db follow-ups, forward migration 20261212070000): L-052 (0 
 - Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
 - Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
 
-Archived 2026-12-11 (B8 merge): L-053 (0 citations, guarded by the temp tables in supabase/tests/database/023_s7_job_schedules.test.sql), for B8's L-060.
+Archived 2026-12-11 (B8 merge, lead check): L-047 (1 citation, guarded by the per-key unit tests in tests/unit/billing-refund.test.ts, billing-job.test.ts and billing-events.test.ts), for B8's L-060. L-053 stays active: its guard covers only pgTAP 023, not new tests.
 
-## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
-- Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
-- Root cause: the scan's snapshot is taken before the volatile function runs as a filter; the row the function inserts belongs to a later command and is invisible to that same statement (a CTE shares the snapshot too).
-- Lesson: when a function both writes a row and returns its id, capture the id in one statement (temp table or variable) and read the row in the next.
-- Guard: temp tables `req`, `r_sched`, `r_long`, `r_short`, `r_trim`, `r_local` in supabase/tests/database/023_s7_job_schedules.test.sql.
+## L-047 integrations: an alert dedupe key names the episode, not only the subject
+- Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
+- Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
+- Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
+- Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
