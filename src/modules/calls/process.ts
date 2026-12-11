@@ -1,8 +1,14 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
+import {
+  ConversationReconciledPayload,
+  RECONCILED_EVENT_TYPE,
+  isFullReconciledSnapshot,
+} from "@/integrations/phonic/reconciled";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { NormalizedCallEvent } from "./types";
 
@@ -11,6 +17,7 @@ interface InboxRow {
   provider: string;
   event_type: string;
   payload: unknown;
+  claim_token: string;
 }
 
 export interface BatchResult {
@@ -18,7 +25,12 @@ export interface BatchResult {
   processed: number;
   retried: number;
   dead: number;
+  /** Rows another worker owned by the time this one finished (lease lost): left to that worker. */
+  fenced: number;
 }
+
+/** Dedupe key prefix of a recording copy job (one per conversation). */
+const RECORDING_COPY_PREFIX = "recording.copy:";
 
 class PermanentError extends Error {}
 
@@ -39,12 +51,41 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
   return { agentId: data.id as string, tenantId: data.tenant_id as string };
 }
 
-async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string> {
-  if (row.provider !== "phonic") throw new PermanentError("unsupported_provider");
+/** Applies a Stripe row through the billing handlers; returns the tenant (or null for an event that is not ours). */
+async function applyStripeEvent(_db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
+  try {
+    const tenantId = await handleStripeInboxRow(row);
+    ctx.tenantId = tenantId;
+    return tenantId;
+  } catch (err) {
+    if (err instanceof BillingPermanentError) throw new PermanentError(err.message);
+    throw err;
+  }
+}
+
+/**
+ * A wire event normalizes as it is. A `conversation.reconciled` row (our own read of the conversation) normalizes as an
+ * ended conversation, but lands as a FULL snapshot only when the post-call pass is done (isFullReconciledSnapshot);
+ * otherwise it is partial and never replaces transcript turns.
+ */
+function parseEvent(row: InboxRow): NormalizedCallEvent {
+  if (row.event_type === RECONCILED_EVENT_TYPE) {
+    const parsed = ConversationReconciledPayload.safeParse(row.payload);
+    if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
+    const ev = normalizePhonicEvent({ ...parsed.data, event_type: "conversation.ended" });
+    // Full also needs the project to be named, so resolveAgent's project check ran.
+    const full = isFullReconciledSnapshot(parsed.data) && Boolean(parsed.data.data.conversation.project?.id);
+    return { ...ev, eventType: RECONCILED_EVENT_TYPE, full };
+  }
   const parsed = PhonicWebhookPayload.safeParse(row.payload);
   if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
-  const ev = normalizePhonicEvent(parsed.data);
+  return normalizePhonicEvent(parsed.data);
+}
+
+async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string> {
+  const ev = parseEvent(row);
   const { agentId, tenantId } = await resolveAgent(db, ev);
+  ctx.tenantId = tenantId; // from here a failure belongs to this tenant
 
   const { data: callId, error } = await db.rpc("apply_call_snapshot", {
     p_tenant_id: tenantId,
@@ -102,30 +143,84 @@ async function applyEvent(db: SupabaseClient, row: InboxRow): Promise<string> {
   // Transfer follow-up and loop alert (S3 L7). Idempotent, so a retry of the inbox row is safe.
   const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (transferError) throw new Error("transfer_checks_failed");
+
+  if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
   return tenantId;
+}
+
+/** One handler per provider. A provider not named here is a PermanentError (dead-lettered, never retried). */
+type ProviderHandler = (db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }) => Promise<string | null>;
+const PROVIDER_HANDLERS: Record<string, ProviderHandler> = {
+  phonic: applyPhonicEvent,
+  stripe: applyStripeEvent,
+};
+
+async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
+  const handler = Object.hasOwn(PROVIDER_HANDLERS, row.provider) ? PROVIDER_HANDLERS[row.provider] : undefined;
+  if (!handler) throw new PermanentError("unsupported_provider");
+  return handler(db, row, ctx);
+}
+
+/**
+ * After a full snapshot with a recording waiting at the provider (and the caller not refusing), queue ONE copy job.
+ * Ids only: the provider's audio link is never stored in the queue; the job re-reads the conversation itself.
+ * Idempotent (insert if absent), so a retried row cannot queue a second job and never revives a dead one.
+ */
+async function enqueueRecordingCopy(db: SupabaseClient, tenantId: string, callId: string, conversationId: string) {
+  const { data: call, error } = await db
+    .from("calls")
+    .select("recording_state, consent_state")
+    .eq("id", callId)
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+  if (error) throw new Error("recording_lookup_failed");
+  if (!call || call.recording_state !== "pending" || call.consent_state === "refused") return;
+  const { error: enqueueError } = await db.rpc("inbox_enqueue_if_absent", {
+    p_provider: "phonic",
+    p_dedupe_key: `${RECORDING_COPY_PREFIX}${conversationId}`,
+    p_delivery_id: null,
+    p_event_type: "recording.copy",
+    p_payload: { tenant_id: tenantId, call_id: callId, conversation_id: conversationId },
+    p_lane: "job",
+  });
+  if (enqueueError) throw new Error("recording_enqueue_failed");
 }
 
 /**
  * Claims a bounded batch with leases, applies each event idempotently, retries transient
  * failures with backoff and dead-letters permanent ones. Safe to run concurrently.
+ * Live webhooks (lane `event`) are claimed first; what is left of the batch goes to rows our own polling wrote
+ * (lane `reconcile`), so a backlog of those can never hold up a live call. Lane `job` has its own routes.
+ * Every settle call carries the row's claim token: a worker whose lease ran out changes nothing.
  */
 export async function processInboxBatch(
   options: { batch?: number; leaseSeconds?: number } = {},
   db: SupabaseClient = createServiceClient(),
 ): Promise<BatchResult> {
-  const { data: rows, error } = await db.rpc("inbox_claim", {
-    p_batch: options.batch ?? 10,
-    p_lease_seconds: options.leaseSeconds ?? 60,
-  });
-  if (error) throw new Error("inbox_claim_failed");
+  const batch = options.batch ?? 10;
+  const leaseSeconds = options.leaseSeconds ?? 60;
+  const claimLane = async (lane: "event" | "reconcile", size: number): Promise<InboxRow[]> => {
+    if (size <= 0) return [];
+    const { data, error } = await db.rpc("inbox_claim", { p_batch: size, p_lease_seconds: leaseSeconds, p_lane: lane });
+    if (error) throw new Error("inbox_claim_failed");
+    return (data ?? []) as InboxRow[];
+  };
+  const events = await claimLane("event", batch);
+  const rows = [...events, ...(await claimLane("reconcile", batch - events.length))];
 
-  const result: BatchResult = { claimed: rows?.length ?? 0, processed: 0, retried: 0, dead: 0 };
-  for (const row of (rows ?? []) as InboxRow[]) {
+  const result: BatchResult = { claimed: rows.length, processed: 0, retried: 0, dead: 0, fenced: 0 };
+  for (const row of rows) {
+    const ctx = { tenantId: null as string | null };
     try {
-      const tenantId = await applyEvent(db, row);
-      const { error: doneError } = await db.rpc("inbox_complete", { p_id: row.id, p_tenant_id: tenantId });
+      const tenantId = await applyEvent(db, row, ctx);
+      const { data: settled, error: doneError } = await db.rpc("inbox_complete", {
+        p_id: row.id,
+        p_tenant_id: tenantId,
+        p_claim_token: row.claim_token,
+      });
       if (doneError) throw new Error("inbox_complete_failed");
-      result.processed += 1;
+      if (settled === false) result.fenced += 1;
+      else result.processed += 1;
     } catch (err) {
       const permanent = err instanceof PermanentError;
       const message = err instanceof Error ? err.message : "unknown_error";
@@ -133,9 +228,12 @@ export async function processInboxBatch(
         p_id: row.id,
         p_error: message,
         p_permanent: permanent,
+        p_claim_token: row.claim_token,
+        p_tenant_id: ctx.tenantId,
       });
       if (state === "dead") result.dead += 1;
-      else result.retried += 1;
+      else if (state === "failed") result.retried += 1;
+      else result.fenced += 1;
     }
   }
   return result;

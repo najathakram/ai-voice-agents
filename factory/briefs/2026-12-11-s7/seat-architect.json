@@ -1,0 +1,37 @@
+{
+  "seat": "architect",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "src/modules/calls/recording.ts:5-12 @4d04470 tells members audio appears once copied, yet nothing writes audio_object_key (0200:264 comment, no upload in src/); SRS-17 P0 docs/13-srs.md:22 unmet; SDS 'Alert on lag' docs/14-sds.md:20 unmet."
+    },
+    "O1": {
+      "score": 2,
+      "evidence": "Smallest diff, but a second claim/backoff/dead-letter engine on calls beside inbox_claim/inbox_fail (supabase/migrations/20261209000300_security_hardening.sql:140-220 @4d04470): two homes for retry logic, and retry/error columns land on member-readable calls (0200:33-66)."
+    },
+    "O2": {
+      "score": 4,
+      "evidence": "One home: recording jobs and reconcile rows reuse inbox_enqueue dedupe (0300:167-191, unique 0200:105) and the leased claim, jittered backoff, dead letter and scrub already tested (0300:140-220); same key conversation.ended:<id> (ingest.ts:53) makes reconcile exact-once; matches docs/14-sds.md:20 pattern; adds one lane column, ~1,900 lines."
+    },
+    "O3": {
+      "score": 1,
+      "evidence": "pgmq brings no dedupe key, max attempts, backoff or dead letter (factory/briefs/2026-12-10-reuse-audit/public-options.md:15), so it rebuilds 0300 beside a new API, rewrites tested process.ts/ingest.ts, hosted version vs GHSA unknown (2026-12-09-build-all/reuse-audit.md:38); ~3,200 lines plus a data migration."
+    }
+  },
+  "top": "O2",
+  "giveUp": "An S7-owned platform staff ops page: S7 ships a secret-guarded JSON route and a panel component, and S6's platform admin mounts it later, so staff get raw numbers before they get a screen.",
+  "veto": {
+    "option": "O0",
+    "reason": "Customer-facing claim the code does not prove: the recording panel promises the audio will appear once copied (recording.ts:5-12 @4d04470) and no code ever copies it; after 1 day the provider URL expires (provider-contracts.md:146)."
+  },
+  "risks": [
+    "Wrapping a Phonic list item into the webhook envelope: the webhook carries data.call_info beside data.conversation (webhook-schema.ts:42-59); a mismatch dead-letters every reconciled call. Test against phonic-fixtures.ts and show mismatches on the status page.",
+    "Re-minting audio_url via GET after the 1-day expiry is UNVERIFIED (provider-contracts.md:146); a copy backlog older than a day may lose recordings. Delayed threshold must include recording jobs older than 1 h.",
+    "inbox_claim dead-letters lease-expired rows without telling the domain (0300:202-205); without the 26 h sweep a recording reads pending forever.",
+    "WAV size per minute is UNVERIFIED (BLK-06); a long call may exceed the 100 MB bucket cap (0100:214) and must fail as too_large, not time out repeatedly.",
+    "Hosting plan function duration/memory and Supabase large-upload guidance are not in the repo; builder must record them from current docs before coding the stream upload.",
+    "P26 0700 may or may not create pg_cron/pg_net and the Vault secret; S7 schedule migration numbering and helper depend on it.",
+    "Phonic-only reconcile cannot see calls lost between Twilio and Phonic; status copy must say 'checked against the voice provider', never 'every call accounted for'."
+  ],
+  "bundle": ["A8", "P27"]
+}

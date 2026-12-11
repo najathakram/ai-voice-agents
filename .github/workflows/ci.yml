@@ -47,6 +47,32 @@ jobs:
       - name: Integration (local Supabase)
         run: pnpm test:integration
 
+  guards:
+    name: guards (audit, migrations, test tamper)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Dependency audit (production, high and above)
+        run: pnpm audit:gate
+      - name: Applied migrations are never edited
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-migrations-immutable.mjs --base origin/${{ github.base_ref }}
+      - name: Test tamper check (report only)
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-tamper-check.mjs --base origin/${{ github.base_ref }}
+
   e2e:
     name: e2e (${{ matrix.project }})
     runs-on: ubuntu-24.04
