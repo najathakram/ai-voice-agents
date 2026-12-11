@@ -22,26 +22,26 @@ select ok(not has_function_privilege('service_role', 'public.job_invoke(text, in
 
 -- ------------------------------------------------------------ the job rows
 select results_eq(
-  $$select jobname::text, schedule::text from cron.job where jobname like 'oiee-%' order by jobname$$,
+  $$select jobname::text, schedule::text from cron.job where jobname like 'oiee-%' order by jobname collate "C"$$,
   $$values
     ('oiee-cron-history-purge', '41 3 * * *'),
     ('oiee-maintenance', '17 * * * *'),
     ('oiee-ops', '* * * * *'),
     ('oiee-process-inbox', '* * * * *'),
-    ('oiee-recordings', '* * * * *'),
     ('oiee-reconcile', '*/5 * * * *'),
+    ('oiee-recordings', '* * * * *'),
     ('oiee-scheduling', '* * * * *')$$,
   'seven oiee jobs on their schedules');
 select ok((select bool_and(active) from cron.job where jobname like 'oiee-%'), 'every oiee job is active');
 select results_eq(
   $$select jobname::text, command::text from cron.job
-     where jobname like 'oiee-%' and jobname <> 'oiee-cron-history-purge' order by jobname$$,
+     where jobname like 'oiee-%' and jobname <> 'oiee-cron-history-purge' order by jobname collate "C"$$,
   $$values
     ('oiee-maintenance', 'select public.job_invoke(''/api/jobs/maintenance'', 300000)'),
     ('oiee-ops', 'select public.job_invoke(''/api/jobs/ops'', 300000)'),
     ('oiee-process-inbox', 'select public.job_invoke(''/api/jobs/process-inbox'', 300000)'),
-    ('oiee-recordings', 'select public.job_invoke(''/api/jobs/recordings'', 330000)'),
     ('oiee-reconcile', 'select public.job_invoke(''/api/jobs/reconcile'', 90000)'),
+    ('oiee-recordings', 'select public.job_invoke(''/api/jobs/recordings'', 330000)'),
     ('oiee-scheduling', 'select public.job_invoke(''/api/jobs/scheduling'', 300000)')$$,
   'each route job calls job_invoke with its own path and timeout');
 select is((select command::text from cron.job where jobname = 'oiee-cron-history-purge'),
