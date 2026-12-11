@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-53 tasks: 17 in progress; 8 waiting on the owner; 11 queued; 0 waiting for the merge; 17 done.
+54 tasks: 18 in progress; 8 waiting on the owner; 11 queued; 0 waiting for the merge; 17 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (17)
+## In progress (18)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -28,6 +28,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 15 | P26 | Scheduling redesign: the Google Calendar copy is repaired within minutes (one job per visit and a reconcile pass) in place of the exact write protocol | The visit rules; slots; settings; OAuth and the no double booking guard stay; the event record and step protocol go; tests restate timing as repaired within N minutes. | IN_PROGRESS | P25 | 1d | 2026-12-14 | Panel ruling O2 (decision.md); owner answered all 5 boxes 2026-12-11 (migration 0700 approved). Build on fix/s2; model tests kept as acceptance tests. |
 | 16 | P27 | Unused packages phonic and next-themes: use the Phonic SDK webhook types if it has them or remove both | Package list matches the imports. | IN_PROGRESS | P25 | 30m | 2026-12-14 | builder on chore/cleanup 2026-12-10; |
 | 17 | P28 | Port the small RouteFlow pieces: cents redact html-escape strict-fake test-tamper-check; dependency audit gate and migration lint in CI | Each piece copied with its tests and a reuse-register row. | IN_PROGRESS | P25 | 2h | 2026-12-16 | builder on chore/cleanup 2026-12-10; factory/briefs/2026-12-10-reuse-audit/routeflow.md |
+| 18 | P29 | Market scan: competitors with prices; open-source repos that already do the whole product | A list of businesses selling an AI receptionist for small service businesses with their public prices, and any open-source project we could plug in instead of building. | IN_PROGRESS | nothing | 1h | 2026-12-11 | two researchers running 2026-12-11 (factory/briefs/2026-12-11-market) |
 
 ## Waiting on the owner (8)
 

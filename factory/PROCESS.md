@@ -25,6 +25,10 @@ nothing, because the scan reads the repository, not a conversation. Before switc
 
 ## 3. The slice loop
 1. Row in TASKS.csv. Reuse check first (official SDKs, existing packages, GitHub) and written into the brief.
+   Reuse gate (2026-12-11): anything over about 200 lines first names, in its brief, the managed service, the
+   open-source project, the RouteFlow piece and the standard pattern that already solve it (for sync: a
+   desired-state reconciler; for queues: Supabase Queues), and says why each was not used. The reviewer fails a
+   brief without it. A panel's options always include "use what exists" as one option.
 2. Risky logic (scheduling, billing, tenancy, sign-in): write the states and safety rules first, have them
    reviewed, write model tests (fast-check) from them, and only then build.
 3. Brief from `factory/templates/BRIEF.md`. One builder per set of files, explicit model and effort.
@@ -60,5 +64,7 @@ and at each merge; at 85% context or 90% weekly: commit, update CURRENT.md, stop
 ## 6. Improve (automatic)
 `resume.mjs` reads `factory/metrics.jsonl`. After every 10 runs it prints PROCESS REVIEW DUE: the lead reads
 the rows, changes the one rule with the best evidence, proves the change with its own check, and records a
-retro row. A task with 3 or more review rounds triggers a rework alert: stop coding it and go back to step 2.
+retro row. A task with 2 failed reviews on the same design, or past twice its estimate, triggers a rework
+alert (was 3 rounds until 2026-12-11): stop coding it and take the design to an architect panel. Process
+tooling changes wait unless they block a merge.
 A lesson goes into `.claude/lessons/` for every surprise.
