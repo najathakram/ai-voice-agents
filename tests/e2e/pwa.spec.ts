@@ -80,6 +80,10 @@ test.describe("signed in", () => {
   test("shows the offline bar and removes it on reconnect", async ({ page, context }, info) => {
     const bar = page.getByTestId("offline-bar");
     await expect(bar).toBeEmpty();
+    // Go offline only once the page is quiet. Today records its pane in the URL (router.replace, a server fetch) and the
+    // bell asks for its count just after load; a router fetch cut off by the lost connection falls back to a full load,
+    // which the worker answers with /offline, and the bar is gone with the page.
+    await page.waitForLoadState("networkidle");
     await context.setOffline(true);
     await expect(bar).toHaveText("You are offline. Changes will not save until you reconnect.");
     // The bar shares the content column: on desktop widths it never sits under the fixed sidebar.

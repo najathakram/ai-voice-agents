@@ -16,7 +16,20 @@ vi.mock("@/modules/billing/events", () => {
   };
 });
 
+const twilio = { calls: 0, impl: async (): Promise<string | null> => null };
+vi.mock("@/modules/texts/inbound", () => {
+  class InboundPermanentError extends Error {}
+  return {
+    InboundPermanentError,
+    applyTwilioInboxRow: async () => {
+      twilio.calls += 1;
+      return twilio.impl();
+    },
+  };
+});
+
 import { BillingPermanentError } from "@/modules/billing/events";
+import { InboundPermanentError } from "@/modules/texts/inbound";
 import { processInboxBatch } from "@/modules/calls/process";
 
 interface Row {
@@ -54,6 +67,8 @@ const stripeRow = (over: Partial<Row> = {}): Row => ({
 beforeEach(() => {
   handler.calls = 0;
   handler.impl = async () => null;
+  twilio.calls = 0;
+  twilio.impl = async () => null;
 });
 
 describe("processInboxBatch provider dispatch", () => {
@@ -75,7 +90,7 @@ describe("processInboxBatch provider dispatch", () => {
   });
 
   it("dead-letters a row from a provider with no handler as permanent", async () => {
-    const { db, of } = fakeDb([stripeRow({ provider: "twilio" })], "dead");
+    const { db, of } = fakeDb([stripeRow({ provider: "not-a-provider" })], "dead");
     const result = await processInboxBatch({}, db);
     expect(handler.calls).toBe(0);
     expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "unsupported_provider" });
@@ -137,5 +152,24 @@ describe("Stripe rows under the S7 claim-token fence", () => {
     const result = await processInboxBatch({}, db);
     expect(handler.calls).toBe(1);
     expect(result).toMatchObject({ claimed: 1, processed: 0, fenced: 1 });
+  });
+
+  it("dispatches a twilio row to the texts handler, never to billing", async () => {
+    twilio.impl = async () => "tenant-2";
+    const { db, of } = fakeDb([stripeRow({ provider: "twilio", event_type: "message.inbound" })]);
+    const result = await processInboxBatch({}, db);
+    expect(twilio.calls).toBe(1);
+    expect(handler.calls).toBe(0);
+    expect(of("inbox_complete")[0]?.args).toEqual({ p_id: 1, p_tenant_id: "tenant-2", p_claim_token: "tok-1" });
+    expect(result).toMatchObject({ claimed: 1, processed: 1, dead: 0 });
+  });
+
+  it("dead-letters a twilio row whose handler says it can never apply", async () => {
+    twilio.impl = async () => {
+      throw new InboundPermanentError("unsupported_twilio_event");
+    };
+    const { db, of } = fakeDb([stripeRow({ provider: "twilio" })], "dead");
+    await processInboxBatch({}, db);
+    expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "unsupported_twilio_event" });
   });
 });
