@@ -122,7 +122,8 @@ export function planCalendar(visits: readonly PlanVisit[], events: readonly Plan
       continue;
     }
     if (parsed.gen < visit.gen) {
-      plans.push(visit.calendarId !== null && visit.synced === visit.version ? { action: "delete", visitId: visit.id, eventId: e.id } : none);
+      // A visit with no calendar wants no copy anywhere; one with a calendar keeps the older copy until the current one is synced.
+      plans.push(visit.calendarId === null || visit.synced === visit.version ? { action: "delete", visitId: visit.id, eventId: e.id } : none);
       continue;
     }
     // The current generation.
@@ -349,7 +350,7 @@ async function adoptExisting(deps: SyncDeps, tenantId: string, v: Loaded, p: Cal
   if (got.kind !== "ok" || !got.value.startsAt || !got.value.endsAt || !ours(got.value, tenantId)) {
     // 404 after a 409 (Google may be catching up) or anything unclear: try again next run, no new generation. An event
     // that answers and is not ours (or has no times) is about this visit; no answer at all is about the connection.
-    await note(deps.service, tenantId, v.connectionId, false, v.id, got.kind === "ok" || aboutVisitOnly(got));
+    await note(deps.service, tenantId, v.connectionId, false, v.id, got.kind === "ok" || got.kind === "not_found" || aboutVisitOnly(got));
     return;
   }
   const snap = got.value;
@@ -504,7 +505,7 @@ const NAMED_CHUNK = 200;
 
 /**
  * The visits the planner needs for one calendar: those on it, and those named by an event id in the listing. Fails
- * closed (L-019): any read error returns null and the pass decides nothing; a visit whose connection is missing from the
+ * closed (L-048): any read error returns null and the pass decides nothing; a visit whose connection is missing from the
  * connections answer is left out (unknown is not "no calendar", so nothing is planned for it).
  */
 async function visitsFor(service: SupabaseClient, tenantId: string, calendarId: string, connectionId: string, events: readonly ListedEvent[], now: Date): Promise<VisitSet | null> {

@@ -78,6 +78,10 @@ describe("planCalendar: one row per ownership rule", () => {
     expect(plan([v], [event({ id: eventIdFor(V1, 0) }), event({ id: eventIdFor(V1, 1) })])).toEqual(["delete", "none"]);
     expect(plan([{ ...v, synced: null }], [event({ id: eventIdFor(V1, 0) })])).toEqual(["none"]);
   });
+  it("a visit with no calendar wants no copy of any generation: an older one is deleted without waiting for a sync (P26 review 2)", () => {
+    const v = visit({ gen: 2, calendarId: null, synced: null });
+    expect(plan([v], [event({ id: eventIdFor(V1, 1) }), event({ id: eventIdFor(V1, 2) })])).toEqual(["delete", "delete"]);
+  });
   it("a higher generation than the visit's, or one on another calendar than the visit's, is only reported", () => {
     expect(plan([visit({ gen: 0 })], [event({ id: eventIdFor(V1, 1) })])).toEqual(["none"]);
     expect(plan([visit({ calendarId: "cal-b" })], [event()])).toEqual(["none"]);

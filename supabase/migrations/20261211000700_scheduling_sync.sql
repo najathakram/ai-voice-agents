@@ -109,10 +109,12 @@ begin
       select c.provider_calendar_id || '|' || coalesce(c.account_email, c.id::text) into v_new_cal
       from public.calendar_connections c where c.tenant_id = new.tenant_id and c.id = new.calendar_connection_id;
       v_new_gen := v_old_cal is distinct from v_new_cal;
-    elsif old.calendar_connection_id is null and new.calendar_connection_id is not null and old.synced_version is not null then
-      -- The visit had a copy somewhere before it lost its calendar (a move through a person with none): whatever calendar
-      -- it lands on is a different place for that copy, so it starts the next generation (P26 review 1, M1). Otherwise
-      -- `synced_version` would claim an event that is not there and the first patch would find a 404.
+    elsif old.calendar_connection_id is null and new.calendar_connection_id is not null
+          and (old.synced_version is not null or old.status <> 'held') then
+      -- The visit may have a copy somewhere before it lost its calendar (a move through a person with none): a synced one,
+      -- or one whose write was begun and never answered (L-027: unknown, not absent). Whatever calendar it lands on is a
+      -- different place for that copy, so it starts the next generation (P26 reviews 1 and 2, M1): the old copy is then an
+      -- older generation and is looked up and deleted once the new one is synced. A held visit has written nothing yet.
       v_new_gen := true;
     end if;
     if v_new_gen then

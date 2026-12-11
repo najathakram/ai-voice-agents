@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(487);
+select plan(488);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000a', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -1135,7 +1135,10 @@ select is(pg_temp.sy('mv'), '0/2/1/-', 'M1: moved to a person with no calendar: 
 select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('mvd'), pg_temp.id('mv')));
 select is(pg_temp.sy('mv'), '1/3/-/-', 'M1: then to a person with another calendar: the next generation, nothing synced (no stale patch, no false removed_in_google)');
 select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('cg'), pg_temp.id('mvn')));
-select is(pg_temp.sy('mvn'), '0/2/-/-', 'M1: a visit that never had a copy takes its first calendar on generation 0');
+select is(pg_temp.sy('mvn'), '1/2/-/-', 'M1-R: a confirmed visit that regains a calendar spends a generation even with no recorded copy (a begun write may exist)');
+select pg_temp.mkvisit('mvh', 'held', 'sg', 28, '11:00', null, false);
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('cg'), pg_temp.id('mvh')));
+select is(pg_temp.sy('mvh'), '0/2/-/-', 'M1-R: a held visit has written nothing, so its first calendar is generation 0');
 
 -- ------------------------------------------------------------ P26 review 1, M2: a visit that always fails holds nobody
 select pg_temp.mkvisit('nv1', 'confirmed', 'sg', 29, '09:00', pg_temp.id('cg'), false);

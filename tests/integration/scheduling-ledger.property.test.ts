@@ -14,6 +14,8 @@
  *                   version never passes the version
  *   INV-7 one event after the drain each confirmed visit on a usable connection with no ask has exactly one event, and no
  *                   cancelled or failed visit on a usable connection has one
+ *   INV-7b strays   after the drain no event of ours survives on a calendar we can still write to when the visit is no
+ *                   longer assigned to it (a create that timed out but was applied is looked up and deleted)
  *
  * The seed is printed in the failure message; `PROPERTY_SEED=<n>` replays one run, `PROPERTY_RUNS=<n>` sets the runs per
  * test (default 10: seven tests, 70 runs). Each test (P1 to P7) uses a different fault profile and asserts them all.
@@ -343,6 +345,17 @@ async function runOne(seed: number, profile: Profile): Promise<string[]> {
     if (s.status === "pending_external") fail(`INV-4: visit ${v.id} is still pending_external after the drain`);
     const onUsable = s.calendar_connection_id !== null && usable.has(s.calendar_connection_id);
     const asked = s.sync_problem !== null && s.sync_problem !== "stale";
+    // INV-7b: no event of ours survives on a calendar we can still write to when the visit is no longer assigned to it
+    // (a copy whose create timed out but was applied is looked up and deleted, never assumed absent: L-027).
+    const dead = ["cancelled", "failed", "expired"].includes(s.status);
+    if (dead || (s.status === "confirmed" && !asked && (s.calendar_connection_id === null || (onUsable && s.synced_version === s.sync_version)))) {
+      const assigned = s.calendar_connection_id
+        ? env.fr.scopedCalendarId(s.calendar_connection_id, ((await db.from("calendar_connections").select("provider_calendar_id").eq("id", s.calendar_connection_id).single()).data as { provider_calendar_id: string }).provider_calendar_id)
+        : null;
+      const usableCalendars = new Set([...env.connIds].map(([staff, connection]) => env.fr.scopedCalendarId(connection, env.calendarOfStaff.get(staff)!)));
+      const strays = env.fake.eventsWithPrefix(hexOf(v.id)).filter((e) => e.calendarId !== assigned && usableCalendars.has(e.calendarId));
+      if (strays.length > 0) fail(`INV-7b: visit ${v.id} (${s.status}, gen ${s.calendar_event_gen}) still has ${strays.length} event(s) on calendars it is no longer assigned to: ${JSON.stringify(strays.map((e) => [e.calendarId.slice(-8), e.event.id.slice(-2)]))}`);
+    }
     if (!onUsable || asked) continue;
     const conn = (await db.from("calendar_connections").select("provider_calendar_id").eq("id", s.calendar_connection_id!).single()).data as { provider_calendar_id: string };
     const where = env.fr.scopedCalendarId(s.calendar_connection_id!, conn.provider_calendar_id);

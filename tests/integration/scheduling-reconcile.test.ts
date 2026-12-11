@@ -349,6 +349,20 @@ describe("a visit moved through a person without a calendar (P26 review 1, M1)",
   it("the same with passes while the visit is at Carol: the old event is gone first, then the next generation is written", async () => {
     await expectEndsOnDave(await threeStepMove(6));
   }, 120_000);
+
+  it("a create that timed out but was applied at Bob, then Carol (no calendar), then Dave with no pass between: Bob's calendar ends with 0 events (a begun write is possibly there, never assumed absent)", async () => {
+    const [alice, bob, carol, dave] = [await env.newStaff(true), await env.newStaff(true), await env.newStaff(false), await env.newStaff(true)];
+    const id = await booked(w, env, alice, w.slot(15));
+    env.fake.failNext("create", "unknown_after_apply"); // Bob's create lands in Google but the answer is lost
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: bob }));
+    expect(eventsOf(env, id).some((e) => e.calendarId === env.calOf(bob))).toBe(true);
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: carol }));
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: dave }));
+    await w.minutes(env, 10);
+    const where = (staff: string) => eventsOf(env, id).filter((e) => e.calendarId === env.calOf(staff)).length;
+    expect({ alice: where(alice), bob: where(bob), dave: where(dave) }).toEqual({ alice: 0, bob: 0, dave: 1 });
+    expect(await asks(id)).toBeNull();
+  }, 120_000);
 });
 
 describe("one visit that always fails does not stop the others (P26 review 1, M2)", () => {
