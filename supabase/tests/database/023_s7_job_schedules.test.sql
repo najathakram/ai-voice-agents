@@ -1,4 +1,4 @@
--- S7 job schedules: pg_cron rows for our job routes and job_invoke (pg_net POST with Bearer from Vault).
+-- S7 job schedules (migration 20261212060000_job_schedules.sql): pg_cron rows for our job routes and job_invoke (pg_net POST with Bearer from Vault).
 -- Synthetic addresses and secrets only; everything here is rolled back, so no request leaves the database.
 begin;
 create extension if not exists pgtap with schema extensions;
