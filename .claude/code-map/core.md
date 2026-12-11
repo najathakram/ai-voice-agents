@@ -40,3 +40,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Task board | scripts/tasks-board.mjs, factory/TASKS.md | Board generated from TASKS.csv (does, estimate, eta); `--check` in pre-commit and check:docs |
 | Task triggers | .claude/hooks/tasks-trigger.mjs, .github/workflows/tasks.yml | PostToolUse: check list, rewrite board; UserPromptSubmit: one status line; daily overdue watch |
 | Unattended runs | factory/AUTOPILOT.md, scripts/next-task.mjs, scripts/autopilot.mjs | nextTask(tasks) in lib/tasks.mjs picks; `autopilot start/end` holds a 6 hour lock in .scratch/ |
+| Money helpers | src/lib/money.ts | `toCents` (refuses NaN, empty, negative), `fromCents` (whole cents only), `roundMoney` (half away from zero). Copied from RouteFlow; not wired yet |
+| Provider text safety | src/lib/redact-addresses.ts, src/lib/html-escape.ts | `redactAddresses` (emails masked, IPs hidden, bounded regexes); `escapeHtml`, `safeLinkHref` (http and https only, null otherwise). Not wired yet |
+| Strict fake | tests/support/strict-fake.ts | `strictFake(target, name, misses)` records members a fake lacks; assert `misses` is empty. Not wired yet |
+| CI guards | scripts/{audit-gate,check-migrations-immutable,test-tamper-check}.mjs, scripts/lib/scrubbed-git-env.mjs | `pnpm audit:gate` (high and above, prod; unreadable answer warns), `check:migrations` (no edits to migrations on base), `check:tamper` (report only); CI job `guards`; tests/unit/ci-guards.test.ts, test-tamper-check.test.ts |

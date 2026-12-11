@@ -12,11 +12,11 @@
 | Tenancy | src/modules/tenancy/ | model (chooseActiveMembership, roleAllows), context (requireMembership/requireRole) |
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix) |
 | Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer |
-| Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format |
+| Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, money (cents), redact-addresses, html-escape |
 | UI | src/components/ | app-shell, today (queue, `motion.ts` = only GSAP import), calls (badges, detail, actions, `call-feedback`, `notice-host`), customers (screen, detail, dialogs), ui (shadcn) |
 | DB | supabase/migrations/ | 0100 tenancy; 0200 calls/inbox; 0300 hardening; 0400 customers; 0500 scheduling (scheduling.md); 0600 measurement (measurement.md) |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
-| Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
-| CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
+| Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight, audit-gate, check-migrations-immutable, test-tamper-check |
+| CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: per Playwright project; guards: audit, migrations, tamper |
 
 Detail for the rows above (query params, RPC names, exports): `core.md`.

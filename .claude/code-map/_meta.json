@@ -1,5 +1,5 @@
 {
   "mappedSha": "1f9edaa1c723ac142ce02ed0c684a59ad48161c6",
   "updatedAt": "2026-12-11",
-  "note": "flakes: e2e worker fixture (fixtures.ts)"
+  "note": "flakes: e2e worker fixture (fixtures.ts); P27/P28 cleanup earlier; notes in CHANGELOG"
 }
