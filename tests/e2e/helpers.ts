@@ -54,7 +54,7 @@ export async function signIn(page: Page, creds: { email: string; password: strin
 /**
  * Waits until the page has a title and the same title has stayed for 250 ms. A screen that refreshes itself (or changes
  * its URL) removes the old <title> and adds the new one in a later commit, so document.title is empty for a moment
- * (measured 1 to 120 ms, L-039); axe reads it once. Fails the test if no title ever appears within `timeout`.
+ * (measured 1 to 120 ms, L-042); axe reads it once. Fails the test if no title ever appears within `timeout`.
  */
 export async function waitForSettledTitle(page: Page, timeout = 10_000) {
   let seen = "";

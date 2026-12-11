@@ -363,20 +363,27 @@ if (digestFlag) {
   // Slice the register into per-entry {id, category, body} using the same
   // heading line the id/dupe checks already matched against.
   function lessonEntries(text) {
-    const headingLineRe = /^### (L-\d+)[^\n]*\n/gm;
+    // Both heading shapes (see line 160): the skill's "### L-097 · date · category"
+    // and this project's "## L-038 testing: title".
+    const headingLineRe = /^#{2,3} (L-\d+)[^\n]*\n/gm;
     const heads = [...text.matchAll(headingLineRe)];
     return heads.map((m, i) => {
-      const headingLine = m[0].replace(/\r?\n$/, "");
-      // "### L-097 · 2026-09-08 · process · #671" -> id / date / category / ...
-      const fields = headingLine
-        .replace(/^### /, "")
-        .split("·")
-        .map((s) => s.trim());
+      const headingLine = m[0].replace(/\r?\n$/, "").replace(/^#{2,3} /, "");
+      let id, category;
+      if (headingLine.includes("·")) {
+        const fields = headingLine.split("·").map((s) => s.trim());
+        id = fields[0];
+        category = fields[2];
+      } else {
+        const short = headingLine.match(/^(L-\d+)\s+([a-z-]+):/);
+        id = m[1];
+        category = short ? short[2] : undefined;
+      }
       const start = m.index + m[0].length;
       const end = i + 1 < heads.length ? heads[i + 1].index : text.length;
       return {
-        id: fields[0],
-        category: fields[2] || "uncategorized",
+        id,
+        category: category || "uncategorized",
         body: text.slice(start, end),
       };
     });
@@ -389,12 +396,14 @@ if (digestFlag) {
   // exists, else use the whole collected text.
   function lessonSentence(body) {
     const lines = body.split(/\r?\n/);
-    const idx = lines.findIndex((l) => /^- \*\*Lesson:\*\*/.test(l));
+    // "- **Lesson:**" (skill template) or "- Lesson:" (this project)
+    const lessonRe = /^- (?:\*\*Lesson:\*\*|Lesson:)\s*/;
+    const idx = lines.findIndex((l) => lessonRe.test(l));
     if (idx === -1) return null;
-    const collected = [lines[idx].replace(/^- \*\*Lesson:\*\*\s*/, "")];
+    const collected = [lines[idx].replace(lessonRe, "")];
     for (let j = idx + 1; j < lines.length; j++) {
       const l = lines[j];
-      if (l.trim() === "" || /^- \*\*/.test(l) || /^#/.test(l)) break;
+      if (l.trim() === "" || /^- /.test(l) || /^#/.test(l)) break;
       collected.push(l.trim());
     }
     const joined = collected.join(" ").replace(/\s+/g, " ").trim();

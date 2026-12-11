@@ -63,3 +63,5 @@ hand), .claude/code-map/{core.md,CHANGELOG.md,_meta.json}.
 - `corepack pnpm build` exit 0.
 - `playwright test --project=mobile tests/e2e/shell-bugs1.spec.ts --repeat-each=3 --workers=2`: 37 passed, exit 0.
 - same for `--project=desktop`: 37 passed, exit 0.
+
+Lead note 2026-12-11: after main brought S7's L-038 to L-040, these lessons were renumbered L-041 and L-042; L-024 was archived to keep the cap; the digest script now reads this project's entry shape.

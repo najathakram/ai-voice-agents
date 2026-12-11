@@ -16,7 +16,16 @@ const MIN_GAP_MS = 1_000;
  * router.refresh() re-renders the server parts and keeps client state, so typed text and open forms or dialogs stay
  * as they are. Nothing here animates, so reduced motion needs no special case.
  */
-export function ScreenRefresh({ updatedAt, intervalMs = REFRESH_EVERY_MS }: { updatedAt: string; intervalMs?: number }) {
+export function ScreenRefresh({
+  updatedAt,
+  intervalMs = REFRESH_EVERY_MS,
+  note,
+}: {
+  updatedAt: string;
+  intervalMs?: number;
+  /** Optional line shown under "Updated" (the Delayed note). Rendered by the server page, so it stays server markup. */
+  note?: React.ReactNode;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const pendingRef = useRef(false);
@@ -59,9 +68,16 @@ export function ScreenRefresh({ updatedAt, intervalMs = REFRESH_EVERY_MS }: { up
     };
   }, [router, intervalMs]);
 
-  return (
+  const line = (
     <p data-screen-updated className="tabular text-xs text-muted-foreground">
       Updated {updatedAt}
     </p>
+  );
+  if (!note) return line;
+  return (
+    <div className="flex flex-col gap-1">
+      {line}
+      {note}
+    </div>
   );
 }
