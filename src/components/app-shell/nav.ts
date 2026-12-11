@@ -6,7 +6,7 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Shown in the mobile bottom bar (max 5: Home, Calls, Bookings, Leads, More). */
+  /** Shown in the mobile bottom bar (at most MOBILE_NAV_MAX of these; the Alerts tab is the fifth). */
   mobile: boolean;
   /** Listed for owners only. Managers and staff never see the entry (the page checks the role too). */
   ownerOnly?: boolean;
@@ -23,6 +23,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
   { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, ownerOnly: true },
 ];
+
+/** Five tabs fit the bottom bar; the bell takes one, so this many routes can show. */
+export const MOBILE_NAV_MAX = 4;
 
 /** The entries this member's role may see. */
 export function navItemsFor(role: MemberRole): readonly NavItem[] {

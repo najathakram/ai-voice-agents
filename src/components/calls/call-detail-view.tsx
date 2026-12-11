@@ -1,4 +1,5 @@
 import { consentLabel } from "./consent";
+import { CallTextStatus } from "@/components/notifications/call-text-status";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CallActions } from "@/components/calls/call-actions";
@@ -159,6 +160,7 @@ export function CallDetailView({
                 <dt className="text-muted-foreground">Recording consent</dt>
                 <dd>{consentLabel(call.consentState)}</dd>
               </dl>
+              <CallTextStatus callId={call.id} />
             </CardContent>
           </Card>
         </div>

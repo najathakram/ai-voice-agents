@@ -127,7 +127,7 @@ Checked against `src/modules/scheduling/{types,queries,actions,book,status,resul
 - Dates use the app's en-US style (`src/lib/format.ts`): "Tue, Dec 10, 11:00 AM"; the "Tue 10 Dec" samples above are
   placeholders. Weeks start Sunday (weekday 0, as in scheduling). `temporal-polyfill@1.0.9` is already installed: add only
   `@fullcalendar/*` 7.1.5. The prototypes are not on main: follow docs/24 and the Calls and Customers screens.
-- Lessons from this work take ids L-055 onward.
+- Lessons from this work take ids L-057 onward.
 
 ### Module signatures (builder L writes them, builder U imports them; do not change without telling the lead)
 ```ts

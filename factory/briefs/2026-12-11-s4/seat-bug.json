@@ -1,0 +1,67 @@
+{
+  "seat": "bug",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "Leaves the P26 caller promise false: p26/decision.md:40 caller hears \"we'll text you when it's confirmed\" and L57 lists that text as not built; O0 sends nothing, so a pending caller is never told (D1 OWNER-DECISIONS.md:5 also unmet)."
+    },
+    "O1": {
+      "score": 0,
+      "evidence": "One platform Messaging Service means an inbound STOP carries no tenant (twilio-docs.md:24 opt-out is per service, :25 only OptOutType arrives), so it is recorded on the wrong tenant's contacts or none; a STOP to one business blocks all (options.md O1 Problems), and non-contact STOPs are not recorded (breaks D1 rule OWNER-DECISIONS.md:12)."
+    },
+    "O2": {
+      "score": 4,
+      "evidence": "Tenant comes from tenant_text_senders.messaging_service_sid unique, suppression scope matches sender (twilio-docs.md:66), caller phones in a lead-read-only table separate from member own-rows RLS, ledger records consent then STOP then START in order; one gate, census on messages.create; monotonic status recorder; webhook_inbox unique (provider,dedupe_key) at 000200:106 dedupes sid+status."
+    },
+    "O3": {
+      "score": 3,
+      "evidence": "Same gate, ledger and per-tenant senders as O2 (so attribution is right) and one claim path (less duplicated lease code), but caller phones and member rows share one table with RLS branched by recipient_kind: one wrong branch shows a caller phone to a non-lead member or a member phone to another member, and it rewrites the reviewed P1 schema."
+    }
+  },
+  "top": "O2",
+  "giveUp": "Give up O3's single claim and retry path (one less place to get leases right) to keep caller phone rows out of the member own-rows table, so RLS stays two simple policies that pgTAP can prove.",
+  "veto": {
+    "option": "O1",
+    "reason": "\"a plaster a planned version will replace\": options.md O1 says itself \"Replaces later: sender resolution, consent columns (migrate to a ledger), opt-out storage. A plaster.\" Also \"breaks an owner decision (OWNER-DECISIONS.md D1)\": D1 rule L12 \"STOP is honoured and recorded\", but O1 records a STOP only when the caller is a known contact, and with one shared service cannot tell which tenant the STOP belongs to."
+  },
+  "risks": [
+    "Enqueue hook point (all text options). Transitions into 'confirmed' at 4d04470 also fire on Mark done undo (completed->confirmed, scheduling.sql:311), on no_show->confirmed, and on the move revert path (scheduling.sql:1047, old time kept). Hooking private.appointment_transition texts the caller twice or says a new time is confirmed when it was reverted. Hook only the first-confirm effects (v_first / appointment_booked_effects, scheduling.sql:1054-1056) and the move-synced point.",
+    "P26 replaces the confirm protocol (TASKS.csv P26 IN_PROGRESS; p26/decision.md: a move commits with status staying confirmed, then a repair pass syncs). Under P26 'confirmed' status is not 'calendar copy written'. The caller_confirmation and caller_moved enqueue must sit in P26's record RPC (synced generation stored), not in today's appointment_confirm_service, or S4 is itself a plaster. Sequence S4's scheduling hook after P26's migration, and P26 took number 0700 (commit 781962e) while the S4 brief names 20261209000700_notifications.sql: rename.",
+    "P26 promise gap: O2 kinds are confirmation, pending, moved, cancelled; none covers 'your move did not go through, your original time stands' (revert path) or 'we could not confirm, we will call you'. A pending caller promised a text gets silence or a wrong text. Add a kind, or make caller_text_promise_allowed false whenever the outcome text cannot be sent.",
+    "Unknown sends (L-020, L-027). Options say no callback in 15 min makes the row 'failed' with a manual Try again. A timed-out create may have been sent: Try again on a caller text can double-text. Keep the state 'unknown' with 'May have been sent', resolve by a late callback adopting the sid, and only allow Try again after a Messages lookup by To and date finds nothing. A 'sending' row must never be reclaimed by lease expiry.",
+    "Status callbacks: d=<id> picks the row; if the row already has a sid and the callback's MessageSid differs, reject; if the row is sending or unknown with no sid, adopt. Rank queued<sending<sent<delivered and undelivered/failed terminal; a late 'sent' after 'delivered' is a no-op. The d id prefix that picks the table in O2 must also check tenant_id from the sender mapping.",
+    "Consent scope: 'latest row wins' per (tenant, phone) lets consent from an earlier call by a previous holder of a reused number cover a new booking. The gate should require granted consent from the appointment's source call (or a later call by the same contact), not just any past row. A START from a number that never consented must clear the suppression but must not create consent.",
+    "Platform-scope STOP (owner alerts): an owner who is a member of two tenants and replies STOP on the platform service has no tenant; suppression for platform scope must be keyed by phone across tenants, and the in-app alert still fires.",
+    "Withheld and odd numbers: calls.caller_withheld with caller_e164 null (000200:39-40); a spoken callback number must be normalised with libphonenumber-js and must be the number consent was asked for; non-E.164 or landline (Twilio undelivered) is a terminal skip with a plain reason, never a retry.",
+    "Quiet hours use tenants.timezone (tenancy.sql:46); recipient local time is the legal test and a caller may be in another zone; DST edges (2026-03-08, 2026-11-01) must hold to 8 am local, not 7 or 9. Owner urgent texts are not held.",
+    "Spanish: templates say 'Responde STOP' so English STOP keeps working, but PARAR or CANCELAR only opt out if the Spanish keyword set is configured on the service (twilio-docs.md:26, :49). calls has no language column at 4d04470 (000200:34-65): S3 must add it in the same change, default en."
+  ],
+  "redFirst": {
+    "O0": [
+      "tests/integration/scheduling.test.ts 'pending caller promised a text receives one when the move syncs' : today 0 rows anywhere (no notifications tables at 4d04470)."
+    ],
+    "O1": [
+      "supabase/tests/database/007_texts.test.sql 'inbound STOP on the shared service is attributed to exactly one tenant' : O1 has no MessagingServiceSid to tenant map, so 0 or all tenants.",
+      "same file 'STOP from a caller who is not a contact is recorded' : O1 records nothing (contacts.text_opted_out_at only).",
+      "same file 'STOP to tenant A does not suppress tenant B texts to the same phone' : O1 21610 blocks B."
+    ],
+    "O2": [
+      "supabase/tests/database/007_texts.test.sql 'completed->confirmed undo enqueues no caller text' : a transition-level hook enqueues 1.",
+      "same file 'move revert path (scheduling.sql:1047) enqueues no caller_moved text' : transition hook enqueues 1 claiming the new time.",
+      "same file 'caller_texts claim twice in parallel returns each row once; sending rows are not reclaimed after lease expiry' (L-017 parallel rounds).",
+      "same file 'text_status_record_service: delivered then sent stays delivered; sid mismatch rejected' : naive update moves back to sent.",
+      "same file 'member of tenant A cannot select tenant B caller_texts; staff role cannot select caller_texts' (RLS).",
+      "same file 'consent granted on call X, STOP, START: gate allows; START with no prior consent: gate skips no_consent'.",
+      "tests/unit/texts-gate.test.ts 'quiet hours at 2026-03-08 07:30 America/New_York holds until 08:00 local'; 'withheld caller and non-E.164 skip with reason'; 'consent from an older call by a reused number does not cover a new appointment'.",
+      "tests/unit/texts-send.test.ts 'network timeout leaves unknown, never re-sent by the worker, Try again blocked until lookup finds none' (L-020, L-027).",
+      "tests/unit/texts-templates.test.ts 'en and es: no currency sign, no digits beside a currency word, no en or em dash, ends with STOP wording'.",
+      "tests/unit/texts-census.test.ts 'messages.create appears only in src/integrations/twilio/sms.ts and is called only from src/modules/texts/send.ts'."
+    ],
+    "O3": [
+      "All O2 tests, plus supabase/tests/database/007_outbound.test.sql 'a member reads only own member rows and never a recipient_kind caller row unless lead role' : one OR in a policy leaks caller phones.",
+      "same file 'dedupe_key namespaces for member and caller rows cannot collide' : one unique index for both kinds."
+    ]
+  },
+  "bundle": ["P26 (p26/decision.md:57 and :74, the promised pending-caller text; same scheduling migration functions)", "P15 (Twilio recorded fixtures, NOT_STARTED, TASKS.csv:41)"],
+  "notes": "O0 also meets a veto reason (breaks D1, and leaves P26's spoken promise a claim the code does not prove); I vetoed O1 as the live trap. Biggest bug in every text option: where the caller text is enqueued. At 4d04470 several edges lead into 'confirmed' (undo, revert) and P26 is replacing the confirm protocol, so the hook must sit in P26's record RPC on first sync, built after P26's 0700 migration. Keep 'unknown' honest: no automatic failed plus Try again that can double-text a caller."
+}

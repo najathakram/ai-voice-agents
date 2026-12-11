@@ -9,6 +9,7 @@ import {
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
+import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
 import type { NormalizedCallEvent } from "./types";
 
 interface InboxRow {
@@ -146,6 +147,7 @@ type ProviderHandler = (db: SupabaseClient, row: InboxRow, ctx: { tenantId: stri
 const PROVIDER_HANDLERS: Record<string, ProviderHandler> = {
   phonic: applyPhonicEvent,
   stripe: applyStripeEvent,
+  twilio: (db, row) => applyTwilioInboxRow(db, row),
 };
 
 async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
@@ -215,7 +217,7 @@ export async function processInboxBatch(
       if (settled === false) result.fenced += 1;
       else result.processed += 1;
     } catch (err) {
-      const permanent = err instanceof PermanentError;
+      const permanent = err instanceof PermanentError || err instanceof InboundPermanentError;
       const message = err instanceof Error ? err.message : "unknown_error";
       const { data: state } = await db.rpc("inbox_fail", {
         p_id: row.id,
