@@ -126,6 +126,17 @@ const conv = () => `tools-${randomUUID().slice(0, 12)}`;
 const callRows = async (org: Org, conversationId: string) =>
   (await db.from("tool_calls").select("tool, lang, status, reason, request_key, duration_ms").eq("tenant_id", org.tenant.tenantId).eq("provider_conversation_id", conversationId)).data ?? [];
 
+// The wrapper finishes its tool_calls row after the response is sent (after(); inline but not awaited outside a
+// request). A test that reads the finished fields waits for them; if they never arrive the assertions still fail.
+async function finishedRows(org: Org, conversationId: string, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rows = await callRows(org, conversationId);
+    if ((rows.length > 0 && rows.every((r) => r.status !== null)) || Date.now() > deadline) return rows;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 let a: Org;
 let b: Org;
 
@@ -205,7 +216,7 @@ describe("knowledge", () => {
     const id = conv();
     const r = await call(knowledge, a, id, { topic: "about" });
     expect(r.body).toMatchObject({ status: "ok", say: ABOUT_A });
-    const rows = await callRows(a, id);
+    const rows = await finishedRows(a, id);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ lang: "en", reason: "lang_missing", status: "ok" });
     expect(rows[0]!.duration_ms).not.toBeNull();
