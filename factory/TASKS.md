@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-54 tasks: 12 in progress; 8 waiting on the owner; 11 queued; 0 waiting for the merge; 23 done.
+55 tasks: 12 in progress; 8 waiting on the owner; 12 queued; 0 waiting for the merge; 23 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -37,7 +37,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (11)
+## Queue, in the order it will be done (12)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -52,6 +52,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 9 | C03 | Voice tools construction knowledge and evaluations | Umbrella for voice tools, trade knowledge and evaluations. Delivered by S3 and the later slices. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-31 | not started |
 | 10 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | NOT_STARTED | C01 C02 C03 B01 | 1d | 2027-01-05 | not started |
 | 11 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
+| 12 | S6-F1 | Add 1024 px to the Scheduling settings evidence widths | The screenshot test checks six widths for sideways scrolling; 1024 px (small laptop) is not one of them. | NOT_STARTED | S6-9 | 30m | 2026-12-31 | Deferred minor from the S6 CI round review (factory/briefs/2026-12-11-s6/review-ci-round-1.md, PR #11) |
 
 ## Done (23)
 
