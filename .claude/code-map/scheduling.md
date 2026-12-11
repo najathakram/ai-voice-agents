@@ -1,4 +1,4 @@
-# Scheduling (src/modules/scheduling/, migrations 0500 + 0700)
+# Scheduling (src/modules/scheduling/, migrations 0500 + 0550 + 0700)
 > P26 (O2 desired-state reconciler, branch fix/s2): the visit row is the only truth; one pure planner decides what Google should show; one SQL RPC (`calendar_sync_record_service`) is the only place a visit becomes confirmed by the calendar and the only writer of `synced_version`. The event ledger (`calendar_events`, step protocol, claims) is gone.
 
 Hold -> confirm (waits as `pending_external` when the person has a calendar) -> the engine writes Google -> record -> `confirmed`. Every difference on a usable connection is repaired within about 10 minutes (job each minute; each calendar listed every 5; dirty visits retried every run with per-connection backoff 1,2,4,8,10 min; a waiting visit goes to a person after 30 min).
@@ -27,6 +27,10 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 - Lock order (P19/R8): `private.lock_visit_ordered` (contacts by id, job, staff, visit; sub-transaction retry LL001); `lock_lead`, `refresh_call_booking`, `expire_stale_holds`, `contact_unmerge` re-created to follow it.
 - Dropped: `calendar_events`, `current_event`, `settle_token/until`, claim/begin/record/adopt/release/due/flag ledger RPCs.
 
-## supabase/migrations/20261209000500_scheduling.sql
+## supabase/migrations/20261209000550_scheduling_v2.sql (forward migration, P26)
+- Drops every trigger, policy, function and table that 0500 created (explicit list, no cascade), then creates the branch version of scheduling: the former edited 0500 body, verbatim, with the `calendar_events` ledger that 0700 later replaces. Sorts before measurement 0600. Rows are not carried over (no database holds scheduling data yet).
+
+## supabase/migrations/20261209000500_scheduling.sql (main's original, byte for byte, immutable)
+- Superseded in shape by 0550; the table list below is the same.
 - Tables: staff, appointment_types, staff_appointment_types, business_hours, closed_dates, appointments, calendar_connections, calendar_tokens (encrypted), job_leases
 - Tests: supabase/tests/database/005_scheduling.test.sql (472), 000_rls_all_tables.test.sql; tests/integration/scheduling-{reconcile,ledger,ledger.property,model,migration,fixes,fixes2,concurrency,concurrency-smoke}.test.ts; tests/unit/scheduling-{hours,slots,status,crypto,plan,model-invariants}.test.ts, google-calendar.test.ts; tests/support/{fake-calendar,scheduling-world,concurrency,owner-sql,model-invariants}.ts

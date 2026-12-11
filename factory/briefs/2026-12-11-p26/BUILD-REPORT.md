@@ -91,3 +91,18 @@ Ordering note: the property file and the double run are the two things the brief
 - The restated ledger, property, concurrency (i), smoke and pgTAP files were not run red (see section 1).
 - Lessons register not edited (the register on this branch ends at L-035 and the lead's branch has L-036 and L-037, so ids would collide). Candidate lessons: (1) every lock path that locks a parent and a child takes them in one order and retries in a sub-transaction; (2) a calendar is identified by id plus account; (3) a test helper that holds a lock under a role statement timeout must bound its waits by wall clock; (4) a helper that reads stderr and stdout from one process needs a marker on both pipes.
 - The host was saturated by other sessions during the gates (two stray `python -` processes at 100 percent CPU, PIDs 11332 and 18572, not started by me and not stopped, plus other worktrees running tsc and eslint). One whole-suite run took 66 minutes and 9 files failed on hook and test timeouts that are not product failures; see section 4 for the run that counts.
+
+## 7. Migration ruling (P26 forward migration, `factory/briefs/2026-12-11-p26-migration/decision.md`)
+
+`20261209000500_scheduling.sql` is restored byte for byte from origin/main; the branch shape lives in the new `20261209000550_scheduling_v2.sql` (explicit drops of the 15 triggers, 7 policies, 53 functions and 9 tables that 0500 created, no cascade, then the former edited 0500 body verbatim). It sorts before 0600, which is unchanged.
+
+| Check | Result |
+|---|---|
+| `git diff origin/main -- supabase/migrations/20261209000500_scheduling.sql` | empty |
+| `node scripts/check-migrations-immutable.mjs` (after commit) | exit 0, 0 changed migrations |
+| Fresh `corepack pnpm db:reset` (local s2 stack, 11 migrations incl. 0550) | applies cleanly |
+| pg_dump --schema-only (schemas public, private, with grants, policies, triggers) before the change (branch 0500, 7583 lines) against after (0500 + 0550, 7583 lines) | identical; the only differing lines are the two random `\restrict` tokens; no ordering noise at all |
+| pgTAP (`corepack pnpm test:rls`) | 12 files, 922 tests, PASS |
+| lint, typecheck, unit (43 files, 523 tests) | exit 0, 0, 0 |
+
+Limit: 0550 deletes scheduling rows if applied to a database that already ran main's 0500 with data. None exists (no staging or production); only throwaway local and CI stacks have run it. Integration suite and the property file were not run here (CI).

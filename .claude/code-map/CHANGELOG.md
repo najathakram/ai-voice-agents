@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** P26 migration ruling: 0500 restored byte for byte; new 20261209000550_scheduling_v2.sql drops the 0500 scheduling objects and creates the branch version. scheduling.md rows.
 - **2026-12-11** P26: scheduling.md rewritten for the O2 reconciler (sync.ts planner and engine, record RPC, migration 0700); event ledger removed. provider-contracts section 15 added.
 - **2026-12-11** S7: new area ops.md (queue lanes and fence token, Phonic client and reconcile, recording copy and sweep, ops status and Delayed note); INDEX rows for API, calls, Phonic, UI, DB.
 - **2026-12-10** Cleanup (P27, P28): removed unused phonic and next-themes; added money, redact-addresses, html-escape, strict-fake, CI job guards (audit gate, migration immutability, test tamper report). Rows in core.md.
