@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(198);
+select plan(200);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -436,6 +436,21 @@ values ('ca000000-0000-4000-8000-0000000000f4', pg_temp.ta(), 'caller_cancelled'
 update public.caller_texts set status = 'undelivered' where id = 'ca000000-0000-4000-8000-0000000000f4';
 select is(public.caller_text_context_service(pg_temp.ta(), 'ca000000-0000-4000-8000-0000000000f3') ->> 'first_text', 'true',
   'context: an earlier undelivered text never reached the caller, so the next is still the first');
+-- Another business's sent text to the same number never counts: each business owes the caller its own first text.
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f6', pg_temp.tb(), 'caller_moved', '9b000000-0000-4000-8000-000000000001', '+15550184079',
+  'caller-v1', 'first-6', pg_temp.day(15, 12), private.appointment_text_version(pg_temp.day(15, 12), 'confirmed'));
+update public.caller_texts set status = 'sent', sent_at = now() where id = 'ca000000-0000-4000-8000-0000000000f6';
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f5', pg_temp.ta(), 'caller_moved', pg_temp.ap(1), '+15550184079', 'caller-v1', 'first-5',
+  pg_temp.day(16, 12), private.appointment_text_version(pg_temp.day(16, 12), 'confirmed'));
+select is(public.caller_text_context_service(pg_temp.ta(), 'ca000000-0000-4000-8000-0000000000f5') ->> 'first_text', 'true',
+  'context: another business already texted this number, and it still does not count for this business');
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f7', pg_temp.tb(), 'caller_cancelled', '9b000000-0000-4000-8000-000000000001', '+15550184079',
+  'caller-v1', 'first-7', pg_temp.day(17, 12), private.appointment_text_version(pg_temp.day(17, 12), 'confirmed'));
+select is(public.caller_text_context_service(pg_temp.tb(), 'ca000000-0000-4000-8000-0000000000f7') ->> 'first_text', 'false',
+  'context: while for the business that sent it, its next text to that number is not the first');
 
 -- ------------------------------------------------------------ a yes that arrives after the visit is booked (the real call order)
 select pg_temp.mk(pg_temp.ap(8), pg_temp.cl(8), 18);
@@ -576,7 +591,7 @@ select is((select count(*)::int from public.caller_texts), 0, 'staff cannot read
 select is((select count(*)::int from public.text_senders), 2, 'staff sees the sender states (platform and their business) but not the texts');
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
 select is((select count(*)::int from public.caller_texts where tenant_id = '11111111-1111-4111-8111-1111111111a1'), 0, 'tenant B cannot read tenant A''s');
-select is((select count(*)::int from public.caller_texts), 1, 'tenant B reads its own one');
+select is((select count(*)::int from public.caller_texts), 3, 'tenant B reads its own three (its confirmation and the two first_text rows)');
 reset role;
 
 -- ------------------------------------------------------------ nothing failed quietly

@@ -234,9 +234,18 @@ test.describe("alerts", () => {
       await expectNoSeriousA11yViolations(page);
 
       // Changing the number and cancelling leaves texts off: the database holds the new number as unverified.
+      // The good code went out under 30 seconds ago, and a new code inside that wait is refused (texts then rightly
+      // stay on), so move the last send back past the wait first.
+      const rewind = await serviceClient()
+        .from("member_text_phones")
+        .update({ code_sent_at: new Date(Date.now() - 60_000).toISOString() })
+        .eq("user_id", owner.userId)
+        .eq("tenant_id", world.alpha.tenantId);
+      if (rewind.error) throw new Error("could not move the last code back");
       await page.getByRole("button", { name: "Change number" }).click();
       await page.getByLabel("Mobile number for texts").fill("(512) 555-0144");
       await page.getByRole("button", { name: "Send code" }).click();
+      await expect(page.getByLabel("6 digit code")).toBeVisible();
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(text).not.toBeChecked();
       await expect(page.getByText(/Texts go to/)).toHaveCount(0);

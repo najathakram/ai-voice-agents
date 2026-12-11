@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { SmsProvider, SmsResult, SmsSendInput } from "@/modules/texts/types";
 
 /**
@@ -52,7 +53,8 @@ export class FakeSms implements SmsProvider {
       default:
         this.accepted.push(input);
         this.n += 1;
-        return { kind: "sent", sid: `SM${String(this.n).padStart(32, "0")}`, status: "queued" };
+        // Unique across instances: provider ids carry a unique index, and every test file shares one database.
+        return { kind: "sent", sid: `SM${randomUUID().replace(/-/g, "")}`, status: "queued" };
     }
   }
 }

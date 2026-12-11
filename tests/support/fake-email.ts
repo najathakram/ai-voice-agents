@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { EmailMessage, EmailProvider, EmailResult } from "@/integrations/email/provider";
 
 /**
@@ -35,7 +36,8 @@ export class FakeEmail implements EmailProvider {
     if (fault === "rejected") return { kind: "rejected", code: "validation_error" };
     const prior = this.byKey.get(message.idempotencyKey);
     if (prior) return { kind: "sent", providerMessageId: prior };
-    const id = `em_${this.byKey.size + 1}`;
+    // Unique across instances: provider ids carry a unique index, and every test file shares one database.
+    const id = `em_${randomUUID()}`;
     this.byKey.set(message.idempotencyKey, id);
     this.delivered.push(message);
     return { kind: "sent", providerMessageId: id };

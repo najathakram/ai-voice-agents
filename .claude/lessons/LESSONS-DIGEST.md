@@ -29,7 +29,6 @@
 - L-027 · integrations · persist "a write has begun" before sending it, and treat any begun write without a recorded outcome as timed out: wait, then look up. Never conclude "absent" from a lookup made before the write's deadline has passed.
 - L-028 · tooling · run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
 - L-029 · tooling · keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
-- L-031 · testing · local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
 - L-032 · domain · work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
 - L-033 · testing · after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
 - L-034 · testing · on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
@@ -42,3 +41,4 @@
 - L-042 · testing · a spec that creates or changes rows takes them from the worker-scoped `mine` fixture (tests/e2e/fixtures.ts): phone numbers come from the worker's own slot, every row is removed when the worker ends, and stale rows of a crashed worker are cleared at start. Name and phone assertions use `mine`, never a literal number.
 - L-043 · testing · a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
 - L-044 · testing · every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
+- L-045 · testing · a fake that stands in for an outside system mints ids the way the system does (random, unique across instances and test files), never from a per-instance counter, whenever our column for that id is unique.

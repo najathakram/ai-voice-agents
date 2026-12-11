@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts).
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts); L-031 (0 citations, guarded by playwright.config.ts and tests/e2e/helpers.ts).
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -23,3 +23,8 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Root cause: only forms carried a version. A button with no form sent no evidence of what the person was looking at, and a draft was re-created from fresh props.
 - Lesson: every write that replaces or clears a value sends what the screen showed (the value or the version), the database compares after locking the parent, and a draft keeps the version it was loaded at for its whole life.
 - Guard: `lead_complete_next_step` expected text and due; pgTAP 004c; tests/unit/customers-loaded-version.test.ts; tests/e2e/customers-bugs1.spec.ts.
+
+## L-031 testing: the suite is green only in the browser CI uses
+- Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
+- Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
+- Guard: playwright.config.ts launch flag; animation wait in tests/e2e/helpers.ts; .github/workflows/ci.yml on every pull request.
