@@ -1,5 +1,5 @@
 {
-  "mappedSha": "f54f3149ae971f1c61085575ed06cb580619c27f",
+  "mappedSha": "3ab32be508c179f997991219d90dc2c72202d25a",
   "updatedAt": "2026-12-11",
   "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at S7 (ops.md); B4 platform admin and B7 pilot review wait on feat/s6-admin"
 }
