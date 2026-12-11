@@ -131,11 +131,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
 - Guard: none; helpers in this repo are Node.
 
-## L-029 tooling: pnpm's global virtual store breaks this stack
-- Symptom: with enable-global-virtual-store, packages are symlinked from outside the project; the Next build failed ("Could not find the Next.js package", files outside the workspace root are not compiled) and vitest could not resolve a dependency.
-- Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
-- Guard: comment in .npmrc; PROCESS.md section 5.
-
 ## L-031 testing: the suite is green only in the browser CI uses
 - Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
 - Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
@@ -222,3 +217,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
 - Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
 - Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
+
+## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
+- Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
+- Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
+- Lesson: every read a destructive plan depends on fails closed: an error aborts that pass with zero writes and counts an error; a key missing from an answer is unknown (plan nothing for it), and only the row's own explicit null means "none". Prove it by injecting the error and asserting zero deletes.
+- Guard: tests/unit/scheduling-reconcile-errors.test.ts; `visitsFor` in src/modules/scheduling/sync.ts.

@@ -1,6 +1,6 @@
 import "server-only";
 import type { calendar_v3 } from "@googleapis/calendar";
-import type { BusyInterval, CalendarProvider, EventSnapshot, ProviderOutcome } from "@/modules/scheduling/provider";
+import type { BusyInterval, CalendarProvider, EventSnapshot, EventStamp, ListedEvent, ListPage, ProviderOutcome } from "@/modules/scheduling/provider";
 
 /**
  * Google Calendar v3 over plain fetch (so we control retries of writes and can look an event up by id before any
@@ -74,6 +74,20 @@ function reasonOf(body: Json | null): string | undefined {
     }
   }
   return undefined;
+}
+
+/** Our stamp as an event carries it: `rcpt_tenant` (a string) and `rcpt_v` (a whole number written as a string). */
+function stampOf(ev: calendar_v3.Schema$Event | null): { tenant?: string; version?: number } {
+  const p = ev?.extendedProperties?.private;
+  return {
+    ...(typeof p?.rcpt_tenant === "string" ? { tenant: p.rcpt_tenant } : {}),
+    ...(typeof p?.rcpt_v === "string" && /^[0-9]{1,9}$/.test(p.rcpt_v) ? { version: Number(p.rcpt_v) } : {}),
+  };
+}
+
+/** The private properties we write: strings only (Google keeps property values as strings). */
+function privateOf(stamp: EventStamp | undefined): { extendedProperties: { private: Record<string, string> } } | Record<string, never> {
+  return stamp ? { extendedProperties: { private: { rcpt_tenant: stamp.tenant, rcpt_v: String(stamp.version) } } } : {};
 }
 
 function toIso(v: calendar_v3.Schema$EventDateTime | null | undefined): string | null {
@@ -163,7 +177,9 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
     if (reason !== undefined && REFUSALS.some((r) => r.status === res.status && r.reason === reason)) {
       return { kind: "failed", status: res.status, reason };
     }
-    return { kind: "unknown" };
+    // A 403 that is neither a rate reason nor a documented refusal: still unknown for a write (section 13), but marked
+    // so the resolver counts it as a failed attempt toward "dead" (the grant may have been withdrawn).
+    return res.status === 403 ? { kind: "unknown", denied: true } : { kind: "unknown" };
   }
 
   const isOk = (status: number) => status >= 200 && status < 300;
@@ -173,7 +189,7 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
   function snapshotOf(body: Json | null, expectedId: string): EventSnapshot | null {
     const ev = asEvent(body);
     if (!ev || ev.id !== expectedId || ev.status === "cancelled") return null;
-    return { eventId: ev.id, startsAt: toIso(ev.start), endsAt: toIso(ev.end) };
+    return { eventId: ev.id, startsAt: toIso(ev.start), endsAt: toIso(ev.end), ...stampOf(ev) };
   }
 
   const eventPath = (calendarId: string, eventId?: string) =>
@@ -211,6 +227,7 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
         ...(event.location ? { location: event.location } : {}),
         start: { dateTime: event.startsAt, timeZone: event.timeZone },
         end: { dateTime: event.endsAt, timeZone: event.timeZone },
+        ...privateOf(event.stamp),
       };
       const r = await send("POST", eventPath(calendarId), { sendUpdates: "none" }, body, signal);
       if (r.kind === "stop") return r.outcome;
@@ -229,7 +246,7 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
       if (r.res.status !== 200) return other(r.res);
       const ev = asEvent(r.res.body);
       // A deleted event comes back with status "cancelled" (section 13): that is the definite "not found".
-      if (ev?.status === "cancelled") return { kind: "not_found" };
+      if (ev?.status === "cancelled") return { kind: "not_found", cancelled: true };
       const snap = snapshotOf(r.res.body, eventId);
       return snap ? { kind: "ok", value: snap } : { kind: "unknown" };
     },
@@ -238,6 +255,7 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
       const body: calendar_v3.Schema$Event = {
         start: { dateTime: change.startsAt, timeZone: change.timeZone },
         end: { dateTime: change.endsAt, timeZone: change.timeZone },
+        ...privateOf(change.stamp),
       };
       const r = await send("PATCH", eventPath(calendarId, eventId), { sendUpdates: "none" }, body, signal);
       if (r.kind === "stop") return r.outcome;
@@ -248,6 +266,34 @@ export function createGoogleCalendar(opts: GoogleCalendarOptions): CalendarProvi
       }
       if (r.res.status === 404 && reasonOf(r.res.body) === "notFound") return { kind: "not_found" };
       return other(r.res);
+    },
+
+    async listEvents(calendarId, query, signal): Promise<ProviderOutcome<ListPage>> {
+      // Contracts section 15: ONE privateExtendedProperty (repeats are OR-ed), no syncToken (it forbids these filters),
+      // no showDeleted (a cancelled event is only an id). singleEvents is off: our events are never recurring.
+      const params: Record<string, string> = {
+        timeMin: query.timeMin,
+        timeMax: query.timeMax,
+        privateExtendedProperty: query.privateProperty,
+        maxResults: String(Math.min(Math.max(query.maxResults ?? 250, 1), 2500)),
+        showDeleted: "false",
+        singleEvents: "false",
+        ...(query.pageToken ? { pageToken: query.pageToken } : {}),
+      };
+      const r = await send("GET", eventPath(calendarId), params, undefined, signal);
+      if (r.kind === "stop") return r.outcome;
+      if (r.res.status !== 200) return other(r.res);
+      const items = Array.isArray(r.res.body?.items) ? (r.res.body.items as calendar_v3.Schema$Event[]) : null;
+      if (!items) return { kind: "unknown" };
+      const events: ListedEvent[] = [];
+      for (const ev of items) {
+        if (typeof ev.id !== "string") continue;
+        const cancelled = ev.status === "cancelled";
+        const stamp = stampOf(ev);
+        events.push({ id: ev.id, cancelled, startsAt: cancelled ? null : toIso(ev.start), endsAt: cancelled ? null : toIso(ev.end), tenant: stamp.tenant ?? null, version: stamp.version ?? null });
+      }
+      const next = r.res.body?.nextPageToken;
+      return { kind: "ok", value: { events, nextPageToken: typeof next === "string" && next ? next : null } };
     },
 
     async deleteEvent(calendarId, eventId, signal) {

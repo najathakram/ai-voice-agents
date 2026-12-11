@@ -1,5 +1,9 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** P26 fix round 2: trigger bumps the generation on every null->connection change of a non-held visit (M1-R); planner deletes older generations of a visit with no calendar; property INV-7b (no stray event on a calendar the visit is not assigned to).
+- **2026-12-11** P26 fix round 1: sync.ts visitsFor fails closed (B1), trigger regen on null->connection (M1), per-visit next_sync_at and visit_only note (M2); tests/unit/scheduling-reconcile-errors.test.ts; L-048. tests/support/confirm-proof.ts: INV-2 proof snapshots the calendar when the record is answered (CI seeds 1003 and 1006 were a check race, not an engine fault).
+- **2026-12-11** P26 migration ruling: 0500 restored byte for byte; new 20261209000550_scheduling_v2.sql drops the 0500 scheduling objects and creates the branch version. scheduling.md rows.
+- **2026-12-11** P26: scheduling.md rewritten for the O2 reconciler (sync.ts planner and engine, record RPC, migration 0700); event ledger removed. provider-contracts section 15 added.
 - **2026-12-11** S5 billing: new area billing.md (Stripe adapter, billing module, migration 20261212050000); INDEX rows Billing, API, DB, Routes; calls/process.ts dispatch map.
 - **2026-12-11** flakes: tests/e2e/fixtures.ts (worker-scoped `mine` data); shell-bugs1.spec.ts moved onto it. Row in core.md. scripts/validate-lessons.mjs --digest reads this project's "## L-NNN category:" and "- Lesson:" shapes (it wrote an empty digest).
 - **2026-12-11** S8 installable app: app/manifest.ts (oiee), public/sw.js (static-only cache, /offline fallback), components/pwa (install store, install item, offline bar in (app) layout), /sw.js and /offline public, scripts/render-icons.mjs. Area file pwa.md.

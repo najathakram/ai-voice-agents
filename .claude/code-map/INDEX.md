@@ -6,7 +6,7 @@
 | API | src/app/api/ | health; webhooks phonic, stripe; billing checkout, portal; jobs (bearer): process-inbox, scheduling, maintenance, S7 (ops.md), billing (billing.md) |
 | Calls module | src/modules/calls/ | ingest, process, triage (`needReason`, `isHandled`: who needs the owner), queries, actions, outcome-filter, feedback (measurement.md); S7 jobs: ops.md |
 | Customers module | src/modules/customers/ | types, triage (`customerNeedsYou`), queries (view `customer_list`), actions (one per audited RPC), result, present |
-| Scheduling | src/modules/scheduling/ | Appointments, slots, staff/hours settings, Google settle jobs. Detail: .claude/code-map/scheduling.md (under redesign on fix/s2) |
+| Scheduling | src/modules/scheduling/ | Appointments, slots, staff/hours settings, O2 Google sync reconciler (sync.ts). Detail: .claude/code-map/scheduling.md |
 | Measurement | src/modules/measurement/ | usage signals, call feedback, purge job. Detail: .claude/code-map/measurement.md |
 | Google | src/integrations/google/ | oauth, tokens, calendar provider; src/server/crypto.ts. Detail: .claude/code-map/google.md |
 | Billing | src/modules/billing/, src/integrations/stripe/ | S5 Stripe test-mode billing, usage ledger, overage, D4 refund. Detail: .claude/code-map/billing.md |
@@ -16,7 +16,7 @@
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |
 | Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, money (cents), redact-addresses, html-escape |
 | UI | src/components/ | app-shell, today (queue, `motion.ts` only GSAP), ops (ops.md), calls (badges, detail, actions, call-feedback, notice-host), customers (screen, detail, dialogs), ui (shadcn) |
-| DB | supabase/migrations/ | 0100 tenancy; 0200 calls/inbox; 0300 hardening; 0400 customers; 0500 scheduling; 0600 measurement; 202612120301-03 S7 (ops.md); 2026121205 billing |
+| DB | supabase/migrations/ | 0100 tenancy; 0200 calls; 0300 hardening; 0400 customers; 0500+0700 scheduling.md; 0600 measurement; 20261212030x ops.md; 2026121205 billing.md |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight, audit-gate, check-migrations-immutable, test-tamper-check, render-icons |
 | CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: per Playwright project; guards: audit, migrations, tamper |
