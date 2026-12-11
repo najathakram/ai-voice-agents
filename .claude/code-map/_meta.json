@@ -1,5 +1,5 @@
 {
-  "mappedSha": "183059f0923ed45173ff04329a2c0aa56da30d97",
+  "mappedSha": "fd1dcea6a5694d79bcca70304453410df3e0eb58",
   "updatedAt": "2026-12-11",
-  "note": "flakes (e2e worker fixture, digest parser) on top of S8 pwa, S7 ops and P27/P28; notes in CHANGELOG; P26 fix round 1 (sync.ts fail closed, 0700 trigger and note RPC)"
+  "note": "P26 fix round 1 (scheduling.md) on top of S5 billing, S7 ops, S8 pwa and flakes; notes in CHANGELOG"
 }

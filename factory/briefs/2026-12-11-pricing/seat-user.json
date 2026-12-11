@@ -1,0 +1,31 @@
+{
+  "seat": "User advocate",
+  "scores": {
+    "O0": {"score": 2, "evidence": "competitors.md:56 the 599 fee is 'the single biggest friction point'; D4 exists (owner-money-answers.md:14) but O0 does not put it in front of the buyer, so the owner pays 599 without knowing he can get it back."},
+    "O1": {"score": 4, "evidence": "Fewest steps and a cheap way out: one plan, one checkout (s5/decision.md:41). 'Live in 14 days or your setup fee back' reads in one go (owner-money-answers.md:14). The owner can call a demo line from his truck before buying. Transfer keeps the caller safe: no answer -> return_to_assistant (provider-contracts.md:233)."},
+    "O2": {"score": 1, "evidence": "The trial ends with a charge the owner may not expect. Carrier forwarding stays pointed at our DID (docs/01-product.md:25), so a lapsed trial strands callers unless someone undoes the forwarding. 'trialing' adds a billing state the owner has to understand (s5/decision.md:40)."},
+    "O3": {"score": 1, "evidence": "Adds a choice at checkout that asks a plumber to guess his minutes in advance. Plan switching is LATER (s5/decision.md:66), so the wrong pick cannot be undone cheaply. An entry customer runs below cost on Pro pricing (docs/10-economics.md:8)."}
+  },
+  "top": "O1",
+  "giveUp": "The market-standard 'try free, no card' first touch. The demo line plus the 14-day fee-back promise replace it, so the buyer still pays 599 on day one.",
+  "veto": null,
+  "gaps": {
+    "before_first_customer": [
+      {"gap": "2 Live transfer to ONE approved number (not 'warm'), with a loop guard and a callback fallback", "reason": "P0 already (docs/13-srs.md:13, docs/01-product.md:18). A caller with a burst pipe needs a person. On no answer, use return_to_assistant, then take a callback, never keep_retrying. Block the forwarded business line as a destination because it loops (01-product.md:25). Copy must not say 'warm': no whisper is verified (provider-contracts.md:231-235)."},
+      {"gap": "1 Demo agent (public demo line with a synthetic business), not a free trial", "reason": "Lets the owner hear the product before paying, in one step, at about 1.15 a month plus minutes (pack section 8). It must say it is a demo, use synthetic facts only, and quote no real prices."}
+    ],
+    "later": [
+      {"gap": "3 Zapier/API/CRM", "reason": "P1 (01-product.md:21). The S6 calls CSV export (s6/decision.md:65) covers a single owner."},
+      {"gap": "4 Field-software booking", "reason": "Not in scope. The pitch is 'no software switch' (competitors.md:76)."},
+      {"gap": "5 More languages", "reason": "Spanish is included (owner-money-answers.md:10). The scan itself says this is less relevant to our market (competitors.md:66)."},
+      {"gap": "6 Native owner app", "reason": "The S8 installable app is already specced. Before launch, the dashboard must work on a phone (ui-quality rule); a native app can wait."},
+      {"gap": "7 Outbound and web chat", "reason": "Not in our scope (competitors.md:68)."}
+    ]
+  },
+  "risks": [
+    "The fee-back copy must match D4 exactly: refund on approval by a platform admin, setup fee plus its tax, 14 x 24 h from payment, once per business ever. Saying 'automatic' would be a claim the code does not prove.",
+    "Do not publish the demo line or the transfer copy until BLK-02 clears and a real test call proves them (factory/BLOCKERS.md:5).",
+    "Busy and reject transfer outcomes are UNVERIFIED (provider-contracts.md:233). Test that the caller always gets back to the agent."
+  ],
+  "strongest_objection_to_your_top": "The buyer still sees 599 at checkout next to rivals offering 7 days free with no card. A refund needs admin approval, so the money leaves his account first, and a demo of a made-up business does not prove the agent will work on HIS prices."
+}

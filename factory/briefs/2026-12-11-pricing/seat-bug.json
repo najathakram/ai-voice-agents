@@ -1,0 +1,44 @@
+{
+  "seat": "bug",
+  "scores": {
+    "O0": {"score": 2, "evidence": "No new code, but leaves a known trap: setup_cents=0 by config (the M1 alternative, s5/decision.md:75) makes every signup a held D4 row plus an admin alert (s5/decision.md:43)."},
+    "O1": {"score": 3, "evidence": "The S5 addendum fixes the :43 trap at about 40 lines. Promoting transfer pulls the score down: busy and reject outcomes and leg success are UNVERIFIED (provider-contracts.md:232,235), and the loop risk is real (01-product.md:24)."},
+    "O2": {"score": 1, "evidence": "A trial invalidates three S5 assumptions: the D4 window starts from the first recorded payment (:43,47), the derived billing_state enum has no trialing value (:40), and arrears overage lands on the next invoice (:46), so trial usage would be billed. All of this sits on the money path, about +600 to +900 lines."},
+    "O3": {"score": 1, "evidence": "Checkout pins prices to 'the active plan row' (s5/decision.md:41); a second active row makes that lookup ambiguous. Plan switching is LATER (:66), but a price changed in the Stripe dashboard would leave plan code and allowance stale."}
+  },
+  "top": "O1 without the transfer promotion: the S5 addendum (setup 0 goes to not_offered), the bundled S5 fixes below, prices unchanged. Transfer stays callback-only until BLK-02 verifies outcomes.",
+  "giveUp": "Sales speed. A trial and an entry tier would close faster; I would keep the setup fee as a config lever instead of building trial code on the money path before the first customer.",
+  "veto": null,
+  "gaps": {
+    "before_first_customer": [
+      {"gap": "2 in its safe form: callback, not live transfer", "reason": "SRS-08 P0 is met by 'or create callback' (13-srs.md:13) and UC07 says 'Transfer or callback' (15-use-cases.md:12). conversation_intents callback and the urgent alert are already planned (s3/decision.md:67, wave-2 L2).", "diff": "about 0 new lines; S3 A plus S4 L2"},
+      {"gap": "1 as a demo line only, not a trial", "reason": "Needs no billing code. It must be a synthetic tenant whose greeting says it is a demo (no dummy data presented as real), with no billing rows and short recording retention, because strangers' voices are real caller data. Blocked on BLK-02.", "diff": "about 20 lines of seed and config plus a runbook"}
+    ],
+    "later": [
+      {"gap": "2 live or warm transfer", "reason": "Outcomes are UNVERIFIED (:232,235). REFER needs use_agent_phone_number:false (:231 invalid combo), which needs the Twilio CallToken beta (:234), so only a bridged transfer is practical. A bridged transfer keeps Phonic metering the human conversation, and that time counts against the customer's minutes (s5 :44). Transfer legs are excluded from the cost model (10-economics.md:4)."},
+      {"gap": "3 Zapier, API or webhook export", "reason": "Sends caller data to arbitrary URLs. The S6 B5 CSV export covers the need for now (s6/decision.md:65)."},
+      {"gap": "4 field-service booking", "reason": "Not in any doc. Needs per-vendor auth and a contract register entry. It also must not bypass the scheduling API."},
+      {"gap": "5 more languages", "reason": "Each language needs a fluent reviewer, as the owner ruled for Spanish (owner-money-answers.md:10)."},
+      {"gap": "6 mobile app", "reason": "S8 spec is in progress. The PWA must not cache caller data. The responsive dashboard is enough for now."},
+      {"gap": "7 outbound and web chat", "reason": "Out of scope. Outbound calling raises consent questions that have no design."}
+    ]
+  },
+  "risks": [
+    "Bug in every option: with second_setup_fee=false, a returning tenant's new subscription_create invoice has no setup line. Rule :43 then inserts a held D4 row, which collides with tenant_id unique (:34). The RPC errors, the inbox retries and the row dead-letters.",
+    "The not_offered route must key on the setup amount Checkout actually sent, recorded on our row, never on the current plan row. Otherwise a config edit between Checkout and invoice.paid skips a real refund window.",
+    "Nothing in S5 enforces a single active plan, so a second row flipped to active breaks Checkout today.",
+    "Transfer loop: transferring to the forwarded business line, or to a mobile that forwards to it, comes back to our DID. With a static Phonic config, a per-call guard is impossible.",
+    "Copy 'Live in 14 days or your fee back' needs a person to approve every refund until S8 (:47). The copy must not suggest the refund is automatic.",
+    "Pack cites docs/01-product.md:25 for 'never loop'; the line is :24."
+  ],
+  "failing_tests": [
+    {"file": "tests/unit/billing-refund.test.ts", "name": "no setup line and checkout recorded setup 0 -> not_offered, no alert", "wrong_value": "held, 1 alert", "right_value": "not_offered, 0 alerts"},
+    {"file": "tests/unit/billing-refund.test.ts", "name": "plan set to setup 0 after the session; invoice has a 59900 setup line -> eligible", "wrong_value": "not_offered", "right_value": "eligible"},
+    {"file": "supabase/tests/database/050_billing.test.sql", "name": "returning tenant first payment books, D4 rows stay 1", "wrong_value": "unique violation", "right_value": "payment recorded, 1 D4 row"},
+    {"file": "tests/unit/billing-checkout.test.ts", "name": "setup_cents 0 sends lines [monthly] and retrieves no setup Price", "wrong_value": "[monthly, setup]", "right_value": "[monthly]"},
+    {"file": "supabase/tests/database/050_billing.test.sql", "name": "a second active billing_plans row is rejected", "wrong_value": "inserted", "right_value": "unique violation"},
+    {"file": "tests/unit/transfer-destination.test.ts (if transfer accepted)", "name": "a destination equal to any forwarded business number or oiee DID is rejected; the compiled tool never has keep_retrying or a null phone_number", "wrong_value": "accepted", "right_value": "rejected"},
+    {"file": "tests/unit/billing-state.test.ts (if trial accepted)", "name": "a $0 subscription_create invoice records no first payment and no D4 row; trial usage is not_charged", "wrong_value": "D4 window opened at trial start", "right_value": "no row until the first non-zero payment"}
+  ],
+  "strongest_objection_to_your_top": "The market evidence (competitors.md:56) says the setup fee is the main thing slowing a sale. O1 keeps it, and the demo line waits on BLK-02, so the first sale may stall while O1 protects code that has no customer yet."
+}

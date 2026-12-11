@@ -1,0 +1,42 @@
+{
+  "seat": "Business",
+  "scores": {
+    "O0": {"score": 1, "evidence": "competitors.md:56 we are the only vendor with a published setup fee, the biggest friction vs 7-14 day trials (:12-15,:26); no trial or demo of any kind (:62)."},
+    "O1": {"score": 4, "evidence": "Keeps margin (setup carries it: docs/10-economics.md:8 Pro cost 284 vs 299); demo line answers Goodcall free demo agent (competitors.md:11) and advice :75; D4 refund (owner-money-answers.md:14) is a risk reversal; setup_cents=0 lever for founding customer (s5/decision.md:75)."},
+    "O2": {"score": 1, "evidence": "Fastest to sign (7-14 day trials :12-15) but we spend onboarding labor before payment (pack 4: unmeasured) and run a 14-day free line at about 284 cost on Pro (economics.md:8); trialing never counts as paying (s5/decision.md:40) so a new state and abuse guard; +600-900 lines before the first customer."},
+    "O3": {"score": 1, "evidence": "149/400 min still sits above Rosie 49, Dialzara 29/99, Frontdesk 99 (competitors.md:12-14) so it does not win the price shopper, and one entry customer runs below cost at Pro (economics.md:8; floor 200 USD minimum :2). Adds support load and a plan-switch seam the S5 decision defers (s5/decision.md:66)."}
+  },
+  "top": "O1",
+  "giveUp": "The zero-friction signup: no free trial, so a trades owner who wants to try before paying must use the demo line and the 14-day refund instead, and some will bounce to a 7-day free competitor (competitors.md:12-14).",
+  "veto": null,
+  "recommended_prices": {
+    "setup": "599 USD list (position as done-for-you onboarding vs Dialzara Done for You from 1,500, competitors.md:13,:74). Owner lever for the first customer: lower to 299 or credit against month 3 (competitors.md:75), not zero: at Pro the first customer is about 284 vs 299 revenue (economics.md:8), so the setup fee is the whole margin.",
+    "monthly": "299 USD, no entry tier (0.30 per included minute, below the AI-first median about 0.45, competitors.md:52)",
+    "included_minutes": 1000,
+    "overage": "0.25 USD a minute, switch OFF until the owner turns it on (lowest published bar Frontdesk partner, competitors.md:55)",
+    "trial": "No free trial. A public demo line on our own synthetic business (Goodcall precedent, competitors.md:11), clearly labeled as a demo.",
+    "guarantee": "Setup fee plus tax refunded if not live in 14 days (D4, owner-money-answers.md:14). Publish this only after S5 ships the refund code."
+  },
+  "gaps": {
+    "before_first_customer": [
+      {"gap": "Free trial or demo agent (competitors.md:62)", "reason": "Answered by the demo line in O1; it is the cheapest substitute and removes the main objection to paying 599 untested."},
+      {"gap": "Transfer to ONE approved owner number with loop guard and callback fallback (competitors.md:63)", "reason": "Already P0 (docs/13-srs.md:13, UC07). A trades owner on a job expects urgent calls to reach them. Sell it as transfer, not warm transfer: whisper or introduction is not in the verified contract (provider-contracts.md:231)."},
+      {"gap": "Calls CSV export as the minimal export (competitors.md:64)", "reason": "Already in S6 B5 (s6/decision.md:65), enough to answer a Zapier objection honestly for customer one."}
+    ],
+    "later": [
+      {"gap": "Zapier, API, CRM sync (competitors.md:64)", "reason": "FR13 is P1 (docs/01-product.md:21); no evidence customer one needs it; build after one asks."},
+      {"gap": "Field software booking: Jobber, ServiceTitan, Housecall, Avoca, Sameday (competitors.md:65)", "reason": "In no doc or slice; each integration is large, and our pitch is no software switch (competitors.md:76)."},
+      {"gap": "Languages beyond Spanish (competitors.md:66)", "reason": "Competitor scan itself calls it less relevant to our market."},
+      {"gap": "Owner mobile app (competitors.md:67)", "reason": "S8 installable app spec is in progress; the dashboard covers customer one."},
+      {"gap": "Outbound follow up and web chat (competitors.md:68)", "reason": "Not in scope; a different product."}
+    ]
+  },
+  "risks": [
+    "Margin: a single customer is near break-even on the monthly at Phonic Pro (about 284-285 vs 299). Waiving setup makes customer one a loss. Utilization is unmeasured (economics.md:13).",
+    "s5/decision.md:43 creates a held D4 row with a false alert when setup_cents is 0; the addendum to route to not_offered must land before any waive.",
+    "Honest claims: the 14-day guarantee, 'transfers to your phone', and any booking claim must not appear on the site before the code proves them. Demo line must say it is a demo with synthetic data.",
+    "Demo line spend (one DID about 1.15 a month plus Phonic minutes) is the owner's box and needs a pooled or capped plan; BLK-02 has no Phonic account yet.",
+    "Competitor prices change often and several rows are unconfirmed (competitors.md:3,:82-86); re-check before quoting."
+  ],
+  "strongest_objection_to_your_top": "A demo line plus a refund is not a free trial. The market norm is a 7-14 day free trial (competitors.md:12-15,:26) and a refund after paying 599 is still a payment plus a refund friction. A cautious trades owner will pick Rosie at 149 for 1,000 minutes (competitors.md:12) over us, and our setup labor cannot be recovered if the refund triggers."
+}
