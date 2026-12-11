@@ -1,0 +1,42 @@
+{
+  "seat": "architect",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "pattern 1, one home 2, simplicity 3, future 0, scale 2, perf 3, diff/fit 0. Live model translation contradicts OD:18-20 @wt; migration name clashes with 20261209000600_measurement @C and calls bookVisit which book.ts does not export (:138, :501, :673 @C); about 30 builder hours in one unsplit package."
+    },
+    "O1": {
+      "score": 2,
+      "evidence": "pattern 2, one home 3, simplicity 4, future 1, scale 3, perf 4, diff/fit 3. Whole-version es stamp means any English edit darkens all Spanish until re-review, so the per-field review it will need later redoes the content shape and a migration; otherwise the same 3 disjoint briefs (A 6 h, B 6 h, C 5 h)."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "pattern 4, one home 4, simplicity 3, future 4, scale 3, perf 4, diff/fit 3. Per-field translation with source-hash staleness (standard translation-memory pattern); one bilingual agent per the SDK's own example (UpdateAgentRequest.d.ts:27-29 @wt, 'request' recommended CreateAgentRequest.d.ts:69-70); lang must be a tool param because call_info carries no language (contracts :177 @C); about +850 SQL / +1,300 src; brief A is tight because of the jsonb stamp logic."
+    },
+    "O3": {
+      "score": 1,
+      "evidence": "pattern 2, one home 1, simplicity 1, future 2, scale 1, perf 2, diff/fit 1. Two agents, two releases and two published versions per tenant drift apart; transfer_to_agent leg and conversation-id continuity are UNVERIFIED (contracts :231, :262 @C); doubles concurrency against BLK-05 (10 concurrent on Starter); brief C runs about 7 h."
+    }
+  },
+  "top": "O2",
+  "giveUp": "Moved to LATER: the Spanish invite sentence in the English welcome (SDK says welcome should be in default_language, CreateAgentRequest.d.ts:63) and any Spanish-only keyword index for lookup. Spanish questions match through the topic enum plus the owner's English text until the screens (L3) and the hosted Spanish evaluation (BLK-02) show it is needed.",
+  "veto": {
+    "option": "O0",
+    "reason": "It breaks owner ruling D2: the gas and carbon monoxide line and the Spanish wording of facts would be generated live by the model, while OWNER-DECISIONS.md:18 says the safety line is 'never generated' and :19-20 say Spanish wording is 'reviewed by a person before release'."
+  },
+  "risks": [
+    "The hosted voice may paraphrase the fixed safety line even when the tool's say and the prompt give it verbatim. Only a hosted evaluation in both languages can prove it (BLK-02), so release stays blocked until that runs.",
+    "multilingual_mode 'request' may keep a Spanish-only caller in English if they never ask to switch. Test it in the hosted evaluation and fall back to 'auto' (at most 2 additional languages) if it fails.",
+    "The voice is chosen per agent at random from voice_id plus additional_voice_ids, not per language (Agent.d.ts:17-18). Whether the chosen voice handles Spanish is UNVERIFIED.",
+    "Our tool endpoint response contract is UNVERIFIED (contracts :258), so HTTP 200 plus a status body is our choice, not documented Phonic behaviour.",
+    "The lang parameter is supplied by the model. A wrong value gives a wrong-language say, never a wrong fact, because the server only serves reviewed text and defaults to en. calls.language must come from our own tool_calls rows (L-019). Do not use heard_languages: it is not in webhook-schema.ts and unverified in the conversation.ended payload.",
+    "Migration order: 20261211000800 must not touch any table P26's 0700 alters (appointments, calendar_*). If it merges before fix/s2, the chair renumbers at merge. S4 must take 0900, not the 'next free number'.",
+    "Review forgery: knowledge_draft_save must strip incoming review stamps. pgTAP must prove that a member cannot set reviewedBy through a draft save and that an English edit makes that field's Spanish stale.",
+    "Spanish constants in fixed-lines.ts need a named human reviewer before any Spanish reaches a caller. Compile emits additional_languages [] until the SPANISH_REVIEW hash matches, so the owner must name the reviewer.",
+    "The lead's commit 0 (types.ts, fixed-lines.ts) is the only shared code between the parallel briefs. If a builder edits it, the split breaks; the review gate must reject such edits."
+  ],
+  "bundle": [
+    "Rename the brief's pgTAP file to 007_receptionist.test.sql (006_measurement.test.sql is on main @C).",
+    "Brief stale facts corrected in the build brief: 'job' means leads (0400:45); no jobs table; booking_pending is added to the calls.disposition check (0200:48) only in L1."
+  ]
+}

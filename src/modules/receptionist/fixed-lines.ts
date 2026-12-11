@@ -1,0 +1,114 @@
+/**
+ * Every fixed sentence and template a caller can hear, in English and Spanish (Commit 0).
+ * Decision: factory/briefs/2026-12-11-s3/decision.md ("Safety line", "Spanish gate").
+ *
+ * Owner rulings D2: the safety line has a fixed, reviewed Spanish version and is never generated;
+ * Spanish wording is reviewed by a person before release. The Spanish below is a DRAFT. Until a named,
+ * fluent person reviews it and SPANISH_REVIEW records their name and the hash of every `es` value,
+ * compile keeps Spanish off (additional_languages: []).
+ *
+ * Plain words, no en or em dashes. Builders never edit this file.
+ */
+import type { Lang, PriceUnit } from "./types";
+
+type Pair = Record<Lang, string>;
+
+export const FIXED_LINES = {
+  safety_gas: {
+    en: "If you smell gas, leave the building now and call 911 from outside.",
+    es: "Si huele a gas, salga del edificio ahora y llame al 911 desde afuera.",
+  },
+  safety_co: {
+    en: "If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.",
+    es: "Si suena una alarma de monóxido de carbono o se siente mal, salga del edificio ahora y llame al 911 desde afuera.",
+  },
+  fallback: {
+    en: "I don't have that confirmed. I can ask someone to call you back.",
+    es: "No tengo esa información confirmada. Puedo pedir que alguien le llame.",
+  },
+  price_range: {
+    en: "The approved price is {min} to {max} {unit}.",
+    es: "El precio aprobado es de {min} a {max} {unit}.",
+  },
+  price_single: {
+    en: "The approved price is {amount} {unit}.",
+    es: "El precio aprobado es {amount} {unit}.",
+  },
+  price_assumes: { en: "That assumes {text}.", es: "Eso supone {text}." },
+  price_estimator: {
+    en: "An estimator will follow up with a price.",
+    es: "Un estimador le llamará con un precio.",
+  },
+  lead_saved: { en: "Thanks, I have noted that.", es: "Gracias, ya lo anoté." },
+  callback_saved: { en: "I have asked someone to call you back.", es: "Ya pedí que alguien le llame." },
+  need_number: { en: "What number should we call you back on?", es: "¿A qué número le podemos llamar?" },
+  error: {
+    en: "Sorry, I can't do that right now. I can ask someone to call you back.",
+    es: "Lo siento, no puedo hacer eso ahora. Puedo pedir que alguien le llame.",
+  },
+  hours_open: { en: "We are open {day} from {open} to {close}.", es: "Abrimos el {day} de {open} a {close}." },
+  hours_closed: { en: "We are closed on {day}.", es: "Cerramos el {day}." },
+} as const satisfies Record<string, Pair>;
+
+export type FixedLineKey = keyof typeof FIXED_LINES;
+
+export const UNIT_PHRASE: Record<PriceUnit, Pair> = {
+  job: { en: "per job", es: "por trabajo" },
+  visit: { en: "per visit", es: "por visita" },
+  hour: { en: "per hour", es: "por hora" },
+  sq_ft: { en: "per square foot", es: "por pie cuadrado" },
+  linear_ft: { en: "per linear foot", es: "por pie lineal" },
+};
+
+/** Money wording. Never rounded, never a group separator: 150000 cents is "1500 dollars". */
+export const MONEY = {
+  whole: { en: "{d} dollars", es: "{d} dólares" },
+  withCents: { en: "{d} dollars and {c} cents", es: "{d} dólares con {c} centavos" },
+} as const satisfies Record<string, Pair>;
+
+/** Index 0 = Sunday, matching business_hours.weekday (0..6). */
+export const DAY_NAMES: Record<Lang, readonly string[]> = {
+  en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+  es: ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"],
+};
+
+/** Time wording: en "9:30 am" / "2 pm"; es "9:30 de la mañana" / "2 de la tarde" / "8 de la noche" (from 19:00). */
+export const TIME_SUFFIX = {
+  en: { am: "am", pm: "pm" },
+  es: { morning: "de la mañana", afternoon: "de la tarde", evening: "de la noche" },
+} as const;
+
+/** System prompt instruction (not spoken). Always compiled in. */
+export const PROMPT_SWITCH =
+  "If the caller speaks Spanish, answer in Spanish from then on and pass lang es to every tool.";
+
+/** System prompt instruction for the safety lines (not spoken). Always compiled in. */
+export const PROMPT_SAFETY =
+  "If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. Never give repair advice.";
+
+/**
+ * The person who reviewed every `es` value above, and sha256 (lowercase hex) of the canonical
+ * Spanish text: `spanishCanonical()` below. Null until reviewed: Spanish stays off.
+ * Filling this in is a lead change made only after a named fluent reviewer signs off in the PR.
+ */
+export const SPANISH_REVIEW: { reviewedBy: string | null; reviewedAt: string | null; sha256: string | null } = {
+  reviewedBy: null,
+  reviewedAt: null,
+  sha256: null,
+};
+
+/** Canonical text the Spanish review hash covers: JSON of every `es` value, keys sorted. */
+export function spanishCanonical(): string {
+  const es: Record<string, string> = {};
+  for (const [k, v] of Object.entries(FIXED_LINES)) es[`line.${k}`] = v.es;
+  for (const [k, v] of Object.entries(UNIT_PHRASE)) es[`unit.${k}`] = v.es;
+  for (const [k, v] of Object.entries(MONEY)) es[`money.${k}`] = v.es;
+  DAY_NAMES.es.forEach((d, i) => (es[`day.${i}`] = d));
+  for (const [k, v] of Object.entries(TIME_SUFFIX.es)) es[`time.${k}`] = v;
+  return JSON.stringify(Object.fromEntries(Object.entries(es).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
+/** Snapshot stored on every agent release (`agent_releases.fixed_lines`). */
+export function fixedLinesSnapshot(): { lines: typeof FIXED_LINES; review: typeof SPANISH_REVIEW } {
+  return { lines: FIXED_LINES, review: SPANISH_REVIEW };
+}
