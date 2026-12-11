@@ -26,7 +26,6 @@
 - L-027 integrations: a begun write with no recorded outcome is unknown: wait, then look up
 - L-028 tooling: Python on this machine needs PYTHONUTF8=1 (prefer Node helpers)
 - L-029 tooling: no pnpm global virtual store (Turbopack refuses packages outside the project); the default store already shares
-- L-030 tooling: hooks resolve their own root, need no shell expansion, are proven in a clone (pnpm test:gate)
 - L-031 testing: CI's browser is the judge; no autoplay-policy, mid-animation or shared-list dependence in tests
 - L-032 domain: setState with the same value is a no-op; handle "same value back" where the result arrives
 - L-033 testing: local E2E serves the last build; `pnpm build` after product edits; `--repeat-each` to expose flakes
@@ -37,4 +36,5 @@
 - L-038 testing: a test that writes a field by hand hides that production never writes it
 - L-039 domain: an empty answer from a provider list never moves a cursor on its own
 - L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
-- L-041 testing: apply and run every new migration and pgTAP file once (CI or a throwaway Postgres) before review is done
+- L-041 testing: a feature that adds a page-wide element or a service worker changes every browser test, not only its own
+- L-042 testing: apply and run every new migration and pgTAP file once (CI or a throwaway Postgres) before review is done

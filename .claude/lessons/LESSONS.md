@@ -152,11 +152,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
 - Guard: comment in .npmrc; PROCESS.md section 5.
 
-## L-030 tooling: a hook finds its own repository and is proven in a clone
-- Symptom: the new hooks depended on a shell variable and on being run from the repository root; from a subfolder or another shell they did nothing, silently. The work branch that most needed the commit guard had no hooks at all.
-- Lesson: a hook or process script resolves its root itself (project folder, else git top level), is written so no shell has to expand anything, and fails loudly or not at all by design. Prove every change to the gate in a throwaway clone, and sync the gate into every long-lived branch the day it lands.
-- Guard: scripts/test-process-gate.sh (pnpm test:gate); repoRoot() in scripts/lib/tasks.mjs.
-
 ## L-031 testing: the suite is green only in the browser CI uses
 - Symptom: the browser suite passed locally in Edge and the first CI run failed 4 tests in the pinned Chromium: a scripted play() was blocked without a click, a contrast check caught a message mid-fade, and a list test lost its row to other specs.
 - Lesson: local green in another browser is not evidence. CI is the judge of the full suite; tests must not depend on a browser's autoplay policy, must check contrast on the settled screen, and must find their own rows by a value they own.
@@ -214,7 +209,13 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
 - Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
 
-## L-041 testing: SQL that no one has run is not reviewed
+## L-041 testing: a feature that adds a page-wide element or a service worker changes every browser test, not only its own
+- Symptom (S8 CI): 83 E2E failures in customers and Today specs that S8 never touched: `getByRole('status')` matched two elements, and skeleton tests that delay responses with `context.route` saw no delay.
+- Root cause: the offline bar mounted an empty `role="status"` region on every app page, and the registered service worker (fetch handler) hid requests from Playwright routing.
+- Lesson: anything mounted in a shared layout must not reuse a role that existing specs query by role (use `aria-live` without the role); a service worker is blocked for all specs (`serviceWorkers: "block"`) and allowed only in the spec that tests it.
+- Guard: playwright.config.ts `serviceWorkers: "block"`; tests/e2e/pwa.spec.ts `test.use({ serviceWorkers: "allow" })`; src/components/pwa/offline-bar.tsx has no role.
+
+## L-042 testing: SQL that no one has run is not reviewed
 - Symptom: two migrations passed two read-only reviews, then failed to parse on the first real apply: `as $` and `$;` where `$$` was meant, and pgTAP expectations that no run had checked.
 - Root cause: the builders were told not to start a database stack (laptop load), so the only parse of the SQL was the reviewers' eyes; a lone `$` reads like a typo-free line.
 - Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
