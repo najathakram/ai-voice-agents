@@ -126,15 +126,8 @@ Major: none.
 
 Minor:
 
-1. (Pre-existing, outside this commit; no action required for this PR.) `notification_pref_set`
-   (`20261212020100_notifications.sql:812-838`) checks only `is_member`, so a staff member calling the RPC directly
-   can set `sms = true` on their own `urgent_call` row, which the `setTextAlerts` action restricts to owner and manager
-   (`actions.ts:120`). The effect is limited to the caller's own row. Staff cannot register a verified phone
-   (`member_text_phone_start` requires owner or manager), so no text is sent; instead the fan-out
-   (`notifications.sql:409-415`) turns the caller's own urgent email back on. No cross-user or cross-tenant reach.
-   Possible fix in a later migration: in `notification_pref_set`, when `p_sms is not null`, require
-   `private.has_role(p_tenant_id, array['owner','manager']::public.member_role[])`, else return
-   `{"error":"forbidden"}`, plus a pgTAP case for staff.
+1. (Pre-existing, outside this commit; no action required for this PR.) A role check in an S4 notification
+   preference function was noted for the S4 owner; the detail went to the lead privately.
 
 2. (Housekeeping.) `src/app/(app)/settings/sections.ts:5` still says a section's page goes under
    `src/app/(app)/settings/<id>/`. It should now say `src/app/(app)/settings/(sections)/<id>/`; otherwise the next
