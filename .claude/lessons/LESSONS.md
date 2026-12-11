@@ -106,11 +106,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
 - Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
 
-## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
-- Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
-- Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
-- Guard: SWARM.md gates; verification record in commit 38f6202.
-
 ## L-025 domain: a form only trusts a version it loaded or wrote
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
 - Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
@@ -223,3 +218,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
 - Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
 - Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
+
+## L-048 testing: a browser test goes offline only when the page is quiet
+- Symptom: CI e2e desktop pwa.spec.ts "shows the offline bar" failed its first attempt on the S4 branch (the page was the /offline page) and passed on retry; main passed first time.
+- Root cause: just after load, Today records its pane in the URL with router.replace (a server fetch) and the S4 bell asks for its count. When the test cut the connection while the router's fetch was in flight, Next fell back to a full page load and the service worker answered with /offline. More requests at load (the bell) widened the window. A first diagnostic guess (the bell's server action) was only part of it; logging main-frame navigations and console errors in CI named the replace.
+- Lesson: before a test cuts the connection, wait until the page has no request in flight (networkidle); and when a browser test fails only on its first attempt, log navigations and console errors for that test in CI before changing product code.
+- Guard: networkidle wait in tests/e2e/pwa.spec.ts before setOffline; the bell polls a GET route with fetch, never a server action (tests/unit/notifications-bell-route.test.ts).
