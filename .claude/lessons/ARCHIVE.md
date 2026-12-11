@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053. L-053 (0 citations, guarded by the temp tables in supabase/tests/database/023_s7_job_schedules.test.sql), for B8's L-060.
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -100,9 +100,18 @@ Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts), L-03
 - Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
 - Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
 
+Archived 2026-12-11 (db follow-ups, forward migration 20261212070000): L-052 (0 citations outside the register, guarded by the CI frozen-lockfile install and the reuse-register row for phonic), moved whole.
+
+## L-052 tooling: after a merge that changes the lockfile, prove the build from a clean install and a cold typecheck
+- Symptom: PR 13 was green locally (tsc 0) and red in every CI job with "Cannot find module 'phonic'". main had removed the package as unused while the branch added a type-only import of it.
+- Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
+- Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
+- Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
+
+Archived 2026-12-11 (B8 merge): L-053 (0 citations, guarded by the temp tables in supabase/tests/database/023_s7_job_schedules.test.sql), for B8's L-060.
+
 ## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
 - Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
 - Root cause: the scan's snapshot is taken before the volatile function runs as a filter; the row the function inserts belongs to a later command and is invisible to that same statement (a CTE shares the snapshot too).
 - Lesson: when a function both writes a row and returns its id, capture the id in one statement (temp table or variable) and read the row in the next.
 - Guard: temp tables `req`, `r_sched`, `r_long`, `r_short`, `r_trim`, `r_local` in supabase/tests/database/023_s7_job_schedules.test.sql.
-

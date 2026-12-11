@@ -30,7 +30,7 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 - Lock order (P19/R8): `private.lock_visit_ordered` (contacts by id, job, staff, visit; sub-transaction retry LL001); `lock_lead`, `refresh_call_booking`, `expire_stale_holds`, `contact_unmerge` re-created to follow it.
 - Dropped: `calendar_events`, `current_event`, `settle_token/until`, claim/begin/record/adopt/release/due/flag ledger RPCs.
 
-## supabase/migrations/20261212090000_google_oauth.sql (S6 B8, P26-F2)
+## supabase/migrations/20261212120000_google_oauth.sql (S6 B8, P26-F2)
 - `oauth_states` (service only; sha256 of nonce, 10 min, used_at; composite FK to staff); `oauth_state_create_service` (owner of tenant, staff in tenant), `oauth_state_consume_service` (one UPDATE; state_used|state_expired|state_unknown), `oauth_states_purge_service`, `calendar_check_now_service`; trigger stamps `last_checked_at` when the reconcile claim moves `next_reconcile_at` ("last looked at", not proof the listing worked); `calendar_connection_save_service` re-created: first connect also points the person's upcoming confirmed visits with no calendar at the new connection (`visits_copied`). pgTAP 013_s6_google_oauth
 
 ## supabase/migrations/20261209000550_scheduling_v2.sql (forward migration, P26)

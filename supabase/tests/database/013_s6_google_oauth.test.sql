@@ -1,4 +1,4 @@
--- S6 B8 (migration 20261212090000_google_oauth.sql): oauth_states and its three service functions, calendar_check_now_service,
+-- S6 B8 (migration 20261212120000_google_oauth.sql): oauth_states and its three service functions, calendar_check_now_service,
 -- the "checked" stamp (through calendar_reconcile_due_service, the function the reconcile job calls), and P26-F2
 -- (calendar_connection_save_service copies a person's upcoming and in-progress confirmed visits that have no calendar, clears
 -- no_calendar on them, and leaves the rest alone). Synthetic data only. One transaction; rolled back. now() is fixed inside a
