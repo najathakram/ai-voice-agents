@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-65 tasks: 6 in progress; 8 waiting on the owner; 20 queued; 0 waiting for the merge; 31 done.
+65 tasks: 5 in progress; 8 waiting on the owner; 20 queued; 0 waiting for the merge; 32 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (5)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -16,7 +16,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 3 | P10 | E2E test data per worker (Playwright worker fixtures) and one local database stack | Each browser-test worker gets its own data, and the two local databases become one. Ends tests breaking each other. | IN_PROGRESS | nothing | 2h | 2026-12-15 | builder on fix/flakes 2026-12-10; metrics row 79bad28 |
 | 4 | C01-S2-P3 | Settings; Google Calendar connect; pause switch and scheduled pauses (D3) | Settings: connect Google Calendar, a pause switch, and scheduled pauses (owner decision D3). | IN_PROGRESS | C01-S2-P1 | 4h | 2026-12-17 | in the S6 panel 2026-12-10; |
 | 5 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | IN_PROGRESS | S5 | 16h, rough | 2026-12-31 | S8 merged PR #6 0e6fa86; S7 merged PR #7 04a1f27 2026-12-11 (P14 kept the hand-built queue); S6 and S7 Full panels running, S8 spec running 2026-12-10 (factory/briefs/2026-12-11-s6, -s7, -specs); briefs not written yet |
-| 6 | P32 | Scheduling sync sometimes leaves the old Google event after a move (scheduling-ledger.test.ts:382 T2) | Root-cause the interleaving that skips deleting the older generation, red test first, fix, own PR. | IN_PROGRESS | P26 | 3h | 2026-12-12 | Intermittent: failed on PR #11 run 48795780585 and on PR #14; passed on main twice. Live events [..00, ..01] where only ..01 should remain. |
 
 ## Waiting on the owner (8)
 
@@ -56,7 +55,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | S4-F3 | notification_pref_set: the text-alert switch is enforced on the server for owner and manager only | Match the database function to the action rule in a forward migration, with a pgTAP case. | NOT_STARTED | S4 | 30m | 2026-12-31 | Pre-existing minor found in the PR #11 review; own row only, no cross-user reach |
 | 20 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | NOT_STARTED | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
 
-## Done (31)
+## Done (32)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -91,3 +90,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 29 | P28 | Port the small RouteFlow pieces: cents redact html-escape strict-fake test-tamper-check; dependency audit gate and migration lint in CI | Each piece copied with its tests and a reuse-register row. | DONE | P25 | 2h | 2026-12-16 | PR #5 merged 183059f 2026-12-11 (review 2 PASS; CI green); factory/briefs/2026-12-10-reuse-audit/routeflow.md |
 | 30 | P29 | Market scan: competitors with prices; open-source repos that already do the whole product | A list of businesses selling an AI receptionist for small service businesses with their public prices, and any open-source project we could plug in instead of building. | DONE | nothing | 1h | 2026-12-11 | two researchers running 2026-12-11 (factory/briefs/2026-12-11-market) |
 | 31 | P31 | Phone chips test finds two More buttons (hidden streamed copy) in shell-bugs1.spec.ts:206 | The streamed page leaves a hidden copy; the locator must pick the visible one. Fix the spec without weakening it. | DONE | P10 | 30m | 2026-12-31 | Failed first try and retry on PR #13 mobile run 48785885951 (no S3 code involved); earlier seen on S5 runs |
+| 32 | P32 | Scheduling sync sometimes leaves the old Google event after a move (scheduling-ledger.test.ts:382 T2) | Root-cause the interleaving that skips deleting the older generation, red test first, fix, own PR. | DONE | P26 | 3h | 2026-12-12 | Intermittent: failed on PR #11 run 48795780585 and on PR #14; passed on main twice. Live events [..00, ..01] where only ..01 should remain. |
