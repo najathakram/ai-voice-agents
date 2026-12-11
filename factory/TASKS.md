@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-52 tasks: 4 in progress; 8 waiting on the owner; 24 queued; 0 waiting for the merge; 16 done.
+53 tasks: 4 in progress; 8 waiting on the owner; 25 queued; 0 waiting for the merge; 16 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -29,7 +29,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (24)
+## Queue, in the order it will be done (25)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -57,6 +57,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 22 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 23 | S4-F1 | An email can stay unknown with no retry after an unexpected Resend error | Map every Resend error name we have not listed to retryable (the idempotency key keeps a resend safe), with a unit test on an unknown name. | NOT_STARTED | S4 | 1h | 2026-12-23 | review-final.md minor (factory/briefs/2026-12-11-s4) |
 | 24 | S4-F2 | Platform admins get no bell alert when the breaker pauses a sender | When the breaker pauses a sender, alert the platform admins (bell or email) once, after platform-admin notifications exist. | NOT_STARTED | S4 | 2h | 2027-01-05 | decision.md build note 8 (LATER: platform admins are not tenant members and have no bell yet) |
+| 25 | S6-F1 | Owners and managers see Alerts in the Settings section list | Show Alerts in the Settings section list for owners and managers without gating it for staff (the page sits outside settings/(sections)), with a unit test on the list and an e2e check on desktop and phone. | NOT_STARTED | S6-9 | 2h | 2027-01-05 | LATER: S6 merge with S4 (route group (sections), commit ce4b656); alert settings sit outside the gated group so staff can reach them |
 
 ## Done (16)
 
