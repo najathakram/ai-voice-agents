@@ -1,5 +1,5 @@
 {
-  "mappedSha": "528bd4961428defc9228a0871a484b196b091add",
+  "mappedSha": "efd2213f815ee9e6f7a90ac558d05951b231a921",
   "updatedAt": "2026-12-11",
-  "note": "S3 receptionist area (knowledge, prices, tools, releases, transfer); earlier notes in CHANGELOG"
+  "note": "S3 receptionist merged with main (S5 billing, S7 ops, S8 pwa, flakes); notes in CHANGELOG"
 }
