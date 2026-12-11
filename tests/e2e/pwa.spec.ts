@@ -78,6 +78,13 @@ test.describe("signed in", () => {
   });
 
   test("shows the offline bar and removes it on reconnect", async ({ page, context }, info) => {
+    // Diagnostic (S4, temporary): a first-attempt failure here leaves no report, so the log names what navigated.
+    page.on("console", (m) => {
+      if (m.type() === "error") console.log(`[pwa-diag] console.error: ${m.text().slice(0, 300)}`);
+    });
+    page.on("framenavigated", (f) => {
+      if (f === page.mainFrame()) console.log(`[pwa-diag] navigated: ${new URL(f.url()).pathname}${new URL(f.url()).search}`);
+    });
     const bar = page.getByTestId("offline-bar");
     await expect(bar).toBeEmpty();
     await context.setOffline(true);
