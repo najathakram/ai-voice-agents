@@ -1,0 +1,50 @@
+diff --git a/.claude/code-map/CHANGELOG.md b/.claude/code-map/CHANGELOG.md
+index 9702200..9429daf 100644
+--- a/.claude/code-map/CHANGELOG.md
++++ b/.claude/code-map/CHANGELOG.md
+@@ -1,5 +1,7 @@
+ # Code map changelog (newest first; at most 30 entries, 40 KB)
+ 
++- **2026-12-11** S6 B7: pilot review (platform_pilot_review, migration 20261212040700), /admin/tenants/[id]/pilot, src/modules/platform/pilot.ts. Rows in platform.md.
++- **2026-12-11** S6 B4: platform admin with MFA (is_platform_admin needs aal2 + totp amr under 8 h; 5 RPCs + service grant, migration 20261212040400), /admin, /account/security, src/modules/platform. New area file platform.md.
+ - **2026-12-11** S6 B3: pause (receptionist_pauses, receptionist_routing, 7 public + 2 service RPCs, migration 20261212040300), src/modules/pause, voice-routing seam, /api/jobs/routing, /settings/pause, Today banner. New area file pause.md.
+ - **2026-12-11** S6 B6: /settings/scheduling (people, visit types, opening hours, closed days) on the existing settings RPCs, Scheduling line in sections.ts, revalidate path fix in scheduling/actions.ts. Rows in settings.md.
+ - **2026-12-11** S6 B2: team (invitations table, 10 RPCs, migration 20261212040200), src/modules/team, /settings/team, /join, expired-link offer, APP_BASE_URL. New area file team.md.
+diff --git a/.claude/code-map/INDEX.md b/.claude/code-map/INDEX.md
+index aae465d..f15ffc4 100644
+--- a/.claude/code-map/INDEX.md
++++ b/.claude/code-map/INDEX.md
+@@ -13,6 +13,7 @@
+ | Settings | src/app/(app)/settings/, src/modules/settings/ | /settings area, Business and Scheduling sections, shell nav by role. Detail: settings.md |
+ | Team | src/modules/team/, src/app/join/, settings/team | Invitations, roster, roles, /join, expired-link offer. Detail: team.md |
+ | Pause | src/modules/pause/, src/integrations/voice-routing/, settings/pause | Manual and scheduled pause, routing tick (provider seam: not connected until S3/S8), Today banner. Detail: pause.md |
++| Platform admin | src/app/admin/, src/app/account/security/, src/modules/platform/ | Owner console with MFA: /admin pages, pilot review, /account/security, aal2 guard. Detail: platform.md |
+ | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix) |
+ | Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer |
+ | Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format |
+diff --git a/.claude/code-map/_meta.json b/.claude/code-map/_meta.json
+index d54e36e..82e9b2d 100644
+--- a/.claude/code-map/_meta.json
++++ b/.claude/code-map/_meta.json
+@@ -1,5 +1,5 @@
+ {
+-  "mappedSha": "28fb5aa4843de34d924d940f824dcc28365eb3ab",
++  "mappedSha": "1f9edaa1c723ac142ce02ed0c684a59ad48161c6",
+   "updatedAt": "2026-12-11",
+-  "note": "S6 integration: B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings mapped; B4 platform admin and B7 pilot review are on feat/s6-admin"
++  "note": "S6 B3 pause added (pause.md); S6 B6 scheduling settings added (settings.md); S6 B2 team added (team.md); S6 B1 settings area and shell added (settings.md); S6 B5 strip and calls CSV added (measurement.md); mappedSha still the P24 merge, the lead bumps it at integration"
+ }
+diff --git a/docs/contracts/provider-contracts.md b/docs/contracts/provider-contracts.md
+index ae29937..094c33c 100644
+--- a/docs/contracts/provider-contracts.md
++++ b/docs/contracts/provider-contracts.md
+@@ -560,6 +560,9 @@ create policy "Require aal2" on table_name as restrictive to authenticated
+   using ((select auth.jwt()->>'aal') = 'aal2');
+ ```
+   A restrictive policy limits all commands whatever other policies say. A variant requiring aal2 only for users with a verified factor is not on the fetched pages (UNVERIFIED); the documented pattern above applies to all users.
++- JWT claims (S6 B4; https://supabase.com/docs/guides/auth/jwt-fields, seen 2026-12-11): `aal` is a string, `aal1` or `aal2`. `amr` is an optional array of objects, each `{ "method": string, "timestamp": number }`, example `[{"method":"password","timestamp":1640991600}]`; the TOTP method string is `totp`. The timestamp unit is not stated on the page; the example is Unix seconds, like `exp` and `iat` (INFERRED). `private.is_platform_admin()` reads it as seconds and accepts only 1 to 12 digit integers (a millisecond value, 13 digits, never passes). A refreshed session keeps its `amr` entries, so a stale `aal2` is bounded by the age of the `totp` entry (8 hours in our rule). VERIFIED (docs) except the unit.
++- `auth.mfa_factors` (`factor_type = 'totp'`, `status = 'verified'`) is read by the service-only grant function. The table's column names come from the GoTrue schema, not the docs: UNVERIFIED in the docs, checked by the pgTAP test that inserts a factor row on the local stack.
++- Our config: `auth.mfa.totp.enroll_enabled` and `verify_enabled` must be true (local `config.jsonc` and hosted; docs/09-operations.md "S6 hosting configuration"). TOTP is the only factor type we use.
+ 
+ ---------------------------------------------------------------------------------------------------
+ 

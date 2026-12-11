@@ -1,0 +1,205 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { createPlatformAdmin, nextTotpCode, type AdminPerson } from "../support/platform";
+import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
+import { createMemberSessionCreds, serviceClient } from "./world";
+
+/**
+ * S6 B4: the platform admin console and MFA. Each Playwright project owns its own admin, with a verified TOTP factor made
+ * through the real Auth API, so it needs `auth.mfa.totp.enroll_enabled` and `verify_enabled` on the local stack
+ * (docs/09-operations.md, Platform admin and MFA). The tests run in order: the code check test saves the aal2 session the
+ * later ones reuse (local Auth allows 30 sign-ins per 5 minutes, L-021). The one business created through the form sends
+ * one invitation email, so it runs on the desktop project and on the first attempt only (the local mail allowance is 2 an
+ * hour and team.spec uses it too).
+ */
+test.describe.configure({ mode: "serial" });
+
+type Cookies = Parameters<BrowserContext["addCookies"]>[0];
+const world: { admin: AdminPerson | null; aal1: Cookies; aal2: Cookies; suffix: string; tenantId: string; tenantName: string } = {
+  admin: null,
+  aal1: [],
+  aal2: [],
+  suffix: "",
+  tenantId: "",
+  tenantName: "",
+};
+
+function db() {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
+  return serviceClient();
+}
+
+/** Signs in through the form. An admin has no business, so the landing page is not Today: wait for the form to leave. */
+async function signInNoBusiness(page: Page, creds: { email: string; password: string }) {
+  await page.goto("/auth/login");
+  await page.waitForFunction(() => {
+    const form = document.querySelector("form");
+    return form !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$"));
+  });
+  await page.getByLabel("Email").fill(creds.email);
+  await page.getByLabel("Password").fill(creds.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/auth/login"), { timeout: 15_000 });
+}
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(120_000);
+  const info = test.info();
+  world.suffix = randomUUID().slice(0, 8);
+  world.admin = await createPlatformAdmin(db());
+  const { data, error } = await db()
+    .from("tenants")
+    .insert({ slug: `adm-${info.project.name}-${world.suffix}`, name: `Admin ${info.project.name} ${world.suffix}`, status: "active", timezone: "America/New_York" })
+    .select("id, name")
+    .single();
+  if (error) throw new Error(`could not seed the business: ${error.message}`);
+  world.tenantId = data.id as string;
+  world.tenantName = data.name as string;
+  // An owner, so the tenant page offers no first owner invitation.
+  await createMemberSessionCreds(db(), world.tenantId, "owner", `owner ${world.suffix}`);
+  const context = await browser.newContext({ baseURL: info.project.use.baseURL });
+  const page = await context.newPage();
+  await signInNoBusiness(page, world.admin);
+  world.aal1 = (await context.storageState()).cookies;
+  await context.close();
+});
+
+async function open(page: Page, which: "aal1" | "aal2", path: string) {
+  if (which === "aal2" && world.aal2.length === 0) throw new Error("the code check test has not saved an admin session");
+  await page.context().addCookies(world[which]);
+  await page.goto(path);
+}
+
+test("an admin without aal2 is sent to the code check and sees no tenant list", async ({ page }) => {
+  await open(page, "aal1", "/admin");
+  await expect(page).toHaveURL(/\/admin\/verify$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Check your code" })).toBeVisible();
+  await expect(page.getByLabel("Code from your authenticator app").filter({ visible: true })).toBeVisible();
+  await expect(page.getByTestId("admin-tenants")).toHaveCount(0);
+  await expect(page.getByText("Everything you open here is recorded.").filter({ visible: true })).toBeVisible();
+  for (const path of ["/admin/tenants/new", `/admin/tenants/${world.tenantId}`]) {
+    await open(page, "aal1", path);
+    await expect(page).toHaveURL(/\/admin\/verify$/);
+  }
+  await expectNoSeriousA11yViolations(page);
+});
+
+test("the code check refuses a wrong code and opens the console with the right one", async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page, "aal1", "/admin/verify");
+  const code = page.getByLabel("Code from your authenticator app").filter({ visible: true });
+  await code.fill("000000");
+  await page.getByRole("button", { name: "Check code" }).click();
+  await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "That code is not right" })).toBeVisible();
+  await code.fill(await nextTotpCode(world.admin!));
+  await page.getByRole("button", { name: "Check code" }).click();
+  await expect(page).toHaveURL(/\/admin$/, { timeout: 15_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Businesses" })).toBeVisible();
+  await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByTestId("admin-tenants").filter({ visible: true }).getByText(world.tenantName)).toBeVisible();
+  world.aal2 = (await page.context().storageState()).cookies;
+  await expectNoSeriousA11yViolations(page);
+  // The visit was recorded.
+  const { count } = await db().from("audit_log").select("id", { count: "exact", head: true }).eq("actor_user_id", world.admin!.userId).eq("action", "platform.tenants_listed");
+  expect(count ?? 0).toBeGreaterThan(0);
+});
+
+test("a person who is not an admin gets the ordinary not found page", async ({ page }) => {
+  const staff = await createMemberSessionCreds(db(), world.tenantId, "staff", `staff ${world.suffix}`);
+  await signInWithForm(page, staff);
+  for (const path of ["/admin", "/admin/verify", `/admin/tenants/${world.tenantId}`]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toHaveCount(0);
+  }
+});
+
+test("the owner creates a business and invites its first owner", async ({ page }) => {
+  test.skip(test.info().project.name !== "desktop", "one invitation email per run keeps inside the local mail limit");
+  test.skip(test.info().retry > 0, "the local mail allowance is spent by the first attempt");
+  const slug = `new-${world.suffix}`;
+  const email = `first-owner-${world.suffix}@synthetic.test`;
+  await open(page, "aal2", "/admin/tenants/new");
+  await expect(page.getByRole("heading", { level: 1, name: "New business" })).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+  const field = (label: string) => page.getByLabel(label).filter({ visible: true });
+  await field("Business name").fill(`New Roofing ${world.suffix}`);
+  await expect(field("Short name")).toHaveValue(/^new-roofing-/);
+  await field("Short name").fill(slug);
+  await field("Time zone").selectOption("America/Chicago");
+  await field("First owner email").fill(email);
+  await page.getByRole("button", { name: "Create business and invite owner" }).click();
+  await expect(page).toHaveURL(/\/admin\/tenants\/[0-9a-f-]{36}\?notice=/, { timeout: 20_000 });
+  await expect(page.getByTestId("admin-notice").filter({ visible: true })).toContainText("Business created");
+  const { data: t } = await db().from("tenants").select("id, status, timezone, name").eq("slug", slug).single();
+  expect(t?.status).toBe("onboarding");
+  expect(t?.timezone).toBe("America/Chicago");
+  const { data: inv } = await db().from("invitations").select("role, invited_by").eq("tenant_id", t!.id).eq("email", email).single();
+  expect(inv?.role).toBe("owner");
+  expect(inv?.invited_by).toBeNull();
+  const { data: audit } = await db().from("audit_log").select("actor_kind").eq("tenant_id", t!.id).eq("action", "platform.tenant_created").single();
+  expect(audit?.actor_kind).toBe("platform_admin");
+  // A short name already in use is refused with its own words, and nothing is added.
+  await page.goto("/admin/tenants/new");
+  await field("Business name").fill("Another");
+  await field("Short name").fill(slug);
+  await field("First owner email").fill(`other-${world.suffix}@synthetic.test`);
+  await page.getByRole("button", { name: "Create business and invite owner" }).click();
+  await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "already in use" })).toBeVisible();
+});
+
+test("suspend and resume go through a confirm dialog and are recorded", async ({ page }) => {
+  await open(page, "aal2", `/admin/tenants/${world.tenantId}`);
+  await expect(page.getByRole("heading", { level: 1, name: world.tenantName })).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+  const status = async () => (await db().from("tenants").select("status").eq("id", world.tenantId).single()).data?.status;
+  const message = (text: string) => page.getByRole("status").filter({ visible: true }).filter({ hasText: text });
+
+  await page.getByRole("button", { name: "Suspend", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("lose access");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await status()).toBe("active");
+
+  await page.getByRole("button", { name: "Suspend", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Suspend", exact: true }).click();
+  await expect(message("is suspended")).toBeVisible();
+  await expect.poll(status).toBe("suspended");
+  await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(message("is active again")).toBeVisible();
+  await expect.poll(status).toBe("active");
+
+  const { data: rows } = await db().from("audit_log").select("actor_kind, metadata").eq("tenant_id", world.tenantId).eq("action", "platform.tenant_status_changed").order("id");
+  expect(rows?.map((r) => `${r.actor_kind}:${(r.metadata as { to: string }).to}`)).toEqual(["platform_admin:suspended", "platform_admin:active"]);
+});
+
+test("the keyboard reaches the console actions and the dialog returns focus", async ({ page }) => {
+  await open(page, "aal2", "/admin");
+  await expect(page.getByRole("heading", { level: 1, name: "Businesses" })).toBeVisible();
+  const newBusiness = page.getByRole("link", { name: "New business" });
+  await newBusiness.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/admin\/tenants\/new$/);
+
+  await page.goto(`/admin/tenants/${world.tenantId}`);
+  const suspend = page.getByRole("button", { name: "Suspend", exact: true });
+  await suspend.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(suspend).toBeFocused();
+});
+
+test("account security shows the set up authenticator app and sends an admin to the console", async ({ page }) => {
+  // Needs only a verified factor and a signed-in session, so it runs with the aal1 cookies.
+  await open(page, "aal1", "/account/security");
+  await expect(page.getByRole("heading", { level: 1, name: "Account security" })).toBeVisible();
+  await expect(page.getByText("An authenticator app is set up for your account.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to the admin console" })).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+});
