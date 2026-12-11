@@ -115,8 +115,8 @@ test("a person who is not an admin gets the ordinary not found page", async ({ p
 });
 
 test("the owner creates a business and invites its first owner", async ({ page }) => {
-  test.skip(test.info().project.name !== "desktop", "one invitation email per run keeps inside the local mail limit");
-  test.skip(test.info().retry > 0, "the local mail allowance is spent by the first attempt");
+  test.skip(test.info().project.name !== "desktop", "one invitation email per run keeps inside the local mail limit"); // tamper-ok: the local mail allowance is 2 an hour; the desktop job sends the one email
+  test.skip(test.info().retry > 0, "the local mail allowance is spent by the first attempt"); // tamper-ok: a retry would send a third email and fail team.spec
   const slug = `new-${world.suffix}`;
   const email = `first-owner-${world.suffix}@synthetic.test`;
   await open(page, "aal2", "/admin/tenants/new");
@@ -193,6 +193,13 @@ test("the keyboard reaches the console actions and the dialog returns focus", as
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(suspend).toBeFocused();
+
+  // The pilot review is reached from the business page, by keyboard.
+  const pilot = page.getByRole("link", { name: "Pilot review" });
+  await pilot.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/admin/tenants/${world.tenantId}/pilot$`));
+  await expect(page.getByRole("heading", { level: 1, name: "Pilot review" })).toBeVisible();
 });
 
 test("account security shows the set up authenticator app and sends an admin to the console", async ({ page }) => {

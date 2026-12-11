@@ -7,28 +7,35 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(47);
+select plan(52);
 
 -- ------------------------------------------------------------ fixtures
 -- Admin ee..a1 (row inserted directly, as 010 does). A: owner u1, manager u2, staff u3 and u4 (America/New_York).
--- B: one owner u5 (America/Los_Angeles).
+-- B: one owner u5 (America/Los_Angeles). C: owner u6, staff u7 and u8 (America/Chicago), for the people rule edge cases.
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('ee000000-0000-4000-8000-0000000000a1', 'pilot-admin@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('ee000000-0000-4000-8000-0000000000b1', 'pilot-owner-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('ee000000-0000-4000-8000-0000000000b2', 'pilot-manager-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('ee000000-0000-4000-8000-0000000000b3', 'pilot-staff-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('ee000000-0000-4000-8000-0000000000b4', 'pilot-staff2-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
-  ('ee000000-0000-4000-8000-0000000000b5', 'pilot-owner-b@synthetic.test', 'authenticated', 'authenticated', '{}', now());
+  ('ee000000-0000-4000-8000-0000000000b5', 'pilot-owner-b@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
+  ('ee000000-0000-4000-8000-0000000000b6', 'pilot-owner-c@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
+  ('ee000000-0000-4000-8000-0000000000b7', 'pilot-staff-c@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
+  ('ee000000-0000-4000-8000-0000000000b8', 'pilot-staff2-c@synthetic.test', 'authenticated', 'authenticated', '{}', now());
 insert into public.platform_admins (user_id) values ('ee000000-0000-4000-8000-0000000000a1');
 insert into public.tenants (id, slug, name, timezone, status) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'pilot-alpha', 'Pilot Alpha (synthetic)', 'America/New_York', 'active'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'pilot-beta', 'Pilot Beta (synthetic)', 'America/Los_Angeles', 'active');
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'pilot-beta', 'Pilot Beta (synthetic)', 'America/Los_Angeles', 'active'),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'pilot-gamma', 'Pilot Gamma (synthetic)', 'America/Chicago', 'active');
 insert into public.memberships (tenant_id, user_id, role, active) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b1', 'owner', true),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b2', 'manager', true),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b3', 'staff', true),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b4', 'staff', true),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'ee000000-0000-4000-8000-0000000000b5', 'owner', true);
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'ee000000-0000-4000-8000-0000000000b5', 'owner', true),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b6', 'owner', true),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b7', 'staff', true),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b8', 'staff', true);
 
 -- The Monday of the current week in a zone (what the function calls v_current).
 create function pg_temp.cur_monday(p_tz text) returns date language sql as $f$
@@ -79,6 +86,32 @@ insert into public.usage_signals (tenant_id, user_id, signal, area, action) valu
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'ee000000-0000-4000-8000-0000000000b5', 'save_failed', 'calls', 'call.follow_up'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'ee000000-0000-4000-8000-0000000000b5', 'save_failed', 'customers', 'customer.change'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'ee000000-0000-4000-8000-0000000000b5', 'save_failed', 'customers', 'customer.change');
+
+-- Gamma: the edge cases of the people rule. A flag or signal whose person has left the business has user_id null (the foreign
+-- key sets it null); it counts as one more person, never as none. A withdrawn flag is not counted at all.
+--   g1 wrong_price: u6, u7 and a departed person  -> 3 people: shown
+--   g2 wrong_information: u6 and a departed person -> 2 people: suppressed
+--   g3 booking_problem: u6, u7 and u8 whose flag is withdrawn -> 2 live people: suppressed
+--   undo_used: u6, u7 and a departed person -> 3: shown;  undo_refused: u6 and a departed person -> 2: suppressed
+insert into public.calls (id, tenant_id, provider_conversation_id, status, disposition, duration_seconds, started_at) values
+  ('cc000000-0000-4000-8000-0000000000c9', 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'conv_pilot-g1', 'completed', 'info_only', 60, now()),
+  ('cc000000-0000-4000-8000-0000000000ca', 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'conv_pilot-g2', 'completed', 'info_only', 60, now()),
+  ('cc000000-0000-4000-8000-0000000000cb', 'cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'conv_pilot-g3', 'completed', 'info_only', 60, now());
+insert into public.call_feedback (tenant_id, call_id, user_id, reason, withdrawn_at) values
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000c9', 'ee000000-0000-4000-8000-0000000000b6', 'wrong_price', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000c9', 'ee000000-0000-4000-8000-0000000000b7', 'wrong_price', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000c9', null, 'wrong_price', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000ca', 'ee000000-0000-4000-8000-0000000000b6', 'wrong_information', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000ca', null, 'wrong_information', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000cb', 'ee000000-0000-4000-8000-0000000000b6', 'booking_problem', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000cb', 'ee000000-0000-4000-8000-0000000000b7', 'booking_problem', null),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'cc000000-0000-4000-8000-0000000000cb', 'ee000000-0000-4000-8000-0000000000b8', 'booking_problem', now());
+insert into public.usage_signals (tenant_id, user_id, signal, area, action) values
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b6', 'undo_used', 'calls', 'call.undo'),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b7', 'undo_used', 'calls', 'call.undo'),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', null, 'undo_used', 'customers', 'customer.undo'),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b6', 'undo_refused', 'calls', 'call.undo'),
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', null, 'undo_refused', 'customers', 'customer.undo');
 
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
   select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
@@ -207,6 +240,19 @@ select is((pg_temp.cell('b1', 'signal_save_failed') ->> 'suppressed') || '|' || 
   '[X] cells from fewer than 3 people are suppressed: save_failed 4 for a business with one person');
 select is(pg_temp.viewed_n('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'), 1, 'Beta''s review is recorded against Beta');
 select is(pg_temp.viewed_n('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'), 2, 'and Alpha has exactly its own two reviews');
+
+-- ------------------------------------------------------------ people rule edge cases (Gamma)
+insert into answers select 'g1', public.platform_pilot_review('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', pg_temp.cur_monday('America/Chicago'));
+select is(pg_temp.val('g1', 'feedback_wrong_price') || '|' || (pg_temp.cell('g1', 'feedback_wrong_price') ->> 'suppressed'), '1 of null|false',
+  'two people and one who has left the business are 3 people: the cell is shown');
+select is((pg_temp.cell('g1', 'feedback_wrong_information') ->> 'suppressed') || '|' || pg_temp.val('g1', 'feedback_wrong_information'), 'true|null of null',
+  'one person and one who has left are 2 people: suppressed');
+select is((pg_temp.cell('g1', 'feedback_booking_problem') ->> 'suppressed') || '|' || pg_temp.val('g1', 'feedback_booking_problem'), 'true|null of null',
+  'a withdrawn flag is not counted: 2 live people, suppressed');
+select is(pg_temp.val('g1', 'signal_undo_used') || '|' || (pg_temp.cell('g1', 'signal_undo_used') ->> 'suppressed'), '3 of null|false',
+  'a signal from two people and one who has left is shown');
+select is((pg_temp.cell('g1', 'signal_undo_refused') ->> 'suppressed') || '|' || pg_temp.val('g1', 'signal_undo_refused'), 'true|null of null',
+  'a signal from one person and one who has left is suppressed');
 
 reset role;
 select * from finish();

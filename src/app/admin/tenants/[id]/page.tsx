@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
@@ -52,7 +53,12 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
           </div>
         ))}
       </dl>
-      <div className="mt-8">
+      <p className="mt-6 text-sm">
+        <Link href={`/admin/tenants/${tenant.id}/pilot`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+          Pilot review
+        </Link>
+      </p>
+      <div className="mt-4">
         <TenantControls tenantId={tenant.id} name={tenant.name} status={tenant.status} hasOwner={tenant.activeOwners > 0} />
       </div>
     </AdminFrame>

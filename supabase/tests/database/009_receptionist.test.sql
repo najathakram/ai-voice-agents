@@ -338,7 +338,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a02","role":"authenticated"}';
 select throws_ok($$select public.agent_release_approve('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'r1'))$$,
   '42501', 'not_allowed', 'a manager cannot approve a release');
-set local request.jwt.claims = '{"sub":"c0000000-0000-4000-8000-000000000c01","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'c0000000-0000-4000-8000-000000000c01', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is(public.agent_release_approve('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'r1')), true, 'a platform admin approves a release');
 reset role;
 select is((select actor_kind from public.audit_log where action = 'agent_release.approved' and tenant_id = '11111111-1111-4111-8111-111111111111'),

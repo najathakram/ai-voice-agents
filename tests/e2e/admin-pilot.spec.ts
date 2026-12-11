@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { createPlatformAdmin, nextTotpCode, probeTotpVerify, type AdminPerson } from "../support/platform";
+import { createPlatformAdmin, nextTotpCode, type AdminPerson } from "../support/platform";
 import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
 import { createMemberSessionCreds, serviceClient } from "./world";
 
 /**
- * S6 B7: the pilot review page of one business (/admin/tenants/[id]/pilot). Each Playwright project owns its own admin and
- * its own business. The tests that need an aal2 session are skipped, with the reason, while local Auth has TOTP verify off
- * (docs/09-operations.md, "Platform admin and MFA"); the redirect and not-found tests need no code. Synthetic data only.
+ * S6 B7: the pilot review page of one business (/admin/tenants/[id]/pilot). Each Playwright project owns its own admin, with
+ * a verified TOTP factor made through the real Auth API, and its own business. Nothing here is skipped: the code check test
+ * saves the aal2 session the later tests reuse (local Auth allows 30 sign-ins per 5 minutes, L-021). It needs
+ * `auth.mfa.totp.enroll_enabled` and `verify_enabled` on the local stack, which supabase/config.jsonc turns on. Synthetic data only.
  *
  * The business has 2 answered calls (one with a callback) in the LAST full week, 1 answered call this week, ONE person who
  * flagged one call and failed four saves in the last full week. So the page must show "2 of 2" for the last week, "1 of 1"
@@ -18,15 +19,26 @@ test.describe.configure({ mode: "serial" });
 type Cookies = Parameters<BrowserContext["addCookies"]>[0];
 const world: {
   admin: AdminPerson | null;
-  totpVerify: boolean;
   aal1: Cookies;
   aal2: Cookies;
   suffix: string;
   tenantId: string;
   tenantName: string;
   ownerEmail: string;
-} = { admin: null, totpVerify: false, aal1: [], aal2: [], suffix: "", tenantId: "", tenantName: "", ownerEmail: "" };
-const NEEDS_VERIFY = "TOTP verify is off in supabase/config.jsonc; runs after the lead enables it (docs/09-operations.md, Platform admin and MFA)";
+} = { admin: null, aal1: [], aal2: [], suffix: "", tenantId: "", tenantName: "", ownerEmail: "" };
+
+/**
+ * Noon-ish on the Wednesday of the LAST full week in the business zone (America/New_York), so a seeded call stays inside that
+ * week whatever moment the run starts (a plain "now minus 7 days" sits on the edge of a week near a Monday midnight).
+ * 17:00 UTC is 12:00 or 13:00 in New York.
+ */
+function lastWeekWednesday(): Date {
+  const ny = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const [y, m, d] = ny.split("-").map(Number) as [number, number, number];
+  const today = new Date(Date.UTC(y, m - 1, d));
+  const isoDow = today.getUTCDay() === 0 ? 7 : today.getUTCDay();
+  return new Date(Date.UTC(y, m - 1, d - (isoDow - 1) - 7 + 2, 17, 0, 0));
+}
 
 function db() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
@@ -53,7 +65,6 @@ test.beforeAll(async ({ browser }) => {
   const info = test.info();
   world.suffix = randomUUID().slice(0, 8);
   world.admin = await createPlatformAdmin(db());
-  world.totpVerify = await probeTotpVerify(world.admin);
   const { data, error } = await db()
     .from("tenants")
     .insert({ slug: `pil-${info.project.name}-${world.suffix}`, name: `Pilot ${info.project.name} ${world.suffix}`, status: "active", timezone: "America/New_York" })
@@ -65,8 +76,8 @@ test.beforeAll(async ({ browser }) => {
   const owner = await createMemberSessionCreds(db(), world.tenantId, "owner", `owner ${world.suffix}`);
   world.ownerEmail = owner.email;
 
-  // A week ago is always inside the last full week; now is always inside this week.
-  const lastWeek = new Date(Date.now() - 7 * 86_400_000);
+  // Last Wednesday is always inside the last full week; now is always inside this week.
+  const lastWeek = lastWeekWednesday();
   const lastWeek2 = new Date(lastWeek.getTime() + 60_000);
   const call = (n: number, disposition: string, at: Date) => ({
     tenant_id: world.tenantId,
@@ -120,7 +131,6 @@ test("a person who is not an admin gets the ordinary not found page", async ({ p
 });
 
 test("the code check opens the console", async ({ page }) => {
-  test.skip(!world.totpVerify, NEEDS_VERIFY);
   test.setTimeout(120_000);
   await open(page, "aal1", "/admin/verify");
   await page.getByLabel("Code from your authenticator app").filter({ visible: true }).fill(await nextTotpCode(world.admin!));
@@ -130,7 +140,6 @@ test("the code check opens the console", async ({ page }) => {
 });
 
 test("the last full week shows counts, definitions and what is not measured yet", async ({ page }) => {
-  test.skip(!world.totpVerify, NEEDS_VERIFY);
   await open(page, "aal2", pilotPath());
   await expect(page.getByRole("heading", { level: 1, name: "Pilot review" })).toBeVisible();
   await expect(page.getByText(world.tenantName).filter({ visible: true }).first()).toBeVisible();
@@ -147,7 +156,6 @@ test("the last full week shows counts, definitions and what is not measured yet"
 });
 
 test("a cell built from one person is shown as fewer than 3 people", async ({ page }) => {
-  test.skip(!world.totpVerify, NEEDS_VERIFY);
   await open(page, "aal2", pilotPath());
   await expect(value(page, "feedback_wrong_price")).toHaveText(/fewer than 3 people/i);
   await expect(value(page, "signal_save_failed")).toHaveText(/fewer than 3 people/i);
@@ -161,7 +169,6 @@ test("a cell built from one person is shown as fewer than 3 people", async ({ pa
 });
 
 test("switching the week through the address changes the numbers", async ({ page }) => {
-  test.skip(!world.totpVerify, NEEDS_VERIFY);
   await open(page, "aal2", pilotPath());
   const picker = page.getByRole("navigation", { name: "Week" }).filter({ visible: true });
   const thisWeek = picker.getByRole("link", { name: /this week so far/ });
@@ -183,7 +190,6 @@ test("switching the week through the address changes the numbers", async ({ page
 });
 
 test("the keyboard reaches the week links and the visit is recorded", async ({ page }) => {
-  test.skip(!world.totpVerify, NEEDS_VERIFY);
   await open(page, "aal2", pilotPath());
   const link = page.getByRole("navigation", { name: "Week" }).filter({ visible: true }).getByRole("link").nth(2);
   await link.focus();

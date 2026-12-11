@@ -222,7 +222,7 @@ select is((select count(*)::int from public.audit_log where action like 'billing
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-0000000050a3","role":"authenticated"}';
 select is((select count(*)::int from public.billing_customers) + (select count(*)::int from public.billing_payments), 0,
   'staff read no billing row');
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is((select count(*)::int from public.billing_customers), 7, 'a platform admin reads every tenant''s customer');
 select is((select count(*)::int from public.billing_plans where active), 1, 'a platform admin reads plan config');
 reset role;
@@ -333,7 +333,7 @@ select throws_ok($$select public.refund_transition((select id from public.setup_
     where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'canceled')$$, '22023', null,
   'refund: declining is for a platform admin, not the service function');
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is(public.billing_approve_refund((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1')),
   true, 'refund: a platform admin approves');
 reset role;
@@ -390,7 +390,7 @@ select is((public.usage_book_calls('55555555-5555-4555-8555-5555555550e5', 2))->
 update public.setup_fee_refunds set state = 'failed', hold_reason = null, stripe_refund_id = 're_old1'
   where tenant_id = '55555555-5555-4555-8555-5555555550e5';
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is(public.billing_approve_refund((select id from public.setup_fee_refunds
     where tenant_id = '55555555-5555-4555-8555-5555555550e5'), 'failed'), true,
   'retry: a platform admin approves a failed refund again');
@@ -425,7 +425,7 @@ set local request.jwt.claims = '{"role":"service_role"}';
 select throws_ok($$select public.billing_release_hold('00000000-0000-4000-8000-000000000000', 100)$$, '42501', null,
   'release: the service is refused (a held row waits for a person)');
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is(public.billing_release_hold((select id from public.setup_fee_refunds
     where tenant_id = '44444444-4444-4444-8444-4444444450d4'), 29900), false,
   'release: refused while the refund window plus settle time has not passed');
@@ -433,7 +433,7 @@ reset role;
 update public.setup_fee_refunds set window_ends_at = now() - interval '3 hours'
   where tenant_id = '44444444-4444-4444-8444-4444444450d4';
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select throws_ok($$select public.billing_release_hold((select id from public.setup_fee_refunds
     where tenant_id = '44444444-4444-4444-8444-4444444450d4'), 29901)$$, '22023', null,
   'release: an amount above captured minus refunded is refused');
@@ -459,7 +459,7 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-0000000050a1","r
 select is((select count(*)::int from public.billing_alerts), 0, 'alerts: an owner reads none');
 select throws_ok($$select public.billing_alert_record('x', null, 'k', 'r')$$, '42501', null,
   'alerts: an owner cannot record one');
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is((select count(*)::int from public.billing_alerts where delivered_at is null), 1,
   'alerts: a platform admin reads the undelivered one');
 reset role;
