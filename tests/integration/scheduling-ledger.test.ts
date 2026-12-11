@@ -387,7 +387,7 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
     nextDay();
   });
 
-  it("T2b (P32): the old calendar's first listing is four minutes away (the latest a new calendar waits): Bob's copy is synced at once, Alice's old event is removed by that listing, inside the ten minute promise", async () => {
+  it("T2b (P32): the old calendar's first listing is four minutes away (the latest a new calendar waits): Bob's copy is synced at once, Alice's old event is removed by that listing, within five minutes of Bob's copy being synced", async () => {
     const e2 = w.makeEnv({ budgetMs: 120 });
     const [alice, bob] = [await e2.newStaff(true), await e2.newStaff(true)];
     const when = slot(15);
@@ -397,14 +397,13 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
     await moveVisit(e2.deps(), { ...moveArgs(id, when), staffId: bob });
     await sleep(300);
     const seen: string[][] = [];
-    await w.minutes(e2, 10, () => void seen.push(e2.fake.eventsWithPrefix(hexOf(id)).map((x) => x.event.id.slice(-2))));
-    // Bob's copy is synced by the first run; until Alice's calendar is listed the old copy may still be there (it is
-    // found by the listing, not guessed), and Bob's copy is never missing.
+    await w.minutes(e2, 6, () => void seen.push(e2.fake.eventsWithPrefix(hexOf(id)).map((x) => x.event.id.slice(-2))));
+    // Bob's copy is synced by the first run (the 1 minute backoff after the timed-out inline create). The old copy goes with
+    // the next listing of Alice's calendar, at most five minutes after that, and Bob's copy is never missing.
     expect(await calendarOf(id)).toBe("synced");
     expect(seen[0]).toContain("01");
     expect(seen.every((live) => live.includes("01"))).toBe(true);
-    expect(seen[2]).toEqual(["00", "01"]); // three minutes in: Alice's calendar has not been listed yet (listed at minute 4)
-    expect(seen[9]).toEqual(["01"]);
+    expect(seen[5]).toEqual(["01"]); // minute 6 = minute 1 (synced) + 5
     expect(e2.fake.eventsWithPrefix(hexOf(id)).map((x) => x.event.id)).toEqual([w.eventId(id, 1)]);
     nextDay();
   });

@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { CreditCard, House, PhoneIncoming, Users } from "lucide-react";
+import { CalendarDays, CreditCard, House, PhoneIncoming, Users } from "lucide-react";
 import type { MemberRole } from "@/modules/tenancy/model";
 
 export interface NavItem {
@@ -19,6 +19,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Today", icon: House, mobile: true },
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
+  { href: "/appointments", label: "Appointments", icon: CalendarDays, mobile: true },
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
   { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, ownerOnly: true },
 ];
