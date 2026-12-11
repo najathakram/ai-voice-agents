@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-67 tasks: 12 in progress; 8 waiting on the owner; 13 queued; 0 waiting for the merge; 34 done.
+69 tasks: 12 in progress; 8 waiting on the owner; 15 queued; 0 waiting for the merge; 34 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -37,7 +37,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (13)
+## Queue, in the order it will be done (15)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -54,6 +54,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 11 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 12 | S5-F3 | Usage alerts can miss the 80 and 100 percent crossing in the last minutes of a billing period; stale job comments | Alert check at period close covers the tail; red test on a crossing in the last 20 minutes; comments match the routes. | NOT_STARTED | S5 | 1h | 2026-12-31 | Opus review of PR 19 (pre-existing; usage.ts:69-76); stale comments job.ts:22 reconcile.ts:23 ADR-005:18; one stale alert on first wiring |
 | 13 | P34 | unmeasured-merges unit test times out under a full parallel run (passes alone) | Raise only that file's isolation (own pool or sequential) or speed the fixture; never raise the timeout to hide it; 5 full runs green. | NOT_STARTED | P24 | 30m | 2026-12-31 | Seen by three builders on 2026-12-11 (PRs 19 20 21); git children spawned per case under load |
+| 14 | S6-F5 | Calendar: a reconnect and a disconnect at the same moment can race | Serialize connect and disconnect per person (row lock or generation check); red test with two concurrent requests. | NOT_STARTED | C01-S2-P3 | 1h | 2026-12-31 | B8 review n3 (PR 22); rare |
+| 15 | S6-F6 | Texting sender state: admin check should use the shared platform admin function | text_sender_set_state_service calls is_platform_admin(); pgTAP for admin and non-admin. | NOT_STARTED | C01-S2-P3 | 30m | 2026-12-31 | B4/B7 review m4; consistency of the admin check |
 
 ## Done (34)
 
