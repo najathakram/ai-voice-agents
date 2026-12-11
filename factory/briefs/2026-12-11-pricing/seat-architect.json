@@ -1,0 +1,33 @@
+{
+  "seat": "Architect",
+  "scores": {
+    "O0": {"score": 2, "evidence": "Diff 0 and consistent with the Design Gate (s5/decision.md:63), but leaves S5's own M1 alternative (:75, waive fee) broken: no setup line -> D4 row 'held' + admin alert on every signup (:43)."},
+    "O1": {"score": 4, "evidence": "Prices stay config (:28,:63); addendum fills a gap in an enum that already has 'not_offered' (:34); transfer is already P0 (docs/13-srs.md:13, UC07 docs/15-use-cases.md:12) on a table S3-A already creates (s3/decision.md:67). About +190 lines, nothing replaced."},
+    "O2": {"score": 1, "evidence": "Stripe trials are a standard pattern, but this turns the D4 machinery (BUILD NOW, :47) into dead code and needs trial-end service gating, while S5 says billing changes no routing and routing fallback is S6 LATER (:40,:57). +600-900 is a redesign, not the 'short addendum' pack:63 allows."},
+    "O3": {"score": 1, "evidence": "Uses the 'code' seam (:66) but pulls a LATER row forward with no plan switching (Portal switching off, :42), so an entry customer can only upgrade by cancelling, against one-window-per-business (:47). +300-450 into in-flight S5-A/C; entry tier runs below cost on Pro (docs/10-economics.md:8)."}
+  },
+  "top": "O1, with two shape conditions. (a) D4 routing: key it off the plan snapshot on the subscription, not the plan row that is active now. In billing_record_first_payment: plan setup_cents = 0 and no setup line -> 'not_offered', no alert. Plan setup_cents > 0 and no setup line -> 'held' (red F1 stays). Plan setup_cents = 0 but a setup line is present -> 'held' (mismatch). Home: the S5-A RPC plus pgTAP, the panel hidden in S5-C copy.ts. (b) Transfer: put one validator in the S3 module and call it at destination save AND at publish compile. It rejects any number in phone_numbers (our DIDs, all tenants) and the tenant's forwarded business line (product.md:25 'never loop'). Fixed E.164 only: phone_number:null lets the agent pick a number at runtime, which breaks 'never transfer to an arbitrary number'. Use bridged with the agent's number (keep_listening true, use_agent_phone_number true): REFER with the agent's number is an invalid combination, and showing the caller's number needs a Twilio beta (provider-contracts.md:231,234). Use detect_voicemail true and on_no_answer return_to_assistant, which then creates a callback.",
+  "giveUp": "A per-tenant founding waiver. The setup-0 lever is global (one active plan, s5:41); for customer one that is fine. A per-tenant waiver waits for the plan-code seam.",
+  "veto": null,
+  "gaps": {
+    "before_first_customer": [
+      {"gap": "2 live transfer to ONE approved number", "reason": "Already P0 (SRS-08, FR10 handoff); trades emergencies need a person; the loop guard must be born with the feature, not added after. Callback alone meets SRS-08, so if BLK-02 slips, ship callback and say no transfer.", "diff": "about +150 in S3 L4 (fixed tool entry, validator, tests); blocked on BLK-02"},
+      {"gap": "1 demo (as a demo line, not a trial)", "reason": "Config only: a synthetic demo tenant through the normal S3 path, no special code. Spend is an owner box (DID about 1.15 a month plus minutes).", "diff": "0 code; ops plus an owner box"}
+    ],
+    "later": [
+      {"gap": "1 free trial", "reason": "Needs trial-end gating that depends on S6 routing fallback; revisit after real utilization (economics:13)."},
+      {"gap": "3 Zapier/API/CRM", "reason": "FR13 is P1; the S6 B5 CSV export covers the gap for now; a webhook export later sits behind the existing outbox."},
+      {"gap": "4 field software booking", "reason": "In no doc; one adapter per vendor; wait for the customer's software (BLK-04)."},
+      {"gap": "5 more languages", "reason": "S3 Design Gate LATER: one key in the side table; our market is English plus Spanish."},
+      {"gap": "6 owner mobile app", "reason": "Responsive portal is P0 (FR12); the S8 installable app spec is in progress."},
+      {"gap": "7 outbound and web chat", "reason": "Out of scope; outbound texting waits on carrier registration (S4)."}
+    ]
+  },
+  "risks": [
+    "Bridged transfer: the time the caller spends talking to the owner counts toward the customer's allowance (s5:44 full duration) and costs us transfer legs that the cost model leaves out (economics:4). The owner should confirm this under M2.",
+    "Busy/reject transfer outcomes and leg success are UNVERIFIED (contracts:233,235): the agent cannot say 'connected' until those are verified.",
+    "A public demo line shares Starter's 10 concurrent calls with the paying customer (BLK-05); it needs its own cap or a separate workspace.",
+    "Copy must say 'live transfer', never 'warm' (a spoken introduction is not in the verified contract). The D4 headline must match M5/M6 exactly (setup fee plus tax, 14 x 24 h from payment) or it becomes a claim the code does not prove."
+  ],
+  "strongest_objection_to_your_top": "O1 does nothing about the market's main objection, the 599 fee up front against 7-day free trials (competitors.md:56). A demo line plus a refund promise may still lose the sale, and if the owner waives the fee anyway, the D4 work was for nothing."
+}
