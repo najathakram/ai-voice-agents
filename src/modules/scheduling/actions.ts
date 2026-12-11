@@ -158,8 +158,7 @@ async function settings<S extends z.ZodType>(
     const supabase = await createClient();
     const result = settingsResult(await call(supabase.rpc.bind(supabase), t.tenantId, parsed.data));
     if (result.ok) {
-      revalidatePath("/calendar");
-      revalidatePath("/settings");
+      revalidatePath("/settings/scheduling");
     }
     return result;
   } catch {
