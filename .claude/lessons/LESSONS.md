@@ -155,12 +155,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
 - Guard: S4 review-db-2, review-final and review-fixes apply all migrations in a throwaway supabase/postgres container; CI runs pgTAP on every push.
 
-## L-046 integrations: a retry of a failed money call never adopts the failed object
-- Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
-- Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
-- Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
-- Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
-
 ## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
 - Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
 - Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
@@ -226,3 +220,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: Chromium checks `form-action` against every redirect of a form submission, not only the first target; the start route had been judged by its own address ('self') and never by where it sends the browser.
 - Lesson: a CSP form-action also applies to the redirect after a form post in Chromium; an OAuth start route that answers a form with a redirect needs the provider origin in form-action (exactly that origin, nothing broader). Check every directive against every hop of a new flow.
 - Guard: tests/unit/pwa-headers.test.ts asserts form-action is exactly 'self' and https://accounts.google.com; the e2e "Connect goes to Google" (tests/e2e/settings-google.spec.ts) only sees the request to accounts.google.com if the browser really navigates there.
+
+## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
+- Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
+- Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
+- Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
+- Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).

@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { connection, NextResponse, type NextRequest } from "next/server";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { createClient } from "@/lib/supabase/server";
 import { finishConnect, googleHttp, googleRedirectUri, googleResultHref, STATE_COOKIE, stateCookieOptions, type GoogleOutcome } from "@/modules/scheduling/connect";
@@ -20,6 +20,9 @@ function done(code: GoogleOutcome): NextResponse {
 }
 
 export async function GET(request: NextRequest) {
+  // Per request, never at build time. It sits outside the try: the catch below answers every failure, so it would also
+  // swallow the signal Next uses to mark a route dynamic, and the build would save a static answer (L-065).
+  await connection();
   try {
     // A malformed APP_BASE_URL fails the environment check (the error names the variable only): that is "not set up", not a Google failure.
     let env: ReturnType<typeof serverEnv>;

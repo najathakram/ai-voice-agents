@@ -120,7 +120,10 @@ async function open(page: Page, role: Role, path = "/settings/scheduling") {
   });
 }
 
-const rowOf = (page: Page, name: string) => page.getByTestId("sched-people-list").filter({ visible: true }).getByRole("listitem").filter({ hasText: `${name} ${world.suffix}` }).first();
+// A row is picked by its own name (the row's test id), never by text: Alice's row also says "Bob ... uses this calendar
+// too", so a text match for Bob finds Alice's row first (the list is sorted by name). One row per name: beforeEach
+// clears the people, so strict mode would catch a duplicate.
+const rowOf = (page: Page, name: string) => page.getByTestId("sched-people-list").filter({ visible: true }).getByTestId(`person-${name} ${world.suffix}`);
 const googleOf = (page: Page, name: string) => rowOf(page, name).getByTestId(/^google-[0-9a-f-]{36}$/);
 const toast = (page: Page, text: string | RegExp) => page.getByRole("status").getByText(text).filter({ visible: true });
 
@@ -232,10 +235,17 @@ test.describe("owner", () => {
   test("Connect goes to Google with a state; a callback that says access denied shows the plain sentence and saves nothing", async ({ page }) => {
     const alice = await person("Alice");
     let google: URL | null = null;
-    // Nothing reaches Google: the redirect is caught here and answered with an empty page.
-    await page.route("https://accounts.google.com/**", async (route) => {
-      google = new URL(route.request().url());
-      await route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>stopped</body></html>" });
+    // Nothing reaches Google. A page.route on accounts.google.com never sees a redirect hop (Playwright calls a route
+    // handler only for the first url of a redirect chain), so the start route's own answer is caught instead: it is
+    // fetched without following the redirect (its state cookie lands in this context's jar), the Location is kept,
+    // and the page gets an empty answer in place of Google.
+    await page.route("**/api/integrations/google/start", async (route) => {
+      const answer = await route.fetch({ maxRedirects: 0 });
+      expect(answer.status()).toBe(303);
+      google = new URL(answer.headers()["location"] ?? "about:blank");
+      // The state cookie is passed on as well, in case the fetch jar and the page jar differ.
+      const setCookie = answer.headers()["set-cookie"];
+      await route.fulfill({ status: 200, contentType: "text/html", headers: setCookie ? { "set-cookie": setCookie } : {}, body: "<html><body>stopped</body></html>" });
     });
     await open(page, "owner");
     await googleOf(page, "Alice").getByRole("button", { name: /^Connect Google Calendar for/ }).click();

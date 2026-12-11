@@ -20,6 +20,8 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// connection() needs a request scope; the route only awaits it to stay dynamic (L-065).
+vi.mock("next/server", async () => ({ ...(await vi.importActual<typeof import("next/server")>("next/server")), connection: async () => undefined }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => undefined }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }));
 
