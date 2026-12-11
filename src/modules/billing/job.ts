@@ -19,8 +19,8 @@ import type { BillingPlan } from "./types";
  * The billing job: book usage, send alerts, close periods and bill overage, run the D4 refund steps. Each step is isolated:
  * one that throws is counted and the others still run (a stuck refund must not stop usage booking). After the steps the job
  * writes its own heartbeat and checks the Stripe reconcile job's heartbeat, alerting `billing_job_stale` when that one has
- * not run for twice its interval. The schedule itself lives outside the repo until hosting (H01), so the heartbeats are what
- * notices a job that stopped.
+ * not run for twice its interval. pg_cron runs it every 15 minutes (migration 20261212110000_billing_job_schedules.sql, through job_invoke) once an
+ * environment's Vault secrets are stored; the heartbeats are what notices a job that stopped.
  */
 
 // The scopes, providers and intervals are written once, next to the reconcile job (src/modules/billing/reconcile.ts).
