@@ -1,0 +1,23 @@
+{
+ "seat": "business",
+ "scores": {
+  "O0": {"score": 1, "evidence": "Email only: owner alerts could go live with no carrier wait, but D1 unmet (pack 1, options O0) and P26 already tells callers 'we'll text you' (p26/decision.md:39-40) with no sender behind it."},
+  "O1": {"score": 1, "evidence": "options O1 Problems: one shared platform brand, but ISV flow needs a brand and campaign per customer business (twilio-docs.md s1 ISV flow), so caller texts risk rejection; one STOP blocks every business."},
+  "O2": {"score": 4, "evidence": "options O2: platform scope for owner alerts (go live first, one registration), tenant_text_senders state per business gates caller texts; matches twilio-docs.md Outside steps 2 then 5; per-tenant STOP scope limits support load."},
+  "O3": {"score": 3, "evidence": "options O3: same senders, scopes and gate as O2 so same business outcome; costs about +300 lines and rewrites the reviewed P1 schema, which delays the first alert going live for no customer gain."}
+ },
+ "top": "O2",
+ "giveUp": "Speed of the first demo: O2 is about +3,000 lines over O0 and caller texts stay off per business until each registration is approved. I would accept that rather than send caller texts under a shared brand.",
+ "veto": {"option": "O1", "reason": "Plaster a planned version will replace: options O1 itself says 'Replaces later: sender resolution, consent columns (migrate to a ledger), opt-out storage. A plaster.' Also O0 breaks owner decision D1 (texts to owner and caller) and leaves the P26 'we'll text you' promise unproven; if the chair treats that as a veto, it applies to O0 too."},
+ "risks": [
+  "Per-business registration lead time (up to 5 business days, maybe 10 to 15 [search]) means a new customer cannot have caller texts on day one; the setup checklist (S8) must show the state honestly.",
+  "A rejected registration leaves the business with no caller texts; S3 must say 'we'll call you to confirm' (caller_text_promise_allowed) so P26 stays true.",
+  "Low-Volume Standard and Standard brands need a Tax ID (twilio-docs.md s1); a sole trader without one may need the Sole Proprietor brand (1 campaign, 1,000 segments a day to T-Mobile).",
+  "Compliance Toolkit is English only and priced per message [search]; Spanish callers would not be covered.",
+  "Verbal consent script must be filed word for word in each campaign (error 30979 addendum); the receptionist must use exactly that wording per tenant.",
+  "Owner urgent texts on the shared platform campaign: one platform rejection or suspension stops every customer's owner alerts. Keep in-app plus email always on as backup.",
+  "Competitor parity: I read no competitor material, so I make no parity claim. Texts after a booking are an expected feature for this category in my judgement only."
+ ],
+ "bundle": [],
+ "notes": "Money questions for the owner (all fees are UNCONFIRMED search figures, twilio-docs.md s1; confirm in Twilio Console; number rental not read). Q1 Who pays per-business registration and texting? (a) Absorb for the first customer, then fold into plan price: one-time about $19.50 (Low-Volume brand $4.50 plus campaign vetting $15) or $61 (Standard $46 plus $15), monthly $1.50 or $10, plus about $0.012 to $0.013 per segment (0.0083 plus 0.0035 to 0.005). (b) Pass through at cost on the invoice, same figures. (c) Plan add-on 'Texting' with a flat monthly price: price is the owner's, I will not invent one. Recommend (a) now, (c) later. Q2 Paid Compliance Toolkit? (a) No, enforce quiet hours in our own gate (O2 already does): $0. (b) Yes: about $0.015 per message [search], roughly doubling per-text cost, English only. Recommend (a). Q3 10DLC or toll-free per business? (a) 10DLC through ISV flow: fees above, review up to 5 business days. (b) Toll-free verification: 3 business days, fee not found, unverified numbers cannot send to US. (c) Mix. Recommend (a) for the first customer unless the Console shows a toll-free fee below the 10DLC total; ask me to recheck then. Website: until the owner approves live setup, claim nothing about texts. After owner alerts are live say only 'text alerts for urgent calls'. Say 'we text your customer a booking confirmation' only for businesses whose sender state is ready."
+}

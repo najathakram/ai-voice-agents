@@ -52,11 +52,13 @@
     "radix-ui": "1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "resend": "6.43.1",
     "server-only": "0.0.1",
     "stripe": "23.3.0",
     "svix": "2.11.2",
     "tailwind-merge": "3.7.3",
     "temporal-polyfill": "1.0.9",
+    "twilio": "6.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

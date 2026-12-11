@@ -1,6 +1,8 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
 - **2026-12-11** S7 schedules: 20261212060000_job_schedules.sql (`job_invoke`, Vault-wired pg_cron plus pg_net, `oiee-*` jobs incl. scheduling); ops.md Schedules line.
+- **2026-12-11** S4 merge with P26: provider-contracts Twilio section renumbered 16 (sms.ts cites it); 007/008 fixtures give pending_external visits a calendar and model moves by sync_version; bell GET route, L-049.
+- **2026-12-11** S4 notifications and texts: new area file texts.md; INDEX rows for modules, routes and migrations 020100/020200.
 - **2026-12-11** P26 fix round 2: trigger bumps the generation on every null->connection change of a non-held visit (M1-R); planner deletes older generations of a visit with no calendar; property INV-7b (no stray event on a calendar the visit is not assigned to).
 - **2026-12-11** P26 fix round 1: sync.ts visitsFor fails closed (B1), trigger regen on null->connection (M1), per-visit next_sync_at and visit_only note (M2); tests/unit/scheduling-reconcile-errors.test.ts; L-048. tests/support/confirm-proof.ts: INV-2 proof snapshots the calendar when the record is answered (CI seeds 1003 and 1006 were a check race, not an engine fault).
 - **2026-12-11** P26 migration ruling: 0500 restored byte for byte; new 20261209000550_scheduling_v2.sql drops the 0500 scheduling objects and creates the branch version. scheduling.md rows.
