@@ -636,3 +636,13 @@ Checked 2026-12-11 by the architect panel for P26 (`factory/briefs/2026-12-11-p2
 - `sendUpdates=none` is sent on every write and no attendees are ever sent (see 4.2 and 6.2).
 
 Still UNVERIFIED (pass 4): whether `events.list` honours a `privateExtendedProperty` filter on events that were created without the property (assumed: it does not match them); how long a cancelled event stays listable; the exact lag between a successful write and its appearance in a list (the fake models a lag; the planner never trusts absence).
+
+## 16. SUPABASE PG_CRON, PG_NET AND VAULT (S7 job schedules)
+Used by `supabase/migrations/20261212030400_job_schedules.sql`; source: Supabase docs "Scheduling Edge Functions", pg_cron and pg_net guides. Proven on the Supabase image by `supabase/tests/database/023_s7_job_schedules.test.sql` in CI.
+- `cron.schedule(job_name, schedule, command)`: a second call with the same name replaces the job. Rows in `cron.job` (jobname, schedule, command, active, username); one row per run in `cron.job_run_details`, never purged on its own.
+- `net.http_post(url, body jsonb, params, headers jsonb, timeout_milliseconds)` returns a request id and queues the request in `net.http_request_queue`; it is sent only after the transaction commits, and the response lands in `net._http_response` (kept about 6 hours).
+- `vault.create_secret(secret, name)` and `vault.update_secret(id, secret)`; read through `vault.decrypted_secrets` (name, decrypted_secret).
+- pg_net grants schema `net` to PUBLIC, so at SQL level `anon` and `authenticated` could read `net.http_request_queue`, which holds the Authorization header until sent. Accepted with two walls: `net` is not in the Data API schemas (guard `tests/unit/job-schedules-exposure.test.ts`), and the migration revokes the API roles' table access where it can.
+- UNVERIFIED: whether the pg_net worker waits for a whole batch before taking the next. If it does, one long recordings call (up to 285 s) could hold process-inbox past the 3 minute Delayed threshold. Check on the local image before staging is wired.
+- UNVERIFIED: whether Vercel keeps running a route after pg_net's timeout closes the connection. The timeouts are set at or above each route's `maxDuration`, so this does not arise in normal runs.
+

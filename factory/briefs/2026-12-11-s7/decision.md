@@ -152,3 +152,7 @@ Item S7 B3, decision `factory/briefs/2026-12-11-s7/decision.md`. Merges after B1
 - Local gates only: `corepack pnpm lint`, `corepack pnpm typecheck`, and the affected unit tests (`corepack pnpm vitest run --project unit <files>`). No database stack, no integration, pgTAP or browser runs locally; write those tests, CI judges them. Do not mark a red-first proof for CI-only tests as run; say "CI".
 - Shipped copy: plain words, no en or em dashes; the product name is "oiee".
 - The lead updates the code map and lessons; builders do not touch `.claude/code-map/` or `.claude/lessons/`. Never commit; the lead commits.
+
+## Schedules addendum (lead, 2026-12-11, after P26 merged at 0f5d302)
+`20261212030400_job_schedules.sql` is built as ruled (pg_cron plus pg_net; process-inbox, recordings and ops every minute, reconcile every 5 minutes). P26 left no pg_cron helper or secret, so this file adds `job_invoke` with the address and secret in Vault, doing nothing until an operator stores both. Added beyond brief B3, on the lead's instruction: `/api/jobs/scheduling` every minute (P26 BUILD-REPORT open item, owner answer 3) and `/api/jobs/maintenance` hourly (the 26 hour recording sweep lives there). Billing routes stay unscheduled; their cadence is S5's call. Review: `REVIEW-SCHEDULES-1.md`.
+

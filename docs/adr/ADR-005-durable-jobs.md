@@ -14,6 +14,14 @@ Phone-service events must never be lost, and the work that follows a call (stori
 - **Indexes.** `(lane, next_attempt_at)` for claims; `(processed_at)` for the 30 day purge of processed rows (Svix retries end after about 27 hours).
 - **Reconciliation** is in `src/modules/calls/reconcile.ts`: a lease, 15 minute slices of `started_at` with 2 minutes of overlap, a stored cursor that survives a slice larger than one run, its own keys (`reconcile.ended:<id>`, `reconcile.recheck:<id>`, `reconcile.repair:<id>`) and an internal event type `conversation.reconciled` that ingest never accepts from the wire. Details and budgets are in the decision record.
 
+## Wiring (migration 20261212030400_job_schedules.sql)
+- pg_cron runs `public.job_invoke(path, timeout_ms)`, which POSTs `{}` to one of six listed routes with `Authorization: Bearer <JOB_RUNNER_SECRET>` through pg_net. Schedules: process-inbox, recordings, ops and scheduling every minute; reconcile every 5 minutes; maintenance hourly at :17; a daily purge keeps 7 days of `cron.job_run_details`.
+- The address and secret live only in Supabase Vault, never in Git: `oiee_job_base_url` (the deployed origin, https, no path) and `oiee_job_runner_secret` (equal to the app's `JOB_RUNNER_SECRET`). An operator stores both per environment with `select vault.create_secret('<value>', '<name>');` in the SQL editor, staging first; that is the switch that starts the jobs.
+- Neither stored: every run does nothing (local, CI, an environment not wired yet). One stored, or an address that is not https (a local http host is allowed): the run raises and shows as failed in `cron.job_run_details`.
+- pg_net is fire and forget: a route that fails is retried by the next run, and the queue's own leases and backoff stay the guarantee. Billing routes are not scheduled here.
+- After wiring, check the answers, because a wrong secret still shows every cron run as succeeded: `select status_code, count(*) from net._http_response where created > now() - interval '10 minutes' group by 1;` must show only 200. A 401 means the Vault secret and `JOB_RUNNER_SECRET` differ (answers are kept about 6 hours).
+- The file sorts before `20261212050000_billing.sql`, so a database that already has billing applied needs `supabase db push --include-all` once (as P26's 0550 did). It does not depend on billing.
+
 ## Revisit triggers
 Look at `pgmq` (or any other queue) again when one of these holds:
 - ingest lag P95 stays above the Delayed threshold (3 minutes) for a week at full batch;
