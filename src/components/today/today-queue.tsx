@@ -252,11 +252,15 @@ export function TodayQueue(props: TodayQueueProps) {
 
   // R1: a pane that shows a call the URL does not name records it in the URL (replace: no history entry, no scroll,
   // no focus move), so a refresh re-renders that call even when a newer one has arrived on top. `pane=` pins the
-  // desktop pane only; `call=` would also open the detail view on a phone.
+  // desktop pane only; `call=` would also open the detail view on a phone. P30: this is history.replaceState, not
+  // router.replace. The page already shows this call, so nothing needs fetching; a router navigation here is a server
+  // fetch, and a connection lost just after load turned it into a full load that the worker answers with /offline.
+  // Next syncs useSearchParams with replaceState, so the URL and the app's view of it stay together.
   useEffect(() => {
     if (explicit || pinned || selectedId === null) return;
-    router.replace(todayHref({ tab, q, pane: selectedId }), { scroll: false });
-  }, [explicit, pinned, selectedId, tab, q, router]);
+    // null state: Next copies its own internal state and syncs the router; passing the old state object skips that sync.
+    window.history.replaceState(null, "",todayHref({ tab, q, pane: selectedId }));
+  }, [explicit, pinned, selectedId, tab, q]);
 
   function showToast(message: string, undo: boolean, kind: "success" | "failure" = "success") {
     toastKey.current += 1;

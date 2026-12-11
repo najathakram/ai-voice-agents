@@ -77,6 +77,28 @@ test.describe("signed in", () => {
     await expect(page.getByRole("heading", { name: "You are offline" })).toHaveCount(0);
   });
 
+  // P30: Today records its pane in the URL after load. That must not be a navigation (router.replace is a server fetch),
+  // or a connection lost just after load turns the fetch into a full page load that the worker answers with /offline,
+  // and the offline bar is gone with the page. Two checks: no navigation request carries the pane, and cutting the
+  // connection the moment Today has loaded leaves the bar, not the offline page.
+  test("losing the connection right after Today loads shows the offline bar, not the offline page", async ({ page, context }) => {
+    const navigations: string[] = [];
+    page.on("request", (r) => {
+      if (/[?&]_rsc=/.test(r.url()) && /[?&]pane=/.test(r.url())) navigations.push(r.url());
+    });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(navigations, "recording the pane in the URL must not fetch from the server").toEqual([]);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await context.setOffline(true);
+    await expect(page.getByTestId("offline-bar")).toHaveText("You are offline. Changes will not save until you reconnect.");
+    await expect(page.getByRole("heading", { name: "You are offline" })).toHaveCount(0);
+    await context.setOffline(false);
+    await expect(page.getByTestId("offline-bar")).toBeEmpty();
+  });
+
   test("shows the offline bar and removes it on reconnect", async ({ page, context }, info) => {
     const bar = page.getByTestId("offline-bar");
     await expect(bar).toBeEmpty();
