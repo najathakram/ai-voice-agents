@@ -5,9 +5,12 @@
  * The proxy is a convenience redirect only: every page, action and route
  * handler still performs its own server-side membership check.
  *
+
+ * "/sw.js" and "/offline" are public because a sign-in redirect would break worker updates and the offline page.
+ *
  * Prefixes end in "/" so "/api/health" never matches "/api/healthz-admin".
  */
-const PUBLIC_EXACT = new Set(["/api/health", "/manifest.webmanifest", "/robots.txt"]);
+const PUBLIC_EXACT = new Set(["/api/health", "/manifest.webmanifest", "/robots.txt", "/sw.js", "/offline"]);
 const PUBLIC_PREFIXES = ["/auth/", "/api/webhooks/", "/api/jobs/"] as const;
 
 export function isPublicPath(pathname: string): boolean {
