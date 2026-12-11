@@ -12,7 +12,7 @@ The owner wants oiee on a phone home screen. Requirements: SRS-20 (manifest, ico
 - **Registration** in production only, after load, scope `/`, `updateViaCache: "none"`. `/sw.js` is served `no-cache` and is public in `route-access.ts` with `/offline`. CSP gains `worker-src 'self'` and `manifest-src 'self'`.
 - **Install** is one sidebar item "Install app", never a popup: browser prompt on Chrome and Edge, a steps dialog on iPhone and iPad Safari, hidden when installed or unsupported. The browser event is captured in a module store (`install-store.ts`) started at load and by `PwaClient` in the root layout, because on phones the sidebar sheet is not mounted when Chrome fires it. An event prompts once: after any answer the item hides and returns only with a new `beforeinstallprompt`.
 - **Cache rules**: a response is stored only when it is status 200, not redirected and type basic; a failed write never fails the request; trimming (200 entries, oldest first) never evicts the precached files.
-- **Offline bar** (`offline-bar.tsx`) is rendered inside `SidebarInset` above the header in `(app)/layout.tsx`, so it shares the content column and the fixed sidebar never covers it. It is not shown on sign-in pages.
+- **Offline bar** (`offline-bar.tsx`, a polite live region with no role, so page toasts stay the only `role=status`) is rendered inside `SidebarInset` above the header in `(app)/layout.tsx`, so it shares the content column and the fixed sidebar never covers it. It is not shown on sign-in pages.
 
 ## Consequences
 Offline the owner sees an explanation and no data. Updating the worker needs no cache migration beyond renaming `static-v1`. Real icons need only new SVGs and one script run.

@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={inter.variable}>
       <body className="min-h-svh font-sans">
-        <PwaClient />
+        <PwaClient register={process.env.NODE_ENV === "production"} />
         {children}
       </body>
     </html>

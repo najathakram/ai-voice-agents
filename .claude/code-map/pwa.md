@@ -8,6 +8,6 @@
 - pwa/install-store.ts: `createInstallStore()`, `installStore` (module singleton, started at load and by PwaClient): `start(target)`, `subscribe`, `getEvent`, `isInstalled`, `clear`; event is single use
 - pwa/install-app.tsx: `InstallApp` sidebar item (reads installStore; iOS steps dialog; hides after one prompt); rendered in app-shell/user-menu.tsx `SignOutButton`
 - pwa/pwa-client.tsx: `PwaClient` registers /sw.js (production only) and starts the install store; renders nothing; mounted in app/layout.tsx
-- pwa/offline-bar.tsx: `OfflineBar` (in-flow, `role=status`, `data-testid=offline-bar`); rendered in (app)/layout.tsx inside SidebarInset above the header
+- pwa/offline-bar.tsx: `OfflineBar` (in-flow, polite live region without role=status, `data-testid=offline-bar`); rendered in (app)/layout.tsx inside SidebarInset above the header
 - Cross-refs: next.config.ts (`/sw.js` no-cache header, CSP worker-src/manifest-src), lib/route-access.ts (`/sw.js`, `/offline` public), root metadata (icons.apple, appleWebApp)
 - Tests: tests/unit/pwa-{manifest,sw-policy,install,install-store,headers}.test.ts, route-access.test.ts, tests/e2e/pwa.spec.ts

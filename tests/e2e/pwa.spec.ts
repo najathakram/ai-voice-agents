@@ -3,6 +3,9 @@ import { mkdirSync } from "node:fs";
 import { signIn } from "./helpers";
 import { customerFacts, loadWorld } from "./world";
 
+// Every other spec blocks service workers (playwright.config.ts); this one tests the worker itself.
+test.use({ serviceWorkers: "allow" });
+
 const OUT = "factory/evidence/screenshots/S8-pwa";
 const WIDTHS = [320, 375, 390, 768, 1024, 1440];
 const world = loadWorld();
