@@ -23,7 +23,6 @@
 - L-028 · tooling · run Python with PYTHONUTF8=1 (or write helpers in Node, which the repo already requires).
 - L-032 · domain · work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
 - L-034 · testing · on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
-- L-036 · tooling · when the record is written on the branch that the event merges, compare what the event brought in (first parent against the merge, lines added greater than removed), not whether the event comes after the record in history; a deletion or rewrite is not a new record.
 - L-037 · testing · any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
 - L-038 · testing · for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert.
 - L-039 · domain · before a poller advances past a window, cross-check it against what we already hold for that window; if we hold data the provider did not list, stop and report (fail closed), and treat a check that errors as a mismatch.
@@ -42,3 +41,4 @@
 - L-050 · testing · before fill() on a form in a streamed or client section, wait until that form carries React props (the signInWithForm pattern); a typed value that vanishes is hydration, not the product.
 - L-054 · testing · in a multi-row insert, every row names the same columns; give each row the defaulted value explicitly, or insert the odd row on its own.
 - L-056 · domain · after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
+- L-063 · domain · before a delete that rests on "this row has no X", read that row again just before the call (unreadable: skip it and count an error, L-048); never lean on a counter that has a cap. A property invariant takes its live states from the status list, and the generator must be able to reach each one, or the check passes by never looking.

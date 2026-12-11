@@ -474,6 +474,18 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
         break;
       }
       case "delete": {
+        // A delete planned because the visit has NO calendar rests on a row read before the listing finished. At generation
+        // 255 a visit that gets its calendar back takes no new generation, so that copy would be its current event: read
+        // the row again just before the call. Unreadable is unknown, never "still none" (L-048); a visit that has a
+        // connection again keeps its event.
+        if (pv.calendarId === null && !DEAD.has(pv.status)) {
+          const fresh = await load(deps.service, tenantId, pv.id);
+          if (!fresh) {
+            result.errors += 1;
+            break;
+          }
+          if (fresh.connectionId !== null) break;
+        }
         const out = await provider.deleteEvent(gcal, plan.eventId);
         if (out.kind !== "ok" && out.kind !== "not_found") result.errors += 1;
         else if (DEAD.has(pv.status) && parseEventId(plan.eventId)?.gen === pv.gen) await rec(v, { kind: "removed" });

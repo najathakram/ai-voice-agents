@@ -403,3 +403,67 @@ describe("generation limit", () => {
     expect(s.gen).toBe(255);
   }, 60_000);
 });
+
+describe("a delete planned for a visit with no calendar rests on a fresh read of the row (P26-F1)", () => {
+  it("at generation 255 a visit that gets its calendar back between the plan and the delete keeps its event", async () => {
+    const [alice, carol] = [await env.newStaff(true), await env.newStaff(false)];
+    // X comes first in Alice's listing and its event carries an older stamp with other times, so the pass PATCHES it before it reaches V.
+    const x = await booked(w, env, alice, w.slot(14));
+    const xEvent = env.fake.event(env.calOf(alice), w.eventId(x, 0))!;
+    expect((await w.sync(x)).version).toBeGreaterThan(0);
+    Object.assign(xEvent, { startsAt: w.slot(9), endsAt: w.slot(10), version: 0 });
+    // V is at generation 255 (the trigger cannot take a new one) with its event under that generation on Alice's calendar.
+    const v = await booked(w, env, alice, w.slot(16));
+    const row = await w.row(v);
+    ownerSql(`select set_config('app.appointment_write', 'on', true); update public.appointments set calendar_event_gen = 255 where id = '${v}';`);
+    expect(env.fake.remove(env.calOf(alice), w.eventId(v, 0))).toBe(true);
+    env.fake.seed(env.calOf(alice), {
+      id: w.eventId(v, 255),
+      startsAt: new Date(String(row.starts_at)).toISOString(),
+      endsAt: new Date(String(row.ends_at)).toISOString(),
+      summary: "synthetic",
+      location: null,
+      tenant: w.tenantId,
+      version: Number(row.sync_version),
+    });
+    // V moves to a person with no calendar: no copy is wanted anywhere, so the pass plans a delete of the 255 event.
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id: v, startsAt: w.slot(16), staffId: carol }));
+    expect(await w.sync(v)).toMatchObject({ gen: 255, connectionId: null });
+    // Between the plan and the delete (X's patch is the first write of the pass) V returns to Alice: no new generation at 255.
+    let moved = false;
+    env.fake.beforeWrite = async (op, _calendar, eventId) => {
+      if (op !== "patch" || eventId !== w.eventId(x, 0) || moved) return;
+      moved = true;
+      ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id: v, startsAt: w.slot(16), staffId: alice }));
+    };
+    await w.listIn(env.connIds.get(alice)!, 0);
+    await env.job();
+    env.fake.beforeWrite = undefined;
+    expect(moved, "the pass reached X's patch, so V moved back between the plan and the delete").toBe(true);
+    expect(await w.sync(v)).toMatchObject({ gen: 255, problem: "refused" }); // a person is asked, as for any change at 255
+    expect(eventsOf(env, v).map((e) => e.event.id)).toEqual([w.eventId(v, 255)]);
+    expect(env.fake.calls.filter(([op, , id]) => op === "delete" && id === w.eventId(v, 255))).toEqual([]); // no delete of V's event was even sent
+  }, 120_000);
+});
+
+describe("completed and no_show visits are live for the calendar: no stray old copy survives (INV-7b, P26-F1)", () => {
+  it.each(["completed", "no_show"] as const)("a visit finished as %s before its move was written: the new copy is written, then the old one goes", async (outcome) => {
+    const [alice, bob] = [await env.newStaff(true), await env.newStaff(true)];
+    const id = await booked(w, env, alice, w.slot(15));
+    env.fake.failAlways("create", "unknown_before_apply"); // Bob's calendar does not answer
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: bob }));
+    await w.travelTo(env, id, -2 * 3_600_000); // the visit's day has come
+    ok(await finishVisit(env.deps(), w.tenantId, id, outcome));
+    expect(eventsOf(env, id).map((e) => e.calendarId)).toEqual([env.calOf(alice)]); // the old copy waits for the new one
+    env.fake.clearFaults();
+    await w.minutes(env, 12); // the design's bound: synced within 10 minutes of Google answering again
+    const s = await w.sync(id);
+    expect(s.status).toBe(outcome);
+    expect(s.synced).toBe(s.version);
+    // The old copy goes with the first listing of Alice's calendar after that: pin it (L-058) instead of waiting for the jitter.
+    await w.listIn(env.connIds.get(alice)!, 0);
+    await env.job();
+    expect(eventsOf(env, id).map((e) => [e.calendarId, e.event.id])).toEqual([[env.calOf(bob), w.eventId(id, 1)]]);
+    expect(await asks(id)).toBeNull();
+  }, 120_000);
+});

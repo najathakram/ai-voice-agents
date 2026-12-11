@@ -21,7 +21,7 @@ type Answer = { data: unknown; error: { message: string } | null };
 const fail: Answer = { data: null, error: { message: "canceling statement due to statement timeout" } };
 
 /** A chainable stand-in for `service.from(table).select(...).eq(...)...`: every call returns itself, awaiting answers the table. */
-function stubService(tables: Record<string, Answer>): SupabaseClient {
+function stubService(tables: Record<string, Answer>, loads?: Answer): SupabaseClient {
   const chain = (answer: Answer): unknown =>
     new Proxy(
       {},
@@ -34,7 +34,7 @@ function stubService(tables: Record<string, Answer>): SupabaseClient {
     );
   return {
     from: (table: string) => chain(tables[table] ?? { data: [], error: null }),
-    rpc: () => Promise.resolve({ data: null, error: null }),
+    rpc: (name: string) => Promise.resolve(name === "calendar_sync_load_service" && loads ? loads : { data: null, error: null }),
   } as unknown as SupabaseClient;
 }
 
@@ -82,9 +82,9 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 const conn = { id: C1, provider_calendar_id: CAL, account_email: "a@example.test" };
 
-async function pass(tables: Record<string, Answer>) {
+async function pass(tables: Record<string, Answer>, loads?: Answer) {
   const { calls, resolve } = stubProvider([listed()]);
-  const result = await reconcileCalendar({ service: stubService(tables), resolve }, T, CAL, C1, { now: () => NOW });
+  const result = await reconcileCalendar({ service: stubService(tables, loads), resolve }, T, CAL, C1, { now: () => NOW });
   return { calls, result };
 }
 
@@ -95,9 +95,31 @@ describe("a pass that cannot read what it plans from decides nothing (B1)", () =
     expect(result.errors).toBe(0);
   });
 
-  it("control: a live visit whose row says it has no connection still has its event on this calendar deleted", async () => {
-    const { calls } = await pass({ calendar_connections: { data: [conn], error: null }, appointments: { data: [row({ calendar_connection_id: null })], error: null } });
+  const noCalendar = { calendar_connections: { data: [conn], error: null }, appointments: { data: [row({ calendar_connection_id: null })], error: null } };
+  /** What `calendar_sync_load_service` answers for the visit just before a no-calendar delete (P26-F1). */
+  const loaded = (connectionId: string | null): Answer => ({ data: { status: "confirmed", gen: 0, version: 4, synced_version: 4, connection_id: connectionId, starts_at: START, ends_at: END }, error: null });
+
+  it("control: a live visit that has no connection, read again just before the delete and still without one, has its event on this calendar deleted", async () => {
+    const { calls, result } = await pass(noCalendar, loaded(null));
     expect(calls.delete).toBe(1);
+    expect(result.errors).toBe(0);
+  });
+
+  it("P26-F1: a visit that has a connection again when the row is read just before the delete keeps its event (the generation cannot move at 255)", async () => {
+    const { calls } = await pass(noCalendar, loaded(C1));
+    expect(calls.delete).toBe(0);
+  });
+
+  it("P26-F1: a failed read of the row just before the no-calendar delete deletes nothing and counts an error (L-048)", async () => {
+    const { calls, result } = await pass(noCalendar, fail);
+    expect(calls.delete).toBe(0);
+    expect(result.errors).toBeGreaterThanOrEqual(1);
+  });
+
+  it("P26-F1: an unreadable answer (no row) before the no-calendar delete deletes nothing and counts an error", async () => {
+    const { calls, result } = await pass(noCalendar, { data: null, error: null });
+    expect(calls.delete).toBe(0);
+    expect(result.errors).toBeGreaterThanOrEqual(1);
   });
 
   it("a failed connections read during a pass deletes nothing and counts an error", async () => {
