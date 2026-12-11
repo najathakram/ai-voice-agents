@@ -289,7 +289,7 @@ describe("the last 7 days strip", () => {
     const contact = await db.from("contacts").insert({ tenant_id: t.tenantId, name: "Strip Caller (synthetic)", phone_e164: "+15550190001" }).select("id").single();
     if (contact.error) throw contact.error;
     const contactId = contact.data.id as string;
-    const lead = (over: Record<string, unknown>) => ({ tenant_id: t.tenantId, contact_id: contactId, stage: "new", created_at: inWindow, ...over }); // every row names created_at (L-050)
+    const lead = (over: Record<string, unknown>) => ({ tenant_id: t.tenantId, contact_id: contactId, stage: "new", created_at: inWindow, ...over }); // every row names created_at (L-054)
     const jobs = await db.from("leads").insert([
       lead({ source_call_id: callIn }), // counted
       lead({ source_call_id: callIn }), // counted

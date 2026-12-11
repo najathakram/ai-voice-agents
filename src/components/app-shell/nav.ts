@@ -6,7 +6,8 @@ export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  /** Shown in the mobile bottom bar (max 4 here, plus More). Items that are not in the bar are listed in the More sheet. */
+  /** Shown in the mobile bottom bar (at most MOBILE_NAV_MAX of these, then Alerts and More). Items that are not in the bar
+   * are listed in the More sheet. */
   mobile: boolean;
   /** Roles that see the item. Absent means every member. A hidden item is a courtesy: the page checks the role itself. */
   roles?: readonly MemberRole[];
@@ -23,6 +24,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/settings", label: "Settings", icon: Settings, mobile: false, roles: ["owner", "manager"] },
   { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, roles: ["owner"] },
 ];
+
+/** Five tabs fit the bottom bar; Alerts and More take two, so this many routes can show. */
+export const MOBILE_NAV_MAX = 3;
 
 /** The entries this member's role may see. */
 export function navFor(role: MemberRole, items: readonly NavItem[] = NAV_ITEMS): NavItem[] {

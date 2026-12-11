@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NAV_ITEMS, navFor } from "@/components/app-shell/nav";
+import { MOBILE_NAV_MAX, NAV_ITEMS, navFor } from "@/components/app-shell/nav";
 
 describe("navigation by role", () => {
   it("Billing is listed for an owner and not for a manager or staff member", () => {
@@ -17,6 +17,9 @@ describe("navigation by role", () => {
   it("Billing is not on the phone's bottom bar", () => {
     expect(NAV_ITEMS.filter((i) => i.mobile).map((i) => i.label)).not.toContain("Billing");
     expect(NAV_ITEMS.filter((i) => i.mobile).length).toBeLessThanOrEqual(5);
+    // The bar holds the routes plus Alerts and More, five places at most.
+    expect(MOBILE_NAV_MAX + 2).toBeLessThanOrEqual(5);
+    expect(NAV_ITEMS.filter((i) => i.mobile).length).toBeLessThanOrEqual(MOBILE_NAV_MAX);
   });
 
   it("every entry without a role list is the same for every role", () => {

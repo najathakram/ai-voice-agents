@@ -1,0 +1,37 @@
+{
+  "seat": "Architect",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "OWNER-DECISIONS.md L5 makes urgent_call and caller_confirmation SENT; O0 leaves both unbuilt, and P26 decision L40/L66 already tells callers \"we'll text you\" with no code behind it."
+    },
+    "O1": {
+      "score": 1,
+      "evidence": "Smallest diff (about +1,300) and one outbox, but twilio-docs.md s1 says the ISV flow registers a brand and campaign PER customer business, so one platform sender for caller texts is replaced by per-tenant senders; consent as call columns and contacts-only opt-out lose provenance and miss non-contact STOPs; Toolkit is English only (s6) so D2 Spanish texts get no quiet hours."
+    },
+    "O2": {
+      "score": 4,
+      "evidence": "Industry pattern (transactional outbox + ordered send gate, RouteFlow routeflow.md L13/L65) with one sendText home; sender scope matches Twilio's per-business ISV model and per-Messaging-Service opt-out (twilio-docs s3); keeps the brief's reviewed member schema and RLS untouched; consent ledger answers 'who agreed, when, from which call' that Advanced Opt-Out cannot (public-options L85); nothing planned replaces it. Cost: about +3,000 lines and a second claim function."
+    },
+    "O3": {
+      "score": 3,
+      "evidence": "Same gate, senders and ledger as O2 and one claim path, but it rewrites the brief's notification_deliveries (S4-notifications.md L54-55) and mixes member own-rows RLS with caller phone rows in one table, so policies branch by recipient_kind; about +3,300 lines for no extra rule met."
+    }
+  },
+  "top": "O2",
+  "giveUp": "A single claim and retry path for every message: O2 keeps two outboxes (member deliveries and caller_texts) that share one send gate but have two claim functions and two job routes.",
+  "veto": {
+    "option": "O0",
+    "reason": "Breaks owner decision D1 (owner urgent text and caller confirmation must be SENT), and leaves the P26 caller-facing promise \"we'll text you when it's confirmed\" as a claim the code does not prove."
+  },
+  "risks": [
+    "Twilio messages.create has no idempotency key: a timeout after the request must become 'unknown' and wait for the status callback (row id in the callback URL), never an automatic resend (L-027).",
+    "S3 must call caller_text_promise_allowed before the receptionist says \"we'll text you\"; if the seam is skipped the P26 promise becomes an unproven customer-facing claim.",
+    "Migration numbering: commit 781962e records 0700 approved for P26; the notifications and texts migrations must take the next free numbers at build time.",
+    "Quiet hours use the tenant's time zone as a proxy for the caller's; record this in the ADR and the consent script.",
+    "No Twilio Messaging section exists in provider-contracts.md and fixtures (P15) are NOT_STARTED; the adapter must be built on a new contracts section written from twilio-docs.md and validated against recorded fixtures before live setup.",
+    "Spanish opt-out keywords (PARAR, DETENER) are an outside per-Messaging-Service setting; it belongs on the S8 setup checklist, and English STOP must keep working."
+  ],
+  "bundle": [],
+  "notes": "O2 keeps the brief's email design intact and adds texts as one module (src/modules/texts) with one send function, so every D1 rule maps to a named table or function. Per-tenant sender state plus TEXTS_LIVE means nothing leaves until the owner approves live setup, and the UI never shows 'sent' without a Twilio sid. Inbound and status webhooks reuse webhook_inbox (provider twilio already allowed) and store no message body."
+}

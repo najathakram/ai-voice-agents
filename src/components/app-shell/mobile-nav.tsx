@@ -2,23 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BellNavItem } from "@/components/notifications/notification-bell";
 import { cn } from "@/lib/utils";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { MoreSheet } from "./more-sheet";
-import { isActive, navFor } from "./nav";
+import { MOBILE_NAV_MAX, isActive, navFor } from "./nav";
 
 /** Fixed bottom navigation for phones (docs/24 mobile layout). Hidden from md up. The last place is always More. */
 export function MobileNav({ role }: { role: MemberRole }) {
   const pathname = usePathname();
   const all = navFor(role);
-  const bar = all.filter((i) => i.mobile).slice(0, 4);
+  const bar = all.filter((i) => i.mobile).slice(0, MOBILE_NAV_MAX);
   const more = all.filter((i) => !bar.includes(i));
   return (
     <nav
       aria-label="Primary"
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
     >
-      <ul className="grid" style={{ gridTemplateColumns: `repeat(${bar.length + 1}, minmax(0, 1fr))` }}>
+      <ul className="grid" style={{ gridTemplateColumns: `repeat(${bar.length + 2}, minmax(0, 1fr))` }}>
         {bar.map((item) => {
           const active = isActive(pathname, item.href);
           return (
@@ -37,6 +38,7 @@ export function MobileNav({ role }: { role: MemberRole }) {
             </li>
           );
         })}
+        <BellNavItem active={isActive(pathname, "/notifications")} />
         <li>
           <MoreSheet items={more} />
         </li>

@@ -3,10 +3,11 @@
 |---|---|---|
 | Routes (app) | src/app/(app)/ | Shell layout, Today `/`, Calls `/calls`, `/calls/[id]`, Customers `/customers`, Billing `/billing` (owner), `error.tsx`; query params in each page.tsx |
 | Routes (auth) | src/app/auth/ | login, forgot/update password, confirm (safeRedirectPath), error (fixed copy) |
-| API | src/app/api/ | health; webhooks phonic, stripe; billing checkout, portal; exports/calls (CSV); jobs (bearer): inbox, scheduling, maintenance, routing, S7 (ops.md), billing |
+| API | src/app/api/ | health; webhooks phonic, stripe, twilio; billing checkout, portal; notifications/bell; exports/calls (CSV); jobs (bearer); see ops, billing, texts |
 | Calls module | src/modules/calls/ | ingest, process, triage (`needReason`, `isHandled`: who needs the owner), queries, actions, outcome-filter, feedback (measurement.md); S7 jobs: ops.md |
 | Customers module | src/modules/customers/ | types, triage (`customerNeedsYou`), queries (view `customer_list`), actions (one per audited RPC), result, present |
 | Scheduling | src/modules/scheduling/ | Appointments, slots, staff/hours settings, O2 Google sync reconciler (sync.ts). Detail: .claude/code-map/scheduling.md |
+| Notifications, texts | src/modules/{notifications,texts}/ | Bell, owner alerts, caller texts, consent, opt-outs, Twilio/Resend adapters. Detail: .claude/code-map/texts.md |
 | Measurement | src/modules/measurement/ | usage signals, call feedback, purge job, Calls Last 7 days strip, calls CSV (src/lib/csv.ts, api/exports). Detail: .claude/code-map/measurement.md |
 | Google | src/integrations/google/ | oauth, tokens, calendar provider; src/server/crypto.ts. Detail: .claude/code-map/google.md |
 | Billing | src/modules/billing/, src/integrations/stripe/ | S5 Stripe test-mode billing, usage ledger, overage, D4 refund. Detail: .claude/code-map/billing.md |
@@ -19,7 +20,7 @@
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |
 | Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, money (cents), redact-addresses, html-escape |
 | UI | src/components/ | app-shell, today (queue, `motion.ts` only GSAP), ops (ops.md), calls (badges, detail, actions, call-feedback, notice-host), customers (screen, detail, dialogs), ui (shadcn) |
-| DB | supabase/migrations/ | 0100 tenancy; 0200 calls; 0300 hardening; 0400 customers; 0500+0700 scheduling.md; 0600 measurement; 20261212030x ops.md; 2026121205 billing.md |
+| DB | supabase/migrations/ | 0100 tenancy; 0200 calls; 0300 hardening; 0400 customers; 0500+0700 scheduling.md; 0600 measurement; 2026121202* texts.md; 20261212030x ops.md; 2026121205 billing.md |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight, audit-gate, check-migrations-immutable, test-tamper-check, render-icons |
 | CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: per Playwright project; guards: audit, migrations, tamper |

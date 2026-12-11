@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { deliverNotificationsBatch } from "@/modules/notifications/deliver";
+import { resetServerEnvForTests } from "@/server/env";
+import { FakeEmail } from "../support/fake-email";
+import { FakeSms } from "../support/fake-sms";
+
+const row = {
+  id: "11111111-1111-4111-8111-111111111111", tenant_id: "22222222-2222-4222-8222-222222222222", attempts: 1,
+  user_id: "33333333-3333-4333-8333-333333333333", notification_id: "44444444-4444-4444-8444-444444444444", kind: "alert", channel: "email",
+};
+
+/** A database whose reads can fail: records every finish call. */
+function fakeDb(opts: { eventError?: boolean; authError?: boolean; noEmail?: boolean }) {
+  const finishes: Record<string, unknown>[] = [];
+  const table = (name: string) => ({
+    select: () => ({
+      eq: () => ({
+        eq: () => ({
+          maybeSingle: async () =>
+            name === "notifications" ? { data: { event_id: "e1" }, error: null }
+            : name === "notification_events" ? (opts.eventError ? { data: null, error: { code: "57P01" } } : { data: { kind: "urgent_call", subject_type: "call", subject_id: null, phone_e164: null }, error: null })
+            : { data: null, error: null },
+        }),
+        maybeSingle: async () => ({ data: { name: "Synthetic Plumbing" }, error: null }),
+      }),
+    }),
+  });
+  const db = {
+    rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === "notification_deliveries_claim_service") return { data: [row], error: null };
+      finishes.push(args);
+      return { data: { ok: true }, error: null };
+    }),
+    from: (name: string) => table(name),
+    auth: {
+      admin: {
+        getUserById: async () =>
+          opts.authError ? { data: { user: null }, error: { message: "upstream", status: 500 } } : { data: { user: { email: opts.noEmail ? null : "owner@synthetic.test" } }, error: null },
+      },
+    },
+  } as unknown as SupabaseClient;
+  return { db, finishes };
+}
+
+const deps = (email: FakeEmail) => ({ email, appBaseUrl: "https://app.example.test", send: { sms: new FakeSms(), finish: async () => {}, now: () => new Date(), appBaseUrl: "https://app.example.test" } });
+
+describe("email lookups", () => {
+  beforeEach(() => {
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "synthetic-service-role");
+    resetServerEnvForTests();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetServerEnvForTests();
+  });
+
+  it("a failed read or a failed user lookup is retryable lookup_failed, never skipped or rejected", async () => {
+    for (const opts of [{ eventError: true }, { authError: true }]) {
+      const { db, finishes } = fakeDb(opts);
+      const email = new FakeEmail();
+      const out = await deliverNotificationsBatch({}, db, deps(email));
+      expect(out.emailRetry).toBe(1);
+      expect(finishes).toEqual([{ p_delivery_id: row.id, p_outcome: "retryable", p_code: "lookup_failed", p_message_id: null }]);
+      expect(email.calls).toHaveLength(0);
+    }
+  });
+
+  it("a user that exists with no email is rejected no_address", async () => {
+    const { db, finishes } = fakeDb({ noEmail: true });
+    await deliverNotificationsBatch({}, db, deps(new FakeEmail()));
+    expect(finishes[0]).toMatchObject({ p_outcome: "rejected", p_code: "no_address" });
+  });
+});
