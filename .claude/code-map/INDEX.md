@@ -3,16 +3,19 @@
 |---|---|---|
 | Routes (app) | src/app/(app)/ | Shell layout, Today `/`, Calls `/calls`, `/calls/[id]`, Customers `/customers`, Appointments `/appointments`, Billing `/billing` (owner), `error.tsx` |
 | Routes (auth) | src/app/auth/ | login, forgot/update password, confirm (safeRedirectPath), error (fixed copy) |
-| API | src/app/api/ | health; webhooks phonic, stripe, twilio; billing checkout, portal; notifications/bell; jobs (bearer); tools/*; see ops.md, billing.md, texts.md, receptionist.md |
+| API | src/app/api/ | health; webhooks phonic, stripe, twilio; billing checkout, portal; bell; exports/calls (CSV); jobs (bearer); tools/*; see ops, billing, texts, receptionist |
 | Calls module | src/modules/calls/ | ingest, process, triage (`needReason`, `isHandled`: who needs the owner), queries, actions, outcome-filter, feedback (measurement.md); S7 jobs: ops.md |
 | Customers module | src/modules/customers/ | types, triage (`customerNeedsYou`), queries (view `customer_list`), actions (one per audited RPC), result, present |
 | Scheduling | src/modules/scheduling/ | Appointments, slots, staff/hours settings, O2 Google sync reconciler (sync.ts). Detail: .claude/code-map/scheduling.md |
 | Notifications, texts | src/modules/{notifications,texts}/ | Bell, owner alerts, caller texts, consent, opt-outs, Twilio/Resend adapters. Detail: .claude/code-map/texts.md |
 | Receptionist | src/modules/receptionist/, src/modules/pricing/ | knowledge, fixed lines, prices, tools, compile, releases, transfer. Detail: .claude/code-map/receptionist.md |
-| Measurement | src/modules/measurement/ | usage signals, call feedback, purge job. Detail: .claude/code-map/measurement.md |
+| Measurement | src/modules/measurement/ | usage signals, call feedback, purge job, Calls Last 7 days strip, calls CSV (src/lib/csv.ts, api/exports). Detail: .claude/code-map/measurement.md |
 | Google | src/integrations/google/ | oauth, tokens, calendar provider; src/server/crypto.ts. Detail: .claude/code-map/google.md |
 | Billing | src/modules/billing/, src/integrations/stripe/ | S5 Stripe test-mode billing, usage ledger, overage, D4 refund. Detail: .claude/code-map/billing.md |
-| Tenancy | src/modules/tenancy/ | model (chooseActiveMembership, roleAllows), context (requireMembership/requireRole) |
+| Tenancy | src/modules/tenancy/ | model (choose/pickSwitchTarget), context (requireRole, setActiveTenant), actions (switchTenant) |
+| Settings | src/app/(app)/settings/, src/modules/settings/ | /settings area, Business and Scheduling sections, shell nav by role. Detail: settings.md |
+| Team | src/modules/team/, src/app/join/, settings/team | Invitations, roster, roles, /join, expired-link offer. Detail: team.md |
+| Pause | src/modules/pause/, src/integrations/voice-routing/, settings/pause | Manual and scheduled pause, routing tick (provider seam: not connected until S3/S8), Today banner. Detail: pause.md |
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix), client (get/list), reconciled (ops.md) |
 | Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer, tool-auth, tool-handler |
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { chooseActiveMembership, roleAllows, type MembershipRow } from "@/modules/tenancy/model";
+import {
+  ACTIVE_TENANT_COOKIE,
+  activeTenantCookie,
+  chooseActiveMembership,
+  pickSwitchTarget,
+  roleAllows,
+  switchableMemberships,
+  type MembershipRow,
+} from "@/modules/tenancy/model";
 
 const row = (id: string, name: string, status: MembershipRow["tenant"]["status"] = "active"): MembershipRow => ({
   tenantId: id,
@@ -29,5 +37,37 @@ describe("roleAllows", () => {
   it("checks membership of the allowed set", () => {
     expect(roleAllows("staff", ["owner", "manager"])).toBe(false);
     expect(roleAllows("manager", ["owner", "manager"])).toBe(true);
+  });
+});
+
+describe("switching the active tenant (S6 B1)", () => {
+  // Zulu was chosen first; the person then joins Alpha, which sorts first by name.
+  const rows = [row("t-z", "Zulu"), row("t-a", "Alpha"), row("t-s", "Suspended", "suspended")];
+
+  it("joining a second tenant keeps the chosen active tenant", () => {
+    const target = pickSwitchTarget(rows, "t-z");
+    expect(target?.tenantId).toBe("t-z");
+    const cookie = activeTenantCookie(target!.tenantId);
+    expect(cookie.name).toBe(ACTIVE_TENANT_COOKIE);
+    // With the cookie written, the second membership no longer wins by name (model.ts picked Alpha before).
+    expect(chooseActiveMembership(rows, cookie.value)?.tenantId).toBe("t-z");
+    expect(chooseActiveMembership(rows, null)?.tenantId).toBe("t-a");
+  });
+
+  it("refuses a tenant that is not one of the person's memberships, and a suspended one", () => {
+    expect(pickSwitchTarget(rows, "someone-elses-tenant")).toBeNull();
+    expect(pickSwitchTarget(rows, "t-s")).toBeNull();
+    expect(pickSwitchTarget([], "t-a")).toBeNull();
+  });
+
+  it("writes the cookie not readable by scripts, HTTPS only, and not sent cross-site", () => {
+    const { options } = activeTenantCookie("t-a");
+    expect(options).toMatchObject({ httpOnly: true, secure: true, sameSite: "lax", path: "/" });
+    expect(options.maxAge).toBeGreaterThan(0);
+  });
+
+  it("lists only tenants that can be entered, by name, so one membership shows no switcher", () => {
+    expect(switchableMemberships(rows).map((r) => r.tenantId)).toEqual(["t-a", "t-z"]);
+    expect(switchableMemberships([row("t-a", "Alpha"), row("t-s", "S", "suspended")])).toHaveLength(1);
   });
 });

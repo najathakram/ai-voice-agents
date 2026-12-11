@@ -1,11 +1,15 @@
 /**
  * The Calls outcome filter (docs/06 "filter by outcome", M4). Pure and client-safe. Each chip is the plain word
  * for ONE disposition, except "Needs you", which is the triage rule itself (triage.ts), so the list and the
- * Today count can never disagree. The URL carries `outcome=`.
+ * Today count can never disagree. "Done" is the handled rule (triage.ts) the same way. The URL carries `outcome=`,
+ * and `since=7d` (the only value) narrows any outcome to the last 7 days, which is how the Last 7 days strip links in.
  */
+import { timeZoneLabel } from "@/lib/format";
+
 export const OUTCOME_FILTERS = [
   { value: "all", label: "All calls" },
   { value: "needs", label: "Needs you" },
+  { value: "done", label: "Done" },
   { value: "booked", label: "Booked" },
   { value: "booking_pending", label: "Waiting on a booking" },
   { value: "lead_captured", label: "Lead" },
@@ -38,9 +42,41 @@ export function parseOutcome(sp: { outcome?: string | string[]; needs?: string |
   return "all";
 }
 
-export function outcomeHref(outcome: OutcomeFilter, q: string, cursor?: string | null): string {
+/** The only window a list can be narrowed to. Anything else in the URL is ignored. */
+export type Since = "7d";
+export const SINCE_7D_MS = 7 * 24 * 3600 * 1000;
+
+export function parseSince(sp: { since?: string | string[] }): Since | null {
+  const raw = Array.isArray(sp.since) ? sp.since[0] : sp.since;
+  return raw === "7d" ? "7d" : null;
+}
+
+/** One clock reading, taken once per page so the strip, its window line and the list behind each link agree. */
+export function clockNow(): number {
+  return Date.now();
+}
+
+/** The first moment of the window: the strip and the list both cut here, from the same clock reading. */
+export function sinceCutoff(now: number): string {
+  return new Date(now - SINCE_7D_MS).toISOString();
+}
+
+/** The zone in plain sentence case ("Eastern time"), the one wording the strip and the export dialog share. */
+export function zoneWords(timeZone: string): string {
+  return timeZoneLabel(timeZone).replace(/ Time$/, " time");
+}
+
+/** "Dec 4 to Dec 11, Eastern time." The dates are the business's own days. */
+export function windowLine(now: number, timeZone: string): string {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+  const zone = zoneWords(timeZone);
+  return `${day.format(new Date(now - SINCE_7D_MS))} to ${day.format(new Date(now))}, ${zone}.`;
+}
+
+export function outcomeHref(outcome: OutcomeFilter, q: string, cursor?: string | null, since?: Since | null): string {
   const p = new URLSearchParams();
   if (outcome !== "all") p.set("outcome", outcome);
+  if (since) p.set("since", since);
   if (q) p.set("q", q);
   if (cursor) p.set("cursor", cursor);
   const qs = p.toString();

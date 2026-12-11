@@ -24,8 +24,9 @@ const ServerEnvSchema = z.object({
   RESEND_API_KEY: optionalSecret,
   /** `Name <address@domain>` on a domain verified in Resend. Without it email stays "not connected". */
   EMAIL_FROM: optionalSecret,
-  /** Public origin of the app (https://host, no path). Builds links in emails and texts and the Twilio webhook URLs that are signed. */
-  APP_BASE_URL: z.string().url().optional(),
+  /** Public origin of the app (https://host, no path, no trailing slash). Builds links in invitation, sign-in and other
+   * emails and texts, and the Twilio webhook URLs that are signed. An empty value counts as unset. */
+  APP_BASE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.url().optional()),
   /** Messaging Service that sends owner alerts and verification codes. */
   TWILIO_PLATFORM_MESSAGING_SERVICE_SID: optionalSecret,
   /** Texts are sent only when this is exactly "on". Set at hosting time, after approval. */

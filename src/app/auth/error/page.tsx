@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AuthSignOut } from "@/components/auth-sign-out";
+import { NewLinkOffer } from "@/components/team/new-link-offer";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { invitationIsOpen } from "@/modules/team/queries";
 
 const MESSAGES: Record<string, string> = {
   link_invalid:
@@ -14,13 +16,15 @@ const MESSAGES: Record<string, string> = {
 async function ErrorCard({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string }>;
+  searchParams: Promise<{ reason?: string; inv?: string }>;
 }) {
-  const { reason } = await searchParams;
+  const { reason, inv } = await searchParams;
   const message =
     (reason && MESSAGES[reason]) ?? "Something went wrong while signing you in.";
   // A signed-in person with no business gets Sign out, not a link back to a sign-in page that sends them here again.
   const noAccess = reason === "no_membership";
+  // An expired invitation link: offer a new one when the invitation is still open. It goes only to the invitation's own address.
+  const offerNewLink = reason === "link_invalid" && inv ? await invitationIsOpen(inv) : false;
   return (
     <Card>
       <CardHeader>
@@ -30,6 +34,7 @@ async function ErrorCard({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">{message}</p>
+        {offerNewLink && inv && <NewLinkOffer invitationId={inv} />}
         {noAccess ? (
           <AuthSignOut />
         ) : (
@@ -45,7 +50,7 @@ async function ErrorCard({
 export default function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string }>;
+  searchParams: Promise<{ reason?: string; inv?: string }>;
 }) {
   return (
     <div className="flex min-h-svh w-full items-center justify-center p-6 md:p-10">

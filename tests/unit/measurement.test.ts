@@ -29,9 +29,9 @@ describe("feedback reasons", () => {
 });
 
 describe("outcome filter", () => {
-  it("lists the eleven chips in the order of the brief", () => {
+  it("lists the twelve chips in the order of the brief (Done follows Needs you)", () => {
     expect(OUTCOME_FILTERS.map((f) => f.label)).toEqual([
-      "All calls", "Needs you", "Booked", "Waiting on a booking", "Lead", "Call back",
+      "All calls", "Needs you", "Done", "Booked", "Waiting on a booking", "Lead", "Call back",
       "Transferred", "Questions only", "Hung up", "Spam", "Not sorted yet",
     ]);
     for (const f of OUTCOME_FILTERS) expect(f.label).not.toMatch(DASH);
