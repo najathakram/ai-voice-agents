@@ -5,7 +5,7 @@ Billing patterns,https://github.com/nextjs/saas-starter,6e33e58b1e553a41fe22e6b9
 Receptionist UI and tenancy patterns,https://github.com/Sainigurnoor511/frontdesk-ai,de55c86c1f86e6e3781f9ee1622b7ba2b9a2f4a0,Apache-2.0 (retain LICENSE/NOTICE if copied),REFERENCE only; no code copied,LiveKit/BullMQ/Redis; cross-tenant read at migrations/00000000000003:66 (do not replicate),high,ui,OPEN
 Voice usage patterns,https://github.com/charannyk06/voice-agent-oss,d34a00a8138bb427f0f08c99ae19453ec768a489,MIT,REFERENCE (UI ideas only),Clerk + Prisma; RLS dormant,low,voice,OPEN
 UI primitives,https://ui.shadcn.com/,shadcn CLI (version recorded at install),MIT,INSTALL_SELECTED,components generated into src/components/ui,low,ui,IN_PROGRESS
-Calendar,https://github.com/fullcalendar/fullcalendar,,MIT (Standard only),INSTALL_STANDARD,,low,platform,NOT_STARTED
+Calendar,https://github.com/fullcalendar/fullcalendar,7.1.5,MIT (Standard only),INSTALL_STANDARD,factory/briefs/2026-12-11-specs/P2-calendar-screen.md,low,platform,IN_PROGRESS
 Voice,https://docs.phonic.ai/,,,VERIFY_SDK,A03,,voice,IN_PROGRESS
 Motion (GSAP core),https://github.com/greensock/GSAP,gsap@3.15.1 (exact),GSAP Standard License (no charge),INSTALL,docs/adr/ADR-003-today-queue-and-motion.md; bundled with the app (no CDN); reduced motion honoured,low,ui,MERGED
 Motion (React bindings),https://github.com/greensock/react,@gsap/react@2.1.2 (exact),MIT,INSTALL,docs/adr/ADR-003-today-queue-and-motion.md; useGSAP hook with scope and cleanup,low,ui,MERGED

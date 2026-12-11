@@ -23,6 +23,6 @@ describe("navigation by role", () => {
     const shared = (role: "owner" | "manager" | "staff") => navItemsFor(role).filter((i) => i.label !== "Billing").map((i) => i.href);
     expect(shared("manager")).toEqual(shared("owner"));
     expect(shared("staff")).toEqual(shared("owner"));
-    expect(shared("owner")).toEqual(["/", "/calls", "/customers"]);
+    expect(shared("owner")).toEqual(["/", "/calls", "/appointments", "/customers"]);
   });
 });

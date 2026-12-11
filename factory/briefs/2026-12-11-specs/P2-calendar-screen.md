@@ -105,3 +105,59 @@ Local: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm check:doc
 browser tests). CI runs integration, pgTAP and E2E desktop and mobile; CI green is the proof. Record command, exit code, commit.
 One Sonnet builder: Part A 3 h, Part B 2.5 h, buffer 0.5 h = **6 h**. If v7 FullCalendar cannot do a listed thing, stop
 and report (the 6.1.22 fallback is the lead's call).
+
+## Amendment 1 (2026-12-11, after P26 merged at 0f5d302): the contract as merged
+Checked against `src/modules/scheduling/{types,queries,actions,book,status,result}.ts` on main. Part A/B split is void: build all of it.
+- Rows carry `calendar: CalendarState` and `externalStale`. `moveSlot` answers `VisitOk {status, calendar, pending, stale, startsAt, endsAt, staffId}`
+  or `VisitFail {code}`. The toast picks words from the ANSWER: `calendar` synced or none -> "Moved to"; syncing (or status
+  pending_external) -> "New time saved. Updating Google Calendar."; needs_person -> "New time saved. Google Calendar needs you: open the visit."
+- `answerCalendarCard` and `resolveSlot` are owner and manager only. Staff see the card words plus "Ask an owner or manager
+  to answer this." and no buttons. `reconciliation_required` with no leftover card: buttons "Keep the visit" / "Cancel the
+  visit" (`resolveSlot` keep / cancel).
+- `listCalendarLeftovers` rows with problem `no_calendar` feed the revoked banner (count per `staffName`); those visits read
+  `calendar` none, so "Booked" with drawer line "Not on Google Calendar".
+- Free times: the route action `src/app/(app)/appointments/actions.ts` (`"use server"`) checks `requireMembership`, Zod-parses
+  `{visitId, staffId, appointmentTypeId, day}`, builds deps the same way as `deps()` in `src/modules/scheduling/actions.ts`
+  (user client as `db`, `googleResolver(createServiceClient(), googleConfigFrom(serverEnv()))` as resolve) and calls
+  `freeSlots` with `ignoreAppointmentId: visitId`, `applyLeadTime: true`, from/to = that day in the tenant zone. Answers
+  `{ok: true, slots: string[], externalUnavailable}` or `{ok: false}`; never a raw error.
+- `visitAction` revalidates `/calendar`, not `/appointments`: the client calls `router.refresh()` after every action
+  (lead follow-up: fix the path inside the scheduling module, which P2 may not edit).
+- Codes not named above (invalid, hold_expired, too_early, has_future_visits, user_in_use, failed) -> "Could not move the visit."
+- Dates use the app's en-US style (`src/lib/format.ts`): "Tue, Dec 10, 11:00 AM"; the "Tue 10 Dec" samples above are
+  placeholders. Weeks start Sunday (weekday 0, as in scheduling). `temporal-polyfill@1.0.9` is already installed: add only
+  `@fullcalendar/*` 7.1.5. The prototypes are not on main: follow docs/24 and the Calls and Customers screens.
+- Lessons from this work take ids L-055 onward.
+
+### Module signatures (builder L writes them, builder U imports them; do not change without telling the lead)
+```ts
+// src/components/appointments/range.ts (pure)
+export type View = "day" | "week" | "month" | "list";
+export interface CalendarQuery { view: View; date: string; visitId: string | null }        // date = YYYY-MM-DD, tenant zone
+export function parseQuery(sp: Record<string, string | string[] | undefined>, timeZone: string, now: Date): CalendarQuery;
+export function rangeFor(view: View, date: string, timeZone: string): { from: string; to: string }; // ISO UTC, [from, to)
+export function shiftDate(view: View, date: string, dir: -1 | 1): string;
+export function rangeLabel(view: View, date: string, timeZone: string): string;               // "Dec 8 to 14, 2027"
+export function todayIn(timeZone: string, now: Date): string;
+export function dayOf(iso: string, timeZone: string): string;                                  // YYYY-MM-DD in zone
+// src/components/appointments/present.ts (pure)
+export type EventStyle = "dashed" | "striped" | "solid" | "alert" | "muted";
+export type EventGroup = "pending" | "booked" | "needs_person";
+export interface Presented { label: string; line: string | null; drawerLine: string | null; style: EventStyle; group: EventGroup; movable: boolean }
+export function present(v: { status: AppointmentStatus; calendar: CalendarState; startsAt: string }, now: Date): Presented;
+// src/components/appointments/words.ts (pure; every shipped string of the screen lives here)
+export function whenLabel(iso: string, timeZone: string): string;                              // "Tue, Dec 10, 11:00 AM"
+export function spanLabel(startIso: string, endIso: string, timeZone: string): string;         // "Tue, Dec 10, 10:00 to 11:00 AM"
+export function reasonFor(code: ScheduleError, staffName?: string): string;
+export function movedToast(r: VisitOk, timeZone: string): string;
+export function undoneToast(r: VisitOk, timeZone: string): string;
+export function undoRefusedToast(code: ScheduleError, staffName?: string): string;
+export function refusedToast(code: ScheduleError, backAtIso: string, timeZone: string, staffName?: string): string;
+export type CardAction = { kind: "use_seen"; label: string; startsAt: string } | { kind: "put_back" | "keep" | "cancel"; label: string };
+export interface CardWords { text: string; note: string | null; actions: CardAction[] }
+export function cardWords(l: CalendarLeftover, timeZone: string): CardWords;                   // problems except no_calendar/off
+export function revokedBannerText(count: number, staffName: string): string;
+export function eventAccessibleName(a: { startsAt: string; endsAt: string; typeName: string; customerName: string | null; staffName: string }, p: Presented, timeZone: string): string;
+export const EMPTY: { day: string; week: string; month: string; list: string; noSetupManager: string; noSetupStaff: string; openItems: string };
+export const SCREEN: Record<string, string>;  // remaining fixed strings (errors, truncated, buttons, dialog, staff-ask line)
+```

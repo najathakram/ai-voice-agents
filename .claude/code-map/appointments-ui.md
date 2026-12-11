@@ -1,0 +1,28 @@
+# Appointments screen (/appointments, P2): see and move
+> Server page loads, one client screen draws ONE layout (matchMedia `(min-width: 1024px)` after mount; skeleton until then, L-034). Writes only through `src/modules/scheduling/actions` (`moveSlot`, `answerCalendarCard`, `resolveSlot`), then `router.refresh()`. Every shipped string lives in words.ts. FullCalendar v7.1.5 (MIT): one package `@fullcalendar/react`, plugins by sub-path (`/daygrid /timegrid /list /interaction /themes/classic`); never install `@fullcalendar/core` or the v6 plugin packages.
+
+## src/app/(app)/appointments/
+- page.tsx: server. `requireMembership`; `parseQuery`+`rangeFor`; in parallel `listAppointments` `listOpenItems` `loadSetup` `listCalendarLeftovers` (user client); contact names in chunks of 100 (RLS); error -> `LoadError`; wraps `ScreenRefresh` + `AppointmentsScreen`
+- loading.tsx: heading + `AppointmentsSkeleton`
+- actions.ts (builder L): `freeTimes({visitId, staffId, appointmentTypeId, day})` -> `{ok, slots, externalUnavailable} | {ok:false}`
+
+## src/components/appointments/
+- range.ts (L, pure): `parseQuery` `rangeFor` `shiftDate` `rangeLabel` `todayIn` `dayOf`, types `View` `CalendarQuery`
+- present.ts (L, pure): `present({status, calendar, startsAt}, now)` -> `Presented {label, line, drawerLine, style, group, movable}`; "Booked" only for confirmed + synced or none
+- words.ts (L, pure): all shipped strings (`SCREEN`, `EMPTY`), `whenLabel` `spanLabel` `reasonFor` `movedToast` `undoneToast` `undoRefusedToast` `refusedToast` `cardWords` `revokedBannerText` `eventAccessibleName` `needsALookLabel` `visitCountLabel`
+- model.ts (pure): `ScreenData`, `VisitVM`, `buildVisits`, `revokedCounts`, `appointmentsHref`, `eventButtonId`, `openItemButtonId`, `MOVE_BUTTON_ID`, `FC_VIEW`, `clockLabel`, `weekDays`, `staffColorVar`
+- appointments-screen.tsx (client): layout switch, URL state (`?view&date&v` via `router.push`), move/undo/card actions, busy ids, staff chips state, toast, drawer wiring; `DesktopCalendar` is `next/dynamic` (phones never load it)
+- desktop-calendar.tsx (client, default export): FullCalendar in the tenant zone; `eventContent` renders a real `<button>`; `eventInteractive` off (one tab stop); `editable` only Day/Week, no resize, per-event `startEditable = movable`; `eventDrop` -> `onDrop`, `revert()` on refusal; `useCalendarController` follows the URL
+- phone-views.tsx (client): `WeekStrip` (7 buttons, `week-strip`), `DayAgenda` (`day-agenda`), `NeedsALookToggle`
+- toolbar.tsx (client): Today, previous/next (label per view), range label `aria-live`, view buttons (`aria-pressed`, desktop), people chips
+- visit-drawer.tsx (client): `VisitDrawer` (`visit-drawer`; side sheet at lg, full-screen below), `DrawerActions`; Move button only when `movable`
+- move-dialog.tsx (client): `MoveDialog` (`move-dialog`): "Pick a date", radios by clock time from `freeTimes`, Move here, Cancel, Google note
+- calendar-card.tsx (client): needs-a-person card; buttons for owner/manager only, staff get the ask line
+- open-items.tsx (client): `OpenItems` (`open-items`) rows of time, customer, label, line
+- toast-host.tsx (client): `ToastHost` always-mounted `role=status` (`appointments-toast`), 8 s, pauses on hover/focus, Undo
+- screen-states.tsx (client): `AppointmentsSkeleton`, `LoadError`
+- visit-style.tsx: `surfaceFor` (dashed/striped/solid/alert/muted by staff colour edge), `StatusIcon`, `FOCUS_RING`
+
+## Other
+- src/components/app-shell/nav.ts: Appointments entry (mobile bar 4 of max 5); src/app/globals.css: FullCalendar token block + `--appt-staff-*`
+- tests: tests/unit/appointments-{present,range,words}.test.ts, tests/unit/nav.test.ts, tests/e2e/appointments.spec.ts (+ appointments-world.ts)

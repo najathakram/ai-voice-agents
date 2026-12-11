@@ -1,5 +1,5 @@
 {
-  "mappedSha": "fd1dcea6a5694d79bcca70304453410df3e0eb58",
+  "mappedSha": "0f5d3022dc8588712c89172455af8c99676eb21c",
   "updatedAt": "2026-12-11",
-  "note": "P26 fix round 1 (scheduling.md) on top of S5 billing, S7 ops, S8 pwa and flakes; notes in CHANGELOG"
+  "note": "P2 calendar screen (appointments-ui.md) on top of P26; notes in CHANGELOG"
 }
