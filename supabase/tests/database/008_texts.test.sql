@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(194);
+select plan(198);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -412,6 +412,30 @@ select is((select j ->> 'current_version' from res where k = 'ctx'), (select j -
 select is((select j ->> 'business_name' from res where k = 'ctx'), 'Texts Alpha (synthetic)', 'context: the business name');
 select is(public.caller_text_context_service(pg_temp.tb(), pg_temp.ctid(pg_temp.ap(7), 'caller_confirmation')) ->> 'error', 'not_found',
   'context: another business id finds nothing');
+
+-- first_text: true until an earlier text to the same number for the same business has left us
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f1', pg_temp.ta(), 'caller_moved', pg_temp.ap(1), '+15550184077', 'caller-v1', 'first-1',
+  pg_temp.day(11, 12), private.appointment_text_version(pg_temp.day(11, 12), 'confirmed'));
+select is(public.caller_text_context_service(pg_temp.ta(), 'ca000000-0000-4000-8000-0000000000f1') ->> 'first_text', 'true',
+  'context: a number with no earlier sent text is on its first text');
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f2', pg_temp.ta(), 'caller_cancelled', pg_temp.ap(1), '+15550184077', 'caller-v1', 'first-2',
+  pg_temp.day(12, 12), private.appointment_text_version(pg_temp.day(12, 12), 'confirmed'));
+update public.caller_texts set status = 'sent', sent_at = now() where id = 'ca000000-0000-4000-8000-0000000000f2';
+select is(public.caller_text_context_service(pg_temp.ta(), 'ca000000-0000-4000-8000-0000000000f1') ->> 'first_text', 'false',
+  'context: after one text to that number was sent, the next is not the first');
+select is(public.caller_text_context_service(pg_temp.ta(), 'ca000000-0000-4000-8000-0000000000f2') ->> 'first_text', 'true',
+  'context: the text that was sent is not counted against itself');
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f3', pg_temp.ta(), 'caller_moved', pg_temp.ap(1), '+15550184078', 'caller-v1', 'first-3',
+  pg_temp.day(13, 12), private.appointment_text_version(pg_temp.day(13, 12), 'confirmed'));
+insert into public.caller_texts (id, tenant_id, kind, appointment_id, to_e164, template_version, dedupe_key, visit_starts_at, appointment_version)
+values ('ca000000-0000-4000-8000-0000000000f4', pg_temp.ta(), 'caller_cancelled', pg_temp.ap(1), '+15550184078', 'caller-v1', 'first-4',
+  pg_temp.day(14, 12), private.appointment_text_version(pg_temp.day(14, 12), 'confirmed'));
+update public.caller_texts set status = 'undelivered' where id = 'ca000000-0000-4000-8000-0000000000f4';
+select is(public.caller_text_context_service(pg_temp.ta(), 'ca000000-0000-4000-8000-0000000000f3') ->> 'first_text', 'true',
+  'context: an earlier undelivered text never reached the caller, so the next is still the first');
 
 -- ------------------------------------------------------------ a yes that arrives after the visit is booked (the real call order)
 select pg_temp.mk(pg_temp.ap(8), pg_temp.cl(8), 18);

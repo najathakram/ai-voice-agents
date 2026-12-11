@@ -948,6 +948,7 @@ declare
   v_call_id uuid;
   v_granted boolean := false;
   v_suppressed boolean;
+  v_first boolean;
 begin
   select * into ct from public.caller_texts c where c.id = p_id and c.tenant_id = p_tenant_id;
   if not found then
@@ -969,7 +970,14 @@ begin
   v_suppressed := ct.to_e164 is not null and exists (
     select 1 from public.text_suppressions x
     where x.scope = 'tenant' and x.tenant_id = ct.tenant_id and x.phone_e164 = ct.to_e164 and x.cleared_at is null);
+  -- First text: no earlier text to this number for this business reached the caller (sent or delivered; undelivered
+  -- and failed did not). That text carries the rates and STOP and HELP line.
+  v_first := not exists (
+    select 1 from public.caller_texts x
+    where x.tenant_id = ct.tenant_id and x.to_e164 = ct.to_e164 and x.id <> ct.id
+      and x.status in ('sent', 'delivered'));
   return jsonb_build_object(
+    'first_text', v_first,
     'id', ct.id, 'kind', ct.kind, 'status', ct.status, 'language', ct.language, 'template_version', ct.template_version,
     'to_e164', ct.to_e164, 'attempts', ct.attempts, 'appointment_id', ct.appointment_id,
     'appointment_version', ct.appointment_version,

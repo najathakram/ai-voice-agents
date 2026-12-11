@@ -23,6 +23,8 @@
 --   public.notification_delivery_finish_service(p_delivery_id uuid, p_outcome text, p_code text, p_message_id text) returns jsonb
 --        outcome: sent | retryable | rejected | not_configured | skipped | unknown; p_code is the error code or, for
 --        skipped, the skip reason; p_message_id is the provider id (email id or Twilio sid). Monotonic like the texts recorder.
+--        retryable goes back to waiting on the 1, 5, 30 minute schedule; except an urgent_call alert text, which fails at
+--        once so the fallback email is queued now (not through rejected: no number is suppressed).
 --   public.notify_urgent_call_service(p_tenant_id uuid, p_provider_conversation_id text, p_call_id uuid, p_reason text,
 --        p_callback_e164 text) returns jsonb       -- the S3 seam; idempotent by "urgent:<conversation>:<reason>"
 --        {"event_id","created","attached"} | {"error":"invalid"|"not_found"}; p_call_id and p_callback_e164 may be null;
@@ -956,6 +958,7 @@ declare
   v_sid text := nullif(btrim(p_message_id), '');
   v_delay interval;
   v_phone text;
+  v_urgent boolean;
 begin
   if p_outcome is null or p_outcome not in ('sent', 'retryable', 'rejected', 'not_configured', 'skipped', 'unknown')
      or (v_code is not null and v_code !~ '^[A-Za-z0-9_]{1,40}$')
@@ -986,7 +989,17 @@ begin
   end if;
 
   if p_outcome = 'retryable' then
-    v_delay := private.delivery_retry_delay(v.channel, v.attempts);
+    -- An urgent alert text that hit a retryable error (for example Twilio 429) fails at once, so the fallback
+    -- trigger queues the email now instead of after the retry schedule. Same urgent test as the fallback trigger.
+    v_urgent := false;
+    if v.channel = 'sms' and v.kind = 'alert' then
+      select coalesce(e.urgent and e.kind = 'urgent_call', false) into v_urgent
+      from public.notifications n
+      join public.notification_events e on e.tenant_id = n.tenant_id and e.id = n.event_id
+      where n.tenant_id = v.tenant_id and n.id = v.notification_id;
+      v_urgent := coalesce(v_urgent, false);
+    end if;
+    v_delay := case when v_urgent then null else private.delivery_retry_delay(v.channel, v.attempts) end;
     if v_delay is null then
       update public.notification_deliveries
       set status = 'failed', last_error_code = v_code, locked_at = null, verify_code = null

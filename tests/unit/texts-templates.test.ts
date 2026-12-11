@@ -47,6 +47,40 @@ describe("caller texts", () => {
     }
   });
 
+  it("a moved or cancelled text that is the first text carries the rates and the STOP and HELP words, once", () => {
+    for (const kind of ["caller_moved", "caller_cancelled"] as const) {
+      const en = caller(kind, "en", { firstText: true, businessName: "Northside Plumbing" });
+      expect(en).toContain("Msg and data rates may apply. Reply STOP to opt out, HELP for help.");
+      expect(en.match(/STOP/g)).toHaveLength(1);
+      const es = caller(kind, "es", { firstText: true, businessName: "Northside Plumbing" });
+      expect(es).toContain("Pueden aplicar tarifas de mensajes y datos. Responda STOP para cancelar mensajes, HELP para ayuda.");
+      expect(es.match(/STOP/g)).toHaveLength(1);
+      expect(segmentCount(caller(kind, "en", { firstText: true }))).toBeLessThanOrEqual(2);
+      expect(segmentCount(caller(kind, "es", { firstText: true }))).toBeLessThanOrEqual(3);
+      expect(caller(kind, "en", { firstText: true, businessName: "Northside Plumbing" })).not.toMatch(/[–—]/);
+    }
+    expect(caller("caller_moved", "en", { firstText: true, businessName: "Northside Plumbing" })).toBe(
+      "Northside Plumbing: your visit is now Fri Dec 18 at 9:30 am. Msg and data rates may apply. Reply STOP to opt out, HELP for help.",
+    );
+  });
+
+  it("a moved or cancelled text that is not the first keeps the short line", () => {
+    for (const kind of ["caller_moved", "caller_cancelled"] as const) {
+      const en = caller(kind, "en", { firstText: false, businessName: "Northside Plumbing" });
+      expect(en.endsWith("Reply STOP to opt out.")).toBe(true);
+      expect(en).not.toMatch(/HELP|rates/);
+      const es = caller(kind, "es", { firstText: false, businessName: "Northside Plumbing" });
+      expect(es.endsWith("Responda STOP para cancelar mensajes.")).toBe(true);
+      expect(es).not.toMatch(/HELP|tarifas/);
+    }
+  });
+
+  it("the confirmation is the same whether or not it is the first text", () => {
+    for (const language of ["en", "es"] as const) {
+      expect(caller("caller_confirmation", language, { firstText: true })).toBe(caller("caller_confirmation", language, { firstText: false }));
+    }
+  });
+
   it("curly quotes become straight; accented names go out as written within one extra segment", () => {
     for (const kind of callerKinds) {
       const curly = caller(kind, "en", { businessName: "Joe\u2019s Plumbing and Heating Services Incorporated" });

@@ -82,6 +82,8 @@ export interface TextJob {
   suppressed: boolean;
   /** A granted consent covers this recipient (owner: platform scope; caller: this visit's call). */
   consentGranted: boolean;
+  /** Caller texts only: no earlier text to this number for this business has left us. The first text carries the rates and STOP/HELP line. */
+  firstText: boolean;
   /** Member phone state; owner texts only. `verify_code` is sent to a phone that is still `unverified`. */
   memberPhoneState: "unverified" | "verified" | "stopped" | null;
   /** Caller texts only. `startsAt` is the visit start the text describes. Versions are compared as numbers. */

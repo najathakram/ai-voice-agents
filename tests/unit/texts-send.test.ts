@@ -96,11 +96,12 @@ describe("context to job", () => {
   const row = { id: "11111111-1111-4111-8111-111111111111", tenant_id: "22222222-2222-4222-8222-222222222222", attempts: 1 };
   const caller = {
     kind: "caller_moved", language: "es", to_e164: null, appointment_version: 10, current_version: 10, visit_starts_at: "2026-12-18T14:30:00.000Z",
-    business_name: "Northside Plumbing", timezone: "America/New_York", business_phone_e164: "+15125550100", consent_granted: true, suppressed: false,
+    business_name: "Northside Plumbing", timezone: "America/New_York", business_phone_e164: "+15125550100", consent_granted: true, first_text: true, suppressed: false,
     sender_state: "ready", messaging_service_sid: "MG1",
   };
   it("a caller with no number is withheld, and a context that does not parse gives no job", () => {
-    expect(callerJobFrom(row, caller)).toMatchObject({ table: "c", kind: "caller_moved", withheld: true, toE164: null, language: "es", consentGranted: true });
+    expect(callerJobFrom(row, caller)).toMatchObject({ table: "c", kind: "caller_moved", withheld: true, toE164: null, language: "es", consentGranted: true, firstText: true });
+    expect(callerJobFrom(row, { ...caller, first_text: undefined })).toBeNull();
     expect(callerJobFrom(row, { error: "not_found" })).toBeNull();
   });
 
@@ -138,7 +139,7 @@ const claimRow = { id: "11111111-1111-4111-8111-111111111111", tenant_id: "22222
 const context = {
   kind: "caller_confirmation", language: "en", to_e164: "+15125550142", appointment_version: 10, current_version: 10,
   visit_starts_at: "2026-12-18T14:30:00.000Z", business_name: "Northside Plumbing", timezone: "America/New_York",
-  business_phone_e164: "+15125550100", consent_granted: true, suppressed: false, sender_state: "ready", messaging_service_sid: "MG00000000000000000000000000000001",
+  business_phone_e164: "+15125550100", consent_granted: true, first_text: true, suppressed: false, sender_state: "ready", messaging_service_sid: "MG00000000000000000000000000000001",
 };
 
 describe("processCallerTexts (worker)", () => {

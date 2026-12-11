@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(196);
+select plan(200);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -349,11 +349,14 @@ update public.notification_deliveries set status = 'sending', attempts = 5 where
 select public.notification_delivery_finish_service((select v from ids where k = 'y_oa_email'), 'retryable', '503', null);
 select is((select status from public.notification_deliveries where id = (select v from ids where k = 'y_oa_email')), 'failed', 'after attempt 5: failed');
 
--- sms: 1 min, 5 min, 30 min, then failed
-insert into ids select 'z_oa_sms', pg_temp.did(pg_temp.oa(), 'urgent:conv-n-1:carbon_monoxide', 'sms');
-update public.notification_deliveries set attempts = 3 where id = (select v from ids where k = 'z_oa_sms');
+-- a non-urgent sms (the verify code text): 1 min, 5 min, 30 min, then failed. An urgent alert text fails at once (below).
+with q as (
+  insert into public.notification_deliveries (tenant_id, user_id, kind, channel, status, attempts)
+  values (pg_temp.ta(), pg_temp.oa(), 'verify_code', 'sms', 'sending', 3) returning id)
+insert into ids select 'z_oa_sms', id from q;
 select public.notification_delivery_finish_service((select v from ids where k = 'z_oa_sms'), 'retryable', '20429', null);
-select is((select next_attempt_at from public.notification_deliveries where id = (select v from ids where k = 'z_oa_sms')), now() + interval '30 minutes', 'sms after attempt 3: 30 minutes');
+select is((select status || '|' || next_attempt_at::text from public.notification_deliveries where id = (select v from ids where k = 'z_oa_sms')),
+  'waiting|' || (now() + interval '30 minutes')::text, 'a non-urgent sms after attempt 3 still waits 30 minutes');
 update public.notification_deliveries set status = 'sending', attempts = 4 where id = (select v from ids where k = 'z_oa_sms');
 select public.notification_delivery_finish_service((select v from ids where k = 'z_oa_sms'), 'retryable', '20429', null);
 select is((select status from public.notification_deliveries where id = (select v from ids where k = 'z_oa_sms')), 'failed', 'sms after attempt 4: failed (no 2 hour step)');
@@ -400,6 +403,19 @@ select is(public.text_status_record_service('d', pg_temp.did(pg_temp.oa(), 'urge
 select is(pg_temp.dc(pg_temp.oa(), 'urgent:conv-n-fb:caller_emergency', 'email'), 1, 'urgent sms ending undelivered enqueues email even with email off');
 select is((select status from public.notification_deliveries where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-fb:caller_emergency', 'email')), 'waiting', 'and the email is waiting to go');
 select is(pg_temp.nk(pg_temp.oa(), 'texts_not_reaching_you'), 1, 'the owner is told once a day, not once per text');
+
+-- an urgent text that hits a retryable error (Twilio 429) fails at once and the email is queued now
+insert into public.calls (id, tenant_id, provider_conversation_id, status, caller_e164) values
+  ('c1000000-0000-4000-8000-00000000000a', pg_temp.ta(), 'conv-n-429', 'in_progress', '+15550170031');
+select public.notify_urgent_call_service(pg_temp.ta(), 'conv-n-429', null, 'caller_emergency', '+15550170031');
+select is(pg_temp.dc(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'email'), 0, '429: with email off, no email before the text is tried');
+insert into got select id from public.notification_deliveries_claim_service(100);
+select public.notification_delivery_finish_service(pg_temp.did(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'sms'), 'retryable', '20429', null);
+select is((select status from public.notification_deliveries where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'sms')), 'failed',
+  'an urgent text that hit 429 fails at once instead of waiting');
+select is(pg_temp.dc(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'email'), 1, 'and exactly one fallback email is queued now');
+select is((select last_error_code from public.notification_deliveries where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'sms')), '20429',
+  'the error code is kept');
 
 -- ------------------------------------------------------------ the owner phone proof
 set local role authenticated;

@@ -79,6 +79,7 @@ export function makeCallerJob(over: Partial<TextJob> = {}): TextJob {
     sender: { scope: "tenant", state: "ready", messagingServiceSid: "MG00000000000000000000000000000001" },
     suppressed: false,
     consentGranted: true,
+    firstText: false,
     memberPhoneState: null,
     visit: { startsAt: "2026-12-18T14:30:00.000Z", versionAtEnqueue: 17_660_000_000, currentVersion: 17_660_000_000 },
     vars: { startsAt: "2026-12-18T14:30:00.000Z", eventAt: null, reason: null, callbackE164: null, link: null, code: null },

@@ -97,19 +97,25 @@ function callerBody(job: TextJob): string | null {
   const time = formatTextTime(iso, job.tenantTimezone);
   const phone = job.businessPhoneE164 ? formatPhone(job.businessPhoneE164) : null;
   const es = job.language === "es";
+  // The first text to a number carries the rates and the STOP and HELP words; later ones keep the short STOP line.
+  const fullLine = es
+    ? "Pueden aplicar tarifas de mensajes y datos. Responda STOP para cancelar mensajes, HELP para ayuda."
+    : "Msg and data rates may apply. Reply STOP to opt out, HELP for help.";
+  const shortLine = es ? "Responda STOP para cancelar mensajes." : "Reply STOP to opt out.";
+  const closing = job.firstText ? fullLine : shortLine;
   switch (job.kind) {
     case "caller_confirmation":
       return es
-        ? `${business}: su visita queda reservada para el ${date} a las ${time}. ${phone ? `Para cambiarla, llame al ${phone}. ` : ""}Pueden aplicar tarifas de mensajes y datos. Responda STOP para cancelar mensajes, HELP para ayuda.`
-        : `${business}: your visit is booked for ${date} at ${time}. ${phone ? `To change it, call ${phone}. ` : ""}Msg and data rates may apply. Reply STOP to opt out, HELP for help.`;
+        ? `${business}: su visita queda reservada para el ${date} a las ${time}. ${phone ? `Para cambiarla, llame al ${phone}. ` : ""}${fullLine}`
+        : `${business}: your visit is booked for ${date} at ${time}. ${phone ? `To change it, call ${phone}. ` : ""}${fullLine}`;
     case "caller_moved":
       return es
-        ? `${business}: su visita ahora es el ${date} a las ${time}. Responda STOP para cancelar mensajes.`
-        : `${business}: your visit is now ${date} at ${time}. Reply STOP to opt out.`;
+        ? `${business}: su visita ahora es el ${date} a las ${time}. ${closing}`
+        : `${business}: your visit is now ${date} at ${time}. ${closing}`;
     case "caller_cancelled":
       return es
-        ? `${business}: su visita del ${date} a las ${time} queda cancelada. ${phone ? `Para reservar de nuevo, llame al ${phone}. ` : ""}Responda STOP para cancelar mensajes.`
-        : `${business}: your visit on ${date} at ${time} is cancelled. ${phone ? `To book again, call ${phone}. ` : ""}Reply STOP to opt out.`;
+        ? `${business}: su visita del ${date} a las ${time} queda cancelada. ${phone ? `Para reservar de nuevo, llame al ${phone}. ` : ""}${closing}`
+        : `${business}: your visit on ${date} at ${time} is cancelled. ${phone ? `To book again, call ${phone}. ` : ""}${closing}`;
     default:
       return null;
   }
