@@ -35,7 +35,6 @@ export const SCHEDULE_ERRORS = [
   "not_found",
   "invalid_state",
   "hold_expired",
-  "change_pending",
   "too_early",
   "changed",
   "has_future_visits",
@@ -108,10 +107,25 @@ export interface SchedulingSetup {
   connections: ConnectionRow[];
 }
 
-export interface PendingChange {
-  staffId: string;
+/** What the screen says about a visit's outside calendar. `needs_person` means someone has to look. */
+export type CalendarState = "none" | "syncing" | "synced" | "needs_person";
+
+/**
+ * A visit whose copy on the outside calendar a person has to look at (P26): the calendar was disconnected
+ * (`no_calendar`), the event was edited or deleted by hand, appears twice, or is not catching up. The card says which.
+ */
+export type CalendarProblem = "edited_in_google" | "removed_in_google" | "duplicate" | "refused" | "stale" | "no_calendar" | "off";
+
+export interface CalendarLeftover {
+  appointmentId: string;
   startsAt: string;
-  endsAt: string;
+  staffId: string;
+  staffName: string;
+  accountEmail: string | null;
+  problem: CalendarProblem;
+  /** For `edited_in_google`: the times the event shows in Google Calendar. */
+  seenStartsAt: string | null;
+  seenEndsAt: string | null;
 }
 
 export interface AppointmentRow {
@@ -128,15 +142,14 @@ export interface AppointmentRow {
   status: AppointmentStatus;
   holdExpiresAt: string | null;
   finishedAt: string | null;
-  externalProvider: "google" | null;
-  /** The outside calendar could not be changed to match this visit: "Change it in Google Calendar by hand". */
+  /** What the outside calendar looks like for this visit (derived by the database from the visit's sync columns). */
+  calendar: CalendarState;
+  /** The outside calendar needs a person (= calendar is needs_person): "Change it in Google Calendar by hand". */
   externalStale: boolean;
   siteAddress: string | null;
   notes: string | null;
   createdByKind: "user" | "receptionist";
   cancelReason: string | null;
-  /** The old values of a move that is waiting for the outside calendar; null otherwise. */
-  pendingChange: PendingChange | null;
   externalConflict: boolean;
   createdAt: string;
 }

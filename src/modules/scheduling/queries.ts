@@ -7,6 +7,8 @@ import type {
   AppointmentStatus,
   AppointmentTypeRow,
   BusinessHoursRow,
+  CalendarLeftover,
+  CalendarState,
   ClosedDateRow,
   ConnectionRow,
   SchedulingSetup,
@@ -83,10 +85,10 @@ export async function loadSetup(db: SupabaseClient, tenantId: string): Promise<S
 }
 
 const APPOINTMENT_COLUMNS =
-  "id, staff_id, appointment_type_id, contact_id, lead_id, source_call_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at, finished_at, external_provider, external_stale, site_address, notes, created_by_kind, cancel_reason, pending_change, external_conflict, created_at";
+  "id, staff_id, appointment_type_id, contact_id, lead_id, source_call_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at, finished_at, calendar:appointment_calendar_state, site_address, notes, created_by_kind, cancel_reason, external_conflict, created_at";
 
 function toAppointment(r: Json): AppointmentRow {
-  const pc = r.pending_change as Json | null;
+  const calendar: CalendarState = r.calendar === "syncing" || r.calendar === "synced" || r.calendar === "needs_person" ? r.calendar : "none";
   return {
     id: s(r.id),
     staffId: s(r.staff_id),
@@ -101,13 +103,12 @@ function toAppointment(r: Json): AppointmentRow {
     status: r.status as AppointmentStatus,
     holdExpiresAt: sn(r.hold_expires_at),
     finishedAt: sn(r.finished_at),
-    externalProvider: r.external_provider === "google" ? "google" : null,
-    externalStale: r.external_stale === true,
+    calendar,
+    externalStale: calendar === "needs_person",
     siteAddress: sn(r.site_address),
     notes: sn(r.notes),
     createdByKind: r.created_by_kind === "receptionist" ? "receptionist" : "user",
     cancelReason: sn(r.cancel_reason),
-    pendingChange: pc ? { staffId: s(pc.staff_id), startsAt: s(pc.starts_at), endsAt: s(pc.ends_at) } : null,
     externalConflict: r.external_conflict === true,
     createdAt: s(r.created_at),
   };
@@ -140,11 +141,49 @@ export async function listAppointments(
 export async function listOpenItems(db: SupabaseClient, tenantId: string, limit = 100): Promise<AppointmentRow[]> {
   const [byStatus, waiting] = await Promise.all([
     db.from("appointments").select(APPOINTMENT_COLUMNS).eq("tenant_id", tenantId).in("status", [...OPEN_ITEM_STATUSES]).order("starts_at").limit(limit),
-    db.from("appointments").select(APPOINTMENT_COLUMNS).eq("tenant_id", tenantId).eq("status", "confirmed").not("pending_change", "is", null).order("starts_at").limit(limit),
+    // A booked visit whose calendar has not caught up, or needs a person. (The computed field is filtered by the database.)
+    db.from("appointments").select(APPOINTMENT_COLUMNS).eq("tenant_id", tenantId).eq("status", "confirmed").in("appointment_calendar_state", ["syncing", "needs_person"]).order("starts_at").limit(limit),
   ]);
   if (byStatus.error || waiting.error) throw new Error("open items read failed");
   const all = [...((byStatus.data ?? []) as Json[]), ...((waiting.data ?? []) as Json[])].map(toAppointment);
-  return all.filter((a) => isOpenItem(a.status, a.pendingChange !== null)).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, limit);
+  return all.filter((a) => isOpenItem(a.status, a.calendar === "syncing" || a.externalStale)).sort((a, b) => a.startsAt.localeCompare(b.startsAt)).slice(0, limit);
+}
+
+/**
+ * Calendar events we may have left on someone's calendar that a person has to deal with (live ledger rows flagged
+ * `needs_person`): the visit's time, whose calendar, and the account. Read through the member's own client.
+ */
+export async function listCalendarLeftovers(db: SupabaseClient, tenantId: string): Promise<CalendarLeftover[]> {
+  const visits = await db
+    .from("appointments")
+    .select("id, starts_at, calendar_connection_id, sync_problem, sync_seen_starts_at, sync_seen_ends_at, staff_id")
+    .eq("tenant_id", tenantId)
+    .in("sync_problem", ["edited_in_google", "removed_in_google", "duplicate", "refused", "stale", "no_calendar"])
+    .in("status", ["pending_external", "confirmed", "reconciliation_required", "completed", "no_show"])
+    .order("starts_at")
+    .limit(VISIT_LIMIT);
+  if (visits.error) throw new Error("calendar leftovers read failed");
+  const rows = (visits.data ?? []) as Json[];
+  if (rows.length === 0) return [];
+  const [conns, people] = await Promise.all([
+    db.from("calendar_connections").select("id, account_email").eq("tenant_id", tenantId).in("id", rows.map((r) => s(r.calendar_connection_id)).filter((x) => x !== "null")),
+    db.from("staff").select("id, name").eq("tenant_id", tenantId).in("id", rows.map((r) => s(r.staff_id))),
+  ]);
+  if (conns.error || people.error) throw new Error("calendar leftovers read failed");
+  const emailOf = new Map(((conns.data ?? []) as Json[]).map((c) => [s(c.id), sn(c.account_email)]));
+  const nameOf = new Map(((people.data ?? []) as Json[]).map((p) => [s(p.id), s(p.name)]));
+  return rows.map(
+    (r): CalendarLeftover => ({
+      appointmentId: s(r.id),
+      startsAt: new Date(s(r.starts_at)).toISOString(),
+      staffId: s(r.staff_id),
+      staffName: nameOf.get(s(r.staff_id)) ?? "",
+      accountEmail: emailOf.get(s(r.calendar_connection_id)) ?? null,
+      problem: s(r.sync_problem) as CalendarLeftover["problem"],
+      seenStartsAt: sn(r.sync_seen_starts_at) ? new Date(s(r.sync_seen_starts_at)).toISOString() : null,
+      seenEndsAt: sn(r.sync_seen_ends_at) ? new Date(s(r.sync_seen_ends_at)).toISOString() : null,
+    }),
+  );
 }
 
 // ---------------------------------------------------------------- free times
@@ -191,7 +230,7 @@ export async function slotInputFor(
   const hi = new Date(Date.parse(q.to) + margin).toISOString();
   const { data, error } = await db
     .from("appointments")
-    .select("id, staff_id, block_start, block_end, starts_at, ends_at, external_event_id")
+    .select("id, staff_id, block_start, block_end, starts_at, ends_at, calendar_connection_id")
     .eq("tenant_id", tenantId)
     .in("status", ["held", "pending_external", "confirmed", "reconciliation_required"])
     .lt("block_start", hi)
@@ -228,7 +267,7 @@ export async function slotInputFor(
       externalUnavailable = true;
       continue;
     }
-    const own = visits.filter((v) => v.staff_id === p.id && typeof v.external_event_id === "string");
+    const own = visits.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
     for (const b of out.value.busy) {
       const bs = Date.parse(b.start);
       const be = Date.parse(b.end);

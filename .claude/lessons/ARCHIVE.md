@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's). Also L-011 (0 citations, guarded by git status before every commit), for S3's L-051, and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-052.
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -29,6 +29,11 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Root cause: checks ran on the raw string; WHATWG URL normalization then produced a protocol-relative path.
 - Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
 - Guard: tests/unit/safe-redirect.test.ts normalization cases.
+
+## L-029 tooling: pnpm's global virtual store breaks this stack
+- Symptom: with enable-global-virtual-store, packages are symlinked from outside the project; the Next build failed ("Could not find the Next.js package", files outside the workspace root are not compiled) and vitest could not resolve a dependency.
+- Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
+- Guard: comment in .npmrc; PROCESS.md section 5.
 
 ## L-011 tooling: never use sed with a delimiter that appears in the replacement
 - Symptom: a README line lost its comment and a stray file named "rites .env.local ..." appeared in the repo root.
