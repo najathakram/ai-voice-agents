@@ -76,11 +76,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: a setup project signs in once per role and project and saves the state; specs load it. Users a spec seeds for itself fall back to the form. Never raise the limit to make tests pass.
 - Guard: tests/e2e/auth.setup.ts; `signIn` in tests/e2e/helpers.ts.
 
-## L-022 ui: an optimistic selection must not sit next to stale server content with live buttons
-- Symptom: on Today the clicked card highlighted at once while the pane still showed the previous call until navigation committed; its buttons acted on the wrong call.
-- Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
-- Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
-
 ## L-025 domain: a form only trusts a version it loaded or wrote
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
 - Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
@@ -111,6 +106,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
 - Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
 - Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
+
+## L-036 tooling: a check for "a record newer than the event" can never pass when the record travels with the event
+- Symptom: the stop hook reported "merge(s) without a measured row" after every merge, including the merge of the pull request that carried the row (seen for c2aa477, then 95d9651).
+- Root cause: the check listed merge commits newer than the last commit touching factory/metrics.jsonl. A pull request's row is committed before its own merge commit, so the merge is always newer than the row.
+- Lesson: when the record is written on the branch that the event merges, compare what the event brought in (first parent against the merge, lines added greater than removed), not whether the event comes after the record in history; a deletion or rewrite is not a new record.
+- Guard: scripts/lib/unmeasured-merges.mjs; tests/unit/unmeasured-merges.test.ts builds throwaway repositories for each case.
 
 ## L-037 testing: a test that runs git must strip the GIT_* environment
 - Symptom: the pre-push hook ran the unit tests, and their throwaway-repository commits, branches and core.bare landed in the real repository.
@@ -190,6 +191,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
 - Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
 
+## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
+- Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
+- Root cause: the scan's snapshot is taken before the volatile function runs as a filter; the row the function inserts belongs to a later command and is invisible to that same statement (a CTE shares the snapshot too).
+- Lesson: when a function both writes a row and returns its id, capture the id in one statement (temp table or variable) and read the row in the next.
+- Guard: temp tables `req`, `r_sched`, `r_long`, `r_short`, `r_trim`, `r_local` in supabase/tests/database/023_s7_job_schedules.test.sql.
+
 ## L-057 testing: a toast outside an open Radix modal is hidden from assistive tech and unreachable
 - Symptom (P2 review 1): after "Move here" the drawer (Radix Sheet, modal) stayed open; the toast host had role=status but no aria-live, so Radix hideOthers set aria-hidden on it and the focus trap kept Tab from its Undo button. The E2E getByRole("button", {name: "Undo"}) could never resolve.
 - Root cause: Radix modal content marks every element outside it aria-hidden, sparing only [aria-live] and [data-radix-aria-hidden-exclude], and traps focus inside; feedback rendered in a page-level host while a modal is open is invisible to screen readers and out of keyboard reach.
@@ -219,9 +226,3 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
 - Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
 - Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
-
-## L-063 domain: a delete planned from a snapshot re-reads the row it rests on, and an invariant covers every live state
-- Symptom: review 3 of P26 found that a visit at generation 255 that got its calendar back while a pass was running could lose its only Google copy; the same review found INV-7b skipping completed and no_show visits, which no property run ever produced.
-- Root cause: the pass read rows, listed, planned, then wrote. The only guard against the row changing in between was the generation, and the generation cannot move at its cap. The invariant named its live states by hand, so two states were never looked at.
-- Lesson: before a delete that rests on "this row has no X", read that row again just before the call (unreadable: skip it and count an error, L-048); never lean on a counter that has a cap. A property invariant takes its live states from the status list, and the generator must be able to reach each one, or the check passes by never looking.
-- Guard: tests/unit/scheduling-reconcile-errors.test.ts (P26-F1 cases); the generation 255 test in tests/integration/scheduling-reconcile.test.ts (a beforeWrite hook returns the visit to its calendar between the plan and the delete); INV-7b and the P7 finish action in tests/integration/scheduling-ledger.property.test.ts.

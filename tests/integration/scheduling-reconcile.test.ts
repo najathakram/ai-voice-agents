@@ -405,8 +405,8 @@ describe("generation limit", () => {
 });
 
 describe("a delete planned for a visit with no calendar rests on a fresh read of the row (P26-F1)", () => {
-  it("at generation 255 a visit that gets its calendar back between the plan and the delete keeps its event", async () => {
-    const [alice, carol] = [await env.newStaff(true), await env.newStaff(false)];
+  it.each(["alice", "dan"] as const)("at generation 255 a visit that gets its calendar back (%s) between the plan and the delete: its event stays only on the calendar it belongs to", async (back) => {
+    const [alice, carol, dan] = [await env.newStaff(true), await env.newStaff(false), await env.newStaff(true)];
     // X comes first in Alice's listing and its event carries an older stamp with other times, so the pass PATCHES it before it reaches V.
     const x = await booked(w, env, alice, w.slot(14));
     const xEvent = env.fake.event(env.calOf(alice), w.eventId(x, 0))!;
@@ -429,20 +429,28 @@ describe("a delete planned for a visit with no calendar rests on a fresh read of
     // V moves to a person with no calendar: no copy is wanted anywhere, so the pass plans a delete of the 255 event.
     ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id: v, startsAt: w.slot(16), staffId: carol }));
     expect(await w.sync(v)).toMatchObject({ gen: 255, connectionId: null });
-    // Between the plan and the delete (X's patch is the first write of the pass) V returns to Alice: no new generation at 255.
+    // Between the plan and the delete (X's patch is the first write of the pass) V gets a calendar again, Alice's or Dan's: no new generation at 255.
     let moved = false;
     env.fake.beforeWrite = async (op, _calendar, eventId) => {
       if (op !== "patch" || eventId !== w.eventId(x, 0) || moved) return;
       moved = true;
-      ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id: v, startsAt: w.slot(16), staffId: alice }));
+      ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id: v, startsAt: w.slot(16), staffId: back === "alice" ? alice : dan }));
     };
     await w.listIn(env.connIds.get(alice)!, 0);
     await env.job();
     env.fake.beforeWrite = undefined;
     expect(moved, "the pass reached X's patch, so V moved back between the plan and the delete").toBe(true);
     expect(await w.sync(v)).toMatchObject({ gen: 255, problem: "refused" }); // a person is asked, as for any change at 255
-    expect(eventsOf(env, v).map((e) => e.event.id)).toEqual([w.eventId(v, 255)]);
-    expect(env.fake.calls.filter(([op, , id]) => op === "delete" && id === w.eventId(v, 255))).toEqual([]); // no delete of V's event was even sent
+    const deletesOfV = env.fake.calls.filter(([op, , id]) => op === "delete" && id === w.eventId(v, 255));
+    if (back === "alice") {
+      // Its calendar again: the 255 event is its current copy and stays.
+      expect(eventsOf(env, v).map((e) => e.event.id)).toEqual([w.eventId(v, 255)]);
+      expect(deletesOfV).toEqual([]); // no delete of V's event was even sent
+    } else {
+      // Another calendar: Alice's copy is a stray there and goes (it would stay forever otherwise).
+      expect(eventsOf(env, v)).toEqual([]);
+      expect(deletesOfV).toHaveLength(1);
+    }
   }, 120_000);
 });
 
