@@ -125,7 +125,7 @@ test.describe("signed in", () => {
   });
 
   test("on iPhone Safari the item opens the steps; screenshots at six widths", async ({ browser }, info) => {
-    test.skip(info.project.name !== "desktop", "screenshots run once");
+    test.skip(info.project.name !== "desktop", "screenshots run once"); // tamper-ok: screenshots loop all six widths on desktop; the mobile project would repeat them
     mkdirSync(OUT, { recursive: true });
     const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
     for (const width of WIDTHS) {
