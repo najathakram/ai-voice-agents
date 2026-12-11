@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(32);
+select plan(33);
 
 -- ------------------------------------------------------------ extensions and function shape
 select ok(exists(select 1 from pg_extension where extname = 'pg_cron'), 'pg_cron is installed');
@@ -63,6 +63,26 @@ create temp table queue_before as select coalesce(max(id), 0) as max_id from net
 select is(public.job_invoke('/api/jobs/ops'), null::bigint, 'with no job secrets stored, job_invoke does nothing');
 select is((select count(*)::integer from net.http_request_queue where id > (select max_id from queue_before)), 0,
   'no request is queued when the environment is not wired');
+
+-- Every scheduled command, run as cron runs it with nothing wired, writes nothing outside cron's own history:
+-- no scheduling, call or queue row, and no request (the CI and local databases run these every minute).
+create temp table writes_before as
+  select coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint as n
+    from pg_stat_xact_user_tables where schemaname !~ '^pg_temp' and schemaname <> 'cron';
+do $$
+declare r record;
+begin
+  for r in select command from cron.job where jobname like 'oiee-%' order by jobname collate "C" loop
+    execute r.command;
+  end loop;
+end
+$$;
+select is(
+  (select coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del), 0)::bigint
+     from pg_stat_xact_user_tables where schemaname !~ '^pg_temp' and schemaname <> 'cron')
+    - (select n from writes_before),
+  0::bigint,
+  'unwired, every oiee cron command writes no row outside cron (no test data touched, no request queued)');
 
 -- ------------------------------------------------------------ half wired: the run fails loudly
 select ok(vault.create_secret('https://jobs.synthetic.test', 'oiee_job_base_url') is not null,
