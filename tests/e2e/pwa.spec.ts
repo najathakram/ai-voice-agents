@@ -90,6 +90,7 @@ test.describe("signed in", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.waitForLoadState("networkidle");
     expect(navigations, "recording the pane in the URL must not fetch from the server").toEqual([]);
+    await expect(page).toHaveURL(/[?&]pane=[0-9a-f-]{36}/);
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await context.setOffline(true);

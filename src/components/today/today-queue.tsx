@@ -259,7 +259,7 @@ export function TodayQueue(props: TodayQueueProps) {
   useEffect(() => {
     if (explicit || pinned || selectedId === null) return;
     // null state: Next copies its own internal state and syncs the router; passing the old state object skips that sync.
-    window.history.replaceState(null, "",todayHref({ tab, q, pane: selectedId }));
+    window.history.replaceState(null, "", todayHref({ tab, q, pane: selectedId }));
   }, [explicit, pinned, selectedId, tab, q]);
 
   function showToast(message: string, undo: boolean, kind: "success" | "failure" = "success") {
@@ -312,7 +312,10 @@ export function TodayQueue(props: TodayQueueProps) {
       showToast(next === "done" ? "Marked done." : "Moved to Needs you.", true);
       if (fromDetail && leave) headingRef.current?.focus();
       // The pane showed a call that has just been dealt with: let the choice go back to the top of the list.
-      if ((explicit || pinned) && selectedId !== null && ids.includes(selectedId)) router.replace(todayHref({ tab, q }), { scroll: false });
+      // `pinned` comes from the server and replaceState does not re-render, so the pane recorded after load is read
+      // from the live URL.
+      const paneInUrl = new URLSearchParams(window.location.search).has("pane");
+      if ((explicit || pinned || paneInUrl) && selectedId !== null && ids.includes(selectedId)) router.replace(todayHref({ tab, q }), { scroll: false });
     });
   }
 
