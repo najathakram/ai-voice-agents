@@ -14,4 +14,12 @@ describe("next.config headers", () => {
     expect(csp).toContain("worker-src 'self'");
     expect(csp).toContain("manifest-src 'self'");
   });
+
+  it("allows form posts to self and to Google only (the Connect form's redirect is checked against form-action too)", async () => {
+    const rules = (await nextConfig.headers?.()) ?? [];
+    const all = rules.find((r) => r.source === "/:path*");
+    const csp = all?.headers.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+    const directive = csp.split("; ").find((d) => d.startsWith("form-action "));
+    expect(directive?.split(" ").slice(1)).toEqual(["'self'", "https://accounts.google.com"]);
+  });
 });

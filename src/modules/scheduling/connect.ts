@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountEmailFromIdToken, exchangeCode, hasRequiredScopes, primaryCalendarId, type OAuthHttpOptions } from "@/integrations/google/oauth";
 import { disconnectConnection, storeConnection, type GoogleConfig } from "@/integrations/google/tokens";
-import { othersOnSameAccount } from "./google-account";
+import { othersOnSameAccount, sameGoogleAccount, type AccountRef } from "./google-account";
 import type { GoogleOutcome } from "./google-words";
 
 export * from "./google-words";
@@ -218,11 +218,33 @@ async function liveConnection(service: SupabaseClient, tenantId: string, staffId
   return data ? { id: data.id as string, status: data.status as string } : null;
 }
 
+const likeEscape = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Whether a live connection in ANOTHER business is on the same Google account (same rule as `sameGoogleAccount`). Only a
+ * yes or no leaves this function: nothing about the other business reaches the caller or the page. The service role reads
+ * across businesses here on purpose and selects only the two columns the rule needs. An error is "error" (fail closed).
+ */
+async function connectedElsewhereOnAccount(service: SupabaseClient, tenantId: string, mine: AccountRef): Promise<boolean | "error"> {
+  const base = () => service.from("calendar_connections").select("account_email, provider_calendar_id").neq("tenant_id", tenantId).eq("status", "connected");
+  const email = mine.accountEmail?.trim() ?? "";
+  const [byCalendar, byEmail] = await Promise.all([
+    base().eq("provider_calendar_id", mine.providerCalendarId),
+    // ilike is a superset of the case-insensitive email match; the rule below makes the exact call.
+    email ? base().ilike("account_email", likeEscape(email)) : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (byCalendar.error || byEmail.error) return "error";
+  return [...(byCalendar.data ?? []), ...(byEmail.data ?? [])].some((r) =>
+    sameGoogleAccount(mine, { accountEmail: typeof r.account_email === "string" ? r.account_email : null, providerCalendarId: String(r.provider_calendar_id) }),
+  );
+}
+
 /**
  * Marks this person's live connection revoked (its tokens are deleted) and, unless someone else still uses the same Google
  * account, revokes oiee's grant at Google first (best effort). A revoke at Google removes the grant for the whole account, so
- * when another live connection of this business is on the same account (`othersOnSameAccount`, the rule the dialog uses to
- * name them) the remote revoke is skipped and only this connection ends. Fails closed: if the others cannot be read, nothing
+ * when another live connection (of this business, per `othersOnSameAccount`, the rule the dialog uses to name them; or of any
+ * other business, per `connectedElsewhereOnAccount`, never named) is on the same account the remote revoke is skipped and only
+ * this connection ends. Fails closed: if the others cannot be read, nothing
  * is revoked or changed. The person must be in this business.
  */
 export async function disconnectCore(
@@ -247,7 +269,12 @@ export async function disconnectCore(
   }));
   const mine = rows.find((r) => r.staffId === staffId);
   if (!mine) return "not_found";
-  const sharedAccount = othersOnSameAccount(rows, staffId).length > 0;
+  let sharedAccount = othersOnSameAccount(rows, staffId).length > 0;
+  if (!sharedAccount) {
+    const elsewhere = await connectedElsewhereOnAccount(service, tenantId, mine);
+    if (elsewhere === "error") return "failed";
+    sharedAccount = elsewhere;
+  }
   // A null config skips the remote revoke inside disconnectConnection; the local revoke and the token delete still happen.
   return (await disconnectConnection(service, sharedAccount ? null : config, tenantId, { id: mine.id }, http)) ? "ok" : "failed";
 }

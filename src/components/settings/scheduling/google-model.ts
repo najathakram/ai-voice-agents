@@ -54,22 +54,22 @@ export function sharedCalendarNote(names: readonly string[]): string | null {
 }
 
 /**
- * Said in the Disconnect dialog when other people use the same Google account: disconnecting one person leaves the others
- * connected (oiee keeps its access at Google while someone else still uses it).
+ * Said in the Disconnect dialog when other people of this business use the same Google account: oiee keeps its access at
+ * Google for them. (A connection in another business never reaches the page; the action skips the revoke for it silently.)
  */
-export function sharedAccountNote(personName: string, others: readonly string[]): string | null {
+export function sharedAccountNote(others: readonly string[]): string | null {
   if (others.length === 0) return null;
-  if (others.length === 1) return `${others[0]} also uses this Google account here. Disconnecting ${personName} keeps ${others[0]} connected.`;
+  if (others.length === 1) return `${others[0]} also uses this Google account here, so oiee keeps its access for ${others[0]}.`;
   const list = `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}`;
-  return `${list} also use this Google account here. Disconnecting ${personName} keeps them connected.`;
+  return `${list} also use this Google account here, so oiee keeps its access for them.`;
 }
 
-const DISCONNECT_BASE =
-  "oiee stops adding visits to this calendar and gives up its access to Google Calendar. Visits already on the calendar stay there. Upcoming visits are listed as not on Google until you connect again.";
+const DISCONNECT_REST = "Visits already on the calendar stay there. Upcoming visits are listed as not on Google until you connect again.";
 
 export function disconnectDescription(personName: string, accountSharedWith: readonly string[]): string {
-  const shared = sharedAccountNote(personName, accountSharedWith);
-  return shared ? `${DISCONNECT_BASE} ${shared}` : DISCONNECT_BASE;
+  const base = `${personName}'s calendar will stop syncing with oiee. ${DISCONNECT_REST}`;
+  const shared = sharedAccountNote(accountSharedWith);
+  return shared ? `${base} ${shared}` : base;
 }
 
 function missingWords(count: number, personName: string): string {

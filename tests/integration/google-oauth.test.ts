@@ -651,6 +651,30 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     expect(await tokenRowOf(cb!.id as string)).toBe(1);
   });
 
+  it("the same Google account connected in two businesses: disconnecting in A makes NO revoke call and business B keeps its connection and token (n2)", async () => {
+    const inA = await newStaff(a.tenantId, "Contractor");
+    const inB = await newStaff(b.tenantId, "Contractor");
+    expect((await connect(ownerA, inA)).result).toBe("connected");
+    expect((await connect(ownerB, inB)).result).toBe("connected");
+    const [ca] = await connectionsOf(inA);
+    const [cb] = await connectionsOf(inB);
+    expect(ca!.account_email).toBe(cb!.account_email);
+    calls.length = 0;
+    as(ownerA);
+    expect(await disconnectGoogle({ staffId: inA })).toEqual({ ok: true });
+    expect(revokeCalls()).toHaveLength(0);
+    expect((await connectionsOf(inA))[0]).toMatchObject({ id: ca!.id, status: "revoked" });
+    expect(await tokenRowOf(ca!.id as string)).toBe(0);
+    expect((await connectionsOf(inB))[0]).toMatchObject({ id: cb!.id, status: "connected" });
+    expect(await tokenRowOf(cb!.id as string)).toBe(1);
+    // Once B is the last connection on the account, its Disconnect does revoke.
+    calls.length = 0;
+    as(ownerB);
+    expect(await disconnectGoogle({ staffId: inB })).toEqual({ ok: true });
+    expect(revokeCalls()).toHaveLength(1);
+    expect((await connectionsOf(inB))[0]!.status).toBe("revoked");
+  });
+
   it("a manager cannot disconnect, and a person of another business is not found", async () => {
     const staff = await newStaff(a.tenantId, "Guarded");
     expect((await connect(ownerA, staff)).result).toBe("connected");

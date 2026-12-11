@@ -161,12 +161,15 @@ test.describe("owner", () => {
     await open(page, "owner");
     await googleOf(page, "Alice").getByRole("button", { name: /^Disconnect/ }).click();
     const dialog = page.getByRole("dialog", { name: /^Disconnect Alice .* Google Calendar\?$/ });
-    await expect(dialog).toContainText(`Bob ${world.suffix} also uses this Google account here. Disconnecting Alice ${world.suffix} keeps Bob ${world.suffix} connected.`);
+    await expect(dialog).toContainText(`Alice ${world.suffix}'s calendar will stop syncing with oiee.`);
+    await expect(dialog).toContainText(`Bob ${world.suffix} also uses this Google account here, so oiee keeps its access for Bob ${world.suffix}.`);
+    await expect(dialog).not.toContainText("gives up");
     await dialog.getByRole("button", { name: "Keep connected" }).click();
     await expect(dialog).toBeHidden();
     await googleOf(page, "Carol").getByRole("button", { name: /^Disconnect/ }).click();
     const carolDialog = page.getByRole("dialog", { name: /^Disconnect Carol .* Google Calendar\?$/ });
     await expect(carolDialog).toBeVisible();
+    await expect(carolDialog).toContainText(`Carol ${world.suffix}'s calendar will stop syncing with oiee.`);
     await expect(carolDialog).not.toContainText("also uses this Google account");
     await carolDialog.getByRole("button", { name: "Keep connected" }).click();
   });

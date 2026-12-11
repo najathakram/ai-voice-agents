@@ -137,19 +137,21 @@ describe("one Google account on two people (M1)", () => {
     expect(othersOnSameAccount(rows, "nobody")).toEqual([]);
   });
 
-  it("the Disconnect dialog says who stays connected, in the lead's words", () => {
-    expect(sharedAccountNote("Alice", ["Bob"])).toBe("Bob also uses this Google account here. Disconnecting Alice keeps Bob connected.");
-    expect(sharedAccountNote("Alice", ["Bob", "Carol"])).toBe("Bob and Carol also use this Google account here. Disconnecting Alice keeps them connected.");
-    expect(sharedAccountNote("Alice", ["Bob", "Carol", "Dee"])).toBe("Bob, Carol and Dee also use this Google account here. Disconnecting Alice keeps them connected.");
-    expect(sharedAccountNote("Alice", [])).toBeNull();
+  it("the Disconnect dialog says whose access oiee keeps, in one true text", () => {
+    expect(sharedAccountNote(["Bob"])).toBe("Bob also uses this Google account here, so oiee keeps its access for Bob.");
+    expect(sharedAccountNote(["Bob", "Carol"])).toBe("Bob and Carol also use this Google account here, so oiee keeps its access for them.");
+    expect(sharedAccountNote(["Bob", "Carol", "Dee"])).toBe("Bob, Carol and Dee also use this Google account here, so oiee keeps its access for them.");
+    expect(sharedAccountNote([])).toBeNull();
   });
-  it("the dialog text adds that sentence only when the account is shared, and keeps the rest", () => {
+  it("the dialog never says oiee gives up its access; it adds the shared sentence only when the account is shared", () => {
     const alone = disconnectDescription("Alice", []);
     const shared = disconnectDescription("Alice", ["Bob"]);
-    expect(alone).toContain("oiee stops adding visits to this calendar");
+    expect(alone.startsWith("Alice's calendar will stop syncing with oiee.")).toBe(true);
+    expect(alone).toContain("Visits already on the calendar stay there.");
     expect(alone).not.toContain("also uses this Google account");
+    expect(alone + shared).not.toMatch(/gives up/);
     expect(shared.startsWith(alone)).toBe(true);
-    expect(shared).toContain("Bob also uses this Google account here. Disconnecting Alice keeps Bob connected.");
-    expect(shared + alone).not.toMatch(/[–—]/);
+    expect(shared.endsWith("Bob also uses this Google account here, so oiee keeps its access for Bob.")).toBe(true);
+    expect(shared + alone).not.toMatch(/[\u2013\u2014]/);
   });
 });
