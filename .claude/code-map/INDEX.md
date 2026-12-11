@@ -1,7 +1,7 @@
 # Code map (pointers only)
 | Area | Path | Purpose |
 |---|---|---|
-| Routes (app) | src/app/(app)/ | Shell layout, Today `/`, Calls `/calls`, `/calls/[id]`, Customers `/customers`, Billing `/billing` (owner), `error.tsx`; query params in each page.tsx |
+| Routes (app) | src/app/(app)/ | Shell layout, Today `/`, Calls `/calls`, `/calls/[id]`, Customers `/customers`, Appointments `/appointments`, Billing `/billing` (owner), `error.tsx` |
 | Routes (auth) | src/app/auth/ | login, forgot/update password, confirm (safeRedirectPath), error (fixed copy) |
 | API | src/app/api/ | health; webhooks phonic, stripe, twilio; billing checkout, portal; bell; exports/calls (CSV); jobs (bearer); tools/*; see ops, billing, texts, receptionist |
 | Calls module | src/modules/calls/ | ingest, process, triage (`needReason`, `isHandled`: who needs the owner), queries, actions, outcome-filter, feedback (measurement.md); S7 jobs: ops.md |
@@ -19,6 +19,7 @@
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix), client (get/list), reconciled (ops.md) |
 | Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer, tool-auth, tool-handler |
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |
+| Appointments UI | src/app/(app)/appointments/, src/components/appointments/ | P2 calendar: FullCalendar v7 desktop, phone agenda, drawer, moves. Detail: .claude/code-map/appointments-ui.md |
 | Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, money (cents), redact-addresses, html-escape |
 | UI | src/components/ | app-shell, today (queue, `motion.ts` only GSAP), ops (ops.md), calls (badges, detail, actions, call-feedback, notice-host), customers (screen, detail, dialogs), ui (shadcn) |
 | DB | supabase/migrations/ | 0100-0700 core (scheduling.md, measurement.md); 2026121201 receptionist.md; 02 texts.md; 03 ops.md; 05 billing.md |

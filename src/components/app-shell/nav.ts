@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { CreditCard, House, PhoneIncoming, Settings, Users } from "lucide-react";
+import { CalendarDays, CreditCard, House, PhoneIncoming, Settings, Users } from "lucide-react";
 import type { MemberRole } from "@/modules/tenancy/model";
 
 export interface NavItem {
@@ -20,6 +20,8 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Today", icon: House, mobile: true },
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
+  // On a phone, Appointments sits in More: the bar keeps Today, Calls and Customers beside Alerts and More (five places).
+  { href: "/appointments", label: "Appointments", icon: CalendarDays, mobile: false },
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
   { href: "/settings", label: "Settings", icon: Settings, mobile: false, roles: ["owner", "manager"] },
   { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, roles: ["owner"] },

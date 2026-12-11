@@ -27,12 +27,16 @@ describe("navigation by role", () => {
     const shared = (role: "owner" | "manager" | "staff") => navFor(role).filter((i) => !i.roles).map((i) => i.href);
     expect(shared("manager")).toEqual(shared("owner"));
     expect(shared("staff")).toEqual(shared("owner"));
-    expect(shared("owner")).toEqual(["/", "/calls", "/customers"]);
+    expect(shared("owner")).toEqual(["/", "/calls", "/appointments", "/customers"]);
   });
 
   it("each role sees exactly its entries", () => {
-    expect(navFor("owner").map((i) => i.href)).toEqual(["/", "/calls", "/customers", "/settings", "/billing"]);
-    expect(navFor("manager").map((i) => i.href)).toEqual(["/", "/calls", "/customers", "/settings"]);
-    expect(navFor("staff").map((i) => i.href)).toEqual(["/", "/calls", "/customers"]);
+    expect(navFor("owner").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings", "/billing"]);
+    expect(navFor("manager").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings"]);
+    expect(navFor("staff").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers"]);
+  });
+
+  it("the phone bar shows Today, Calls and Customers; Appointments is in More", () => {
+    expect(NAV_ITEMS.filter((i) => i.mobile).map((i) => i.href)).toEqual(["/", "/calls", "/customers"]);
   });
 });

@@ -1,12 +1,6 @@
 # Lessons learned (ai-receptionist)
 Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format: Symptom / Root cause / Lesson / Guard.
 
-## L-001 tooling: shadcn CLI can rewrite imports to a bogus package
-- Symptom: generated components imported `cn` from "cn" and package.json gained an unrelated `cn` npm package; globals.css gained a .dark block.
-- Root cause: shadcn@4.24.1 resolved the utils alias wrongly for this layout.
-- Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
-- Guard: typecheck fails on the missing export; review the package.json diff.
-
 ## L-003 domain: svix@2.11 Webhook.verify returns undefined
 - Symptom: every verified webhook was rejected as `invalid_envelope`.
 - Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
@@ -207,6 +201,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
 - Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
 - Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
+
+## L-057 testing: a toast outside an open Radix modal is hidden from assistive tech and unreachable
+- Symptom (P2 review 1): after "Move here" the drawer (Radix Sheet, modal) stayed open; the toast host had role=status but no aria-live, so Radix hideOthers set aria-hidden on it and the focus trap kept Tab from its Undo button. The E2E getByRole("button", {name: "Undo"}) could never resolve.
+- Root cause: Radix modal content marks every element outside it aria-hidden, sparing only [aria-live] and [data-radix-aria-hidden-exclude], and traps focus inside; feedback rendered in a page-level host while a modal is open is invisible to screen readers and out of keyboard reach.
+- Lesson: feedback that follows an action taken inside a modal either closes the modal first (then focuses the feedback control) or renders inside it; a page-level toast host carries aria-live so it is never hidden. Test the keyboard path to the toast control, not only its text.
+- Guard: aria-live on src/components/appointments/toast-host.tsx; keyboard Undo test in tests/e2e/appointments.spec.ts.
 
 ## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.

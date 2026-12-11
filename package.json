@@ -38,6 +38,7 @@
     "check:tamper": "node scripts/test-tamper-check.mjs"
   },
   "dependencies": {
+    "@fullcalendar/react": "7.1.5",
     "@googleapis/calendar": "20.2.0",
     "@gsap/react": "2.1.2",
     "@supabase/ssr": "0.12.7",
