@@ -5,7 +5,7 @@ import { loadWorld, serviceClient } from "./world";
 export { expect };
 
 /**
- * Data that belongs to ONE Playwright worker (P10, L-041). Before this, specs shared rows that were keyed only by the
+ * Data that belongs to ONE Playwright worker (P10, L-042). Before this, specs shared rows that were keyed only by the
  * project name ("desktop" or "mobile"), so two workers running the same spec, or two specs using the same fixed phone
  * number, changed each other's rows and a passing test proved nothing about the suite (L-026).
  *

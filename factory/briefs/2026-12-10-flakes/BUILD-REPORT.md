@@ -65,3 +65,4 @@ hand), .claude/code-map/{core.md,CHANGELOG.md,_meta.json}.
 - same for `--project=desktop`: 37 passed, exit 0.
 
 Lead note 2026-12-11: after main brought S7's L-038 to L-040, these lessons were renumbered L-041 and L-042; L-024 was archived to keep the cap; the digest script now reads this project's entry shape.
+Lead note 2: after S8 took L-041, these lessons are L-042 and L-043; L-030 archived to keep the cap.

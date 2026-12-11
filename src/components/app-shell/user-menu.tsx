@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { InstallApp } from "@/components/pwa/install-app";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 
 export function SignOutButton() {
@@ -14,6 +15,7 @@ export function SignOutButton() {
   }
   return (
     <SidebarMenu>
+      <InstallApp />
       <SidebarMenuItem>
         <SidebarMenuButton onClick={signOut} tooltip="Sign out">
           <LogOut aria-hidden="true" />
