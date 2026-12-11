@@ -36,7 +36,7 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   const transcript = page.getByRole("list", { name: "Transcript" });
   await expect(transcript.getByText("Hi, my roof is leaking.")).toBeVisible();
   await expect(transcript.getByText("Caller")).toBeVisible();
-  await expect(page.getByText("The recording has not been stored yet.", { exact: false }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("The recording is being saved. It will appear here soon.", { exact: false }).filter({ visible: true })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 
   // An unsorted call needs the owner, so the button reads "Mark done"; Reopen takes it back.

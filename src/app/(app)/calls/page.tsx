@@ -5,14 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
+import { DetailsBadge, DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
 import { OutcomeChips } from "@/components/calls/outcome-chips";
+import { DelayedNote } from "@/components/ops/delayed-note";
 import { ScreenRefresh } from "@/components/refresh/screen-refresh";
 import { formatClock, formatDateTime, formatDuration, formatPhone, timeAndDuration } from "@/lib/format";
 import { listCalls } from "@/modules/calls/queries";
 import { OUTCOME_FILTERS, outcomeHelp, outcomeHref, outcomeLabel, parseOutcome } from "@/modules/calls/outcome-filter";
 import { parseCallSearch, SEARCH_MAX, SEARCH_TOO_SHORT } from "@/modules/calls/search";
 import { needReason } from "@/modules/calls/triage";
+import { getTenantStatus } from "@/modules/ops/metrics";
+import { detailsStillComing } from "@/modules/ops/thresholds";
 import type { CallListItem } from "@/modules/calls/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 
@@ -35,15 +38,19 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
   const q = (sp.q ?? "").slice(0, SEARCH_MAX);
   const search = parseCallSearch(q);
   // Too short to search: say so, and do not show the whole list as if it were a result.
-  const page = search.kind === "short" ? { items: [], nextCursor: null } : await listCalls(ctx.active.tenantId, { outcome, q, cursor: sp.cursor });
+  const [page, ops] = await Promise.all([
+    search.kind === "short" ? Promise.resolve({ items: [], nextCursor: null }) : listCalls(ctx.active.tenantId, { outcome, q, cursor: sp.cursor }),
+    getTenantStatus(ctx.active.tenantId),
+  ]);
   const tz = ctx.active.tenant.timezone;
+  const now = new Date().getTime();
   const filtered = Boolean(outcome !== "all" || q || sp.cursor);
   const baseParams = new URLSearchParams({ ...(outcome !== "all" ? { outcome } : {}), ...(q ? { q } : {}) });
   const help = outcomeHelp(outcome);
 
   return (
     <div className="flex flex-col gap-4">
-      <ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} />
+      <ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />
       <form role="search" className="flex flex-col gap-3 sm:flex-row sm:items-end" action="/calls">
         <div className="flex flex-1 flex-col gap-1.5">
           <label htmlFor="q" className="text-sm font-medium">Name or number</label>
@@ -123,6 +130,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                       <div className="flex flex-wrap gap-1.5">
                         <RowFlag call={c} />
                         <StatusBadge value={c.status} />
+                        <DetailsBadge pending={detailsStillComing(c, now)} />
                         {needReason(c) !== "transfer_check" && <DispositionBadge value={c.disposition} />}
                       </div>
                     </TableCell>
@@ -148,6 +156,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                   <div className="flex flex-wrap gap-1.5">
                     <RowFlag call={c} />
                     <StatusBadge value={c.status} />
+                    <DetailsBadge pending={detailsStillComing(c, now)} />
                     {needReason(c) !== "transfer_check" && <DispositionBadge value={c.disposition} />}
                   </div>
                 </Link>

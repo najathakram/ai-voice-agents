@@ -165,6 +165,13 @@ Phone number fields: `call_info.from_phone_number` (E.164, or `"anonymous"`), `c
 
 `DELETE /v1/conversations/{id}`: see 1.10.
 
+Used by (S7 B1, ADR-005): `src/integrations/phonic/client.ts` (get with `audio_container`, list with `project`, `started_at_min`, `started_at_max`, `after`, `limit`) and `src/modules/calls/reconcile.ts` (15 minute slices of `started_at`, 2 minute overlap, newest first, `after` = `pagination.next_cursor`). Still UNVERIFIED, to be settled on the first real conversation list (BLK-06):
+- Whether the list `project` parameter accepts the project id we store as `agents.provider_project_id` (the page says "name, default `main`"). Reconcile sends the stored id; if Phonic wants the name, an error shows as a stale cursor, but an empty page would advance the cursor. Reconcile therefore refuses to close a slice when it holds calls of that project in the slice and the listing showed none (`last_result = listing_mismatch`, an error is counted).
+- Whether `started_at_min` and `started_at_max` are inclusive on both edges (reconcile reads with 2 minutes of overlap and keys every row, so either way is safe).
+- Whether list order is stable while new conversations arrive (reconcile reads closed slices only).
+- Whether `items[].post_call_transcript` is filled for assistant turns or only caller turns. Reconcile treats a snapshot as full when the conversation ended and every caller turn has one; anything else lands partial and the repair pass looks once more.
+- Whether the list item carries `call_info` (reconcile stores it when present; a late real webhook fills what is missing).
+
 ### 1.6 Webhook tools (the agent calls our server mid-call)
 - official_source: https://docs.phonic.ai/docs/build/tools/webhook_tools ; https://docs.phonic.ai/api-reference/tools/create ; OpenAPI `/tools`; https://docs.phonic.ai/docs/build/tools/tools_overview ; https://docs.phonic.ai/docs/build/tools/how_tools_execute
 - Create: `POST /v1/tools?project=<name, default main>`, body core: `name` (snake_case, unique within the organization), `description`, `type` (`custom_webhook`, `custom_context`, `custom_websocket`, `built_in_transfer_to_phone_number`, `built_in_transfer_to_agent`, `built_in_natural_conversation_ending`, `built_in_keypad_input`, `built_in_choose_not_to_respond`), `execution_mode` (`sync` default | `async`; only webhook and websocket may be async), `parameters`. Response `201 {id, name}`; 400, 403, 409 (name exists).
@@ -590,3 +597,24 @@ Seen 2026-12-09. Sources: https://developers.google.com/workspace/calendar/api/g
 - Revoke `POST https://oauth2.googleapis.com/revoke`: "If the revocation is successfully processed, then the HTTP status code of the response is `200`. For error conditions, an HTTP status code `400` is returned along with an error code." Response body shape not documented.
 
 Still UNVERIFIED (pass 3): patch on a cancelled event; id reuse after delete; success status of insert and delete; token-endpoint error JSON body and its HTTP status for `invalid_grant`; revoke error body; get behaviour after cancelled events are purged; `domain` values besides `usageLimits`.
+
+---------------------------------------------------------------------------------------------------
+
+## 14. RECORDING COPY (S7 B2): hosting limits and Supabase upload
+
+Seen 2026-12-11. Sources: https://vercel.com/docs/functions/limitations and https://vercel.com/docs/functions/configuring-functions/duration (both last updated 2026-08-24); https://supabase.com/docs/guides/storage/uploads/standard-uploads ; .../resumable-uploads ; .../file-limits ; https://supabase.com/docs/reference/javascript/storage-from-upload . Read through the fetch tool (summaries, not raw HTML). Nothing here is SANDBOX_VERIFIED.
+
+Vercel Functions (Fluid compute, on by default) - DOCS_VERIFIED:
+- Maximum duration: Hobby default and maximum 300 s. Pro and Enterprise default 300 s, maximum 800 s; an extended 1800 s maximum is Beta and needs per-function config. Next.js App Router sets it with `export const maxDuration = <seconds>` in the route file. A function over the limit is ended with 504 `FUNCTION_INVOCATION_TIMEOUT`.
+- Memory: Hobby 2 GB / 1 vCPU. Pro and Enterprise default 2 GB / 1 vCPU, maximum 4 GB / 2 vCPU.
+- Request body 4.5 MB (our job route receives no body); streamed responses are not size limited.
+- The hosting plan for oiee is not recorded anywhere in the repo. The recordings route therefore sets `maxDuration = 300` (the Hobby maximum and the Pro default, so it is valid on every plan) and the queue lease is 300 s + 30 s = 330 s. Raising it to 800 s on Pro is a one-line change in `src/app/api/jobs/recordings/route.ts` once the plan is chosen.
+- The copy holds at most 104857600 bytes (the bucket limit) in memory, well inside 2 GB.
+
+Supabase Storage - DOCS_VERIFIED unless marked:
+- Standard upload: one request; the page says "Standard uploads suit files up to 6 MB" and "For larger files, use resumable uploads, which are more reliable"; a standard upload accepts "files up to 5 GB, or up to your project's file size limit if that's lower". Replace by uploading to the same path with `upsert` true (REST header `x-upsert`).
+- Resumable (TUS): endpoint `https://<project-id>.storage.supabase.co/storage/v1/upload/resumable` (direct storage host recommended for large files); `chunkSize` must be 6 MB ("for now"); `x-upsert: true` overwrites (default 400 Asset Already Exists); each upload URL is valid up to 24 hours. The page does not state a maximum file size and its examples use a signed-in user's token; use with the service role key is UNVERIFIED.
+- File size limits: global limit on Free cannot exceed 50 MB; on Pro and up it can be set to 500 GB. A per-bucket limit cannot exceed the global one. Our bucket `recordings` is 104857600 bytes (migration 20261209000100). Whether the live project's global limit is at least 100 MB is UNVERIFIED (check the dashboard before the first real call).
+- supabase-js `storage.from(bucket).upload(path, fileBody, options)`: options `cacheControl`, `contentType`, `contentEncoding`, `upsert`, `metadata`. The reference page does not list accepted body types (examples: `File`, `ArrayBuffer`) and does not mention `ReadableStream` or `duplex`. Stream upload through supabase-js is therefore UNVERIFIED.
+- Design consequence (S7 B2): the copy streams the DOWNLOAD (and gunzip) with a decompressed byte counter that aborts at 104857600, collects the bytes (at most 100 MB), then uploads once with the standard method (documented up to 5 GB, so valid for our cap) with `upsert: true` and `contentType: audio/wav`. A true streamed or TUS upload is LATER, after a live proof that it is needed (speed on large calls) and that TUS accepts the service role key.
+- Phonic: re-minting an expired `audio_url` through the Get endpoint stays UNVERIFIED (section 1.5); `deletion_info.audio_recordings_deleted_at` is read from the Get response (OpenAPI `Conversation`).

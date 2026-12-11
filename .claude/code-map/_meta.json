@@ -1,5 +1,5 @@
 {
-  "mappedSha": "1f9edaa1c723ac142ce02ed0c684a59ad48161c6",
-  "updatedAt": "2026-12-10",
-  "note": "P24 merged (stop check, GIT_* stripping); earlier notes in CHANGELOG"
+  "mappedSha": "4d0447040a9c121f27522adbe149e15f36aecab5",
+  "updatedAt": "2026-12-11",
+  "note": "S7 ops area (ops.md) on feat/s7; earlier notes in CHANGELOG"
 }

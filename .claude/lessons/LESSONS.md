@@ -201,3 +201,21 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: git sets GIT_DIR (and GIT_WORK_TREE, GIT_INDEX_FILE and others) when it runs a hook. Child git processes inherit them, and `-C <dir>` does not override GIT_DIR, so every "temp repo" command hit the real one.
 - Lesson: any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
 - Guard: tests/unit/unmeasured-merges.test.ts "ignores a GIT_DIR inherited from a git hook" (decoy repository left unchanged); cleanEnv in scripts/lib/unmeasured-merges.mjs and the hook.
+
+## L-038 testing: a test that writes a field by hand hides that production never writes it
+- Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
+- Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
+- Lesson: for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert.
+- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail.
+
+## L-039 domain: an empty answer from a provider list never moves a cursor on its own
+- Symptom (review, before release): reconcile sent our project id where the contract documents a project name; an empty or wrong page closed each slice, the cursor advanced every run and nothing was reconciled while staff metrics looked healthy.
+- Root cause: "no items" was read as "nothing happened", and the filter parameter's meaning was UNVERIFIED.
+- Lesson: before a poller advances past a window, cross-check it against what we already hold for that window; if we hold data the provider did not list, stop and report (fail closed), and treat a check that errors as a mismatch.
+- Guard: `heldInSlice` and `slice_matched` in src/modules/calls/reconcile.ts; tests/unit/reconcile.test.ts "a listing that ignores the project parameter does not move the cursor".
+
+## L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
+- Symptom (S7, before commit): the new route src/app/api/jobs/recordings/route.ts was missing from `git status`; every gate passed because they read the disk, not the index.
+- Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
+- Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
+- Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
