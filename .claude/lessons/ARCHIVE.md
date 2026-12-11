@@ -99,3 +99,11 @@ Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts), L-03
 - Symptom: on Today the clicked card highlighted at once while the pane still showed the previous call until navigation committed; its buttons acted on the wrong call.
 - Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
 - Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
+
+Archived 2026-12-11 (db follow-ups, forward migration 20261212070000): L-052 (0 citations outside the register, guarded by the CI frozen-lockfile install and the reuse-register row for phonic), moved whole.
+
+## L-052 tooling: after a merge that changes the lockfile, prove the build from a clean install and a cold typecheck
+- Symptom: PR 13 was green locally (tsc 0) and red in every CI job with "Cannot find module 'phonic'". main had removed the package as unused while the branch added a type-only import of it.
+- Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
+- Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
+- Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
