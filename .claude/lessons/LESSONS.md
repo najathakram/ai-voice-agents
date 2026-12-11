@@ -160,12 +160,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
 - Guard: S4 review-db-2, review-final and review-fixes apply all migrations in a throwaway supabase/postgres container; CI runs pgTAP on every push.
 
-## L-045 testing: a fake provider's ids are unique across instances when the real column is unique
-- Symptom: CI integration on 4cce1bc: an email delivery stayed `sending` after a fake provider accepted it; every unit test and the pgTAP files were green.
-- Root cause: each FakeEmail and FakeSms instance counted its ids from 1 (`em_1`, `SM000...1`), and `provider_message_id` has a unique index. Another test file in the same database already held `em_1`, so the finish call hit a unique violation and the worker left the row as it was.
-- Lesson: a fake that stands in for an outside system mints ids the way the system does (random, unique across instances and test files), never from a per-instance counter, whenever our column for that id is unique.
-- Guard: randomUUID ids in tests/support/fake-email.ts and tests/support/fake-sms.ts; tests/integration/notifications-deliver.test.ts.
-
 ## L-046 integrations: a retry of a failed money call never adopts the failed object
 - Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
 - Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
@@ -207,6 +201,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: Radix modal content marks every element outside it aria-hidden, sparing only [aria-live] and [data-radix-aria-hidden-exclude], and traps focus inside; feedback rendered in a page-level host while a modal is open is invisible to screen readers and out of keyboard reach.
 - Lesson: feedback that follows an action taken inside a modal either closes the modal first (then focuses the feedback control) or renders inside it; a page-level toast host carries aria-live so it is never hidden. Test the keyboard path to the toast control, not only its text.
 - Guard: aria-live on src/components/appointments/toast-host.tsx; keyboard Undo test in tests/e2e/appointments.spec.ts.
+
+## L-058 testing: a test that needs a scheduled run inside N simulated minutes pins when that run is due
+- Symptom: tests/integration/scheduling-ledger.test.ts T2 ("the old event goes after the new one is recorded") failed in CI on three branches and passed on others: the old generation's Google event was left next to the new one after three simulated minutes. Locally 3 of 6 repeats failed. A stray event looked like an engine bug.
+- Root cause: not the engine. `calendar_connection_save_service` first lists a new calendar 0 to 4 minutes after it is saved (`hashtext(connection id) % 5`, so calendars do not all fall due together). The old generation is removed by the listing of the OLD calendar, once the new copy is synced. When the random id gave 4 minutes, the first listing came after the test's third minute. The engine removed the event at minute 4, within five minutes of the new copy syncing.
+- Lesson: when production spreads first runs by a hash or jitter, a test whose assertion needs that first run inside its few simulated minutes pins the moment (`w.listIn`), and a second test covers the worst jitter with the bound the design gives (five minutes after the new copy syncs). Before calling an intermittent "left behind" result an engine bug or a timing bug, print the due times of the clocks involved for a failing repeat; both answers then come from evidence.
+- Guard: `w.listIn` in tests/support/scheduling-world.ts; T2 (pinned) and T2b (worst jitter, event gone within five minutes of the new copy syncing) in tests/integration/scheduling-ledger.test.ts.
 
 ## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
