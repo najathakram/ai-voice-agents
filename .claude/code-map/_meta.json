@@ -1,5 +1,5 @@
 {
   "mappedSha": "b5f4efd6caf9837f2c4d4cabd3a3bd7f78e97a50",
   "updatedAt": "2026-12-11",
-  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at S5 billing, S8 pwa, S7 ops and flakes; B4 and B7 wait on feat/s6-admin"
+  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at P26 scheduling, S5 billing, S8 pwa, S7 ops; B4 and B7 wait on feat/s6-admin"
 }

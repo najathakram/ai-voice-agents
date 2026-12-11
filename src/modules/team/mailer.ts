@@ -8,7 +8,7 @@ import type { SendErrorCode } from "./model";
  * The two ways an invitation email leaves the app, both through Supabase Auth (its mailer, our SMTP, our templates):
  *  - a new address gets an invite (`auth.admin.inviteUserByEmail`, service role);
  *  - an address with a confirmed account gets a sign-in link (`signInWithOtp`, `shouldCreateUser: false`).
- * Contract: docs/contracts/provider-contracts.md section 15. The caller picks one from a fact read in SQL; nothing here
+ * Contract: docs/contracts/provider-contracts.md section 16. The caller picks one from a fact read in SQL; nothing here
  * decides by looking at an error.
  * A thrown error means the outcome is UNKNOWN (L-027): the caller does not record it as a failure.
  */

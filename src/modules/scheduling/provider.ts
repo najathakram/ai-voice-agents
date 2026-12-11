@@ -8,28 +8,41 @@
  *    event up by its id before anything else. `timedOut` marks a call that ran out of time (the call budget, the
  *    adapter's own timeout or a dropped connection): the request may STILL be in flight at the provider, so a lookup
  *    right after it proves nothing about "not there". Such an outcome is `unresolved` for two minutes (J1).
+ *    `denied` marks a 403 that is neither a rate reason nor a documented refusal: still unknown for the write, but it is a
+ *    failed attempt toward "dead" like a 401 (nothing about the event is learned, the connection may have lost access).
  *  - `unavailable` means nothing was sent: the connection's tokens could not be read or refreshed. Nothing was
  *    written, nothing is known, and it is not a refusal.
  *  - `failed` is only a 4xx that docs/contracts/provider-contracts.md records as a refusal.
  *  - `duplicate` means an event with this id already exists (a retry of our own create, normally).
- *  - `not_found` is definite only where the contracts document says so (a cancelled event, 404 notFound).
+ *  - `not_found` is definite only where the contracts document says so (a cancelled event, 404 notFound). `cancelled` marks
+ *    the first (the id is held by a cancelled event: a new event cannot use it), plain the second.
  *  - `auth_revoked` means the provider refused our credentials after a refresh; the write was not applied.
  */
 
 export type ProviderOutcome<T> =
   | { kind: "ok"; value: T }
   | { kind: "duplicate" }
-  | { kind: "not_found" }
+  /** `cancelled`: the event exists as a cancelled stub (a delete that Google still remembers); plain: 404. */
+  | { kind: "not_found"; cancelled?: true }
   | { kind: "auth_revoked" }
   | { kind: "rate_limited" }
   | { kind: "unavailable" }
-  | { kind: "unknown"; timedOut?: true }
+  | { kind: "unknown"; timedOut?: true; denied?: true }
   | { kind: "failed"; status?: number; reason?: string };
 
 export type ProviderKind = ProviderOutcome<never>["kind"];
 
+/**
+ * What we stamp on every event we write (Google `extendedProperties.private`, provider-contracts.md section 15):
+ * `rcpt_tenant` is the tenant that owns the event, `rcpt_v` the visit's `sync_version` the write was made for.
+ */
+export interface EventStamp {
+  tenant: string;
+  version: number;
+}
+
 export interface EventInput {
-  /** Our appointment uuid without hyphens plus two hex digits of its event counter: base32hex-safe, used once. */
+  /** Our appointment uuid without hyphens plus two hex digits of its generation: base32hex-safe, used once. */
   id: string;
   summary: string;
   location?: string | null;
@@ -38,6 +51,32 @@ export interface EventInput {
   endsAt: string;
   /** IANA zone the event is shown in. */
   timeZone: string;
+  stamp?: EventStamp;
+}
+
+/** One event of a listing, as far as the planner needs it. A cancelled event carries only its id (contracts section 15). */
+export interface ListedEvent {
+  id: string;
+  cancelled: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  /** The private properties we stamped (strings only). */
+  tenant: string | null;
+  version: number | null;
+}
+
+export interface ListQuery {
+  timeMin: string;
+  timeMax: string;
+  /** ONE private property constraint, `name=value` (repeated constraints are OR-ed by Google, so we never send two). */
+  privateProperty: string;
+  pageToken?: string | null;
+  maxResults?: number;
+}
+
+export interface ListPage {
+  events: ListedEvent[];
+  nextPageToken: string | null;
 }
 
 export interface EventSnapshot {
@@ -45,6 +84,9 @@ export interface EventSnapshot {
   /** UTC ISO instants; null for an all-day event, which we never create. */
   startsAt: string | null;
   endsAt: string | null;
+  /** Our stamp as the event carries it (null when the event has none, or an unreadable one). */
+  tenant?: string | null;
+  version?: number | null;
 }
 
 export interface BusyInterval {
@@ -66,13 +108,15 @@ export interface CalendarProvider {
   createEvent(calendarId: string, event: EventInput, signal?: AbortSignal): Promise<ProviderOutcome<EventSnapshot>>;
   /** A cancelled (deleted) event answers `not_found`. */
   getEvent(calendarId: string, eventId: string, signal?: AbortSignal): Promise<ProviderOutcome<EventSnapshot>>;
-  /** Changes only the times. Never sends attendees or any array field. */
+  /** Changes only the times and our stamp. Never sends attendees or any array field. */
   patchEvent(
     calendarId: string,
     eventId: string,
-    change: { startsAt: string; endsAt: string; timeZone: string },
+    change: { startsAt: string; endsAt: string; timeZone: string; stamp?: EventStamp },
     signal?: AbortSignal,
   ): Promise<ProviderOutcome<EventSnapshot>>;
+  /** One page of the events carrying our tenant stamp (no `syncToken`, no `showDeleted`). */
+  listEvents(calendarId: string, query: ListQuery, signal?: AbortSignal): Promise<ProviderOutcome<ListPage>>;
   /** An event that is already gone counts as ok (410) or `not_found` (404). */
   deleteEvent(calendarId: string, eventId: string, signal?: AbortSignal): Promise<ProviderOutcome<null>>;
 }
@@ -143,5 +187,6 @@ export function withCallBudget(provider: CalendarProvider, ms: number): Calendar
     getEvent: (c, e) => budget((signal) => provider.getEvent(c, e, signal)),
     patchEvent: (c, e, ch) => budget((signal) => provider.patchEvent(c, e, ch, signal)),
     deleteEvent: (c, e) => budget((signal) => provider.deleteEvent(c, e, signal)),
+    listEvents: (c, q) => budget((signal) => provider.listEvents(c, q, signal)),
   };
 }

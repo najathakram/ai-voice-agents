@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's).
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -30,7 +30,12 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
 - Guard: tests/unit/safe-redirect.test.ts normalization cases.
 
-Archived 2026-12-11 (S6 merge with S5): L-005 (2 citations; guarded by tests/e2e/calls.spec.ts) and L-033 (2 citations; guarded by the CI build step).
+## L-029 tooling: pnpm's global virtual store breaks this stack
+- Symptom: with enable-global-virtual-store, packages are symlinked from outside the project; the Next build failed ("Could not find the Next.js package", files outside the workspace root are not compiled) and vitest could not resolve a dependency.
+- Lesson: keep pnpm's default layout. Worktrees already share packages through the machine's one store (hard links, offline install). Measure an install-speed idea on build and unit tests before keeping it.
+- Guard: comment in .npmrc; PROCESS.md section 5.
+
+Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts) and L-033 (guarded by the CI build step), among the least cited outside the register.
 
 ## L-005 testing: streamed pages cannot return 404 after the shell flushes
 - Symptom: `notFound()` for a cross-tenant call returned HTTP 200.

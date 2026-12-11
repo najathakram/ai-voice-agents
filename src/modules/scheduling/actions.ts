@@ -9,7 +9,7 @@ import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { createServiceClient } from "@/server/supabase-admin";
 import { serverEnv } from "@/server/env";
-import { cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, resolveVisit } from "./book";
+import { answerCard, cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, resolveVisit } from "./book";
 import { googleResolver } from "./resolver";
 import { type SettingsActionResult, settingsResult, type VisitActionResult } from "./result";
 import { HoursSchema } from "./hours";
@@ -55,6 +55,7 @@ const MoveSchema = z.object({
 });
 const CancelSchema = z.object({ id, reason: text(200) });
 const ResolveSchema = z.object({ id, choice: z.enum(["keep", "cancel"]) });
+const CardSchema = z.object({ id, action: z.enum(["put_back", "keep", "cancel"]) });
 const FinishSchema = z.object({ id, outcome: z.enum(["completed", "no_show", "confirmed"]) });
 
 async function tenantFor(roles: readonly MemberRole[]): Promise<{ tenantId: string } | { code: "forbidden" | "failed" }> {
@@ -136,11 +137,20 @@ export async function finishSlot(input: { id: string; outcome: "completed" | "no
 }
 
 /**
- * An owner or manager decides a visit that needs checking: `keep` (it stays, flagged so the screen says "change it
- * in Google Calendar by hand") or `cancel`. Audited as a manual decision.
+ * An owner or manager decides a visit that needs checking: `keep` (it becomes confirmed and the calendar is brought in
+ * line) or `cancel`. Audited as a manual decision.
  */
 export async function resolveSlot(input: { id: string; choice: "keep" | "cancel" }): Promise<VisitActionResult> {
   return visitAction(ResolveSchema, input, (d, tenantId, v) => resolveVisit(d, tenantId, v.id, v.choice), MANAGE);
+}
+
+/**
+ * An owner or manager answers a calendar card (see `listCalendarLeftovers`): `put_back` (the visit's time is right, Google
+ * Calendar is corrected, or a deleted event is written again), `keep` ("Keep, not on Google": nothing more is written) or
+ * `cancel` (the visit is cancelled). One answer clears every ask on the visit. Audited.
+ */
+export async function answerCalendarCard(input: { id: string; action: "put_back" | "keep" | "cancel" }): Promise<VisitActionResult> {
+  return visitAction(CardSchema, input, (d, tenantId, v) => answerCard(d, tenantId, v.id, v.action), MANAGE);
 }
 
 // ---------------------------------------------------------------- settings (owner and manager)
