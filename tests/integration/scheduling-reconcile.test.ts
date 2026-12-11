@@ -320,6 +320,64 @@ describe("a connection that can no longer be used", () => {
   }, 60_000);
 });
 
+describe("a visit moved through a person without a calendar (P26 review 1, M1)", () => {
+  /** Alice has a calendar, Carol has none, Dave has one: the row ends on Dave's calendar and nowhere else. */
+  async function threeStepMove(passesBetween: number) {
+    const [alice, carol, dave] = [await env.newStaff(true), await env.newStaff(false), await env.newStaff(true)];
+    const id = await booked(w, env, alice, w.slot(15));
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: carol }));
+    if (passesBetween > 0) await w.minutes(env, passesBetween);
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id, startsAt: w.slot(15), staffId: dave }));
+    await w.minutes(env, 10);
+    return { id, alice, dave };
+  }
+  const expectEndsOnDave = async (r: { id: string; alice: string; dave: string }) => {
+    const row = await w.row(r.id);
+    const onDave = env.fake.event(env.calOf(r.dave), w.eventId(r.id, 1)) ?? env.fake.event(env.calOf(r.dave), w.eventId(r.id, 2));
+    expect(onDave?.startsAt).toBe(new Date(String(row.starts_at)).toISOString());
+    expect(eventsOf(env, r.id).filter((e) => e.calendarId === env.calOf(r.alice))).toHaveLength(0);
+    expect(eventsOf(env, r.id)).toHaveLength(1);
+    expect(await asks(r.id)).toBeNull();
+    const s = await w.sync(r.id);
+    expect(s.synced).toBe(s.version);
+  };
+
+  it("Alice -> Carol (no calendar) -> Dave with no pass in between: Dave's calendar has 1 event, Alice's 0, no ask", async () => {
+    await expectEndsOnDave(await threeStepMove(0));
+  }, 120_000);
+
+  it("the same with passes while the visit is at Carol: the old event is gone first, then the next generation is written", async () => {
+    await expectEndsOnDave(await threeStepMove(6));
+  }, 120_000);
+});
+
+describe("one visit that always fails does not stop the others (P26 review 1, M2)", () => {
+  it("a create refused every time: the connection is not in backoff, the visit waits on its own clock, and the others are repaired within 10 minutes", async () => {
+    const staff = await env.newStaff(true);
+    const y = await booked(w, env, staff, w.slot(16));
+    const z = await booked(w, env, staff, w.slot(20));
+    const x = await hold(w, env, staff, w.slot(14));
+    env.fake.failAlways("create", "failed");
+    expect((await confirmVisit(env.deps(), w.tenantId, x.id)).ok).toBe(false);
+    const conn = (await w.sync(x.id)).connectionId!;
+    const afterFirst = await db.from("calendar_connections").select("sync_backoff_until").eq("id", conn).single();
+    expect(afterFirst.data?.sync_backoff_until ?? null).toBeNull(); // a refusal of one visit is not a failure of the connection
+    const waiting = await w.row(x.id);
+    expect(waiting.next_sync_at).not.toBeNull(); // the visit has its own next try
+    expect(new Date(String(waiting.next_sync_at)).getTime()).toBeGreaterThan(Date.now());
+    // Y moves (the person is in Google's way: the patch fails once, so the job has to repair it), Z's event is dragged by a person.
+    env.fake.failNext("patch", "unknown_before_apply");
+    ok(await moveVisit(env.deps(), { tenantId: w.tenantId, id: y, startsAt: w.slot(18) }));
+    expect(env.fake.drag(env.calOf(staff), w.eventId(z, 0), w.slot(9), w.slot(10))).toBe(true);
+    await w.minutes(env, 10);
+    expect(eventsOf(env, y)[0]?.event.startsAt).toBe(w.slot(18));
+    expect(await asks(z)).toBe("edited_in_google");
+    expect((await w.sync(x.id)).status).toBe("pending_external");
+    expect(env.fake.count("create")).toBeGreaterThan(2); // X is still being tried, on its own clock
+    env.fake.clearFaults();
+  }, 120_000);
+});
+
 describe("generation limit", () => {
   it("gen 255 asks instead of wrapping: refused, gen stays 255", async () => {
     const [alice, bob] = [await env.newStaff(true), await env.newStaff(true)];

@@ -248,8 +248,18 @@ async function record(service: SupabaseClient, tenantId: string, v: Pick<Loaded,
   return r.error ? null : (r.data as Json | null);
 }
 
-const note = (service: SupabaseClient, tenantId: string, connectionId: string | null, ok: boolean, id?: string) =>
-  connectionId ? service.rpc("calendar_sync_note_service", { p_tenant_id: tenantId, p_connection_id: connectionId, p_ok: ok, p_id: id ?? null }).then(() => undefined, () => undefined) : Promise.resolve();
+/**
+ * Tells the database a try failed or worked. A failure with `id` also puts that visit on its own clock (1, 2, 4, 8, 10
+ * minutes). The connection's backoff is charged unless `visitOnly`: only a failure that says something about the
+ * connection (no tokens, revoked, rate limit, timeout, 5xx) may hold every other visit on it.
+ */
+const note = (service: SupabaseClient, tenantId: string, connectionId: string | null, ok: boolean, id?: string, visitOnly = false) =>
+  connectionId
+    ? service.rpc("calendar_sync_note_service", { p_tenant_id: tenantId, p_connection_id: connectionId, p_ok: ok, p_id: id ?? null, p_visit_only: visitOnly }).then(() => undefined, () => undefined)
+    : Promise.resolve();
+
+/** A refusal of this one visit (a documented 4xx) says nothing about the connection. Everything else unclear does. */
+const aboutVisitOnly = (out: ProviderOutcome<unknown>): boolean => out.kind === "failed";
 
 /** Is the connection waiting out a backoff right now? An unreadable answer is "no". */
 export async function inBackoff(service: SupabaseClient, tenantId: string, connectionId: string): Promise<boolean> {
@@ -289,7 +299,7 @@ export async function syncVisit(deps: SyncDeps, tenantId: string, visitId: strin
     if (out.kind === "ok" || out.kind === "not_found") {
       await record(deps.service, tenantId, v, { kind: "removed" });
       await note(deps.service, tenantId, v.connectionId, true);
-    } else await note(deps.service, tenantId, v.connectionId, false, v.id);
+    } else await note(deps.service, tenantId, v.connectionId, false, v.id, aboutVisitOnly(out));
     return;
   }
 
@@ -325,7 +335,7 @@ async function afterWrite(deps: SyncDeps, tenantId: string, v: Loaded, out: Prov
     await note(deps.service, tenantId, v.connectionId, true);
     return;
   }
-  await note(deps.service, tenantId, v.connectionId, false, v.id);
+  await note(deps.service, tenantId, v.connectionId, false, v.id, aboutVisitOnly(out));
 }
 
 /** The create answered 409: the id is used. Look at that exact id and decide (decision, "Confirm"). */
@@ -337,8 +347,9 @@ async function adoptExisting(deps: SyncDeps, tenantId: string, v: Loaded, p: Cal
     return;
   }
   if (got.kind !== "ok" || !got.value.startsAt || !got.value.endsAt || !ours(got.value, tenantId)) {
-    // 404 after a 409 (Google may be catching up) or anything unclear: try again next run, no new generation.
-    await note(deps.service, tenantId, v.connectionId, false, v.id);
+    // 404 after a 409 (Google may be catching up) or anything unclear: try again next run, no new generation. An event
+    // that answers and is not ours (or has no times) is about this visit; no answer at all is about the connection.
+    await note(deps.service, tenantId, v.connectionId, false, v.id, got.kind === "ok" || aboutVisitOnly(got));
     return;
   }
   const snap = got.value;
@@ -353,7 +364,7 @@ async function adoptExisting(deps: SyncDeps, tenantId: string, v: Loaded, p: Cal
   if (fixed.kind === "ok" && fixed.value.startsAt && fixed.value.endsAt) {
     await record(deps.service, tenantId, v, { kind: "present", startsAt: fixed.value.startsAt, endsAt: fixed.value.endsAt });
     await note(deps.service, tenantId, v.connectionId, true);
-  } else await note(deps.service, tenantId, v.connectionId, false, v.id);
+  } else await note(deps.service, tenantId, v.connectionId, false, v.id, aboutVisitOnly(fixed));
 }
 
 // ---------------------------------------------------------------- one calendar
@@ -422,10 +433,20 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
   if (!complete) result.errors += 1;
 
   const visits = await visitsFor(deps.service, tenantId, calendarId, connectionId, events, now);
+  if (!visits) {
+    // A read the plan depends on failed: decide nothing (an unreadable answer is not "nothing exists").
+    result.errors += 1;
+    return result;
+  }
+  if (visits.truncated) result.errors += 1;
   const plans = planCalendar(visits.plan, events.map((e): PlanEvent => ({ id: e.id, startsAt: e.startsAt, endsAt: e.endsAt, tenant: e.tenant, version: e.version, cancelled: e.cancelled })), now, { tenantId, calendarId, complete });
   const byId = new Map(visits.plan.map((v) => [v.id, v]));
   const maxWrites = options.maxWrites ?? 100;
 
+  /** A record call that got no answer (a database error) is an error of this pass; a stale answer is not. */
+  const rec = async (v: Pick<Loaded, "id" | "version" | "connectionId" | "gen">, a: RecordArgs) => {
+    if ((await record(deps.service, tenantId, v, a)) === null) result.errors += 1;
+  };
   for (const plan of plans) {
     if (plan.action === "none") continue;
     if (result.writes >= maxWrites || Date.now() - started > budgetMs + 20_000) break;
@@ -435,7 +456,7 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
     result.writes += plan.action === "record" || plan.action === "ask" ? 0 : 1;
     switch (plan.action) {
       case "record": {
-        await record(deps.service, tenantId, v, { kind: "present", startsAt: plan.startsAt, endsAt: plan.endsAt });
+        await rec(v, { kind: "present", startsAt: plan.startsAt, endsAt: plan.endsAt });
         if (plan.restamp) {
           const full = await load(deps.service, tenantId, pv.id);
           if (full && full.version === pv.version) await provider.patchEvent(gcal, plan.eventId, { ...timesOf(full), stamp: stampOf(full, tenantId) });
@@ -444,24 +465,25 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
       }
       case "patch": {
         const full = await load(deps.service, tenantId, pv.id);
+        if (!full) result.errors += 1; // an unreadable row is not a changed one
         if (!full || full.version !== pv.version) break;
         const out = await provider.patchEvent(gcal, plan.eventId, { ...timesOf(full), stamp: stampOf(full, tenantId) });
-        if (out.kind === "ok" && out.value.startsAt && out.value.endsAt) await record(deps.service, tenantId, v, { kind: "present", startsAt: out.value.startsAt, endsAt: out.value.endsAt });
+        if (out.kind === "ok" && out.value.startsAt && out.value.endsAt) await rec(v, { kind: "present", startsAt: out.value.startsAt, endsAt: out.value.endsAt });
         else result.errors += 1;
         break;
       }
       case "delete": {
         const out = await provider.deleteEvent(gcal, plan.eventId);
         if (out.kind !== "ok" && out.kind !== "not_found") result.errors += 1;
-        else if (DEAD.has(pv.status) && parseEventId(plan.eventId)?.gen === pv.gen) await record(deps.service, tenantId, v, { kind: "removed" });
+        else if (DEAD.has(pv.status) && parseEventId(plan.eventId)?.gen === pv.gen) await rec(v, { kind: "removed" });
         break;
       }
       case "ask":
-        await record(deps.service, tenantId, v, { kind: "problem", problem: plan.problem, ...(plan.seen ?? {}) });
+        await rec(v, { kind: "problem", problem: plan.problem, ...(plan.seen ?? {}) });
         break;
       case "probe": {
         const got = await provider.getEvent(gcal, eventIdFor(pv.id, pv.gen));
-        if (got.kind === "not_found") await record(deps.service, tenantId, v, { kind: "problem", problem: "removed_in_google" });
+        if (got.kind === "not_found") await rec(v, { kind: "problem", problem: "removed_in_google" });
         else if (got.kind !== "ok") result.errors += 1;
         break;
       }
@@ -473,28 +495,49 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
 interface VisitSet {
   plan: PlanVisit[];
   connectionOf: Map<string, string>;
+  /** Reads that came back short (a row cap was reached): the plan is partial, so the pass reports an error. */
+  truncated: boolean;
 }
 
-/** The visits the planner needs for one calendar: those on it, and those named by an event id in the listing. */
-async function visitsFor(service: SupabaseClient, tenantId: string, calendarId: string, connectionId: string, events: readonly ListedEvent[], now: Date): Promise<VisitSet> {
+const MINE_CAP = 2000;
+const NAMED_CHUNK = 200;
+
+/**
+ * The visits the planner needs for one calendar: those on it, and those named by an event id in the listing. Fails
+ * closed (L-019): any read error returns null and the pass decides nothing; a visit whose connection is missing from the
+ * connections answer is left out (unknown is not "no calendar", so nothing is planned for it).
+ */
+async function visitsFor(service: SupabaseClient, tenantId: string, calendarId: string, connectionId: string, events: readonly ListedEvent[], now: Date): Promise<VisitSet | null> {
   const conns = await service.from("calendar_connections").select("id, provider_calendar_id, account_email").eq("tenant_id", tenantId);
-  const all = (conns.data ?? []) as Array<{ id: string; provider_calendar_id: string; account_email: string | null }>;
+  if (conns.error || !conns.data) return null;
+  const all = conns.data as Array<{ id: string; provider_calendar_id: string; account_email: string | null }>;
   // A calendar is one calendar id under one account: two accounts that both call theirs "primary" are two calendars.
   const account = all.find((c) => c.id === connectionId)?.account_email ?? connectionId;
   const onThis = all.filter((c) => c.provider_calendar_id === calendarId && (c.account_email ?? c.id) === account).map((c) => c.id);
   const calOf = new Map(all.map((c) => [c.id, onThis.includes(c.id) ? c.provider_calendar_id : `${c.provider_calendar_id}#${c.account_email ?? c.id}`]));
   const columns = "id, status, calendar_connection_id, calendar_event_gen, sync_version, synced_version, sync_problem, starts_at, ends_at";
-  const mine = onThis.length
-    ? await service.from("appointments").select(columns).eq("tenant_id", tenantId).in("calendar_connection_id", onThis).gte("ends_at", new Date(now.getTime() - DAY_MS).toISOString()).limit(2000)
-    : { data: [] as Json[] };
+  const found: Json[] = [];
+  let truncated = false;
+  if (onThis.length) {
+    const mine = await service.from("appointments").select(columns).eq("tenant_id", tenantId).in("calendar_connection_id", onThis).gte("ends_at", new Date(now.getTime() - DAY_MS).toISOString()).limit(MINE_CAP);
+    if (mine.error || !mine.data) return null;
+    if (mine.data.length >= MINE_CAP) truncated = true;
+    found.push(...(mine.data as Json[]));
+  }
   const named = [...new Set(events.map((e) => parseEventId(e.id)?.visitId).filter((x): x is string => !!x))];
-  const extra = named.length ? await service.from("appointments").select(columns).eq("tenant_id", tenantId).in("id", named) : { data: [] as Json[] };
+  for (let i = 0; i < named.length; i += NAMED_CHUNK) {
+    const extra = await service.from("appointments").select(columns).eq("tenant_id", tenantId).in("id", named.slice(i, i + NAMED_CHUNK));
+    if (extra.error || !extra.data) return null;
+    found.push(...(extra.data as Json[]));
+  }
   const rows = new Map<string, Json>();
-  for (const r of [...((mine.data ?? []) as Json[]), ...((extra.data ?? []) as Json[])]) rows.set(String(r.id), r);
+  for (const r of found) rows.set(String(r.id), r);
   const plan: PlanVisit[] = [];
   const connectionOf = new Map<string, string>();
   for (const r of rows.values()) {
     const cid = str(r.calendar_connection_id);
+    // A connection the answer does not know is unknown, never "no calendar": leave the visit out, plan nothing for it.
+    if (cid && !calOf.has(cid)) continue;
     if (cid) connectionOf.set(String(r.id), cid);
     plan.push({
       id: String(r.id),
@@ -508,7 +551,7 @@ async function visitsFor(service: SupabaseClient, tenantId: string, calendarId: 
       endsAt: iso(r.ends_at),
     });
   }
-  return { plan, connectionOf };
+  return { plan, connectionOf, truncated };
 }
 
 /** Deletes the event of one earlier generation through the connection it was written on (best effort; the pass repairs a miss). */

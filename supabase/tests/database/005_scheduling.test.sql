@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(472);
+select plan(487);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-00000000000a', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -580,7 +580,11 @@ select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('c2')), 
 select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 0, 'a visit on a connection in backoff is not due');
 select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('c2'), true, null), true, 'a good answer clears the backoff');
 select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('c2')), false, 'the connection is out of backoff');
-select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 1, 'T: a waiting visit is due on every run');
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 0, 'T: a visit whose try failed waits its own minute (M2), whatever the connection says');
+reset role;
+select pg_temp.lx(format($q$update public.appointments set next_sync_at = now() - interval '1 second' where id = %L$q$, pg_temp.id('w')));
+set local role service_role;
+select is((select count(*)::int from jsonb_array_elements(public.calendar_sync_due_service(100)) d where d ->> 'appointment_id' = pg_temp.id('w')::text), 1, 'T: and is due again once its own wait has passed');
 reset role;
 select is(pg_temp.vs('w'), 'pending_external', 'still waiting: nothing concluded');
 select is(pg_temp.new_audit(), '', 'audit: nothing for the notes');
@@ -1119,6 +1123,41 @@ select is((select calendar_event_gen::int from public.appointments where id = pg
 reset role;
 select is(pg_temp.sy('rm2'), '1/2/-/-', 'the bumped visit: generation 1, version 2, nothing synced');
 select is(pg_temp.new_audit(), 'appointment.sync_generation', 'audit: the new generation (a number only)');
+
+-- ------------------------------------------------------------ P26 review 1, M1: a move through a person without a calendar
+select pg_temp.mkstaff('sd');
+select pg_temp.mkconn('mvd', 'sd', 'connected', 'dave-cal');
+select pg_temp.mkvisit('mv', 'confirmed', 'sg', 28, '09:00', pg_temp.id('cg'), true);
+select pg_temp.mkvisit('mvn', 'confirmed', 'sg', 28, '10:00', null, false);
+select is(pg_temp.sy('mv'), '0/1/1/-', 'M1: a visit synced on the first calendar (generation 0, copy current)');
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = null where id = %L$q$, pg_temp.id('mv')));
+select is(pg_temp.sy('mv'), '0/2/1/-', 'M1: moved to a person with no calendar: still generation 0 (the pass removes the old event), version moves');
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('mvd'), pg_temp.id('mv')));
+select is(pg_temp.sy('mv'), '1/3/-/-', 'M1: then to a person with another calendar: the next generation, nothing synced (no stale patch, no false removed_in_google)');
+select pg_temp.lx(format($q$update public.appointments set calendar_connection_id = %L where id = %L$q$, pg_temp.id('cg'), pg_temp.id('mvn')));
+select is(pg_temp.sy('mvn'), '0/2/-/-', 'M1: a visit that never had a copy takes its first calendar on generation 0');
+
+-- ------------------------------------------------------------ P26 review 1, M2: a visit that always fails holds nobody
+select pg_temp.mkvisit('nv1', 'confirmed', 'sg', 29, '09:00', pg_temp.id('cg'), false);
+select pg_temp.mkvisit('nv2', 'confirmed', 'sg', 29, '10:00', pg_temp.id('cg'), false);
+set local role service_role;
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, pg_temp.id('nv1'), true), true, 'M2: a refusal of one visit is noted on the visit');
+select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('cg')), false, 'M2: and the connection is not in backoff');
+select is((select string_agg(i.k, ',' order by i.k) from jsonb_array_elements(public.calendar_sync_due_service(500)) d
+           join ids i on i.v = (d ->> 'appointment_id')::uuid where i.k in ('nv1', 'nv2')), 'nv2', 'M2: the refused visit waits its own turn; the other visit on the connection is still due');
+reset role;
+select cmp_ok((select next_sync_at from public.appointments where id = pg_temp.id('nv1')), '>', now() + interval '30 seconds', 'M2: the refused visit has its own next try (1 minute)');
+set local role service_role;
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, pg_temp.id('nv1'), true), true, 'M2: refused again');
+reset role;
+select cmp_ok((select next_sync_at from public.appointments where id = pg_temp.id('nv1')), '>', now() + interval '90 seconds', 'M2: the wait doubles (2 minutes)');
+select is((select sync_attempts::int from public.appointments where id = pg_temp.id('nv1')), 2, 'M2: two tries counted');
+set local role service_role;
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), false, pg_temp.id('nv2')), true, 'M2: a failure that says something about the connection (not visit-only)');
+select is(public.calendar_sync_backoff_service(pg_temp.ta(), pg_temp.id('cg')), true, 'M2: puts the connection in backoff');
+select is(public.calendar_sync_note_service(pg_temp.ta(), pg_temp.id('cg'), true, null), true, 'M2: and a good answer ends it');
+reset role;
+select pg_temp.new_audit();
 
 select * from finish();
 rollback;

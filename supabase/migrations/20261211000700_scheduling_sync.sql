@@ -94,20 +94,28 @@ declare
   v_old_cal text;
   v_new_cal text;
   v_bump boolean := false;
+  v_new_gen boolean := false;
 begin
   if (new.staff_id, new.starts_at, new.ends_at) is distinct from (old.staff_id, old.starts_at, old.ends_at)
      or v_old_class <> v_new_class
      or new.calendar_connection_id is distinct from old.calendar_connection_id then
     v_bump := true;
   end if;
-  if new.calendar_connection_id is distinct from old.calendar_connection_id
-     and old.calendar_connection_id is not null and new.calendar_connection_id is not null then
-    -- A calendar is one calendar id under one account: two accounts that both call theirs "primary" are two calendars.
-    select c.provider_calendar_id || '|' || coalesce(c.account_email, c.id::text) into v_old_cal
-    from public.calendar_connections c where c.tenant_id = old.tenant_id and c.id = old.calendar_connection_id;
-    select c.provider_calendar_id || '|' || coalesce(c.account_email, c.id::text) into v_new_cal
-    from public.calendar_connections c where c.tenant_id = new.tenant_id and c.id = new.calendar_connection_id;
-    if v_old_cal is distinct from v_new_cal then
+  if new.calendar_connection_id is distinct from old.calendar_connection_id then
+    if old.calendar_connection_id is not null and new.calendar_connection_id is not null then
+      -- A calendar is one calendar id under one account: two accounts that both call theirs "primary" are two calendars.
+      select c.provider_calendar_id || '|' || coalesce(c.account_email, c.id::text) into v_old_cal
+      from public.calendar_connections c where c.tenant_id = old.tenant_id and c.id = old.calendar_connection_id;
+      select c.provider_calendar_id || '|' || coalesce(c.account_email, c.id::text) into v_new_cal
+      from public.calendar_connections c where c.tenant_id = new.tenant_id and c.id = new.calendar_connection_id;
+      v_new_gen := v_old_cal is distinct from v_new_cal;
+    elsif old.calendar_connection_id is null and new.calendar_connection_id is not null and old.synced_version is not null then
+      -- The visit had a copy somewhere before it lost its calendar (a move through a person with none): whatever calendar
+      -- it lands on is a different place for that copy, so it starts the next generation (P26 review 1, M1). Otherwise
+      -- `synced_version` would claim an event that is not there and the first patch would find a 404.
+      v_new_gen := true;
+    end if;
+    if v_new_gen then
       if old.calendar_event_gen >= 255 then
         new.sync_problem := 'refused';
         new.sync_problem_at := now();
@@ -876,10 +884,14 @@ begin
 end;
 $$;
 
--- A try failed (nothing is known): count it and schedule the next one. The connection's backoff (1, 2, 4, 8, 10 minutes)
--- keeps one slow Google from being asked by every visit at once.
+-- A try failed (nothing is known): count it and schedule the next one. Two clocks, kept apart on purpose (P26 review 1, M2):
+--  - the visit's own (`next_sync_at`, 1, 2, 4, 8, 10 minutes by `sync_attempts`): one visit that fails every time waits
+--    its turn and never holds anybody else;
+--  - the connection's (1, 2, 4, 8, 10 minutes): only for a failure that says something about the connection (no tokens,
+--    revoked, rate limit, timeout, 5xx). A refusal of one visit passes `p_visit_only` and leaves the connection alone, so
+--    the calendar's listing and every other visit on it keep running.
 create or replace function public.calendar_sync_note_service(
-  p_tenant_id uuid, p_connection_id uuid, p_ok boolean, p_id uuid default null)
+  p_tenant_id uuid, p_connection_id uuid, p_ok boolean, p_id uuid default null, p_visit_only boolean default false)
 returns boolean
 language plpgsql
 security definer
@@ -893,15 +905,18 @@ begin
     update public.calendar_connections set sync_failures = 0, sync_backoff_until = null
     where id = p_connection_id and tenant_id = p_tenant_id and (sync_failures > 0 or sync_backoff_until is not null);
   else
-    update public.calendar_connections
-    set sync_failures = least(sync_failures + 1, 30),
-        sync_backoff_until = now() + least(power(2, sync_failures)::integer, 10) * interval '1 minute'
-    where id = p_connection_id and tenant_id = p_tenant_id and status not in ('revoked', 'replaced');
-  end if;
-  if p_id is not null and not p_ok then
-    update public.appointments
-    set sync_attempts = least(sync_attempts + 1, 1000)
-    where id = p_id and tenant_id = p_tenant_id;
+    if not coalesce(p_visit_only, false) or p_id is null then
+      update public.calendar_connections
+      set sync_failures = least(sync_failures + 1, 30),
+          sync_backoff_until = now() + least(power(2, sync_failures)::integer, 10) * interval '1 minute'
+      where id = p_connection_id and tenant_id = p_tenant_id and status not in ('revoked', 'replaced');
+    end if;
+    if p_id is not null then
+      update public.appointments
+      set sync_attempts = least(sync_attempts + 1, 1000),
+          next_sync_at = now() + least(power(2, least(sync_attempts, 10))::integer, 10) * interval '1 minute'
+      where id = p_id and tenant_id = p_tenant_id;
+    end if;
   end if;
   return true;
 end;
@@ -1308,7 +1323,7 @@ revoke all on function public.appointment_calendar_state(public.appointments) fr
 grant execute on function public.appointment_calendar_state(public.appointments) to authenticated, service_role;
 revoke all on function public.calendar_sync_load_service(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.calendar_sync_record_service(uuid, uuid, integer, uuid, integer, text, timestamptz, timestamptz, text) from public, anon, authenticated;
-revoke all on function public.calendar_sync_note_service(uuid, uuid, boolean, uuid) from public, anon, authenticated;
+revoke all on function public.calendar_sync_note_service(uuid, uuid, boolean, uuid, boolean) from public, anon, authenticated;
 revoke all on function public.calendar_sync_backoff_service(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.calendar_sync_due_service(integer) from public, anon, authenticated;
 revoke all on function public.calendar_reconcile_due_service(integer) from public, anon, authenticated;
@@ -1316,7 +1331,7 @@ revoke all on function public.appointments_flag_stale_service() from public, ano
 revoke all on function public.calendar_sync_problem_resolve(uuid, uuid, text) from public, anon;
 grant execute on function public.calendar_sync_load_service(uuid, uuid) to service_role;
 grant execute on function public.calendar_sync_record_service(uuid, uuid, integer, uuid, integer, text, timestamptz, timestamptz, text) to service_role;
-grant execute on function public.calendar_sync_note_service(uuid, uuid, boolean, uuid) to service_role;
+grant execute on function public.calendar_sync_note_service(uuid, uuid, boolean, uuid, boolean) to service_role;
 grant execute on function public.calendar_sync_backoff_service(uuid, uuid) to service_role;
 grant execute on function public.calendar_sync_due_service(integer) to service_role;
 grant execute on function public.calendar_reconcile_due_service(integer) to service_role;

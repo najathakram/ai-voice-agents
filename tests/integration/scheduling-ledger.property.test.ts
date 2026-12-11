@@ -20,6 +20,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { answerCard, cancelVisit, confirmVisit, holdVisit, moveVisit, resolveVisit } from "@/modules/scheduling/book";
+import { watchConfirmations } from "../support/confirm-proof";
 import { type Fault, type Operation } from "../support/fake-calendar";
 import { db, defineWorld, hexOf, sleep, type Env } from "../support/scheduling-world";
 
@@ -99,36 +100,9 @@ async function runOne(seed: number, profile: Profile): Promise<string[]> {
   const failures: string[] = [];
   const fail = (msg: string) => failures.push(msg);
 
-  // INV-2 is checked where a visit becomes confirmed: the service client is wrapped so every answer of the record function is seen.
+  // INV-2 is checked where a visit becomes confirmed (tests/support/confirm-proof.ts).
   const seen = new Map<string, string>();
-  const proofChecks: Array<Promise<void>> = [];
-  const service = new Proxy(db, {
-    get(target, prop, receiver) {
-      if (prop !== "rpc") return Reflect.get(target, prop, receiver);
-      return async (fn: string, args?: Record<string, unknown>) => {
-        const res = await target.rpc(fn, args);
-        const d = res.data as { id?: string; status?: string; starts_at?: string; recorded?: boolean; gen?: number; connection_id?: string } | null;
-        if (fn === "calendar_sync_record_service" && d && d.recorded === true && typeof d.id === "string" && d.status === "confirmed" && seen.get(d.id) !== "confirmed") {
-          const id = d.id;
-          const startsAt = d.starts_at;
-          const { gen, connection_id: connectionId } = d;
-          seen.set(id, "confirmed");
-          proofChecks.push(
-            (async () => {
-              const v = ((await db.from("appointments").select(COLUMNS).eq("id", id).single()).data ?? null) as Row | null;
-              // The visit moved on (a move, a cancel) before the check ran: the proof of that moment is gone with the moment.
-              if (!v || v.status !== "confirmed" || v.calendar_event_gen !== gen || v.calendar_connection_id !== connectionId || (startsAt && Date.parse(v.starts_at) !== Date.parse(startsAt))) return;
-              const conn = v.calendar_connection_id ? ((await db.from("calendar_connections").select("provider_calendar_id").eq("id", v.calendar_connection_id).single()).data as { provider_calendar_id: string } | null) : null;
-              if (!conn || !v.calendar_connection_id) return; // confirmed with no calendar: nothing to prove
-              const ev = env.fake.event(env.fr.scopedCalendarId(v.calendar_connection_id, conn.provider_calendar_id), w.eventId(id, v.calendar_event_gen));
-              if (!ev || (startsAt && Date.parse(ev.startsAt) !== Date.parse(startsAt))) fail(`INV-2: visit ${id} became confirmed without its event with its times (event ${ev ? ev.startsAt : "missing"}, visit ${startsAt})`);
-            })(),
-          );
-        }
-        return res;
-      };
-    },
-  }) as typeof db;
+  const { service, proofChecks } = watchConfirmations({ db, getEnv: () => env, seen, fail });
 
   const env: Env = w.makeEnv({ budgetMs: 120, health: true, service });
   env.fake.strictIds = true; // like Google: the id of a deleted event is never usable again
@@ -333,6 +307,7 @@ async function runOne(seed: number, profile: Profile): Promise<string[]> {
   const bag = names.flatMap((n) => Array.from({ length: profile.weights[n] ?? 1 }, () => n));
   // Always start with one visit so the actions have something to work on.
   await newVisit(pick(calStaff));
+  await Promise.all(proofChecks.splice(0));
   const trail: string[] = [];
   for (let i = 0; i < ACTIONS; i += 1) {
     const name = pick(bag);
