@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/components/app-shell/app-sidebar";
+import { OfflineBar } from "@/components/pwa/offline-bar";
 import { MobileNav } from "@/components/app-shell/mobile-nav";
 import { TenantSwitcher } from "@/components/app-shell/tenant-switcher";
 import { SignOutButton } from "@/components/app-shell/user-menu";
@@ -21,6 +22,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
     <SidebarProvider>
       <AppSidebar tenantName={tenant.name} role={role} footer={<SignOutButton />} />
       <SidebarInset className="min-w-0">
+        <OfflineBar />
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur md:px-6">
           <SidebarTrigger className="-ml-1 size-11 md:size-8" aria-label="Show or hide navigation" />
           {choices.length > 1 ? (

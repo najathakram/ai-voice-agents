@@ -1,12 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { PwaClient } from "@/components/pwa/pwa-client";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Receptionist", template: "%s | Receptionist" },
-  description: "Managed overflow receptionist console",
+  title: { default: "oiee", template: "%s | oiee" },
+  description: "On it, every inquiry.",
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "oiee", statusBarStyle: "default" },
   robots: { index: false, follow: false },
 };
 
@@ -20,7 +23,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className="min-h-svh font-sans">{children}</body>
+      <body className="min-h-svh font-sans">
+        <PwaClient register={process.env.NODE_ENV === "production"} />
+        {children}
+      </body>
     </html>
   );
 }

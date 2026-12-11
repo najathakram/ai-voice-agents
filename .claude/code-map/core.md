@@ -17,6 +17,8 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight |
 | CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
+| E2E helpers | tests/e2e/helpers.ts | `waitForSettledTitle(page, timeout)` (title non-empty and stable 250 ms; fails if none), `expectNoSeriousA11yViolations(page, {titleTimeout})` (axe, all rules on); helpers-title.spec.ts proves a title-less page fails |
+| E2E worker data | tests/e2e/fixtures.ts | `test` (Playwright) with worker-scoped `mine`: slot, phone(n), call(over), customer(name, phone), group(); rows removed at worker end; used by shell-bugs1.spec.ts (others still on world.ts project keys) |
 
 ## Added 2026-12-09 (audit bug batch 1; see git log for detail)
 | Area | Path | What |
