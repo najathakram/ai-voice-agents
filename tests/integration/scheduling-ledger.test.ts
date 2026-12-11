@@ -368,6 +368,10 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
     const [alice, bob] = [await e2.newStaff(true), await e2.newStaff(true)];
     const when = slot(15);
     const id = await booked(w, e2, alice, when);
+    // A new calendar is first listed 0 to 4 minutes after it was saved (P32): this test needs Alice's listing inside its three
+    // minutes, after Bob's copy is synced, so the moment is pinned to the first run instead of left to the id's hash.
+    await w.listIn(e2.connIds.get(alice)!, 0);
+    await w.listIn(e2.connIds.get(bob)!, 0);
     e2.fake.landLateNext("create", 220); // Bob's create is sent and lands after the caller gave up
     const m = await moveVisit(e2.deps(), { ...moveArgs(id, when), staffId: bob });
     expect(m).toMatchObject({ ok: true, status: "confirmed", staffId: bob, calendar: "syncing" });
@@ -380,6 +384,27 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
     expect(await stateOf(id)).toBe("confirmed");
     const live = e2.fake.eventsWithPrefix(hexOf(id));
     expect(live.map((x) => x.event.id)).toEqual([w.eventId(id, 1)]);
+    nextDay();
+  });
+
+  it("T2b (P32): the old calendar's first listing is four minutes away (the latest a new calendar waits): Bob's copy is synced at once, Alice's old event is removed by that listing, within five minutes of Bob's copy being synced", async () => {
+    const e2 = w.makeEnv({ budgetMs: 120 });
+    const [alice, bob] = [await e2.newStaff(true), await e2.newStaff(true)];
+    const when = slot(15);
+    const id = await booked(w, e2, alice, when);
+    await w.listIn(e2.connIds.get(alice)!, 4);
+    e2.fake.landLateNext("create", 220);
+    await moveVisit(e2.deps(), { ...moveArgs(id, when), staffId: bob });
+    await sleep(300);
+    const seen: string[][] = [];
+    await w.minutes(e2, 6, () => void seen.push(e2.fake.eventsWithPrefix(hexOf(id)).map((x) => x.event.id.slice(-2))));
+    // Bob's copy is synced by the first run (the 1 minute backoff after the timed-out inline create). The old copy goes with
+    // the next listing of Alice's calendar, at most five minutes after that, and Bob's copy is never missing.
+    expect(await calendarOf(id)).toBe("synced");
+    expect(seen[0]).toContain("01");
+    expect(seen.every((live) => live.includes("01"))).toBe(true);
+    expect(seen[5]).toEqual(["01"]); // minute 6 = minute 1 (synced) + 5
+    expect(e2.fake.eventsWithPrefix(hexOf(id)).map((x) => x.event.id)).toEqual([w.eventId(id, 1)]);
     nextDay();
   });
 });
