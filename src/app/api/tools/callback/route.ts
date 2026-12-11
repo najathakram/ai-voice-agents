@@ -1,0 +1,27 @@
+import { z } from "zod";
+import { line } from "@/modules/receptionist/say";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { spokenToE164, toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
+
+const Params = z.object({
+  reason: z.string().trim().min(1).max(300),
+  best_time: z.string().trim().max(100).optional(),
+  callback_number: z.string().trim().max(40).optional(),
+});
+
+async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
+  const number = spokenToE164(p.callback_number) ?? ctx.callerE164; // a number the caller gives beats caller id
+  // A withheld caller id and no number given: nobody could call back. Ask, and write nothing.
+  if (!number) return { status: "needs_info", reason: "needs_info", say: line("need_number", ctx.lang) };
+  const { error } = await ctx.db.rpc(SERVICE_RPC.callbackRequest, {
+    p_tenant_id: ctx.tenantId,
+    p_conversation_id: ctx.conversationId,
+    p_reason: p.reason,
+    p_best_time: p.best_time ?? null,
+    p_callback_e164: number,
+  });
+  if (error) return { status: "error", say: line("error", ctx.lang) };
+  return { status: "ok", say: line("callback_saved", ctx.lang) };
+}
+
+export const POST = toolRoute({ tool: "callback", schema: Params, run });

@@ -5,10 +5,8 @@
 - L-003 · domain · verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
 - L-005 · testing · assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
 - L-006 · testing · give each project its own seeded record for any test that writes.
-- L-007 · tooling · Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
 - L-008 · testing · under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
 - L-010 · security · audited writes go through one SECURITY DEFINER RPC (check membership, update, insert audit); clients get SELECT only. Dead-lettered payloads are scrubbed and redelivery requeues them.
-- L-011 · tooling · for prose and docs edits use the Edit tool, not sed; if sed is unavoidable, pick a delimiter absent from both sides.
 - L-012 · process · create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
 - L-013 · tooling · every command in briefs, docs and gates is `corepack pnpm ...`; a bare `pnpm` in a brief is a defect.
 - L-014 · testing · choose breakpoints from the content width that is left after the shell; the lead opens the evidence screenshots at every width before sign-off; any layout defect found by eye gets its own geometric assertion.
@@ -41,4 +39,6 @@
 - L-047 · integrations · a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
 - L-048 · domain · every read a destructive plan depends on fails closed: an error aborts that pass with zero writes and counts an error; a key missing from an answer is unknown (plan nothing for it), and only the row's own explicit null means "none". Prove it by injecting the error and asserting zero deletes.
 - L-049 · testing · before a test cuts the connection, wait until the page has no request in flight (networkidle); and when a browser test fails only on its first attempt, log navigations and console errors for that test in CI before changing product code.
+- L-051 · domain · put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
+- L-052 · tooling · after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
 - L-057 · testing · feedback that follows an action taken inside a modal either closes the modal first (then focuses the feedback control) or renders inside it; a page-level toast host carries aria-live so it is never hidden. Test the keyboard path to the toast control, not only its text.

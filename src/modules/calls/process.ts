@@ -7,6 +7,7 @@ import {
   isFullReconciledSnapshot,
 } from "@/integrations/phonic/reconciled";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
@@ -137,6 +138,12 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
   }
   const { error: linkError } = await db.rpc("link_call_contact", { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (linkError) throw new Error("link_failed");
+  // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
+  const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (artifactError) throw new Error("artifacts_link_failed");
+  // Transfer follow-up and loop alert (S3 L7). Idempotent, so a retry of the inbox row is safe.
+  const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (transferError) throw new Error("transfer_checks_failed");
 
   if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
   return tenantId;
