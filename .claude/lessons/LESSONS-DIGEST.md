@@ -1,7 +1,5 @@
 - L-001 tooling: after `shadcn add`, diff package.json, globals.css and imports (it can add a bogus `cn` package)
-- L-002 security: public paths are exact or slash-terminated prefixes, never bare prefixes
 - L-003 domain: svix verify() returns undefined; parse the raw body yourself; test with real signing
-- L-004 ui: flex/grid children holding tables need min-w-0
 - L-005 testing: streamed (PPR) routes commit 200 before notFound(); assert content, not status
 - L-006 testing: parallel Playwright projects need separate mutable rows
 - L-007 tooling: Windows quirks (Docker stale sockets, fileURLToPath, PW_CHANNEL=msedge, no runtime export)
@@ -35,6 +33,8 @@
 - L-035 domain: a one-click write that clears a value sends what the screen showed; the database compares after the parent lock; a draft keeps its loaded version
 - L-036 tooling: a check for a record newer than the event never passes when the record travels with the event; compare what the merge brought in
 - L-037 testing: a test that runs git strips every GIT_* variable from the child env; a git hook sets GIT_DIR and -C does not override it
-- L-038 integrations: a retry of a failed money call never adopts the failed object; live states only, new key, clear the stored id
-- L-039 testing: SQL test files that cannot run locally get a parse read in review (quotes, plan count, every fixture figure)
-- L-040 integrations: an alert dedupe key names the episode (object id, day, state start), not only the subject; replay same key, new occurrence new key
+- L-038 testing: a test that writes a field by hand hides that production never writes it
+- L-039 domain: an empty answer from a provider list never moves a cursor on its own
+- L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
+- L-041 integrations: a retry of a failed money call never adopts the failed object; live states only, new key, clear the stored id
+- L-042 integrations: an alert dedupe key names the episode (object id, day, state start), not only the subject; replay same key, new occurrence new key

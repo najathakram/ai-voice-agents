@@ -7,23 +7,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
 - Guard: typecheck fails on the missing export; review the package.json diff.
 
-## L-002 security: route prefixes must end at a path boundary
-- Symptom: public `/api/health` also matched `/api/healthz-admin`.
-- Root cause: `startsWith("/api/health")` without a boundary.
-- Lesson: public paths are exact matches or slash-terminated prefixes, never bare prefixes.
-- Guard: tests/unit/route-access.test.ts boundary cases.
-
 ## L-003 domain: svix@2.11 Webhook.verify returns undefined
 - Symptom: every verified webhook was rejected as `invalid_envelope`.
 - Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
 - Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
 - Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
-
-## L-004 ui: flex children need min-w-0 next to a fixed sidebar
-- Symptom: 240 px horizontal overflow at 768 px (the sidebar width).
-- Root cause: SidebarInset is a flex item with min-width:auto, so it never shrinks below its content.
-- Lesson: any flex/grid child that holds tables or nowrap text gets `min-w-0`.
-- Guard: tests/e2e/screenshots.spec.ts asserts zero overflow at 360-1440.
 
 ## L-005 testing: streamed pages cannot return 404 after the shell flushes
 - Symptom: `notFound()` for a cross-tenant call returned HTTP 200.
@@ -202,19 +190,31 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
 - Guard: tests/unit/unmeasured-merges.test.ts "ignores a GIT_DIR inherited from a git hook" (decoy repository left unchanged); cleanEnv in scripts/lib/unmeasured-merges.mjs and the hook.
 
-## L-038 integrations: a retry of a failed money call never adopts the failed object
+## L-038 testing: a test that writes a field by hand hides that production never writes it
+- Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
+- Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
+- Lesson: for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert.
+- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail.
+
+## L-039 domain: an empty answer from a provider list never moves a cursor on its own
+- Symptom (review, before release): reconcile sent our project id where the contract documents a project name; an empty or wrong page closed each slice, the cursor advanced every run and nothing was reconciled while staff metrics looked healthy.
+- Root cause: "no items" was read as "nothing happened", and the filter parameter's meaning was UNVERIFIED.
+- Lesson: before a poller advances past a window, cross-check it against what we already hold for that window; if we hold data the provider did not list, stop and report (fail closed), and treat a check that errors as a mismatch.
+- Guard: `heldInSlice` and `slice_matched` in src/modules/calls/reconcile.ts; tests/unit/reconcile.test.ts "a listing that ignores the project parameter does not move the cursor".
+
+## L-040 tooling: a data-folder ignore rule without a leading slash also hides source folders of the same name
+- Symptom (S7, before commit): the new route src/app/api/jobs/recordings/route.ts was missing from `git status`; every gate passed because they read the disk, not the index.
+- Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
+- Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
+- Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
+
+## L-041 integrations: a retry of a failed money call never adopts the failed object
 - Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
 - Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
 - Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
 - Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
 
-## L-039 testing: SQL test files that cannot run locally get a parse read in review
-- Symptom: the billing pgTAP file quoted four statements with a single `$`; the first syntax error aborts the transaction, so every later assertion would have failed in CI and the money proof never ran.
-- Root cause: the laptop cannot run the database stack, so the file was written and reviewed only as text, and a fixture figure (60061 seconds is 1,002 rounded minutes, not 1,001) made two guard tests pass for the wrong reason.
-- Lesson: a test file the builder cannot execute is reviewed as the engine parses it (quotes, plan count, every fixture figure recomputed), and a negative test asserts the specific error it expects, not just "throws".
-- Guard: review checklist in the S5 review prompts; CI pgTAP job is the judge.
-
-## L-040 integrations: an alert dedupe key names the episode, not only the subject
+## L-042 integrations: an alert dedupe key names the episode, not only the subject
 - Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
 - Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
 - Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.

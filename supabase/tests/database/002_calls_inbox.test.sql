@@ -73,11 +73,13 @@ update public.webhook_inbox set max_attempts = 2 where dedupe_key = 'conversatio
 select is((select count(*)::int from public.inbox_claim(10, 30)), 1, 'claim returns the pending event');
 select is((select count(*)::int from public.inbox_claim(10, 30)), 0, 'leased event is not claimed twice');
 select is(public.inbox_fail((select id from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_x'),
-  'synthetic transient', false), 'failed'::public.inbox_state, 'first failure schedules retry');
+  'synthetic transient', false,
+  (select claim_token from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_x')), 'failed'::public.inbox_state, 'first failure schedules retry');
 update public.webhook_inbox set next_attempt_at = now() - interval '1 second' where dedupe_key = 'conversation.ended:conv_x';
 select is((select count(*)::int from public.inbox_claim(10, 30)), 1, 'due retry is claimed again');
 select is(public.inbox_fail((select id from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_x'),
-  'synthetic transient', false), 'dead'::public.inbox_state, 'exhausted attempts dead-letter');
+  'synthetic transient', false,
+  (select claim_token from public.webhook_inbox where dedupe_key = 'conversation.ended:conv_x')), 'dead'::public.inbox_state, 'exhausted attempts dead-letter');
 
 -- ------------------------------------------------------------ client isolation
 set local role authenticated;

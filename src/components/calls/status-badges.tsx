@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { DETAILS_STILL_COMING_TEXT } from "@/modules/ops/thresholds";
 import type { CallDisposition, CallStatus, FollowUpStatus } from "@/modules/calls/types";
 
 const tone = {
@@ -38,6 +39,15 @@ export function StatusBadge({ value }: { value: CallStatus }) {
   if (value === "failed") return <Pill t="danger">Call failed</Pill>;
   if (value === "in_progress") return <Pill t="neutral">Processing</Pill>;
   return null;
+}
+
+/**
+ * Muted label on a call that never got its full details and is over an hour old (the server decides with
+ * detailsStillComing, so the client never reads the clock). Says nothing about when the details will arrive.
+ */
+export function DetailsBadge({ pending }: { pending: boolean }) {
+  if (!pending) return null;
+  return <Pill t="neutral">{DETAILS_STILL_COMING_TEXT}</Pill>;
 }
 
 /** Shown on a call that needs the owner (see needReason in modules/calls/triage). */

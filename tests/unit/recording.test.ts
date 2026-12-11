@@ -20,8 +20,27 @@ describe("recordingPanel (A8: say only what the record says)", () => {
 
   it("keeps the other honest messages", () => {
     expect(recordingPanel({ consentState: "refused", recordingState: "none", hasUrl: false }).kind).toBe("message");
-    expect(recordingPanel({ consentState: "unknown", recordingState: "pending", hasUrl: false })).toMatchObject({ kind: "message", text: expect.stringContaining("not been stored yet") });
-    expect(recordingPanel({ consentState: "unknown", recordingState: "failed", hasUrl: false })).toMatchObject({ kind: "message", text: "The recording could not be retrieved." });
     expect(recordingPanel({ consentState: "unknown", recordingState: "deleted", hasUrl: false })).toMatchObject({ kind: "message", text: expect.stringContaining("deleted") });
+  });
+
+  it("pending copy says it is being saved", () => {
+    expect(recordingPanel({ consentState: "unknown", recordingState: "pending", hasUrl: false })).toEqual({
+      kind: "message",
+      text: "The recording is being saved. It will appear here soon.",
+    });
+  });
+
+  it("failed copy has no retry control", () => {
+    const panel = recordingPanel({ consentState: "unknown", recordingState: "failed", hasUrl: false });
+    expect(panel).toEqual({ kind: "message", text: "The recording could not be saved from the phone service." });
+    expect(panel.kind).not.toBe("unavailable");
+    expect(JSON.stringify(panel)).not.toMatch(/try again/i);
+  });
+
+  it("the new copy has no en or em dashes", () => {
+    for (const state of ["pending", "failed"] as const) {
+      const panel = recordingPanel({ consentState: "unknown", recordingState: state, hasUrl: false });
+      expect(JSON.stringify(panel)).not.toMatch(/[\u2013\u2014]/);
+    }
   });
 });
