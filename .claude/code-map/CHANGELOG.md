@@ -1,6 +1,7 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
 - **2026-12-11** P26-F1 (sync.ts, scheduling-ledger.property.test.ts): a no-calendar delete re-reads the row, plans again (`planVisitOf`), fails closed on a missing field, is not counted as a write when skipped, and checks the row after the call (removed_in_google ask); INV-7b covers completed and no_show; unit and integration tests; scheduling.md sync.ts row.
+- **2026-12-11** S4-F3 and S6-F2: migration 20261212070000_db_followups (notification_pref_set staff refusal for the text switch; pause_reopen skips a manual row under a later one; pause_history times monotone); pgTAP 025 and 024; rows in pause.md and texts.md.
 - **2026-12-11** S7 schedules: 20261212060000_job_schedules.sql (`job_invoke`, Vault-wired pg_cron plus pg_net, `oiee-*` jobs incl. scheduling); ops.md Schedules line; provider-contracts section 18 (S6 holds 17).
 - **2026-12-11** P32: scheduling-ledger T2 flaked on the 0-4 minute first-listing jitter of a new calendar (not an engine bug); `w.listIn` in scheduling-world.ts, T2 pinned, T2b worst case; scheduling.md note; L-058.
 - **2026-12-11** P2 calendar screen: new area appointments-ui.md (route /appointments with freeTimes action; components/appointments range, present, words, model and the screen parts); nav gains Appointments; FullCalendar v7 is one package, @fullcalendar/react with sub-path plugins. L-057.
@@ -29,6 +30,5 @@
 - **2026-12-09** Customers bug batch 1 merged (versions, merged numbers, search, consent); Today failure toasts sticky. Rows in core.md.
 - **2026-12-09** Audit bug batch 1 (Today, shell): calls group/search/recording modules, refresh component, session and redirect helpers, root pages; docs gate (validators, Stop hook). Rows in core.md.
 - **2026-12-09** Refreshed to 38f6202: new area files scheduling.md, measurement.md, google.md; INDEX row detail moved to core.md. Added scripts/validate-code-map.mjs to `pnpm check:docs` and a Stop hook that blocks when source changed after the mapped sha.
-- **2026-12-10** Recording player applies a renewed link that comes back identical (no signature change). Map stamped to f866467.
 
 Older entries: `git log -- .claude/code-map`
