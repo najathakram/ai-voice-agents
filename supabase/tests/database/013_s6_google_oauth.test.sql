@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(76);
+select plan(77);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -155,8 +155,10 @@ select is(public.calendar_connection_save_service('11111111-1111-4111-8111-11111
   'connected', 'Alice reconnects');
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000001'), 'c1000000-0000-4000-8000-000000000002'::uuid,
   'the reconnect re-points her visit to the new connection');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000007'), 'c1000000-0000-4000-8000-000000000002'::uuid,
+  'and her in-progress visit follows too');
 select is((select metadata ->> 'visits_followed' || '/' || (metadata ->> 'visits_copied') from public.audit_log
-           where resource_id = 'c1000000-0000-4000-8000-000000000002' and action = 'calendar.connected'), '1/0', 'followed 1, copied 0 on a reconnect');
+           where resource_id = 'c1000000-0000-4000-8000-000000000002' and action = 'calendar.connected'), '2/0', 'followed 2 (the upcoming and the in-progress visit), copied 0 on a reconnect');
 select is((select status from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000001'), 'replaced', 'the old connection is replaced, never lost silently');
 
 -- ------------------------------------------------------------ P26-F2 for Bob: the no_calendar problem is cleared, the waiting visit is not touched
@@ -193,9 +195,9 @@ select is((select metadata ->> 'visits_followed' || '/' || (metadata ->> 'visits
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000009'), null,
   'F2: his waiting visit is still not touched after the second connect');
 -- A pending_external visit cannot exist without a calendar (the database refuses it), so F2 has none of those to leave alone.
-select throws_ok($insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, created_by_kind)
+select throws_ok($q$insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, created_by_kind)
   values ('e1000000-0000-4000-8000-0000000000ff', '11111111-1111-4111-8111-1111111111a1', 'a1000000-0000-4000-8000-000000000002', 'd1000000-0000-4000-8000-000000000001',
-          now() + interval '9 days', now() + interval '9 days 30 minutes', now() + interval '9 days', now() + interval '9 days 30 minutes', 'pending_external', 'user')$,
+          now() + interval '9 days', now() + interval '9 days 30 minutes', now() + interval '9 days', now() + interval '9 days 30 minutes', 'pending_external', 'user')$q$,
   '23514', null, 'a pending_external visit with no calendar is refused by the database');
 
 -- ------------------------------------------------------------ Check now
