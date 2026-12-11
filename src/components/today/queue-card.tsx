@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
+import { DetailsBadge, DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
 import { cn } from "@/lib/utils";
 import { type FeedbackReason, feedbackNeedLine } from "@/modules/calls/feedback";
 import { NEED_REASON_LABEL, type NeedReason } from "@/modules/calls/triage";
@@ -28,6 +28,8 @@ export interface QueueItem {
   status: CallStatus;
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
+  /** The newest call has no full details yet and is over an hour old ("Details still coming"). */
+  detailsPending?: boolean;
   /** Someone in the business said this call went wrong (shown as the need line). */
   feedbackReason?: FeedbackReason | null;
 }
@@ -95,6 +97,7 @@ export function QueueCard({
             <div className="flex min-w-0 flex-wrap gap-1.5">
               <DispositionBadge value={item.disposition} />
               <StatusBadge value={item.status} />
+              <DetailsBadge pending={item.detailsPending === true} />
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {item.telHref && (

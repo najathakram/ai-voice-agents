@@ -25,6 +25,7 @@ supabase/.temp/
 local-data/
 customer-data/
 recordings/
+!src/app/api/jobs/recordings/
 transcripts/
 factory/private-evidence/
 next-env.d.ts
