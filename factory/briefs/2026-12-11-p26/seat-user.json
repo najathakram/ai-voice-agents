@@ -1,0 +1,41 @@
+{
+  "seat": "user",
+  "scores": {
+    "O0": {
+      "score": 1,
+      "evidence": "Caller is never told a false 'booked' (confirmed only on a recorded present), but after 11 FAIL verdicts nobody gets a working product. Owner and staff get the most 'needs a person' asks (flag (c) 30 min unsettled, R6 'busy, retry_at', R13 10 min refusals; SPEC:120,127). The owner already ruled this design out (TASKS.csv:52)."
+    },
+    "O1": {
+      "score": 2,
+      "evidence": "Drops the settle waits, so pending calls resolve faster. It keeps the ledger, claim and needs_person flags, so staff are still asked about internal states they cannot act on. 'Person edit: next step patches' (options.md:39) quietly undoes a drag in Google with no note."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "'Booked' is said only after insert 2xx, or 409 then a GET showing our property and times (options.md:54; CLAUDE.md:11). On timeout the caller hears a plain pending line with a text to follow (UC05, docs/15:32). The dashboard says in plain words 'N upcoming visits are not on Alice's Google Calendar' (options.md:59), and a second person edit or delete stops and asks (options.md:56-57). Not 4 because a person's FIRST Google edit is reverted without asking them, and 'moved, confirmation to follow' (options.md:58) comes close to saying 'moved' before the write."
+    },
+    "O3": {
+      "score": 2,
+      "evidence": "Either one slow call blocks that person's whole queue, or the caller always hears 'pending' and never 'booked' on the call (options.md:72). That makes every call worse to fix a rare race. The edge-case story is otherwise the same as O2."
+    }
+  },
+  "top": "O2",
+  "giveUp": "Speed of repair: I would accept a Google copy that is up to 10 minutes stale, and a calendar that shows a person's change until they answer, in return for never silently reverting an edit a person made in Google.",
+  "veto": {
+    "option": "O0",
+    "reason": "Breaks an owner ruling: TASKS.csv:52 records 'owner 2026-12-11 (AUDIT.md option 1)' ('Correct within minutes, always repaired') over option 2 'exact at every moment, current design', which is O0."
+  },
+  "risks": [
+    "O2 reverts a person's first Google drag of an event and only adds a note under open items. The owner sees their own change undone, and the open-items note says why only after the fact. Their edit should be respected or explained, never silently undone.",
+    "O2 'moved, confirmation to follow' tells the caller 'moved' before Bob's insert has succeeded. R12 (SPEC:146) and CLAUDE.md:11 allow only 'pending' until the calendar write. Use 'your new time is reserved; we'll text you when it's confirmed'.",
+    "Stale entry: a cancelled visit can stay on the staff member's Google Calendar for up to 10 minutes (options.md:62), and staff may act on it. Cancel should send its delete at once, best effort, with the pass as the backstop. The visit's page should say 'removing from Google Calendar…' until the delete is done.",
+    "Google docs (events.insert): 'we cannot guarantee that ID collisions will be detected at event creation time'. A re-sent insert may therefore not answer 409. The list pass must treat two events of ours for one visit as a difference and delete the extra, or the owner sees a double entry.",
+    "Pending over 30 minutes becomes rr and a person is asked. The ask needs one obvious next step (call the customer back, or keep/cancel), with the caller's number and the time asked for. The pending caller must actually receive the promised text in both outcomes.",
+    "Revoked connection: visits stay confirmed in our records but are missing from Google. The dashboard banner should name the one fix ('Reconnect Google Calendar') on phone and desktop, not only list the count."
+  ],
+  "bundle": [
+    "On a person's Google edit or delete of a live visit: do not revert silently. Show one plain card: 'Alice moved Tue 10:00 visit to 11:00 in Google Calendar' with two actions: 'Use 11:00' (moves the visit in our records after a slot check, and the customer gets a text) or 'Put it back'. Auto-revert only if nobody answers within N minutes, and say so on the card.",
+    "Caller wording for move and book on timeout: never 'moved' or 'booked' until the write is verified. Use 'reserved, we'll text you when it's confirmed'.",
+    "Cancel and move send the Google delete inline (best effort), and the list pass stays as the backstop.",
+    "The list pass removes a duplicate event of ours for one visit (Google may not detect an id collision)."
+  ]
+}

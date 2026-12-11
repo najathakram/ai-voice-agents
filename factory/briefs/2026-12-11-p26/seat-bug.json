@@ -1,0 +1,49 @@
+{
+  "seat": "bug",
+  "scores": {
+    "O0": {
+      "score": 1,
+      "evidence": "Most test coverage, but it is still open: step B review 2 FAILs, the P19 lock order is unfixed, and A1/A3 (a late write lands within 120 s; ids are never reused) are spec assumptions, not Google docs (calendar.ts:21 itself marks 'reuse of an event id after a delete' unverified). It also edits merged 0500 in place (git ls-tree main shows 0500 and 0600)."
+    },
+    "O1": {
+      "score": 1,
+      "evidence": "Keeps the per-case outcomes, the ledger ids and the appointments.settle_token claim (M:124-127) that reviews 3 and 4 found holes in. The claim UPDATE is a lock-order breaker (SPEC:271). It also adds the same list-pass hazards as O2 without removing the old ones."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "One record RPC with a version check is the only path to confirmed, so a booking is proven by an insert 2xx, or by a 409 then a GET that is not cancelled (calendar.ts:177,233 already treat cancelled as not found). Late writes become idempotent repairs, not windows. New hazards (OR-ed property filters, shared calendars, partial paging, legacy events without the property) are all testable red-first."
+    },
+    "O3": {
+      "score": 2,
+      "evidence": "Same reconciler hazards as O2, plus op ordering when a lease lapses mid-op and a third home for the logic. The 'booked' path either blocks the connection queue or always says pending (options.md:72). Coalescing ops rebuilds O2's desired state with more moving parts."
+    }
+  },
+  "top": "O2",
+  "giveUp": "The automatic revert of a person's edit and the automatic re-add of a person's deletion. On the first difference, note it and ask the owner instead of patching their calendar back. I would trade some 'repaired within 10 minutes' speed so the reconcile pass never fights a human edit.",
+  "veto": {
+    "option": "O0",
+    "reason": "Breaks an owner ruling: TASKS.csv:52 @4704844 says \"owner 2026-12-11 (AUDIT.md option 1)\" and \"the event record and step protocol go\". O0 keeps both. (O1 also keeps the event record, calendar_events plus begin/record, so it conflicts with the same scope line. The chair should weigh that too.)"
+  },
+  "risks": [
+    "VERIFIED (developers.google.com extended-properties guide): repeated privateExtendedProperty constraints are OR'ed, not AND'ed. A list filtered by tenant=A plus app=ours returns events that match either one. Use ONE private constraint (tenant id), then check the id client-side. Red-first: a fake calendar with OR semantics holds another tenant's event and an unrelated event that both carry one matching property; the pass must delete neither.",
+    "VERIFIED (events.list reference): privateExtendedProperty, timeMin, timeMax and updatedMin cannot be combined with syncToken. So the pass is a filtered full list, not an incremental sync: bound it with timeMin and page with maxResults (default 250, at most 2500) and nextPageToken. Watch channels LATER cannot reuse the same filtered call.",
+    "Partial listing or list lag: a pass that runs out of budget mid-pages, or lists before a fresh insert appears, must never read 'not listed' as 'deleted by a person'. Otherwise gen+1 plus a re-insert leaves two events. Rule: before any gen bump, GET the exact id; only cancelled or 404 counts as deleted. Red-first: page 2 not fetched, and a list that omits a just-inserted event, give zero gen bumps and exactly one event.",
+    "VERIFIED (events resource): deleted events are 'only guaranteed to have the id populated' and 'will eventually disappear'. So showDeleted plus the property filter cannot be trusted to show a person's deletion: detect by absence, then GET.",
+    "Shared calendars: calendar_connections has no uniqueness on provider_calendar_id (only (tenant_id, staff_id) live, M:191). Two staff in one tenant, or two tenants, can point at one Google calendar. A per-connection 'no live visit wants it' rule would delete the other staff's or the other tenant's live events. The stray rule must be: the event id parses as eventIdFor(visit, gen), the visit is in this tenant, and that visit is non-live or gen < current. Never delete an id we cannot map. Red-first: two connections on one calendar_id, and two tenants on one calendar_id.",
+    "Person-made events: only delete ids that parse as our visit hex plus gen. A person's duplicate of our event gets a new id; whether private properties copy over is undocumented. Red-first: an event with our property but a foreign id is never deleted, only reported.",
+    "Caller hears 'booked': the 409 path must GET and require status != cancelled, our tenant/visit property, the current gen id and the row's times. The record RPC must lock the visit (and staff, per R8) and compare sync_version, connection and gen in the same transaction (RouteFlow L-301). Red-first: 409 followed by a cancelled GET must not confirm and must bump gen; a confirm racing a move or a cancel must not answer 'booked'.",
+    "Reused id: calendar.ts:21 says reuse after delete is undocumented, and Google 'cannot guarantee ID collisions' are detected at creation. Treat 409-then-cancelled as 'id burnt, gen+1'; a non-409 2xx on a retried id must still pass the record check. gen must be capped at 255 by a check constraint (eventIdFor pads to 2 hex, book.ts:152).",
+    "Two writers with no claim: the inline confirm and the job can interleave patches, so a stale patch can land last while synced_version says current. Correctness then rests on the list pass comparing Google's times with the row, regardless of synced_version. Red-first: a late stale patch is repaired within N while the visit stays confirmed.",
+    "Late delete: only send a delete for gen < current or for a non-live visit that cannot return to live. Check edges: cancelled, failed and expired are terminal; completed and no_show return to confirmed but must never trigger a delete. Red-first: undo of 'done' after a pass keeps the current event.",
+    "Old data: events written by today's code carry no extended property (calendar.ts insert body has none), so a filtered list never sees them. The migration must backfill calendar_connection_id and gen from the current ledger row's seq, and run a one-off GET/delete over non-current ledger rows in exists/unknown state before dropping calendar_events. Export calendar_events first: the drop is irreversible. Dry-run on staging.",
+    "P19/R8: changing status from pending_external to confirmed re-checks the gist exclusion constraint. That is exactly the P19 deadlock shape, so the new record RPC must take the staff lock first. Keep concurrency (iv), and restate (i) against the record RPC. INV-12 (no answer caused by 40P01/40001) stays an acceptance test; book.ts:89 maps them to busy today.",
+    "Google down for an hour: every inline confirm costs the caller the 8 s budget. Skip the inline insert when the connection is in backoff and answer 'pending' at once. Pending visits go to rr after 30 min and confirm when the write lands (rr->confirmed edge M:340). Red-first: no visit leaves pending as confirmed without a 2xx, or a 409 plus a live GET, after recovery.",
+    "Replaced connection: adoption by listing works only if the new connection is the same calendar and the event still carries our property. A legacy event (no property) or a different calendar_id must fall back to GET by id or a fresh insert. Red-first: reconnect to the same calendar adopts and does not insert a second event."
+  ],
+  "bundle": [
+    "R8 total lock order in hold, confirm and the new record RPC (P19 deadlock, TASKS.csv:23); remove the settle_token claim UPDATE on appointments",
+    "Step B review 2 test fixes carried into the kept tests: (vii) must be able to fail, (i)(ii)(iv) must not measure wall-clock time, waitBlocked results must be asserted, split the concurrency file",
+    "provider-contracts.md gains an events.list section (privateExtendedProperty OR semantics, syncToken exclusions, maxResults 250/2500, deleted events id-only) before any build that uses it (CLAUDE.md:10)",
+    "Fake calendar (fake-calendar-late) extended with list paging, OR-ed property filters, list lag and id-only cancelled events, so the red-first tests above can fail"
+  ]
+}

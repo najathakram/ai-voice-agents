@@ -1,0 +1,20 @@
+{
+  "seat": "business",
+  "scores": {
+    "O0": {"score": 0, "evidence": "Adds ~+1,350/-850 more rewrite of a design with 11 failed review verdicts and 143 USD spent (pack s5); calendar screen, settings, Google connect, texts and billing all wait behind it; owner already ruled against 'exact at every moment'."},
+    "O1": {"score": 2, "evidence": "Smaller SQL diff (+200/-550) but keeps the ledger and claim that reviews 3 and 4 found new holes in (options O1 Weakness); likely one more review round, so a middling delay; sales can claim the same as O2 once the list pass exists."},
+    "O2": {"score": 4, "evidence": "Smallest end state (src ~1,880), one record RPC, job of ~230 lines; gives a statable promise (any difference repaired within 10 min, pending confirmed or a person asked within 30 min); 200 list calls/min vs 10,000/min quota, no paid vendor (Nylas ~49 USD/mo avoided, AUDIT.md:53-57)."},
+    "O3": {"score": 2, "evidence": "Same promise as O2 but adds an outbox table and per-connection leases (+2,830/-3,800); one slow call blocks that person's queue, so more support tickets and a longer build before the calendar screen."}
+  },
+  "top": "O2",
+  "giveUp": "The ability to say the Google copy is exact at every moment; sales must say 'synced within minutes and repaired automatically', and a stale entry can show for up to 10 minutes.",
+  "veto": null,
+  "risks": [
+    "Claims: website and sales may say 'bookings sync to Google Calendar and are checked and repaired every few minutes', never 'instant' or 'always exact'; the caller is told 'booked' only after the insert or 409-then-GET succeeded (CLAUDE.md:11), otherwise 'we will text you'.",
+    "Support: a person who deletes or edits our event gets it re-added once, then we stop and ask; owners will phone about this, so the open-items text must say plainly why. Disconnected calendar leaves confirmed visits with sync_problem; the screen must say how many are not on Google.",
+    "Google API fact checked at developers.google.com: events.list supports privateExtendedProperty (propertyName=value, private properties only) and showDeleted, so the list pass is real; the page gives no quota figure, so the quota numbers in the options still rest on provider-contracts.md and must be added to that file before build (CLAUDE.md:10).",
+    "Vercel cron every minute may need a paid plan or pg_cron; confirm cost before promising the 5-minute pass. Competitor parity (Jobber, Housecall Pro, ServiceTitan sync promises) not verified by me; do not quote competitor claims on the website until checked.",
+    "New columns need the owner's approval first (TASKS.csv:52); forward migration 0700 is the safer path since 0500 is on main."
+  ],
+  "bundle": []
+}
