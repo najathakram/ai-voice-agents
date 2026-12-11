@@ -1,5 +1,5 @@
 {
-  "mappedSha": "fd1dcea6a5694d79bcca70304453410df3e0eb58",
+  "mappedSha": "181cae67e7005ce385521bf310b29a5c1425f512",
   "updatedAt": "2026-12-11",
-  "note": "S4 texts (texts.md); P26 fix round 1 (scheduling.md) on top of S5 billing, S7 ops, S8 pwa and flakes; notes in CHANGELOG"
+  "note": "S3 receptionist merged with main (S4 texts, P26, S5, S7, S8); notes in CHANGELOG"
 }

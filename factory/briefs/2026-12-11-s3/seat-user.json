@@ -1,0 +1,42 @@
+{
+  "seat": "user",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "Caller hears a model-made Spanish gas/CO line and model-translated prices; OWNER-DECISIONS.md:18 @wt 'never generated' and :19-20 'reviewed by a person before release'. Owner gets nothing to review."
+    },
+    "O1": {
+      "score": 1,
+      "evidence": "Kind fallback (fixed 'No tengo esa informacion confirmada; puedo pedir que le llamen' plus callback, options.md O1), but one English typo fix clears the whole-version stamp, so Spanish callers mostly hear 'no tengo' (options.md O1 Weakness). An owner who cannot read Spanish must get the WHOLE version re-reviewed after every edit: the most steps, at the worst moment."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "Editing one English answer makes only that field's Spanish stale; the rest keep answering, and publish never blocks English on Spanish (options.md O2 Writes). Prices and hours are spoken by code templates in both languages (say.ts plus fixed-lines.ts). Spanish gaps show up as tool_calls.reason no_translation by topic for docs/26-measurement.md:37 @C. Not a 4: 'who reviews Spanish' is owner or manager only, and staleness is silent until the L3 screens exist."
+    },
+    "O3": {
+      "score": 1,
+      "evidence": "A Spanish caller first hears the English greeting, then an UNVERIFIED transfer to a second agent (provider-contracts.md:231, :262 @C) that may split the call into two rows. The owner publishes twice, and English fact edits stay old in Spanish until the second publish (options.md O3 Weakness)."
+    }
+  },
+  "top": "O2",
+  "giveUp": "In the 3-day window I give up the /receptionist screens (L3: Spanish column, 'Mark reviewed', try-it), with knowledge entered only as synthetic seeds by the platform. This is acceptable only because BLK-02 means no real caller reaches the agent yet. L3 must land and pass its E2E before any live forwarding (S8) or release sign-off; otherwise the owner has no way to edit a fact or price.",
+  "veto": {
+    "option": "O0",
+    "reason": "breaking an owner ruling (cite OWNER-DECISIONS.md line): OWNER-DECISIONS.md:18 'The safety line (gas, carbon monoxide) has a fixed, reviewed Spanish version; it is never generated.' O0 leaves the Spanish safety line and Spanish fact wording to live model translation."
+  },
+  "risks": [
+    "Spanish-only caller is stuck in English. multilingual_mode 'request' makes the caller ask to switch (CreateAgentRequest.d.ts:69-70 @wt), and the welcome is English only. Test: tests/unit/compile.test.ts 'welcome carries the fixed Spanish invitation', where wrong = welcome has no Spanish and right = welcome equals the fixed-lines.ts EN greeting plus the reviewed ES invitation (for example 'Para espanol, diga espanol.') with generate_welcome_message false. Plus an L5 es eval: Spanish from turn 1 gets a Spanish reply by turn 2.",
+    "Safety line is paraphrased rather than spoken exactly. The tool returns `say`, but the model voices it, so 'fixed, never generated' is proved only for our payload, not for what the caller hears. Test: tests/unit/receptionist-say.test.ts 'emergency es returns the exact constant', where wrong = any templated or model text and right = byte-equal to fixed-lines.ts ES_GAS_CO and its SPANISH_REVIEW sha256. Plus a post-call check in L5/B4: assistant turn after the emergency tool contains the constant, else the call is flagged (no live claim until BLK-02 replay).",
+    "Spanish price spoken without its conditions. If label_es/assumptions_es is missing or stale and the template still says the range, the caller hears '200 a 400 dolares' with no 'per visit, parts extra' (a customer-facing claim the code does not prove). Test: tests/integration/tools.test.ts 'pricing es with unreviewed assumptions', where wrong = status ok with range only and right = unavailable, reason no_translation, fixed callback line.",
+    "Silent Spanish staleness. The owner fixes an English FAQ, that field's Spanish goes dark, and nobody tells them. Test: supabase/tests/database/007_receptionist.test.sql 'english edit stales only that field', where wrong = all es fields dark (O1 behaviour) or the old es still served and right = only faqs[<id>].answer is es-stale and the others still pass the hash check. L3 E2E 'Spanish needs a new check (1)' badge on the edited row.",
+    "Rubber-stamp review. An owner who cannot read Spanish is the only person allowed to call knowledge_translation_review, so they click it blind and the review is meaningless. Test: 007_receptionist pgTAP 'platform admin can stamp es review for a tenant' plus 'member cannot', with the stamp recording who. L3 copy names the step plainly ('Have a Spanish speaker check this, or ask us to').",
+    "Owner callback has no language cue. A Spanish callback request lands in an English inbox. Test: tests/integration/receptionist-link.test.ts 'calls.language set from tool_calls.lang at ingest', where wrong = null or taken from the model summary and right = 'es' (L-019). The inbox row shows 'Spanish' per D2 (OWNER-DECISIONS.md:6).",
+    "Dashes in shipped copy. Spanish and English fixed lines or say templates contain an en or em dash (RULES.md:43). Test: tests/unit/fixed-lines.test.ts 'no en or em dash in any fixed line or template', where wrong = /[\\u2013\\u2014]/ matches and right = no match."
+  ],
+  "bundle": [
+    "Welcome message = fixed EN greeting + one fixed, reviewed ES invitation sentence from fixed-lines.ts (generate_welcome_message false), covered by SPANISH_REVIEW hash.",
+    "Price in es is served only when label_es and assumptions_es are reviewed and fresh; otherwise unavailable/no_translation with the fixed callback line.",
+    "knowledge_translation_review also callable by platform admin (managed service reviews Spanish for owners who do not read it), still auditing who.",
+    "Gate: L3 /receptionist screens (Spanish column with stale count, Mark reviewed, try-it in es) are required before live forwarding or release sign-off."
+  ]
+}
