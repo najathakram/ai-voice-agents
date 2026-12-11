@@ -56,11 +56,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix.
 - Guard: tests/integration/customers.test.ts (merge versus link, merge versus stage, 20 rounds each).
 
-## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
-- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
-- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
-- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
-
 ## L-019 domain: never overwrite what you know about an outside system; append it
 - Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost a calendar event (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
 - Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path.
@@ -225,3 +220,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
 - Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
 - Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
+
+## L-062 security: a role rule held only by the screen or the action is not enforced
+- Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
+- Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
+- Lesson: every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
+- Guard: supabase/tests/database/023_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).

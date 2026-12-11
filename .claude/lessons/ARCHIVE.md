@@ -94,3 +94,10 @@ Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts), L-03
 - Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
 - Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
 - Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
+
+Archived 2026-12-11 (db follow-ups, forward migration 20261212070000): L-018 (guarded by the keyboard path in tests/e2e/customers.spec.ts), moved whole.
+
+## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
+- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
+- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
+- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
