@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { countCallers } from "./group";
-import type { OutcomeFilter } from "./outcome-filter";
+import { sinceCutoff, type OutcomeFilter, type Since } from "./outcome-filter";
 import { SIGNED_URL_SECONDS } from "./recording";
 import { parseCallSearch } from "./search";
 import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
@@ -84,24 +84,49 @@ export interface CallFilters {
   needs?: boolean;
   /** One outcome chip. "needs" is the triage rule; any other value is one disposition. */
   outcome?: OutcomeFilter;
+  /** "7d": only calls in the last 7 days. With no outcome chosen this means the answered calls (see `onlyAnswered`). */
+  since?: Since | null;
   q?: string;
   cursor?: string | null;
+  /** The clock for `since`, in milliseconds. Tests only; the strip and its links pass the same reading. */
+  now?: number;
+}
+
+interface CallsFilterChain {
+  eq(column: string, value: string): this;
+  neq(column: string, value: string): this;
+}
+
+/**
+ * Answered: the call finished and was not spam. Today's "answered in the last 7 days" line, the strip's "answered"
+ * count and the list behind that count (`since=7d` with no outcome) all use this one predicate.
+ */
+function onlyAnswered<Q>(query: Q): Q {
+  // The query builders' own types are too deep for a constraint here; the two filters are the whole rule.
+  return (query as unknown as CallsFilterChain).eq("status", "completed").neq("disposition", "spam") as unknown as Q;
 }
 
 /** RLS-scoped list. tenantId narrows to the ACTIVE tenant among the user's memberships. */
 export async function listCalls(tenantId: string, filters: CallFilters): Promise<CallListPage> {
-  const supabase = await createClient();
+  return fetchCallsPage(await createClient(), tenantId, filters, CALL_PAGE_SIZE);
+}
+
+async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filters: CallFilters, pageSize: number): Promise<CallListPage> {
   let query = supabase
     .from("calls")
     .select(LIST_COLUMNS)
     .eq("tenant_id", tenantId)
     .order("sort_at", { ascending: false })
     .order("id", { ascending: false })
-    .limit(CALL_PAGE_SIZE + 1);
+    .limit(pageSize + 1);
 
   const outcome = filters.outcome ?? (filters.needs ? "needs" : "all");
+  const cutoff = filters.since ? sinceCutoff(filters.now ?? Date.now()) : null;
   if (outcome === "needs") query = query.or(NEEDS_OWNER_FILTER);
+  else if (outcome === "done") query = query.or(HANDLED_FILTER);
   else if (outcome !== "all") query = query.eq("disposition", outcome);
+  else if (cutoff) query = onlyAnswered(query);
+  if (cutoff) query = query.gte("sort_at", cutoff);
   const search = parseCallSearch(filters.q);
   // Too short to search: the page says so and never calls this; an empty answer keeps a direct caller honest too.
   if (search.kind === "short") return { items: [], nextCursor: null };
@@ -129,11 +154,11 @@ export async function listCalls(tenantId: string, filters: CallFilters): Promise
   const { data, error } = await query;
   if (error) throw new Error("calls_list_failed");
   const rows = data ?? [];
-  const page = rows.slice(0, CALL_PAGE_SIZE);
+  const page = rows.slice(0, pageSize);
   const last = page.at(-1);
   return {
     items: page.map(toListItem),
-    nextCursor: rows.length > CALL_PAGE_SIZE && last ? encodeCursor({ s: last.sort_at, i: last.id }) : null,
+    nextCursor: rows.length > pageSize && last ? encodeCursor({ s: last.sort_at, i: last.id }) : null,
   };
 }
 
@@ -274,7 +299,7 @@ export async function queryToday(
       .eq("tenant_id", tenantId)
       .or(NEEDS_OWNER_FILTER)
       .limit(NEEDS_SCAN_LIMIT),
-    supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "completed").neq("disposition", "spam").gte("sort_at", since),
+    onlyAnswered(supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId)).gte("sort_at", since),
     list,
   ]);
   if (needs.error || answered.error || rows.error) throw new Error("today_failed");
@@ -289,5 +314,89 @@ export async function queryToday(
     items: data.slice(0, TODAY_LIMIT).map(toListItem),
     truncated: data.length > TODAY_LIMIT,
     searching,
+  };
+}
+
+// ---------------------------------------------------------------- CSV export
+
+/** Most rows one export holds. The dialog promises "up to 5,000"; the route sets X-Export-Truncated and the dialog says so when it was cut. */
+export const CALLS_EXPORT_CAP = 5000;
+/** Rows per request: under the API's own 1000-row limit, so a page never looks short by mistake. */
+const EXPORT_PAGE_SIZE = 500;
+
+export interface CallsExport {
+  items: CallListItem[];
+  /** True when more calls matched than the cap allowed. */
+  truncated: boolean;
+}
+
+/** The current list filters, read page after page (newest first) up to the cap. The same filter code as the list. */
+export async function listCallsForExport(tenantId: string, filters: Omit<CallFilters, "cursor">, cap = CALLS_EXPORT_CAP): Promise<CallsExport> {
+  return queryCallsForExport(await createClient(), tenantId, filters, cap);
+}
+
+export async function queryCallsForExport(
+  supabase: SupabaseClient,
+  tenantId: string,
+  filters: Omit<CallFilters, "cursor">,
+  cap = CALLS_EXPORT_CAP,
+  pageSize = EXPORT_PAGE_SIZE,
+): Promise<CallsExport> {
+  // One clock reading for every page, so a call cannot slide out of the window between two pages.
+  const pinned = { ...filters, now: filters.now ?? Date.now() };
+  const items: CallListItem[] = [];
+  let cursor: string | null = null;
+  for (;;) {
+    const page: CallListPage = await fetchCallsPage(supabase, tenantId, { ...pinned, cursor }, Math.min(pageSize, cap - items.length));
+    items.push(...page.items);
+    if (!page.nextCursor) return { items, truncated: false };
+    if (items.length >= cap) return { items, truncated: true };
+    cursor = page.nextCursor;
+  }
+}
+
+// ---------------------------------------------------------------- Last 7 days strip
+
+export interface Last7 {
+  /** Calls answered (finished, not spam). The list `/calls?since=7d` has exactly this many rows. */
+  answered: number;
+  /** Calls that need the owner, in the window. `/calls?outcome=needs&since=7d`. */
+  needsYou: number;
+  /** Calls that are done (handled), in the window. `/calls?outcome=done&since=7d`. */
+  done: number;
+  /** Jobs (leads) made from a call in the window. No list has this filter, so no link. */
+  jobs: number;
+  /** Visits made from a call and confirmed or completed, created in the window. No list has this filter, so no link. */
+  visits: number;
+  /** The clock reading every count used (milliseconds). */
+  now: number;
+}
+
+export async function loadLast7(tenantId: string, now?: number): Promise<Last7> {
+  return queryLast7(await createClient(), tenantId, now);
+}
+
+/**
+ * The strip: five exact counts over the same window, from the same filter constants the lists use (NEEDS_OWNER_FILTER,
+ * HANDLED_FILTER and `onlyAnswered`). There is no second copy of the triage rule in SQL. RLS scopes every read.
+ */
+export async function queryLast7(supabase: SupabaseClient, tenantId: string, now: number = Date.now()): Promise<Last7> {
+  const since = sinceCutoff(now);
+  const head = (table: string) => supabase.from(table).select("id", { count: "exact", head: true }).eq("tenant_id", tenantId);
+  const [answeredRes, needsRes, doneRes, jobsRes, visitsRes] = await Promise.all([
+    onlyAnswered(head("calls")).gte("sort_at", since),
+    head("calls").or(NEEDS_OWNER_FILTER).gte("sort_at", since),
+    head("calls").or(HANDLED_FILTER).gte("sort_at", since),
+    head("leads").not("source_call_id", "is", null).gte("created_at", since),
+    head("appointments").not("source_call_id", "is", null).in("status", ["confirmed", "completed"]).gte("created_at", since),
+  ]);
+  for (const r of [answeredRes, needsRes, doneRes, jobsRes, visitsRes]) if (r.error) throw new Error("last7_failed");
+  return {
+    answered: answeredRes.count ?? 0,
+    needsYou: needsRes.count ?? 0,
+    done: doneRes.count ?? 0,
+    jobs: jobsRes.count ?? 0,
+    visits: visitsRes.count ?? 0,
+    now,
   };
 }

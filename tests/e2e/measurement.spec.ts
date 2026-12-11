@@ -124,7 +124,7 @@ test("calls outcome filter: chips, URL, one outcome each, help text, empty state
   await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Filter calls by outcome" });
   await expect(nav.getByRole("link")).toHaveText([
-    "All calls", "Needs you", "Booked", "Waiting on a booking", "Lead", "Call back",
+    "All calls", "Needs you", "Done", "Booked", "Waiting on a booking", "Lead", "Call back",
     "Transferred", "Questions only", "Hung up", "Spam", "Not sorted yet",
   ]);
   await expect(nav.getByRole("link", { name: "All calls" })).toHaveAttribute("aria-current", "page");
