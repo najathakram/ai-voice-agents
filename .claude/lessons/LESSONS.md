@@ -7,12 +7,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
 - Guard: typecheck fails on the missing export; review the package.json diff.
 
-## L-002 security: route prefixes must end at a path boundary
-- Symptom: public `/api/health` also matched `/api/healthz-admin`.
-- Root cause: `startsWith("/api/health")` without a boundary.
-- Lesson: public paths are exact matches or slash-terminated prefixes, never bare prefixes.
-- Guard: tests/unit/route-access.test.ts boundary cases.
-
 ## L-003 domain: svix@2.11 Webhook.verify returns undefined
 - Symptom: every verified webhook was rejected as `invalid_envelope`.
 - Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.

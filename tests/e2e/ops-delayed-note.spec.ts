@@ -56,7 +56,7 @@ async function noteState(page: Page, path: string, shown: boolean) {
 }
 
 test("Delayed shows one line under Updated on Today and Calls, phone and desktop, axe clean; absent when normal", async ({ page }, info) => {
-  test.skip(info.project.name !== "desktop", "sets its own phone and desktop widths and signs in once");
+  test.skip(info.project.name !== "desktop", "sets its own phone and desktop widths and signs in once"); // tamper-ok: runs once, on the desktop project; it sets both widths itself
   test.setTimeout(180_000);
   const db = serviceClient();
   const tenant = await createTenant(db, "alpha");
