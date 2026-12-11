@@ -118,7 +118,7 @@ export function parseTenant(data: unknown): PlatformTenant | null {
 }
 
 // ---------------------------------------------------------------- answers of the write functions
-export type PlatformFailCode = "forbidden" | "invalid" | "invalid_slug" | "invalid_name" | "invalid_timezone" | "invalid_email" | "slug_taken" | "stale" | "already_invited" | "too_soon" | "failed";
+export type PlatformFailCode = "forbidden" | "invalid" | "invalid_slug" | "invalid_name" | "invalid_timezone" | "invalid_email" | "slug_taken" | "stale" | "already_invited" | "too_soon" | "own_address" | "has_owner" | "failed";
 
 export function platformMessage(code: PlatformFailCode): string {
   switch (code) {
@@ -138,6 +138,10 @@ export function platformMessage(code: PlatformFailCode): string {
       return "An invitation was just sent. Try again in a minute.";
     case "already_invited":
       return "That address already has an open invitation.";
+    case "own_address":
+      return "You cannot invite your own address as the first owner. Use another address.";
+    case "has_owner":
+      return "This business already has an owner, so it cannot take a first owner.";
     case "stale":
       return "Someone changed this business while you were looking. The page now shows the latest.";
     case "invalid":
@@ -192,6 +196,19 @@ export function parseFirstOwnerAnswer(data: unknown): { ok: true; invitationId: 
   // An open invitation from an earlier try: the caller sends that one again instead of making a new one.
   if (r.data.error === "already_invited" && r.data.invitation_id) return { ok: false, code: "already_invited", invitationId: r.data.invitation_id };
   return { ok: false, code: "invalid" };
+}
+
+/**
+ * `invitation_create` answers `not_found` for several different causes: the admin's session is no longer an admin session,
+ * the address is the admin's own, or the business already has an owner. The console re-reads the session, the admin's
+ * address and the business's owner count after such an answer, and this says which cause is true. "Your admin session has
+ * ended" is only said when the session really has. `activeOwners` is null when the business could not be read.
+ */
+export function explainInviteRefusal(input: { sessionActive: boolean; ownAddress: boolean; activeOwners: number | null }): PlatformFailCode {
+  if (!input.sessionActive) return "forbidden";
+  if (input.activeOwners !== null && input.activeOwners > 0) return "has_owner";
+  if (input.ownAddress) return "own_address";
+  return "invalid";
 }
 
 /** The confirm dialog text for each status change. */

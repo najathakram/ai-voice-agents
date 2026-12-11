@@ -42,6 +42,18 @@ async function signInNoBusiness(page: Page, creds: { email: string; password: st
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/login"), { timeout: 15_000 });
 }
 
+/**
+ * L-050: the forms here are controlled client forms on streamed pages. Typing before React has attached is wiped (or the
+ * click becomes a plain browser submit that reloads the page), so wait until the VISIBLE form carries React's props.
+ */
+async function formReady(page: Page) {
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("form")].some(
+      (form) => (form as HTMLElement).offsetParent !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$")),
+    ),
+  );
+}
+
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(120_000);
   const info = test.info();
@@ -87,6 +99,7 @@ test("an admin without aal2 is sent to the code check and sees no tenant list", 
 test("the code check refuses a wrong code and opens the console with the right one", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, "aal1", "/admin/verify");
+  await formReady(page);
   const code = page.getByLabel("Code from your authenticator app").filter({ visible: true });
   await code.fill("000000");
   await page.getByRole("button", { name: "Check code" }).click();
@@ -122,6 +135,7 @@ test("the owner creates a business and invites its first owner", async ({ page }
   await open(page, "aal2", "/admin/tenants/new");
   await expect(page.getByRole("heading", { level: 1, name: "New business" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
+  await formReady(page);
   const field = (label: string) => page.getByLabel(label).filter({ visible: true });
   await field("Business name").fill(`New Roofing ${world.suffix}`);
   await expect(field("Short name")).toHaveValue(/^new-roofing-/);
@@ -141,6 +155,7 @@ test("the owner creates a business and invites its first owner", async ({ page }
   expect(audit?.actor_kind).toBe("platform_admin");
   // A short name already in use is refused with its own words, and nothing is added.
   await page.goto("/admin/tenants/new");
+  await formReady(page);
   await field("Business name").fill("Another");
   await field("Short name").fill(slug);
   await field("First owner email").fill(`other-${world.suffix}@synthetic.test`);

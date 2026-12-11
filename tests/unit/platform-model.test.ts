@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   NOT_SET_UP,
   adminAccess,
+  explainInviteRefusal,
   normalizeOwnerEmail,
   parseAccess,
   parseCreateAnswer,
@@ -103,11 +104,27 @@ describe("form helpers", () => {
     expect(statusChange("onboarding")?.to).toBe("suspended");
     expect(statusChange("suspended")).toMatchObject({ verb: "Resume", to: "active" });
   });
+  it("says why the first owner invitation was refused, and says the session ended only when it did", () => {
+    const base = { sessionActive: true, ownAddress: false, activeOwners: 0 };
+    expect(explainInviteRefusal({ ...base, sessionActive: false })).toBe("forbidden");
+    expect(explainInviteRefusal({ ...base, sessionActive: false, ownAddress: true, activeOwners: 2 })).toBe("forbidden");
+    expect(explainInviteRefusal({ ...base, ownAddress: true })).toBe("own_address");
+    expect(explainInviteRefusal({ ...base, activeOwners: 1 })).toBe("has_owner");
+    // The business could not be read and the address is not the admin's: no cause is known, so no false claim is made.
+    expect(explainInviteRefusal({ ...base, activeOwners: null })).toBe("invalid");
+    for (const code of ["own_address", "has_owner"] as const) {
+      expect(platformMessage(code)).not.toMatch(/session|code/i);
+      expect(platformMessage(code)).not.toBe(platformMessage("forbidden"));
+    }
+    expect(platformMessage("own_address")).toBe("You cannot invite your own address as the first owner. Use another address.");
+    expect(platformMessage("has_owner")).toBe("This business already has an owner, so it cannot take a first owner.");
+    expect(platformMessage("forbidden")).toBe("Your admin session has ended. Check your code again.");
+  });
   it("tells the admin to wait when a send was just made", () => {
     expect(platformMessage("too_soon")).toBe("An invitation was just sent. Try again in a minute.");
   });
   it("words every failure in plain text with no en or em dash", () => {
-    const codes: PlatformFailCode[] = ["forbidden", "invalid", "invalid_slug", "invalid_name", "invalid_timezone", "invalid_email", "slug_taken", "stale", "already_invited", "too_soon", "failed"];
+    const codes: PlatformFailCode[] = ["forbidden", "invalid", "invalid_slug", "invalid_name", "invalid_timezone", "invalid_email", "slug_taken", "stale", "already_invited", "too_soon", "own_address", "has_owner", "failed"];
     for (const c of codes) {
       expect(platformMessage(c).length).toBeGreaterThan(5);
       expect(platformMessage(c)).not.toMatch(/[\u2013\u2014]/);

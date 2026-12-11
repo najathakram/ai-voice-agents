@@ -7,8 +7,11 @@ import { createClient } from "@/lib/supabase/server";
 import { RESEND_GAP_SECONDS } from "@/modules/team/model";
 import { sendInvitationEmail } from "@/modules/team/send";
 import { loadAdminState } from "./context";
+import { loadTenant } from "./queries";
 import {
+  explainInviteRefusal,
   normalizeOwnerEmail,
+  parseAccess,
   parseCreateAnswer,
   parseFirstOwnerAnswer,
   parseStatusAnswer,
@@ -61,6 +64,26 @@ export async function createTenant(input: { name: string; slug: string; timezone
   }
 }
 
+/**
+ * `invitation_create` answers `not_found` for a lost admin session, the admin's own address and a business that already has
+ * an owner. Re-read each fact on the person's own client (not `adminOk`: that is remembered for the whole request) and say the
+ * true one.
+ */
+async function whyNotInvited(tenantId: string, email: string): Promise<PlatformFailCode> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_access");
+  const access = error ? null : parseAccess(data);
+  const sessionActive = access?.active === true;
+  const { data: claims } = await supabase.auth.getClaims();
+  const own = claims?.claims?.email;
+  const tenant = sessionActive ? await loadTenant(tenantId) : null;
+  return explainInviteRefusal({
+    sessionActive,
+    ownAddress: typeof own === "string" && own.trim().toLowerCase() === email,
+    activeOwners: tenant ? tenant.activeOwners : null,
+  });
+}
+
 async function inviteOwner(tenantId: string, email: string): Promise<{ ok: true; emailState: "sent" | "failed" | "unknown" } | Fail> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("invitation_create", { p_tenant_id: tenantId, p_email: email, p_role: "owner" });
@@ -69,7 +92,10 @@ async function inviteOwner(tenantId: string, email: string): Promise<{ ok: true;
   // An open invitation from an earlier try (the database has already checked the admin, the no-owner rule and the address):
   // send that one again, so the screen's "try again" works and answers like a first send.
   const invitationId = made.ok ? made.invitationId : made.code === "already_invited" ? made.invitationId : undefined;
-  if (!invitationId) return made.ok ? fail("failed") : { ok: false, code: made.code };
+  if (!invitationId) {
+    if (made.ok) return fail("failed");
+    return fail(made.code === "forbidden" ? await whyNotInvited(tenantId, email) : made.code);
+  }
   try {
     const sent = await sendInvitationEmail(invitationId, { tenantId, minGapSeconds: RESEND_GAP_SECONDS });
     if (sent.status === "too_soon") return fail("too_soon");

@@ -1,17 +1,20 @@
 -- S6 B7 (migration 20261212100100_pilot_review.sql): the weekly pilot review for one business.
 -- The review is refused below aal2, for members and for a stale totp sign-in; it is audited; it holds counts only (no user
 -- id); a call_feedback or usage_signals cell built from fewer than 3 people is suppressed; metrics without a source are listed
--- as not measured. Synthetic data only. One transaction; rolled back.
+-- as not measured. A hidden part cannot be recovered from the shown totals (all reason cells hide together, the false
+-- commitments hide when the rest is under 3 people) and a business with under 3 people hides every cell, zeros included.
+-- Synthetic data only. One transaction; rolled back.
 -- Note: now() is fixed inside a transaction, so every fixture row below is inside the current week of its business.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(52);
+select plan(62);
 
 -- ------------------------------------------------------------ fixtures
 -- Admin ee..a1 (row inserted directly, as 010 does). A: owner u1, manager u2, staff u3 and u4 (America/New_York).
 -- B: one owner u5 (America/Los_Angeles). C: owner u6, staff u7 and u8 (America/Chicago), for the people rule edge cases.
+-- D: owner u6 and staff u7 (America/Denver), a business where nothing is hidden (3 people with a departed one).
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('ee000000-0000-4000-8000-0000000000a1', 'pilot-admin@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('ee000000-0000-4000-8000-0000000000b1', 'pilot-owner-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
@@ -26,7 +29,8 @@ insert into public.platform_admins (user_id) values ('ee000000-0000-4000-8000-00
 insert into public.tenants (id, slug, name, timezone, status) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'pilot-alpha', 'Pilot Alpha (synthetic)', 'America/New_York', 'active'),
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'pilot-beta', 'Pilot Beta (synthetic)', 'America/Los_Angeles', 'active'),
-  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'pilot-gamma', 'Pilot Gamma (synthetic)', 'America/Chicago', 'active');
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'pilot-gamma', 'Pilot Gamma (synthetic)', 'America/Chicago', 'active'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'pilot-delta', 'Pilot Delta (synthetic)', 'America/Denver', 'active');
 insert into public.memberships (tenant_id, user_id, role, active) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b1', 'owner', true),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'ee000000-0000-4000-8000-0000000000b2', 'manager', true),
@@ -35,7 +39,9 @@ insert into public.memberships (tenant_id, user_id, role, active) values
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'ee000000-0000-4000-8000-0000000000b5', 'owner', true),
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b6', 'owner', true),
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b7', 'staff', true),
-  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b8', 'staff', true);
+  ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b8', 'staff', true),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b6', 'owner', true),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b7', 'staff', true);
 
 -- The Monday of the current week in a zone (what the function calls v_current).
 create function pg_temp.cur_monday(p_tz text) returns date language sql as $f$
@@ -89,7 +95,8 @@ insert into public.usage_signals (tenant_id, user_id, signal, area, action) valu
 
 -- Gamma: the edge cases of the people rule. A flag or signal whose person has left the business has user_id null (the foreign
 -- key sets it null); it counts as one more person, never as none. A withdrawn flag is not counted at all.
---   g1 wrong_price: u6, u7 and a departed person  -> 3 people: shown
+--   g1 wrong_price: u6, u7 and a departed person  -> 3 people on its own, but hidden with the rest of its group because g2 and g3 are
+--      hidden (the departed person counting as one is proved in Delta, where nothing else is hidden)
 --   g2 wrong_information: u6 and a departed person -> 2 people: suppressed
 --   g3 booking_problem: u6, u7 and u8 whose flag is withdrawn -> 2 live people: suppressed
 --   undo_used: u6, u7 and a departed person -> 3: shown;  undo_refused: u6 and a departed person -> 2: suppressed
@@ -113,6 +120,23 @@ insert into public.usage_signals (tenant_id, user_id, signal, area, action) valu
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', 'ee000000-0000-4000-8000-0000000000b6', 'undo_refused', 'calls', 'call.undo'),
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', null, 'undo_refused', 'customers', 'customer.undo');
 
+-- Delta: every flag and signal is from 3 people (u6, u7 and a departed person), so nothing is hidden and a cell nobody
+-- raised is a plain 0. d1 wrong_price (3 people); d2 other (3 people: the calls flagged with a non-commitment reason only).
+insert into public.calls (id, tenant_id, provider_conversation_id, status, disposition, duration_seconds, started_at) values
+  ('cc000000-0000-4000-8000-0000000000d1', 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'conv_pilot-d1', 'completed', 'info_only', 60, now()),
+  ('cc000000-0000-4000-8000-0000000000d2', 'dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'conv_pilot-d2', 'completed', 'info_only', 60, now());
+insert into public.call_feedback (tenant_id, call_id, user_id, reason) values
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'cc000000-0000-4000-8000-0000000000d1', 'ee000000-0000-4000-8000-0000000000b6', 'wrong_price'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'cc000000-0000-4000-8000-0000000000d1', 'ee000000-0000-4000-8000-0000000000b7', 'wrong_price'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'cc000000-0000-4000-8000-0000000000d1', null, 'wrong_price'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'cc000000-0000-4000-8000-0000000000d2', 'ee000000-0000-4000-8000-0000000000b6', 'other'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'cc000000-0000-4000-8000-0000000000d2', 'ee000000-0000-4000-8000-0000000000b7', 'other'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'cc000000-0000-4000-8000-0000000000d2', null, 'other');
+insert into public.usage_signals (tenant_id, user_id, signal, area, action) values
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b6', 'undo_used', 'calls', 'call.undo'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', 'ee000000-0000-4000-8000-0000000000b7', 'undo_used', 'calls', 'call.undo'),
+  ('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', null, 'undo_used', 'customers', 'customer.undo');
+
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
   select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
     'amr', case when p_age_hours is null then null
@@ -122,6 +146,10 @@ $f$;
 create function pg_temp.viewed_n(p_tenant uuid) returns integer language sql security definer set search_path = '' as $f$
   select count(*)::int from public.audit_log where action = 'platform.pilot_viewed' and tenant_id = p_tenant;
 $f$;
+-- The stored answers. Created BEFORE pg_temp.cell: a LANGUAGE sql body is analysed when the function is created
+-- (check_function_bodies is on in CI), so the table it reads has to exist first.
+create temp table answers (k text primary key, v jsonb);
+grant all on answers to authenticated;
 -- One metric cell of a stored answer, and its parts as text ('null' when the JSON value is null or the cell is missing).
 create function pg_temp.cell(p_ans text, p_key text) returns jsonb language sql as $f$
   select e from answers a, jsonb_array_elements(a.v -> 'metrics') e where a.k = p_ans and e ->> 'key' = p_key
@@ -131,9 +159,6 @@ create function pg_temp.val(p_ans text, p_key text) returns text language sql as
 $f$;
 grant execute on function pg_temp.cur_monday(text), pg_temp.claims(text, text, text, text, numeric), pg_temp.viewed_n(uuid),
   pg_temp.cell(text, text), pg_temp.val(text, text) to public;
-
-create temp table answers (k text primary key, v jsonb);
-grant all on answers to authenticated;
 
 -- ------------------------------------------------------------ structure and grants
 select has_function('public', 'platform_pilot_review', array['uuid', 'date'], 'the pilot review function exists');
@@ -195,12 +220,26 @@ select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'met
   'no metric is missing its definition');
 
 -- people rule: cells from 3 or more people show; cells from fewer are suppressed with no number
-select is(pg_temp.val('a1', 'feedback_wrong_price'), '1 of null', 'three people flagged one call for a wrong price: shown');
+-- Alpha: wrong_price by 3 people (c1), wrong_information by u1 (c2), other by u1 (c3). 4 people raised something this week.
 select is((pg_temp.cell('a1', 'feedback_wrong_information') ->> 'suppressed') || '|' || pg_temp.val('a1', 'feedback_wrong_information'),
   'true|null of null', 'one person flagged wrong information: suppressed, no value and no n');
 select is((pg_temp.cell('a1', 'feedback_other') ->> 'suppressed'), 'true', 'one person flagged other: suppressed');
-select is(pg_temp.val('a1', 'false_commitments'), '2 of null', 'false commitments are judged on their own rows (3 people): shown, 2 calls');
-select is(pg_temp.val('a1', 'correction_rate'), '3 of 6', 'the correction rate: 3 calls flagged of 6 recorded');
+-- A hidden part must not come back as a total minus the shown parts. With wrong_information hidden, the shown wrong_price,
+-- promised_something and booking_problem would give 2 (false commitments) - 1 - 0 - 0 = 1, the hidden value. So the four
+-- commitment reasons hide together, and so do all seven.
+select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e
+           where a.k = 'a1' and e ->> 'key' in ('feedback_wrong_information', 'feedback_promised_something', 'feedback_wrong_price', 'feedback_booking_problem')
+             and (e ->> 'suppressed')::boolean), 4,
+  'complementary suppression: when one commitment reason is hidden, all four are (wrong price, shown on its own at 3 people, is hidden with them)');
+select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e
+           where a.k = 'a1' and e ->> 'key' like 'feedback\_%' and (e ->> 'suppressed')::boolean), 7,
+  'complementary suppression: all seven reason cells are hidden together, so no hidden reason can be worked out from the others and the correction rate');
+select is((pg_temp.cell('a1', 'feedback_wrong_price') ->> 'suppressed') || '|' || pg_temp.val('a1', 'feedback_wrong_price'), 'true|null of null',
+  'three people flagged a wrong price, and it is hidden because another reason in its group is hidden');
+-- The calls flagged with a non-commitment reason only are correction_rate minus false_commitments: here c3, flagged by one person.
+select is((pg_temp.cell('a1', 'false_commitments') ->> 'suppressed') || '|' || pg_temp.val('a1', 'false_commitments'), 'true|null of null',
+  'false commitments are hidden when the rest of the flags (correction rate minus false commitments) come from fewer than 3 people');
+select is(pg_temp.val('a1', 'correction_rate'), '3 of 6', 'the correction rate (3 people, 3 calls flagged of 6 recorded) is still shown');
 select is(pg_temp.val('a1', 'signal_undo_used'), '3 of null', 'undo used by three people: shown');
 select is((pg_temp.cell('a1', 'signal_save_failed') ->> 'suppressed') || '|' || pg_temp.val('a1', 'signal_save_failed'), 'true|null of null',
   'save_failed 4 times by one person: suppressed');
@@ -235,16 +274,23 @@ select set_config('request.jwt.claims', pg_temp.claims('ee000000-0000-4000-8000-
 insert into answers select 'b1', public.platform_pilot_review('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', pg_temp.cur_monday('America/Los_Angeles'));
 select is((select v #>> '{tenant,name}' from answers where k = 'b1'), 'Pilot Beta (synthetic)', 'Beta''s own review answers');
 select is(pg_temp.val('b1', 'calls_answered') || '|' || pg_temp.val('b1', 'jobs_from_calls') || '|' || pg_temp.val('b1', 'feedback_wrong_price'),
-  '0 of 0|0 of null|0 of null', '[X] Beta shows none of Alpha''s calls, jobs or flags');
+  '0 of 0|0 of null|null of null', '[X] Beta shows none of Alpha''s calls, jobs or flags (a flag cell of a one person business is hidden, not a number)');
 select is((pg_temp.cell('b1', 'signal_save_failed') ->> 'suppressed') || '|' || pg_temp.val('b1', 'signal_save_failed'), 'true|null of null',
   '[X] cells from fewer than 3 people are suppressed: save_failed 4 for a business with one person');
+-- Zeros: Beta has one person (u5), so a plain 0 would say which signals that person did NOT raise. Every cell of this kind hides.
+select is((pg_temp.cell('b1', 'signal_undo_used') ->> 'suppressed') || '|' || pg_temp.val('b1', 'signal_undo_used'), 'true|null of null',
+  'a business with one person hides undo_used even though nobody raised it (no plain zero)');
+select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e
+           where a.k = 'b1' and (e ->> 'key' ~ '^(feedback_|signal_)' or e ->> 'key' in ('false_commitments', 'correction_rate'))
+             and (e ->> 'suppressed')::boolean), 12,
+  'a business with fewer than 3 people hides all twelve flag and signal cells, zeros included');
 select is(pg_temp.viewed_n('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2'), 1, 'Beta''s review is recorded against Beta');
 select is(pg_temp.viewed_n('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1'), 2, 'and Alpha has exactly its own two reviews');
 
 -- ------------------------------------------------------------ people rule edge cases (Gamma)
 insert into answers select 'g1', public.platform_pilot_review('cccccccc-cccc-4ccc-8ccc-ccccccccccc3', pg_temp.cur_monday('America/Chicago'));
-select is(pg_temp.val('g1', 'feedback_wrong_price') || '|' || (pg_temp.cell('g1', 'feedback_wrong_price') ->> 'suppressed'), '1 of null|false',
-  'two people and one who has left the business are 3 people: the cell is shown');
+select is(pg_temp.val('g1', 'feedback_wrong_price') || '|' || (pg_temp.cell('g1', 'feedback_wrong_price') ->> 'suppressed'), 'null of null|true',
+  'a reason from 3 people is hidden when another reason of the business is hidden (the group hides together)');
 select is((pg_temp.cell('g1', 'feedback_wrong_information') ->> 'suppressed') || '|' || pg_temp.val('g1', 'feedback_wrong_information'), 'true|null of null',
   'one person and one who has left are 2 people: suppressed');
 select is((pg_temp.cell('g1', 'feedback_booking_problem') ->> 'suppressed') || '|' || pg_temp.val('g1', 'feedback_booking_problem'), 'true|null of null',
@@ -253,6 +299,22 @@ select is(pg_temp.val('g1', 'signal_undo_used') || '|' || (pg_temp.cell('g1', 's
   'a signal from two people and one who has left is shown');
 select is((pg_temp.cell('g1', 'signal_undo_refused') ->> 'suppressed') || '|' || pg_temp.val('g1', 'signal_undo_refused'), 'true|null of null',
   'a signal from one person and one who has left is suppressed');
+
+-- ------------------------------------------------------------ Delta: 3 people (one has left), nothing hidden, zeros stay plain
+insert into answers select 'd1', public.platform_pilot_review('dddddddd-dddd-4ddd-8ddd-ddddddddddd4', pg_temp.cur_monday('America/Denver'));
+select is(pg_temp.val('d1', 'feedback_wrong_price') || '|' || (pg_temp.cell('d1', 'feedback_wrong_price') ->> 'suppressed'), '1 of null|false',
+  'two people and one who has left the business are 3 people: the cell is shown');
+select is(pg_temp.val('d1', 'feedback_other') || '|' || pg_temp.val('d1', 'false_commitments') || '|' || pg_temp.val('d1', 'correction_rate'),
+  '1 of null|1 of null|2 of 2', 'when no reason is hidden the totals and the parts are all shown');
+select is(pg_temp.val('d1', 'feedback_promised_something') || '|' || (pg_temp.cell('d1', 'feedback_promised_something') ->> 'suppressed'), '0 of null|false',
+  'a business with 3 people shows a reason nobody raised as a plain 0');
+select is(pg_temp.val('d1', 'signal_save_failed') || '|' || (pg_temp.cell('d1', 'signal_save_failed') ->> 'suppressed'), '0 of null|false',
+  'a business with 3 people shows a signal nobody raised as a plain 0');
+select is(pg_temp.val('d1', 'signal_undo_used') || '|' || (pg_temp.cell('d1', 'signal_undo_used') ->> 'suppressed'), '3 of null|false',
+  'and a signal from 3 people is shown');
+select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e
+           where a.k = 'd1' and (e ->> 'key' ~ '^(feedback_|signal_)' or e ->> 'key' in ('false_commitments', 'correction_rate'))
+             and (e ->> 'suppressed')::boolean), 0, 'no flag or signal cell of Delta is hidden');
 
 reset role;
 select * from finish();

@@ -12,7 +12,9 @@ import { createMemberSessionCreds, serviceClient } from "./world";
  *
  * The business has 2 answered calls (one with a callback) in the LAST full week, 1 answered call this week, ONE person who
  * flagged one call and failed four saves in the last full week. So the page must show "2 of 2" for the last week, "1 of 1"
- * for this week, and "Fewer than 3 people" instead of the flag and the failed-save counts.
+ * for this week, and "Fewer than 3 people" instead of the flag and the failed-save counts. A business with fewer than 3 people
+ * who raised anything in the week hides every flag and signal cell, zeros included: a plain 0 would say what that one person
+ * did not do (supabase/tests/database/012_s6_pilot_review.test.sql proves the rule against the database).
  */
 test.describe.configure({ mode: "serial" });
 
@@ -55,6 +57,18 @@ async function signInNoBusiness(page: Page, creds: { email: string; password: st
   await page.getByLabel("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/auth/login"), { timeout: 15_000 });
+}
+
+/**
+ * L-050: the forms here are controlled client forms on streamed pages. Typing before React has attached is wiped (or the
+ * click becomes a plain browser submit that reloads the page), so wait until the VISIBLE form carries React's props.
+ */
+async function formReady(page: Page) {
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll("form")].some(
+      (form) => (form as HTMLElement).offsetParent !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$")),
+    ),
+  );
 }
 
 const pilotPath = () => `/admin/tenants/${world.tenantId}/pilot`;
@@ -133,6 +147,7 @@ test("a person who is not an admin gets the ordinary not found page", async ({ p
 test("the code check opens the console", async ({ page }) => {
   test.setTimeout(120_000);
   await open(page, "aal1", "/admin/verify");
+  await formReady(page);
   await page.getByLabel("Code from your authenticator app").filter({ visible: true }).fill(await nextTotpCode(world.admin!));
   await page.getByRole("button", { name: "Check code" }).click();
   await expect(page).toHaveURL(/\/admin$/, { timeout: 15_000 });
@@ -160,8 +175,8 @@ test("a cell built from one person is shown as fewer than 3 people", async ({ pa
   await expect(value(page, "feedback_wrong_price")).toHaveText(/fewer than 3 people/i);
   await expect(value(page, "signal_save_failed")).toHaveText(/fewer than 3 people/i);
   await expect(value(page, "correction_rate")).toHaveText(/fewer than 3 people/i);
-  // A signal nobody raised is a plain zero, not a hidden cell.
-  await expect(value(page, "signal_undo_used")).toHaveText("0");
+  // One person raised everything this week, so even a signal nobody raised is hidden: a plain 0 would say what that person did not do.
+  await expect(value(page, "signal_undo_used")).toHaveText(/fewer than 3 people/i);
   // Nobody is named anywhere on the page.
   const body = await page.locator("main").innerText();
   expect(body).not.toContain(world.ownerEmail);
@@ -177,7 +192,8 @@ test("switching the week through the address changes the numbers", async ({ page
   await expect(page).toHaveURL(/\/pilot\?week=\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByRole("navigation", { name: "Week" }).filter({ visible: true }).getByRole("link", { name: /this week so far/ })).toHaveAttribute("aria-current", "page");
   await expect(value(page, "calls_answered")).toHaveText("1 of 1");
-  await expect(value(page, "signal_save_failed")).toHaveText("0");
+  // Nobody raised anything this week, so the people cells are hidden here too, not shown as 0.
+  await expect(value(page, "signal_save_failed")).toHaveText(/fewer than 3 people/i);
   // The address alone selects the same week, and an unusable value falls back to the last full week instead of an error.
   const url = page.url();
   await page.goto(url);
