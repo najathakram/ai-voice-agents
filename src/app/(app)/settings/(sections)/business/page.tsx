@@ -6,7 +6,7 @@ import { loadBusinessSettings } from "@/modules/settings/queries";
 import { voicemailForInput } from "@/modules/settings/business";
 import { timeZoneLabel } from "@/lib/format";
 import { requireMembership } from "@/modules/tenancy/context";
-import { canOpenSection } from "../sections";
+import { canOpenSection } from "../../sections";
 
 export const metadata = { title: "Business settings" };
 

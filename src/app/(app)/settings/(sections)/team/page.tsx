@@ -4,7 +4,7 @@ import { TeamScreen } from "@/components/team/team-screen";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadRoster } from "@/modules/team/queries";
 import { requireMembership } from "@/modules/tenancy/context";
-import { canOpenSection } from "../sections";
+import { canOpenSection } from "../../sections";
 
 export const metadata = { title: "Team" };
 

@@ -11,6 +11,6 @@ Entries describe the S6 branch (feat/s6). Trust the code.
 | src/modules/pause/{queries,actions}.ts | server-only `loadPauseState`, `loadRouting`, `loadPauseView`, `loadScheduledPauses`, `loadHistory`; actions `pauseNow`, `resumeNow`, `reopenPause`, `schedulePause`, `cancelScheduledPause`, `retryRouting` |
 | src/modules/pause/routing-job.ts | `runRoutingTick(db, routing, {tenantId?, budgetMs?})`: read, apply only if different, read again, record the second read (L-019, L-027). Claims each business, re-reads desired after the claim and before an apply, skips suspended (reads and records only). Audit `routing.applied` / `routing.reapplied` (service actor) |
 | src/app/api/jobs/routing/route.ts | Bearer POST (JOB_RUNNER_SECRET) / GET (CRON_SECRET); trigger SQL in docs/09-operations.md |
-| src/app/(app)/settings/pause/page.tsx, src/components/pause/ | Pause section (`pause-screen.tsx`: switch, schedule form with confirm line, scheduled list, history, Undo toast); `tone.ts` |
+| src/app/(app)/settings/(sections)/pause/page.tsx, src/components/pause/ | Pause section (`pause-screen.tsx`: switch, schedule form with confirm line, scheduled list, history, Undo toast); `tone.ts` |
 | src/components/today/pause-banner.tsx | Async server banner on Today; always-mounted polite region; owner/manager get a link |
 | tests | unit: pause-view, pause-routing-job, pause-model; integration: pause-routing; e2e: pause.spec.ts; support: tests/support/fake-routing.ts (CI only for the last three) |

@@ -1,11 +1,14 @@
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { requireMembership } from "@/modules/tenancy/context";
-import { sectionsFor } from "./sections";
+import { sectionsFor } from "../sections";
 
 export const metadata = { title: "Settings" };
 
 /**
+ * The Settings area (the gated sections; this route group adds no URL segment). Alert settings
+ * (/settings/notifications) sit outside this group on purpose: every member, staff included, sets their own alerts there.
+ *
  * The Settings area: a section list and the open section. A role with no section sees the permission state instead of
  * the page (children are not rendered at all). Each page still checks its own role: this is not the only guard.
  */

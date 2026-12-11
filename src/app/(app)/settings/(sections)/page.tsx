@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { requireMembership } from "@/modules/tenancy/context";
-import { firstSectionFor } from "./sections";
+import { firstSectionFor } from "../sections";
 
 export const metadata = { title: "Settings" };
 

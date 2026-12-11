@@ -7,7 +7,7 @@ import { dayLabel, localDate, routingIsActive, scheduleWindowLabel } from "@/mod
 import { loadHistory, loadPauseView, loadScheduledPauses } from "@/modules/pause/queries";
 import type { HistoryEntry } from "@/modules/pause/types";
 import { requireMembership } from "@/modules/tenancy/context";
-import { canOpenSection } from "../sections";
+import { canOpenSection } from "../../sections";
 
 export const metadata = { title: "Pause" };
 

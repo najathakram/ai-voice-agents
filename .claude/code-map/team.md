@@ -9,7 +9,7 @@ Entries describe the S6 branch (feat/s6). Trust the code.
 | src/modules/team/model.ts | Pure: roles and role lines, Zod parsers for each RPC answer, `sendStateText`, `teamMessage`, `soleOwnerId`, `normalizeEmail`, `inviteRedirectTo` |
 | src/modules/team/{mailer,send}.ts | server-only. `InviteMailer` (new address: invite; existing: sign-in link, chosen from SQL, never from an error; seam `setInviteMailerForTests`); `sendInvitationEmail` claims, sends, records. A thrown mail call is unknown, never recorded (L-027). `appBaseUrl()` |
 | src/modules/team/{queries,actions}.ts | `loadRoster`, `loadMyInvitations`, `invitationIsOpen`; actions `inviteMember`, `resendInvitation`, `cancelInvitation`, `changeMemberRole`, `removeMember`, `restoreMember`, `acceptInvitation` (sets active tenant), `requestNewLink` (public, no address input) |
-| src/app/(app)/settings/team/page.tsx, src/components/team/ | Team section (`team-screen.tsx`), `/join` list (`join-list.tsx`), expired-link offer (`new-link-offer.tsx`) |
+| src/app/(app)/settings/(sections)/team/page.tsx, src/components/team/ | Team section (`team-screen.tsx`), `/join` list (`join-list.tsx`), expired-link offer (`new-link-offer.tsx`) |
 | src/app/join/page.tsx | Sign-in required, no membership required |
 | src/app/auth/{confirm/route,error/page}.tsx | confirm forwards a valid `inv` uuid on failure; error page offers a new link while the invitation is open |
 | src/server/env.ts | `APP_BASE_URL` (optional URL) |

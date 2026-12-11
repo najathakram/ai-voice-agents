@@ -9,7 +9,7 @@ import { loadSetup } from "@/modules/scheduling/queries";
 import type { SchedulingSetup } from "@/modules/scheduling/types";
 import { loadRoster } from "@/modules/team/queries";
 import { requireMembership } from "@/modules/tenancy/context";
-import { canOpenSection } from "../sections";
+import { canOpenSection } from "../../sections";
 
 export const metadata = { title: "Scheduling settings" };
 
