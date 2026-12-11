@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh).
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's).
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -18,15 +18,27 @@ Entries moved out of LESSONS.md whole and verbatim when the register hits its ca
 - Lesson: a hook or process script resolves its root itself (project folder, else git top level), is written so no shell has to expand anything, and fails loudly or not at all by design. Prove every change to the gate in a throwaway clone, and sync the gate into every long-lived branch the day it lands.
 - Guard: scripts/test-process-gate.sh (pnpm test:gate); repoRoot() in scripts/lib/tasks.mjs.
 
-Archived 2026-12-11 (S6 CI round): L-023 (0 citations outside the register; guarded by SWARM.md gates) and L-003 (1 citation; guarded by tests/integration/phonic-ingest.test.ts).
+## L-004 ui: flex children need min-w-0 next to a fixed sidebar
+- Symptom: 240 px horizontal overflow at 768 px (the sidebar width).
+- Root cause: SidebarInset is a flex item with min-width:auto, so it never shrinks below its content.
+- Lesson: any flex/grid child that holds tables or nowrap text gets `min-w-0`.
+- Guard: tests/e2e/screenshots.spec.ts asserts zero overflow at 360-1440.
 
-## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
-- Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
-- Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
-- Guard: SWARM.md gates; verification record in commit 38f6202.
+## L-009 security: validate a redirect target AFTER URL normalization
+- Symptom: `/.//evil.com` (and `..`, `%2e` variants) passed safeRedirectPath and became `Location: //evil.com`.
+- Root cause: checks ran on the raw string; WHATWG URL normalization then produced a protocol-relative path.
+- Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
+- Guard: tests/unit/safe-redirect.test.ts normalization cases.
 
-## L-003 domain: svix@2.11 Webhook.verify returns undefined
-- Symptom: every verified webhook was rejected as `invalid_envelope`.
-- Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
-- Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
-- Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
+Archived 2026-12-11 (S6 merge with S5): L-005 (2 citations; guarded by tests/e2e/calls.spec.ts) and L-033 (2 citations; guarded by the CI build step).
+
+## L-005 testing: streamed pages cannot return 404 after the shell flushes
+- Symptom: `notFound()` for a cross-tenant call returned HTTP 200.
+- Root cause: with Cache Components/PPR the 200 status is committed before the Suspense boundary resolves.
+- Lesson: assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
+- Guard: tests/e2e/calls.spec.ts cross-tenant test.
+
+## L-033 testing: the browser suite runs the last build, not the working tree
+- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
+- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
+- Guard: CI builds before the browser suite; this entry.

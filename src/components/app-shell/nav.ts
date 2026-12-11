@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { House, PhoneIncoming, Settings, Users } from "lucide-react";
+import { CreditCard, House, PhoneIncoming, Settings, Users } from "lucide-react";
 import type { MemberRole } from "@/modules/tenancy/model";
 
 export interface NavItem {
@@ -21,8 +21,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
   { href: "/settings", label: "Settings", icon: Settings, mobile: false, roles: ["owner", "manager"] },
+  { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, roles: ["owner"] },
 ];
 
+/** The entries this member's role may see. */
 export function navFor(role: MemberRole, items: readonly NavItem[] = NAV_ITEMS): NavItem[] {
   return items.filter((i) => !i.roles || i.roles.includes(role));
 }

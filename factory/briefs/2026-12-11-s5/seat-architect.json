@@ -1,0 +1,31 @@
+{
+  "seat": "architect",
+  "scores": {
+    "O0": { "score": 1, "evidence": "Fails FR09 P0 (docs/01-product.md:17), SRS-12 and release Gate B (docs/18-release.md:5); blocks row S6-9." },
+    "O1": { "score": 2, "evidence": "Hosted Checkout, Portal and re-fetch plus compare-and-set are standard and small, but overage is typed into Stripe by hand monthly and 80/100% alerts (M-measurement.md:77-80) are not met." },
+    "O2": { "score": 3, "evidence": "Matches M-measurement.md:90 'our usage ledger is the source of truth' and docs/14-sds.md:14 reportOverage; one home in src/modules/billing; every money effect is a compare-and-set row or an Idempotency-Key request; largest diff (about 3,200 lines, 15 h, three briefs)." },
+    "O3": { "score": 1, "evidence": "Two truths for one number (ledger and Stripe meter); metered plus licensed in one Checkout is UNVERIFIED (contract-register.csv:49); Stripe points new usage builds to Metronome (stripe-facts.md item 7); Portal cannot update usage-based subscriptions (item 5)." }
+  },
+  "top": "O2",
+  "giveUp": "Automatic refund execution in S5: ship refund_mode dry_run and approve only; auto waits until S8 writes forwarding_verified_at and one real customer has passed through the 14-day window.",
+  "veto": {
+    "option": "O3",
+    "reason": "Breaks the CLAUDE.md rule 'verify official provider contracts, never invent APIs': the money path rests on an UNVERIFIED contract (contract-register.csv:49) on a Stripe product line Stripe no longer recommends for new builds, so a planned move to Metronome or invoice items would replace it (plaster test)."
+  },
+  "risks": [
+    "Contract-register rows missing before build: Refunds create, invoice items on a draft subscription invoice and the draft window length, invoice_payments, subscription period dates on the subscription item under API 2026-11-18.endive, invoice.paid and charge.refunded fields.",
+    "First-real-call predicate depends on S3 phone_numbers and S8 forwarding_verified_at plus a test-caller list; until both exist the predicate returns unknown and refunds need platform-admin approval.",
+    "Migration numbering: S3 proposes 20261209000600 which collides with main; S5 uses 20261212000100_billing.sql and 20261212000200_billing_go_live.sql.",
+    "Fence token edits inbox_claim/inbox_complete/inbox_fail, which P14 (S7 panel) may replace; coordinate.",
+    "Late webhooks near period_end and window_ends_at; settle windows must be config, not constants (L-020).",
+    "Never write tenants.status='suspended' from billing: is_member and has_role return false for suspended tenants (0100_tenancy.sql:92,111), locking owners out of their data.",
+    "Owner boxes: prices, setup fee, allowance, overage rate, thresholds (75/90/100 vs 80/100), grace days, refund window, D3 pause effect on the window, refund mode, cancel after refund, counted dispositions."
+  ],
+  "bundle": [
+    "process.ts:42 hard reject replaced by a provider dispatch map (phonic, stripe) in the same file S5 edits.",
+    "Fence token: webhook_inbox.claim_token set by inbox_claim and required by inbox_complete/inbox_fail (RouteFlow routeflow.md:15), new forward migration.",
+    "nav.ts NAV_ITEMS Billing entry (comment at nav.ts:13-15 says Billing is added by its task).",
+    "S4 notification kinds: usage_80, usage_100, payment_failed (S4 B8) plus setup_fee_refunded and refund_failed.",
+    "src/server/env.ts: STRIPE_PRICE_MONTHLY, STRIPE_PRICE_SETUP optional keys next to the existing STRIPE_* keys."
+  ]
+}

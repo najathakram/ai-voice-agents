@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-11** S5 billing: new area billing.md (Stripe adapter, billing module, migration 20261212050000); INDEX rows Billing, API, DB, Routes; calls/process.ts dispatch map.
 - **2026-12-11** flakes: tests/e2e/fixtures.ts (worker-scoped `mine` data); shell-bugs1.spec.ts moved onto it. Row in core.md. scripts/validate-lessons.mjs --digest reads this project's "## L-NNN category:" and "- Lesson:" shapes (it wrote an empty digest).
 - **2026-12-11** S8 installable app: app/manifest.ts (oiee), public/sw.js (static-only cache, /offline fallback), components/pwa (install store, install item, offline bar in (app) layout), /sw.js and /offline public, scripts/render-icons.mjs. Area file pwa.md.
 - **2026-12-11** S6 B3: pause (receptionist_pauses, receptionist_routing, 7 public + 2 service RPCs, migration 20261212040300), src/modules/pause, voice-routing seam, /api/jobs/routing, /settings/pause, Today banner. New area file pause.md.

@@ -7,17 +7,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: after every `shadcn add`, diff package.json, globals.css and the import lines before accepting.
 - Guard: typecheck fails on the missing export; review the package.json diff.
 
-## L-004 ui: flex children need min-w-0 next to a fixed sidebar
-- Symptom: 240 px horizontal overflow at 768 px (the sidebar width).
-- Root cause: SidebarInset is a flex item with min-width:auto, so it never shrinks below its content.
-- Lesson: any flex/grid child that holds tables or nowrap text gets `min-w-0`.
-- Guard: tests/e2e/screenshots.spec.ts asserts zero overflow at 360-1440.
-
-## L-005 testing: streamed pages cannot return 404 after the shell flushes
-- Symptom: `notFound()` for a cross-tenant call returned HTTP 200.
-- Root cause: with Cache Components/PPR the 200 status is committed before the Suspense boundary resolves.
-- Lesson: assert on rendered content (no foreign data, non-disclosing not-found copy, noindex), not on status, for streamed routes.
-- Guard: tests/e2e/calls.spec.ts cross-tenant test.
+## L-003 domain: svix@2.11 Webhook.verify returns undefined
+- Symptom: every verified webhook was rejected as `invalid_envelope`.
+- Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
+- Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
+- Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
 
 ## L-006 testing: parallel Playwright projects must not share mutable rows
 - Symptom: desktop follow-up click timed out after the mobile project toggled the same call.
@@ -36,12 +30,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: count(*) under service/admin roles sees every row in the shared local DB.
 - Lesson: under RLS-limited roles a global count IS the isolation assertion; under privileged roles always filter by the test's own ids.
 - Guard: 001/002 pgTAP scoped counts; verify chain runs pgTAP after integration/E2E.
-
-## L-009 security: validate a redirect target AFTER URL normalization
-- Symptom: `/.//evil.com` (and `..`, `%2e` variants) passed safeRedirectPath and became `Location: //evil.com`.
-- Root cause: checks ran on the raw string; WHATWG URL normalization then produced a protocol-relative path.
-- Lesson: re-check the normalized output (must start with one "/", never "//" or "/\"), and reject dot segments outright.
-- Guard: tests/unit/safe-redirect.test.ts normalization cases.
 
 ## L-010 security: an audit row must be in the same transaction as the change it records
 - Symptom: column UPDATE grant let members change follow-up via PostgREST with no audit; the app's separate audit insert was unchecked.
@@ -112,6 +100,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
 - Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
 
+## L-023 process: parallel builders verify only their own tests; the full suite runs once on the merged tree
+- Symptom: four builders each running the full browser suite saturated the machine, produced timeouts unrelated to their changes, and one builder raised timeouts to cope; a merge then broke nine tests no builder could have seen.
+- Lesson: a builder that changes the schema gets its own database; others share. Each runs its own specs; the lead runs every gate once after merging, on a quiet machine, and fixes merge-only breaks there.
+- Guard: SWARM.md gates; verification record in commit 38f6202.
+
 ## L-025 domain: a form only trusts a version it loaded or wrote
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
 - Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
@@ -146,11 +139,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
 - Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
 - Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
-
-## L-033 testing: the browser suite runs the last build, not the working tree
-- Symptom: a product fix looked ineffective for a whole run: Playwright starts `next start`, which serves the previous build.
-- Lesson: after changing product code, run `pnpm build` before a local browser run. Repeating a test (`--repeat-each`) finds a flake that one green run hides.
-- Guard: CI builds before the browser suite; this entry.
 
 ## L-034 testing: only role locators skip the hidden copy a streamed page holds
 - Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
@@ -211,6 +199,18 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: measured with a MutationObserver on a 4x CPU-throttled browser: after `router.refresh()` (the screen's own refresh) or a soft URL change, React deletes the old `<title>` and adds the new one in a later commit; `document.title` is empty for 1 to 120 ms. Static metadata, `htmlLimitedBots: /.*/` (blocking metadata) made no difference. Not caused by a streamed title being moved: the title is in `<head>` from the first byte.
 - Lesson: a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
 - Guard: waitForSettledTitle in tests/e2e/helpers.ts; tests/e2e/helpers-title.spec.ts proves a page with no title still fails. The page itself still has the one-commit gap (framework behaviour, open).
+
+## L-046 integrations: a retry of a failed money call never adopts the failed object
+- Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
+- Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
+- Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
+- Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
+
+## L-047 integrations: an alert dedupe key names the episode, not only the subject
+- Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
+- Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
+- Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
+- Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
 
 ## L-049 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.

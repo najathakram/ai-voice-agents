@@ -1,5 +1,5 @@
 {
-  "mappedSha": "38471936141cc92f0b4ae3135cb09debb97c58ee",
+  "mappedSha": "90d2ebb57353faeef4203c0481570fe56a26a708",
   "updatedAt": "2026-12-11",
-  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at S8 pwa, S7 ops and flakes; B4 platform admin and B7 pilot review wait on feat/s6-admin"
+  "note": "S6 (B1 settings, B2 team, B3 pause, B5 strip and CSV, B6 scheduling settings) merged with main at S5 billing, S8 pwa, S7 ops and flakes; B4 and B7 wait on feat/s6-admin"
 }

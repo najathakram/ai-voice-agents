@@ -1,6 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { ingestPhonicWebhook, precheckPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
+import { ensureBillingAlertWired } from "@/modules/billing/wire";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -18,6 +19,7 @@ export async function POST(request: NextRequest) {
   if (result.status === 200 && !result.body.duplicate && !result.body.ignored) {
     after(async () => {
       try {
+        ensureBillingAlertWired();
         await processInboxBatch({ batch: 5 });
       } catch {
         // Durable: the event stays in the inbox and the job runner retries it.

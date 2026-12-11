@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-49 tasks: 4 in progress; 8 waiting on the owner; 21 queued; 0 waiting for the merge; 16 done.
+50 tasks: 4 in progress; 8 waiting on the owner; 22 queued; 0 waiting for the merge; 16 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -29,7 +29,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (21)
+## Queue, in the order it will be done (22)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -43,17 +43,18 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 8 | S3 | Receptionist; answers in Spanish too with a fixed reviewed safety line (D2) | Set up what the receptionist knows and says, with answers in Spanish and a fixed, reviewed safety line (owner decision D2). | NOT_STARTED | nothing | 4h | 2026-12-22 | not started |
 | 9 | S4 | Texts to owner and caller; consent; STOP; no prices; sender registration noted (D1) | Texts to the owner and the caller, with consent, STOP handling and no prices (owner decision D1). | NOT_STARTED | nothing | 4h | 2026-12-23 | not started |
 | 10 | S5 | Billing with setup fee refund if not live in 14 days (D4); architect panel first | Billing in Stripe test mode, with the setup fee refunded if not live in 14 days (owner decision D4). An architect panel rules on the design first. | NOT_STARTED | nothing | 6h | 2026-12-24 | not started |
-| 11 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | NOT_STARTED | S5 | 16h, rough | 2026-12-31 | briefs not written yet |
-| 12 | P03 | Code map: scheduling area after the engine merges | Add the scheduling area to the code map once the engine merges. | NOT_STARTED | C01-S2-P1 | 20m | 2026-12-15 | not started |
-| 13 | P21 | Widen the unattended schedule past December | Change the schedule of the scheduled task to every 4 hours on every day (23 */4 * * *). Ask Claude in the app, or edit the task under Scheduled. | NOT_STARTED | nothing | 5m | 2026-12-29 | cron is 23 */4 14-31 12 * so no run burns allowance before the 2026-12-14 reset; it stops firing on 2027-01-01 |
-| 14 | P12 | Mutation testing pilot (Stryker) on src/modules/scheduling | Try mutation testing on the scheduling code: a tool breaks the code on purpose to check the tests notice. | NOT_STARTED | C01-S2-P1 | 2h | 2026-12-22 | replaces removing guards by hand |
-| 15 | P13 | Saved swarm workflow for one slice (build; review; fix) with explicit model and effort | Save the build, review, fix loop for one slice as a reusable workflow with a named model and effort for each step, and prove it on a small task. | NOT_STARTED | nothing | 2h | 2026-12-21 | write and prove on one small task |
-| 16 | P14 | ADR: Supabase Queues (pgmq and pg_cron) against the hand built claim and retry job | A written decision: keep our hand-built retry job or move to the queues Supabase already provides. | NOT_STARTED | C01-S2-P1 | 1h | 2026-12-22 | not started |
-| 17 | P15 | Recorded contract fixtures for the Google; Twilio and Stripe adapters | Record real response shapes for the Google, Twilio and Stripe adapters so the tests check against the providers' actual contracts. | NOT_STARTED | nothing | 3h | 2026-12-24 | not started |
-| 18 | C02 | Booking billing notifications and admin | Umbrella for booking, billing, notifications and admin. Delivered by the scheduling tasks, S4 and S5. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-24 | not started |
-| 19 | C03 | Voice tools construction knowledge and evaluations | Umbrella for voice tools, trade knowledge and evaluations. Delivered by S3 and the later slices. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-31 | not started |
-| 20 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | NOT_STARTED | C01 C02 C03 B01 | 1d | 2027-01-05 | not started |
-| 21 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
+| 11 | S5-F1 | Billing alerts reach the owner only: S4 notify_service role filter | S4 notify_service gains a role filter (p_roles or p_only_owner) used by private.notify; the S5 billing notifier passes audienceFor(kind) so payment and refund alerts never reach managers; pgTAP in S4: payment_failed creates no manager notification. Must land before launch. | NOT_STARTED | S4 S5 | 2h | 2027-01-02 | not started |
+| 12 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | NOT_STARTED | S5 | 16h, rough | 2026-12-31 | briefs not written yet |
+| 13 | P03 | Code map: scheduling area after the engine merges | Add the scheduling area to the code map once the engine merges. | NOT_STARTED | C01-S2-P1 | 20m | 2026-12-15 | not started |
+| 14 | P21 | Widen the unattended schedule past December | Change the schedule of the scheduled task to every 4 hours on every day (23 */4 * * *). Ask Claude in the app, or edit the task under Scheduled. | NOT_STARTED | nothing | 5m | 2026-12-29 | cron is 23 */4 14-31 12 * so no run burns allowance before the 2026-12-14 reset; it stops firing on 2027-01-01 |
+| 15 | P12 | Mutation testing pilot (Stryker) on src/modules/scheduling | Try mutation testing on the scheduling code: a tool breaks the code on purpose to check the tests notice. | NOT_STARTED | C01-S2-P1 | 2h | 2026-12-22 | replaces removing guards by hand |
+| 16 | P13 | Saved swarm workflow for one slice (build; review; fix) with explicit model and effort | Save the build, review, fix loop for one slice as a reusable workflow with a named model and effort for each step, and prove it on a small task. | NOT_STARTED | nothing | 2h | 2026-12-21 | write and prove on one small task |
+| 17 | P14 | ADR: Supabase Queues (pgmq and pg_cron) against the hand built claim and retry job | A written decision: keep our hand-built retry job or move to the queues Supabase already provides. | NOT_STARTED | C01-S2-P1 | 1h | 2026-12-22 | not started |
+| 18 | P15 | Recorded contract fixtures for the Google; Twilio and Stripe adapters | Record real response shapes for the Google, Twilio and Stripe adapters so the tests check against the providers' actual contracts. | NOT_STARTED | nothing | 3h | 2026-12-24 | not started |
+| 19 | C02 | Booking billing notifications and admin | Umbrella for booking, billing, notifications and admin. Delivered by the scheduling tasks, S4 and S5. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-24 | not started |
+| 20 | C03 | Voice tools construction knowledge and evaluations | Umbrella for voice tools, trade knowledge and evaluations. Delivered by S3 and the later slices. | NOT_STARTED | A03 A04 | see those tasks | 2026-12-31 | not started |
+| 21 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | NOT_STARTED | C01 C02 C03 B01 | 1d | 2027-01-05 | not started |
+| 22 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 
 ## Done (16)
 
