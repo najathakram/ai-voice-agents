@@ -185,12 +185,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
 - Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
 
-## L-052 tooling: after a merge that changes the lockfile, prove the build from a clean install and a cold typecheck
-- Symptom: PR 13 was green locally (tsc 0) and red in every CI job with "Cannot find module 'phonic'". main had removed the package as unused while the branch added a type-only import of it.
-- Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
-- Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
-- Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
-
 ## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
 - Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
 - Root cause: the scan's snapshot is taken before the volatile function runs as a filter; the row the function inserts belongs to a later command and is invisible to that same statement (a CTE shares the snapshot too).
@@ -226,3 +220,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
 - Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
 - Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
+
+## L-062 security: a role rule held only by the screen or the action is not enforced
+- Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
+- Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
+- Lesson: every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
+- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).
