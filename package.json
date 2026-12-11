@@ -32,7 +32,10 @@
     "test:changed": "vitest run --project unit --changed --passWithNoTests",
     "test:e2e:changed": "playwright test --only-changed --pass-with-no-tests",
     "prepare": "git config core.hooksPath .githooks || true",
-    "test:gate": "sh scripts/test-process-gate.sh"
+    "test:gate": "sh scripts/test-process-gate.sh",
+    "audit:gate": "node scripts/audit-gate.mjs",
+    "check:migrations": "node scripts/check-migrations-immutable.mjs",
+    "check:tamper": "node scripts/test-tamper-check.mjs"
   },
   "dependencies": {
     "@googleapis/calendar": "20.2.0",
@@ -46,8 +49,6 @@
     "libphonenumber-js": "1.13.18",
     "lucide-react": "1.89.0",
     "next": "16.5.1",
-    "next-themes": "0.4.6",
-    "phonic": "0.33.12",
     "radix-ui": "1.8.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -186,7 +186,7 @@ test.describe("alerts", () => {
   });
 
   test("texts: not set up, then a bad number, a wrong code, the 30 second wait and a good code", async ({ browser, page }, info) => {
-    test.skip(info.project.name !== "desktop", "the sender is global: only the desktop project touches it");
+    test.skip(info.project.name !== "desktop", "the sender is global: only the desktop project touches it"); // tamper-ok: shared sender row, one Playwright project owns it
     await signInAs(browser, page, owner);
     await page.goto("/settings/notifications");
     const text = page.getByRole("switch", { name: "Text me about urgent calls" });
