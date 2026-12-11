@@ -30,15 +30,18 @@ export function announceAlertsChanged(): void {
 export function useBell(): BellState & { refresh: () => Promise<void>; patch: (fn: (s: BellState) => BellState) => void } {
   const [state, setState] = useState<BellState>({ loaded: false, unread: 0, items: [], timeZone: "UTC" });
   const alive = useRef(true);
+  // Only the newest ask may set the count: a slow older answer never overwrites a fresher one.
+  const latest = useRef(0);
 
   const refresh = useCallback(async () => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const seq = ++latest.current;
     try {
       // A plain GET, outside the router: a request cut off by a lost connection only rejects here.
       const res = await fetch("/api/notifications/bell", { cache: "no-store", credentials: "same-origin" });
       if (!res.ok) return;
       const r = (await res.json()) as BellResult;
-      if (alive.current && r.ok) setState({ loaded: true, unread: r.unread, items: r.items, timeZone: r.timeZone });
+      if (alive.current && seq === latest.current && r.ok) setState({ loaded: true, unread: r.unread, items: r.items, timeZone: r.timeZone });
     } catch {
       // keep the last answer
     }

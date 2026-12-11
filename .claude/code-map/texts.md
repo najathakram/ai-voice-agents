@@ -9,7 +9,7 @@ Ruling: factory/briefs/2026-12-11-s4/decision.md (O2 split outboxes). ADR: docs/
 - texts/optout-words.ts: `matchOptOut` (EN+ES); inbound.ts: `ingestTwilioWebhook`, `applyTwilioInboxRow` (persist, then job); status.ts: `recordTextStatus`, `mapTwilioStatus`, `buildStatusCallbackUrl`
 - modules/notifications/deliver.ts: `deliverNotificationsBatch` (email via Resend with idempotency key, sms via send.ts); templates.ts: `renderEmail`; types.ts: `NOTIFICATION_KINDS`
 - notifications/queries.ts: `bellData`, `listNotifications`, `listCouldNotDeliver`, `effectivePrefs`, `memberPhone`, `platformSenderState`, `callTextFor`
-- notifications/bell.ts: `loadBellData` (read by GET /api/notifications/bell; use-bell polls it with fetch, never a server action, and not while offline)
+- notifications/bell.ts: `loadBellData` -> `BellAnswer` 200/403 (AuthorizationError)/500; read by GET /api/notifications/bell; use-bell polls with fetch (not an action), not offline, newest answer only
 - notifications/actions.ts ("use server"): mark/dismiss/restore, `retryDelivery`, `setEmailPref`, `setTextAlerts`, `startPhoneVerify`, `confirmPhone`
 - notifications/present.ts: labels and pure view helpers (`SENDER_LABEL`, `callTextLine`, `deliveryTroubleText`, `groupByDay`)
 - Adapters: integrations/email/{provider,resend}.ts `createResendEmail`; integrations/twilio/sms.ts `createTwilioSms`, verify.ts `verifyTwilioRequest`
