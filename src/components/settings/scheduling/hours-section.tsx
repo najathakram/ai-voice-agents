@@ -183,7 +183,7 @@ export function HoursSection({ hours, timezoneLabel, show }: { hours: BusinessHo
             const name = WEEKDAY_NAME[d.weekday] ?? "";
             const problem = problems[d.weekday];
             return (
-              <li key={d.weekday} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-4" data-testid={`hours-${name}`}>
+              <li key={d.weekday} className="flex flex-col gap-2 p-3 xl:flex-row xl:items-center xl:gap-4" data-testid={`hours-${name}`}>
                 <Label className="min-h-11 w-40 shrink-0 cursor-pointer gap-3 font-medium">
                   <input
                     type="checkbox"

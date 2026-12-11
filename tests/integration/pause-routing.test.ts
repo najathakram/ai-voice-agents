@@ -61,8 +61,8 @@ const audit = async (tenantId: string, action: string) =>
   (await db.from("audit_log").select("action, actor_kind, actor_user_id, metadata").eq("tenant_id", tenantId).eq("action", action)).data ?? [];
 
 beforeAll(async () => {
-  a = await createTenant(db, "pauseA");
-  b = await createTenant(db, "pauseB");
+  a = await createTenant(db, "pause-a");
+  b = await createTenant(db, "pause-b");
   const mk = async (t: SyntheticTenant, role: "owner" | "manager" | "staff"): Promise<Member> => {
     const m = await createMemberSession(db, t.tenantId, role);
     userIds.push(m.userId);
@@ -355,7 +355,7 @@ describe("the routing tick against the database", () => {
   });
 
   it("a suspended business is read and recorded but its provider is never changed", async () => {
-    const s = await createTenant(db, "pauseS");
+    const s = await createTenant(db, "pause-s");
     try {
       await db.from("tenants").update({ voicemail_number: VM, status: "suspended" }).eq("id", s.tenantId);
       await db.from("receptionist_pauses").insert({ tenant_id: s.tenantId, kind: "manual", started_at: new Date().toISOString() });

@@ -75,8 +75,8 @@ const inviteId = async (tenantId: string, email: string) => (await openInvites(t
 const unique = (label: string) => `${label}-${Math.random().toString(36).slice(2, 8)}@synthetic.test`;
 
 beforeAll(async () => {
-  a = await createTenant(db, "teamA");
-  b = await createTenant(db, "teamB");
+  a = await createTenant(db, "team-a");
+  b = await createTenant(db, "team-b");
   tenants.push(a, b);
   owner = await mk(a, "owner");
   manager = await mk(a, "manager");
@@ -325,7 +325,7 @@ describe("roles and removal", () => {
   });
 
   it("the last owner can neither demote nor remove themselves", async () => {
-    const t = await createTenant(db, "teamSolo");
+    const t = await createTenant(db, "team-solo");
     tenants.push(t);
     const solo = await mk(t, "owner");
     as(solo, t.tenantId);
@@ -339,7 +339,7 @@ describe("roles and removal", () => {
     const o2 = await mk(a, "owner");
     await db.from("memberships").delete().eq("tenant_id", a.tenantId).in("user_id", [o1.userId, o2.userId]);
     for (let round = 0; round < 20; round += 1) {
-      const t = await createTenant(db, "teamRace");
+      const t = await createTenant(db, "team-race");
       tenants.push(t);
       await db.from("memberships").insert([
         { tenant_id: t.tenantId, user_id: o1.userId, role: "owner" },
