@@ -13,8 +13,8 @@ export interface NavItem {
 }
 
 /**
- * Only routes that exist are listed (docs/24: no dead controls). Bookings, Leads, Receptionist and Billing are added by
- * their tasks (C01-C03).
+ * Only routes that exist are listed (docs/24: no dead controls). Bookings, Leads and Receptionist are added by their
+ * tasks (C01-C03). Settings and Billing carry role lists; the pages check the role on the server too.
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Today", icon: House, mobile: true },
