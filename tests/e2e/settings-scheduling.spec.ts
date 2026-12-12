@@ -29,7 +29,7 @@ const world = {
 const STANDARD = "Standard hours: Monday to Friday, 8 am to 5 pm";
 const CAPTURE = process.env.CAPTURE_EVIDENCE === "1";
 const OUT = "factory/evidence/screenshots/C02-appointments";
-const WIDTHS = [360, 390, 430, 768, 1280, 1440] as const;
+const WIDTHS = [360, 390, 430, 768, 1024, 1280, 1440] as const;
 
 function db() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
@@ -199,9 +199,10 @@ test.describe("owner", () => {
     await expect(card).toContainText("Estimator");
     await expect(card).toContainText(`Only does: Free estimate ${world.suffix}.`);
     await expect(card).toContainText("Not linked to a team member.");
-    await expect(card).toContainText("Google Calendar: set up next");
-    // No Google button until the connect brief: the row has Edit and Deactivate only.
-    await expect(card.getByRole("button")).toHaveCount(2);
+    // S6 B8: the Google row. The browser suite runs with a synthetic Google configuration (playwright.config.ts), so a person
+    // with no calendar says "Not connected yet" and the owner gets Connect next to Edit and Deactivate.
+    await expect(card).toContainText("Not connected yet");
+    await expect(card.getByRole("button")).toHaveCount(3);
 
     await card.getByRole("button", { name: `Edit ${name}` }).click();
     const edit = dialog(page, `Edit ${name}`);
@@ -547,7 +548,7 @@ test.describe("staff", () => {
     await expect(page.getByText(`Hidden ${world.suffix}`)).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
   });
 
   test("staff cannot change scheduling through the database either", async () => {
@@ -601,7 +602,7 @@ test.describe("another business", () => {
   });
 });
 
-test("evidence: Scheduling settings at the six target widths, with no sideways scrolling", async ({ page }, info) => {
+test("evidence: Scheduling settings at the seven target widths, with no sideways scrolling", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "screenshots run once");
   test.setTimeout(240_000);
   if (CAPTURE) mkdirSync(OUT, { recursive: true });

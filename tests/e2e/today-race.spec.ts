@@ -102,3 +102,16 @@ test("done then handled then open: a late save never leaves the pane on another 
   await pane.getByRole("button", { name: "Reopen" }).click();
   await expect(toast(page)).toContainText("Moved to Needs you.");
 });
+
+test("the auto-picked call is marked done: the pane moves on and the URL no longer names it", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  const picked = (await snapshot(page)).selected;
+  expect(picked, "Today picked a call").not.toBeNull();
+  await page.locator(`[data-queue-card="${picked}"]`).filter(visible).getByRole("button", { name: /^Mark call from .* done$/ }).click();
+  await expect(toast(page)).toContainText("Marked done.");
+  await expect.poll(async () => page.url(), { message: "the URL must not name the finished call" }).not.toContain(picked!);
+  await expect.poll(async () => (await snapshot(page)).paneCall, { message: "the pane must leave the finished call" }).not.toBe(picked);
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect(toast(page)).toContainText("Put back.");
+});

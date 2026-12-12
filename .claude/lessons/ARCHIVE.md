@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058.
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -94,3 +94,32 @@ Archived 2026-12-11 (S6 merge): L-005 (guarded by tests/e2e/calls.spec.ts), L-03
 - Root cause: `.gitignore` had `recordings/` (meant for local audio), which matches any folder named recordings at any depth.
 - Lesson: before committing new files, run `git status --porcelain --ignored` and check that no new source path shows as `!!`; exempt a source folder with a narrow negation, never by weakening the data rule.
 - Guard: `!src/app/api/jobs/recordings/` in .gitignore, right after the `recordings/` rule.
+
+## L-022 ui: an optimistic selection must not sit next to stale server content with live buttons
+- Symptom: on Today the clicked card highlighted at once while the pane still showed the previous call until navigation committed; its buttons acted on the wrong call.
+- Lesson: when a selection is optimistic, whatever is rendered for the old selection is hidden behind a loading state until its id matches; assert "pane id equals selected id" after every navigation.
+- Guard: tests/e2e/today-race.spec.ts (delays page data and actions; failed before the fix).
+
+Archived 2026-12-11 (db follow-ups, forward migration 20261212070000): L-052 (0 citations outside the register, guarded by the CI frozen-lockfile install and the reuse-register row for phonic), moved whole.
+
+## L-052 tooling: after a merge that changes the lockfile, prove the build from a clean install and a cold typecheck
+- Symptom: PR 13 was green locally (tsc 0) and red in every CI job with "Cannot find module 'phonic'". main had removed the package as unused while the branch added a type-only import of it.
+- Root cause: the merge kept main's package.json and lockfile, so the install pruned the package, but tsconfig has incremental: true and the stale tsconfig.tsbuildinfo let tsc pass.
+- Lesson: after any merge or rebase that touches package.json or pnpm-lock.yaml, run `corepack pnpm install --frozen-lockfile`, delete tsconfig.tsbuildinfo and typecheck cold; a merge that keeps "both sides" in code must also keep every dependency that code imports.
+- Guard: CI installs from the lockfile with no build cache (the job that caught it); the S3 reuse register row names phonic as an exact dependency.
+
+Archived 2026-12-11 (B8 merge, lead check): L-047 (1 citation, guarded by the per-key unit tests in tests/unit/billing-refund.test.ts, billing-job.test.ts and billing-events.test.ts), for B8's L-060. L-053 stays active: its guard covers only pgTAP 023, not new tests.
+
+## L-047 integrations: an alert dedupe key names the episode, not only the subject
+- Symptom: billing alerts were keyed `billing_job_stale:job=...`, `refund_failed:<row>`, `lapsed:<sub>`; the alert store and S4 dedupe forever, so a second stall, a retried refund's failure or a second lapse would be dropped with no record.
+- Root cause: the key was chosen to stop a retried delivery of the SAME event from alerting twice, and silently also merged later, separate occurrences of the same problem.
+- Lesson: a dedupe key carries what makes the occurrence distinct (the provider object id, the day, the state's start time); a redelivery of one event gives the same key, a new occurrence a new one. Test both.
+- Guard: unit tests per key in tests/unit/billing-{refund,job,events}.test.ts (two episodes, two keys; one episode replayed, one key).
+
+Archived 2026-12-11 (PR 22 CI fix): L-046 (1 citation, guarded by tests/unit/billing-refund.test.ts (a failed refund is never adopted; the retry uses a new key) and pgTAP 050 (an event for the forgotten refund does not move the row)), for L-065.
+
+## L-046 integrations: a retry of a failed money call never adopts the failed object
+- Symptom: re-approving a failed D4 refund listed Stripe refunds, found the failed one by our metadata, adopted it and told the owner "we sent a refund"; no money moved, and reconcile flipped the row back to failed in a loop.
+- Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
+- Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
+- Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).

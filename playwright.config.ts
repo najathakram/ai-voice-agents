@@ -40,5 +40,14 @@ export default defineConfig({
     url: `${baseURL}/api/health`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // S6 B8: a SYNTHETIC Google configuration so the Connect button and the start and callback routes exist in the browser
+    // suite. Nothing here reaches Google: the browser suite stops the redirect to accounts.google.com itself. The key is
+    // built at run time (32 bytes of 7), never written down.
+    env: {
+      GOOGLE_CLIENT_ID: "e2e-client.example",
+      GOOGLE_CLIENT_SECRET: "e2e-synthetic-secret-not-real",
+      TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+      APP_BASE_URL: baseURL,
+    },
   },
 });

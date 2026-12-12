@@ -52,3 +52,18 @@ Instructions for the lead at hosting time. Nothing here is read by tests, and `s
 - What admin access means: the database treats a session as a platform admin only with the admin row, `aal2`, and a `totp` entry in the `amr` claim that is under 8 hours old. After 8 hours the console sends the admin back to `/admin/verify` for a new code. Hosted Supabase has a paid session time-box setting; we do not rely on it. A removed factor leaves an old `aal2` session valid for up to 8 hours.
 - Lost phone: there is no self-service reset yet (LATER, an audited reset path). The operator removes the factor in the Supabase dashboard (Authentication, Users, the user, Factors) after confirming who the person is, and the person sets up a new app at `/account/security`.
 - Every admin page view and change is written to `audit_log` with `actor_kind` `platform_admin`; a business owner sees the rows that name their business.
+
+
+### Google Calendar sign-in (B8)
+The owner sets this up once in Google Cloud before any business connects a calendar. Until all four values below are set, the scheduling settings page says "Google sign-in is not set up for this workspace." and offers no Connect button.
+- Google Cloud project with the Google Calendar API turned on.
+- OAuth consent screen (Google Auth Platform), user type External. Scopes, exactly these five and no others (lead ruling 2026-12-11, docs/contracts/provider-contracts.md section 19):
+  - `openid`
+  - `email` (Google may report it as `https://www.googleapis.com/auth/userinfo.email`; both count)
+  - `https://www.googleapis.com/auth/calendar.freebusy`
+  - `https://www.googleapis.com/auth/calendar.events.owned`
+  - `https://www.googleapis.com/auth/calendar.calendars.readonly` (used once at connect to read the real id of the person's main calendar)
+- Publishing status: while the app is in Testing, each calendar connection stops working 7 days after it is made, because calendar scopes remove Google's exemption (contracts section 7). Move to Production before a real business connects. Google's verification review for these scopes is NOT yet checked in our contracts; read Google's current verification page before publishing.
+- OAuth client: type Web application. Authorized redirect URI exactly `<APP_BASE_URL>/api/integrations/google/callback` (the app never takes it from the request).
+- Environment (secret manager, never Git): `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY` (32 random bytes, base64; it encrypts the stored Google keys, so keep it safe and never rotate it without a re-encryption plan), `APP_BASE_URL`.
+- Check: an owner opens Settings, Scheduling, presses Connect for a person, allows all options on Google's screen, and comes back to "Connected as <their Google email>. Checked just now." A person who unticks an option sees "Google did not give access to your calendar. Connect again and allow all options." and nothing is saved.

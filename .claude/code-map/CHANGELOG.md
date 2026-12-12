@@ -1,6 +1,12 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
-- **2026-12-11** S6 B4/B7 on feat/s6-admin: B7 e2e skips removed (TOTP verify on); Pilot review link on the tenant page; pgTAP 012 gains departed-person and withdrawn cases; admin claims in pgTAP 009, 022, 050 restated with aal2; provider-contracts 11 records the amr shape. Fix round 1: pilot review hides reason cells together, hides false_commitments when the rest is under 3 people and hides zeros of a business under 3 people (pgTAP 012 now 62); invitation refusals name their true cause (`explainInviteRefusal`); e2e hydration waits.
+- **2026-12-12** P41 owner-rule hooks: .claude/hooks/lead-rules.mjs + scripts/lib/lead-rules.mjs (PreToolUse: agent needs a model and a ponytail line; gh pr merge needs the head sha and green CI; UserPromptSubmit handoff warning at 88%); core.md row; tests/unit/lead-rules.test.ts.
+- **2026-12-12** S6 B8 Google connect + P26-F2 + P33 (PR 22): calendars.readonly scope and calendars.get('primary') at connect, fail closed; disconnect revokes only when no colleague or other business shares the Google account; callback awaits connection() before its try (L-065, guard tests/unit/dynamic-get-routes.test.ts); first connect copies existing visits; scheduling actions revalidate /appointments; disconnect integration tests own their Google account (L-026).
+- **2026-12-12** P37 and P38 (PR 23): e2e landing checks allow Today's ?pane=<uuid> pin (helpers.ts and 4 specs); hydrated() moved to helpers.ts and used before Appointments keyboard presses (L-050).
+- **2026-12-11** P26-F1 (sync.ts, scheduling-ledger.property.test.ts): a no-calendar delete re-reads the row, plans again (`planVisitOf`), fails closed on a missing field, is not counted as a write when skipped, and checks the row after the call (removed_in_google ask); INV-7b covers completed and no_show; unit and integration tests; scheduling.md sync.ts row.
+- **2026-12-11** UI follow-ups: today-queue pane URL via history.replaceState (P30, offline bar no longer lost to /offline); e2e: offline-after-load (pwa), Billing in phone More for owner only (billing), 1024 px evidence width (settings-scheduling).
+- **2026-12-11** S4-F3 and S6-F2: migration 20261212070000_db_followups (notification_pref_set staff refusal for the text switch; pause_reopen skips a manual row under a later one; pause_history times monotone); pgTAP 025 and 024; rows in pause.md and texts.md.
+- **2026-12-11** S7 schedules: 20261212060000_job_schedules.sql (`job_invoke`, Vault-wired pg_cron plus pg_net, `oiee-*` jobs incl. scheduling); ops.md Schedules line; provider-contracts section 18 (S6 holds 17).
 - **2026-12-11** P32: scheduling-ledger T2 flaked on the 0-4 minute first-listing jitter of a new calendar (not an engine bug); `w.listIn` in scheduling-world.ts, T2 pinned, T2b worst case; scheduling.md note; L-058.
 - **2026-12-11** P2 calendar screen: new area appointments-ui.md (route /appointments with freeTimes action; components/appointments range, present, words, model and the screen parts); nav gains Appointments; FullCalendar v7 is one package, @fullcalendar/react with sub-path plugins. L-057.
 - **2026-12-11** S3: new area file receptionist.md (knowledge, fixed lines, prices, voice tools, compile, releases, transfer); INDEX rows for receptionist, tools API, server tool-auth/handler, migrations 20261212010000/010100.
@@ -24,11 +30,5 @@
 - **2026-12-10** P24: scripts/lib/unmeasured-merges.mjs (+ .d.mts); docs-sync metrics check skips a merge that adds its own metrics row (numstat, one git log); a load or run failure of the merge check is reported as a problem (exit 2).
 - **2026-12-10** scripts/test-process-gate.sh (pnpm test:gate): 28 cases for hooks and process scripts in a throwaway clone.
 - **2026-12-10** Process gate hardening: repoRoot() in scripts/lib/tasks.mjs, unpushed-work lines in resume scan, shell-independent hook commands, status rule limited to product code.
-- **2026-12-10** Process gate: resume scan, task ledger check, metrics recorder, git hooks, briefs moved to factory/briefs. Row in core.md.
-- **2026-12-09** Customers bug batch 1 merged (versions, merged numbers, search, consent); Today failure toasts sticky. Rows in core.md.
-- **2026-12-09** Audit bug batch 1 (Today, shell): calls group/search/recording modules, refresh component, session and redirect helpers, root pages; docs gate (validators, Stop hook). Rows in core.md.
-- **2026-12-09** Refreshed to 38f6202: new area files scheduling.md, measurement.md, google.md; INDEX row detail moved to core.md. Added scripts/validate-code-map.mjs to `pnpm check:docs` and a Stop hook that blocks when source changed after the mapped sha.
-- **2026-12-10** Recording player applies a renewed link that comes back identical (no signature change). Map stamped to f866467.
-- **2026-12-10** Task list gains does, estimate, eta; scripts/tasks-board.mjs writes factory/TASKS.md; resume calls out overdue tasks.
 
 Older entries: `git log -- .claude/code-map`
