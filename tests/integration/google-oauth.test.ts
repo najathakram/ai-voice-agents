@@ -596,11 +596,17 @@ describe("callback", () => {
 
 const revokeCalls = () => calls.filter((c) => c.url === "https://oauth2.googleapis.com/revoke");
 const tokenRowOf = async (connectionId: string) => (await tokenRows(connectionId)).length;
+// A Google account no other test uses. The tenants are shared by the whole file and earlier tests leave people connected on the
+// default account, so a test that counts revoke calls must own its account, or Disconnect rightly sees a colleague on it (L-026).
+const ownAccount = (): Partial<Script> => {
+  const email = `acct-${randomUUID().slice(0, 8)}@example.com`;
+  return { email, calendar: { status: 200, body: { kind: "calendar#calendar", id: email } } };
+};
 
 describe("disconnect (M1: Google's revoke removes the grant for a whole account)", () => {
   it("one person on an account: Disconnect revokes at Google, ends the connection here and deletes its token", async () => {
     const staff = await newStaff(a.tenantId, "Solo");
-    expect((await connect(ownerA, staff)).result).toBe("connected");
+    expect((await connect(ownerA, staff, ownAccount())).result).toBe("connected");
     const [conn] = await connectionsOf(staff);
     calls.length = 0;
     as(ownerA);
@@ -614,8 +620,9 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
   it("two people on one Google account: disconnecting one makes NO revoke call and leaves the other connected with its token", async () => {
     const alice = await newStaff(a.tenantId, "Alice");
     const bob = await newStaff(a.tenantId, "Bob");
-    expect((await connect(ownerA, alice)).result).toBe("connected");
-    expect((await connect(ownerA, bob)).result).toBe("connected");
+    const shared = ownAccount();
+    expect((await connect(ownerA, alice, shared)).result).toBe("connected");
+    expect((await connect(ownerA, bob, shared)).result).toBe("connected");
     const [ca] = await connectionsOf(alice);
     const [cb] = await connectionsOf(bob);
     expect(ca!.account_email).toBe(cb!.account_email);
@@ -640,10 +647,8 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
   it("two people on two different Google accounts: disconnecting one still revokes that account's grant", async () => {
     const alice = await newStaff(a.tenantId, "AliceTwo");
     const bob = await newStaff(a.tenantId, "BobTwo");
-    expect((await connect(ownerA, alice)).result).toBe("connected");
-    expect(
-      (await connect(ownerA, bob, { email: "bob@example.com", calendar: { status: 200, body: { kind: "calendar#calendar", id: "bob@example.com" } } })).result,
-    ).toBe("connected");
+    expect((await connect(ownerA, alice, ownAccount())).result).toBe("connected");
+    expect((await connect(ownerA, bob, ownAccount())).result).toBe("connected");
     const [cb] = await connectionsOf(bob);
     calls.length = 0;
     as(ownerA);
@@ -656,8 +661,9 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
   it("the same Google account connected in two businesses: disconnecting in A makes NO revoke call and business B keeps its connection and token (n2)", async () => {
     const inA = await newStaff(a.tenantId, "Contractor");
     const inB = await newStaff(b.tenantId, "Contractor");
-    expect((await connect(ownerA, inA)).result).toBe("connected");
-    expect((await connect(ownerB, inB)).result).toBe("connected");
+    const shared = ownAccount();
+    expect((await connect(ownerA, inA, shared)).result).toBe("connected");
+    expect((await connect(ownerB, inB, shared)).result).toBe("connected");
     const [ca] = await connectionsOf(inA);
     const [cb] = await connectionsOf(inB);
     expect(ca!.account_email).toBe(cb!.account_email);
