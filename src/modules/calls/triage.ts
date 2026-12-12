@@ -11,7 +11,7 @@ export interface TriageInput {
   status: CallStatus;
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
-  /** When the call was last active (the `sort_at` column). Only read for an `in_progress` call. */
+  /** The call's start (the `sort_at` column: coalesce(started_at, created_at)). Only read for an `in_progress` call. */
   sortAt?: string;
 }
 
