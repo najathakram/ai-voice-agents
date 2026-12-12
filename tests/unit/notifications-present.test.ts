@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { renderEmail } from "@/modules/notifications/templates";
 import {
   BELL_REFRESH_MS,
+  TOO_OLD_TO_TRY_AGAIN,
+  failureText,
   KIND_INFO,
   NOTIFICATION_KINDS,
   SENDER_LABEL,
@@ -112,6 +115,31 @@ describe("the text status on a call", () => {
     for (const s of ["waiting", "held", "sending", "unknown", "sent", "delivered", "undelivered", "failed", "skipped"] as const) {
       expect(callTextLine(s, null).tryAgain).toBe(false);
     }
+  });
+});
+
+describe("the owner's billing notices", () => {
+  const mail = (k: "billing_lapsed" | "refund_proposed" | "setup_fee_refunded") => renderEmail(k, { businessName: "Northside Plumbing", link: "https://app.example.test/notifications" });
+  it("a refund that is only proposed never says it was or will be paid", () => {
+    const words = [KIND_INFO.refund_proposed.name, KIND_INFO.refund_proposed.sentence, KIND_INFO.refund_proposed.line, mail("refund_proposed").subject, mail("refund_proposed").text].join(" ");
+    expect(words).toContain("Nothing has been refunded yet.");
+    expect(words).not.toMatch(/will be refunded|we refunded|was refunded|is on its way|coming back/i);
+  });
+  it("the refund paid and the plan that is not active say what happened, with no amount", () => {
+    expect(KIND_INFO.setup_fee_refunded.line).toBe("We refunded your setup fee");
+    expect(mail("setup_fee_refunded").text).toContain("We refunded your setup fee. Banks usually show refunds within 5 to 10 business days.");
+    expect(mail("billing_lapsed").text).toContain("Your payment is overdue or your plan has ended.");
+    for (const k of ["billing_lapsed", "refund_proposed", "setup_fee_refunded"] as const) {
+      expect(`${KIND_INFO[k].sentence} ${mail(k).text}`).not.toMatch(/[$]|\d+\s*(dollars|cents|usd)/i);
+      expect(mail(k).text).toContain("https://app.example.test/notifications");
+    }
+  });
+});
+
+describe("a Try again that the database refused as too old", () => {
+  it("says the existing line", () => {
+    expect(failureText("too_old")).toBe("Too old to send again.");
+    expect(failureText("too_old")).toBe(TOO_OLD_TO_TRY_AGAIN);
   });
 });
 

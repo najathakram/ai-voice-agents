@@ -19,6 +19,9 @@ export const NOTIFICATION_KINDS = [
   "usage_80",
   "usage_100",
   "payment_failed",
+  "billing_lapsed",
+  "refund_proposed",
+  "setup_fee_refunded",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

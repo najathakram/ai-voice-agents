@@ -64,6 +64,7 @@ function deps(over: Partial<BillingJobDeps> = {}) {
     overage: emptyOverage,
     refund: emptyRefund,
     lapse: emptyLapse,
+    alertStore: { listUndelivered: async () => [], markDelivered: async () => undefined },
     emailPlatformAlerts: async () => ({ sent: 0, failed: 0, configured: false }),
     countUndelivered: async () => 0,
     heartbeat: hb.store,
@@ -143,6 +144,23 @@ describe("the billing job", () => {
       lapse: { listGraceOver: async () => [{ subscriptionId: "33333333-3333-4333-8333-333333333333", tenantId: "11111111-1111-4111-8111-111111111111", pastDueSince: "2026-12-01T00:00:00.000Z" }] },
     });
     const r = await runBillingJob(d);
+    expect(r.errors).toBe(1);
+  });
+
+  it("handing owner alerts over again is its own step: it asks for the owner kinds from the last 24 hours, and a store that fails is one error that stops nothing", async () => {
+    const asked: Array<{ kinds: readonly string[]; since: string | undefined }> = [];
+    const { d } = deps({
+      alertStore: {
+        listUndelivered: async (kinds, _limit, since) => {
+          asked.push({ kinds, since });
+          throw new Error("db down");
+        },
+        markDelivered: async () => undefined,
+      },
+    });
+    const r = await runBillingJob(d);
+    expect(asked).toEqual([{ kinds: ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"], since: "2026-12-19T12:00:00.000Z" }]);
+    expect(r.ownerAlerts).toEqual({ error: true });
     expect(r.errors).toBe(1);
   });
 

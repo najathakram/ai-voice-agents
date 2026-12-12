@@ -106,6 +106,17 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   usage_80: { name: "Most of your plan is used", sentence: "You have used most of this month's calls.", line: "You have used most of this month's plan" },
   usage_100: { name: "Your plan is used up", sentence: "You have used all of this month's calls.", line: "You have used all of this month's plan" },
   payment_failed: { name: "A payment did not go through", sentence: "Your last payment failed.", line: "A payment did not go through" },
+  billing_lapsed: {
+    name: "Your plan is not active",
+    sentence: "Your payment is overdue or your plan has ended.",
+    line: "Your plan is not active",
+  },
+  refund_proposed: {
+    name: "We are reviewing your setup fee refund",
+    sentence: "We are reviewing your setup fee refund and will let you know. Nothing has been refunded yet.",
+    line: "We are reviewing your setup fee refund",
+  },
+  setup_fee_refunded: { name: "Your setup fee was refunded", sentence: "We refunded your setup fee.", line: "We refunded your setup fee" },
 };
 
 export function kindName(kind: NotificationKind): string {
@@ -351,6 +362,8 @@ export function failureText(code: string): string {
       return "That alert is no longer there.";
     case "invalid_state":
       return "That alert cannot be sent again.";
+    case "too_old":
+      return TOO_OLD_TO_TRY_AGAIN;
     default:
       return "That change could not be saved. Try again.";
   }

@@ -43,6 +43,8 @@ export function CouldNotDeliver({
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  // Rows the database refused as too old: a page left open past the limit still offered the button.
+  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
   const now = new Date(nowIso);
 
   async function again(id: string) {
@@ -52,7 +54,10 @@ export function CouldNotDeliver({
       if (r.ok) {
         notify("We will try again.");
         onChanged();
-      } else notify(failureText(r.code), { failure: true });
+      } else {
+        if (r.code === "too_old") setRefused((s) => new Set(s).add(id));
+        notify(failureText(r.code), { failure: true });
+      }
     } finally {
       setBusy(null);
     }
@@ -68,7 +73,7 @@ export function CouldNotDeliver({
           const line = r.source === "customer" ? callTextLine(r.status, r.skipReason).text : deliveryTroubleText(r.channel, r.status, r.skipReason);
           const eligible = r.source === "mine" && canTryAgain({ status: r.status, kind: "alert" });
           // An email is held to its alert's age, a text to its own (see tooOldToTryAgain): past it nothing would be sent.
-          const tooOld = eligible && tooOldToTryAgain(r.channel, r.channel === "email" ? r.alertCreatedAt : r.createdAt, now);
+          const tooOld = eligible && (refused.has(r.id) || tooOldToTryAgain(r.channel, r.channel === "email" ? r.alertCreatedAt : r.createdAt, now));
           const retry = eligible && !tooOld;
           return (
             <li key={`${r.source}-${r.id}`} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
