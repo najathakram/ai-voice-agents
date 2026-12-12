@@ -12,9 +12,10 @@ import { createMemberSessionCreds, serviceClient } from "./world";
  *
  * The business has 2 answered calls (one with a callback) in the LAST full week, 1 answered call this week, ONE person who
  * flagged one call and failed four saves in the last full week. So the page must show "2 of 2" for the last week, "1 of 1"
- * for this week, and "Hidden so no one person's answers can be worked out." instead of the flag and the failed-save counts. A business with fewer than 3 people
- * who raised anything in the week hides every flag and signal cell, zeros included: a plain 0 would say what that one person
- * did not do (supabase/tests/database/012_s6_pilot_review.test.sql proves the rule against the database).
+ * for this week, the real flag counts (they count calls, not people), and "Hidden so no one person's answers can be worked out."
+ * instead of the failed-save count. A business with fewer than 3 people who raised any signal in the week hides every signal
+ * cell, zeros included: a plain 0 would say what that one person did not do
+ * (supabase/tests/database/012_s6_pilot_review.test.sql proves the rule against the database).
  */
 test.describe.configure({ mode: "serial" });
 
@@ -107,7 +108,7 @@ test.beforeAll(async ({ browser }) => {
     .select("id, provider_conversation_id");
   if (cError) throw new Error(`could not seed calls: ${cError.message}`);
   const first = calls!.find((c) => String(c.provider_conversation_id).endsWith("-1"))!;
-  // One person flagged one call and failed four saves: both cells are built from fewer than 3 people.
+  // One person flagged one call and failed four saves: the flag counts calls and shows; the save count is about one person.
   const { error: fError } = await db().from("call_feedback").insert({ tenant_id: world.tenantId, call_id: first.id, user_id: owner.userId, reason: "wrong_price", created_at: lastWeek.toISOString() });
   if (fError) throw new Error(`could not seed feedback: ${fError.message}`);
   const { error: sError } = await db()
@@ -166,15 +167,17 @@ test("the last full week shows counts, definitions and what is not measured yet"
   // Metrics with no source say what they need.
   const missing = page.getByTestId("pilot-not-measured-knowledge_answered").filter({ visible: true });
   await expect(missing).toContainText("Not measured yet (needs S3)");
-  await expect(page.getByTestId("pilot-not-measured-subscriptions").filter({ visible: true })).toContainText("Not measured yet (needs S5)");
+  await expect(page.getByTestId("pilot-not-measured-subscriptions")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
 });
 
-test("a cell built from one person is shown as hidden", async ({ page }) => {
+test("a one-person business shows its flag counts and hides the cells about that person", async ({ page }) => {
   await open(page, "aal2", pilotPath());
-  await expect(value(page, "feedback_wrong_price")).toHaveText(/hidden so no one person.s answers can be worked out/i);
+  // One call flagged by one person: the real counts show (2 calls recorded, below 20 cases, so a count).
+  await expect(value(page, "feedback_wrong_price")).toHaveText("1");
+  await expect(value(page, "false_commitments")).toHaveText("1");
+  await expect(value(page, "correction_rate")).toHaveText("1 of 2");
   await expect(value(page, "signal_save_failed")).toHaveText(/hidden so no one person.s answers can be worked out/i);
-  await expect(value(page, "correction_rate")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // One person raised everything this week, so even a signal nobody raised is hidden: a plain 0 would say what that person did not do.
   await expect(value(page, "signal_undo_used")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // Nobody is named anywhere on the page.
@@ -192,7 +195,8 @@ test("switching the week through the address changes the numbers", async ({ page
   await expect(page).toHaveURL(/\/pilot\?week=\d{4}-\d{2}-\d{2}$/);
   await expect(page.getByRole("navigation", { name: "Week" }).filter({ visible: true }).getByRole("link", { name: /this week so far/ })).toHaveAttribute("aria-current", "page");
   await expect(value(page, "calls_answered")).toHaveText("1 of 1");
-  // Nobody raised anything this week, so the people cells are hidden here too, not shown as 0.
+  // Nobody raised anything this week: the flag cells are plain zeros, the signal cells are hidden, not shown as 0.
+  await expect(value(page, "feedback_wrong_price")).toHaveText("0");
   await expect(value(page, "signal_save_failed")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // The address alone selects the same week, and an unusable value falls back to the last full week instead of an error.
   const url = page.url();

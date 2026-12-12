@@ -9,18 +9,13 @@
 --    and the week only (no metric value, no typed text);
 --  * counts and enums only. The result holds no user id, no name, no email, no call content. There is no drill-down into
 --    records (privileged support access is LATER, docs/07-security.md:2);
---  * `call_feedback` and `usage_signals` cells are about people: a cell built from rows of fewer than 3 distinct people
---    (a row whose person has left the business counts as one more person, never as none) is returned as
---    {suppressed:true} with no value and no n. Two more rules stop a hidden cell being worked out from the ones shown:
---      - complementary suppression: the reason cells are published next to their totals, so a hidden part could be
---        recovered as total minus the shown parts. Family A is the four commitment reasons under false_commitments;
---        family B is all seven reasons under correction_rate (A is inside B, so one rule covers both). If any reason cell
---        is hidden, every reason cell is hidden. The calls flagged with a non-commitment reason only are the difference of
---        the two totals (correction_rate minus false_commitments): judged on their own people, and when they are 1 or 2
---        people false_commitments is hidden too;
---      - zeros: a business with fewer than 3 distinct people who raised any flag or signal this week hides every cell of
---        this kind, zeros included (a plain 0 would say which things those few people did not do). With 3 or more people
---        a cell with no rows is a plain 0;
+--  * `usage_signals` cells are about people: a cell built from rows of fewer than 3 distinct people (a row whose person
+--    has left the business counts as one more person, never as none) is returned as {suppressed:true} with no value and
+--    no n. A business with fewer than 3 distinct people who raised any signal this week hides every signal cell, zeros
+--    included (a plain 0 would say which things those few people did not do). With 3 or more people a cell with no rows
+--    is a plain 0. `call_feedback` cells count calls, not people (the owner already sees the flags in their own app and
+--    the flagger is never shown), so they carry no people rule: the false commitments and the correction rate are
+--    always published, which is what the weekly review of a one-person business needs (docs/18 Gate E);
 --  * every metric carries its definition, its value and its n (the cases it was counted over). The page decides how a
 --    ratio is shown (counts below 20 cases, percentages from 20);
 --  * a metric whose source is not built yet is listed under `not_measured` with what it needs. Nothing is estimated;
@@ -80,11 +75,8 @@ declare
   v_people bigint;
   v_active_people bigint;
   v_few boolean;
-  v_reason_hit boolean;
   v_fc_calls bigint;
-  v_fc_hide boolean;
   v_cr_calls bigint;
-  v_cr_hide boolean;
   r record;
 begin
   if v_uid is null then
@@ -131,66 +123,22 @@ begin
   where al.tenant_id = p_tenant_id and al.action = 'call.follow_up_status_set' and al.created_at >= v_from and al.created_at < v_to
     and al.metadata ->> 'to' = 'done';
 
-  -- ---------------------------------------------------------- the people rule, worked out once for every cell below
-  -- How many distinct people raised any flag or signal this week. A person who has left (user_id null) counts as one more,
-  -- never as none; a withdrawn flag is not counted. Under 3 hides every cell of this kind, zeros included.
-  select count(distinct x.user_id) + case when coalesce(bool_or(x.user_id is null), false) then 1 else 0 end
+  -- ---------------------------------------------------------- the people rule for usage signals, worked out once
+  -- How many distinct people raised any signal this week. A person who has left (user_id null) counts as one more, never
+  -- as none. Under 3 hides every signal cell, zeros included.
+  select count(distinct s.user_id) + case when coalesce(bool_or(s.user_id is null), false) then 1 else 0 end
     into v_active_people
-  from (
-    select f.user_id
-    from public.call_feedback f
-    join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
-    where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to
-    union all
-    select s.user_id
-    from public.usage_signals s
-    where s.tenant_id = p_tenant_id and s.created_at >= v_from and s.created_at < v_to
-  ) x;
+  from public.usage_signals s
+  where s.tenant_id = p_tenant_id and s.created_at >= v_from and s.created_at < v_to;
   v_few := v_active_people < 3;
 
-  -- Complementary suppression, family B (all seven reasons; family A, the four commitment reasons, is inside it): does any
-  -- reason have rows from fewer than 3 people? Then every reason cell is hidden, so none can be recovered as a total
-  -- minus the parts that are shown.
-  select coalesce(bool_or(x.n > 0 and x.people < 3), false)
-    into v_reason_hit
-  from (
-    select count(*) as n, count(distinct f.user_id) + case when bool_or(f.user_id is null) then 1 else 0 end as people
-    from public.call_feedback f
-    join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
-    where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to
-    group by f.reason
-  ) x;
-
-  -- The false commitments: judged on their own people, then on the people of what is left when they are taken away from
-  -- the correction rate (the calls flagged with a non-commitment reason only). 1 or 2 people there hides this total too.
-  select count(*), count(distinct f.call_id), count(distinct f.user_id) + case when bool_or(f.user_id is null) then 1 else 0 end
-    into v_rows, v_fc_calls, v_people
-  from public.call_feedback f
-  join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
-  where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to
-    and f.reason in ('wrong_information', 'promised_something', 'wrong_price', 'booking_problem');
-  v_fc_hide := v_few or (v_rows > 0 and v_people < 3);
-  select count(*), count(distinct f.user_id) + case when bool_or(f.user_id is null) then 1 else 0 end
-    into v_rows, v_people
-  from public.call_feedback f
-  join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
-  where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to
-    and f.reason not in ('wrong_information', 'promised_something', 'wrong_price', 'booking_problem')
-    and not exists (select 1 from public.call_feedback g
-                     where g.tenant_id = f.tenant_id and g.call_id = f.call_id and g.withdrawn_at is null
-                       and g.reason in ('wrong_information', 'promised_something', 'wrong_price', 'booking_problem'));
-  v_fc_hide := v_fc_hide or (v_rows > 0 and v_people < 3);
-  -- A hidden false_commitments is a hidden member of the reason family: the four commitment reason cells add up to it, so
-  -- shown beside it they would give it back (and, taken from correction_rate, the 1 or 2 person cell it hides). Hide all
-  -- seven reason cells with it.
-  v_reason_hit := v_reason_hit or v_fc_hide;
-
-  select count(*), count(distinct f.call_id), count(distinct f.user_id) + case when bool_or(f.user_id is null) then 1 else 0 end
-    into v_rows, v_cr_calls, v_people
+  -- Calls flagged by someone at the business: false commitments are the four commitment reasons; the correction rate is any.
+  select count(distinct f.call_id) filter (where f.reason in ('wrong_information', 'promised_something', 'wrong_price', 'booking_problem')),
+         count(distinct f.call_id)
+    into v_fc_calls, v_cr_calls
   from public.call_feedback f
   join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
   where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to;
-  v_cr_hide := v_few or (v_rows > 0 and v_people < 3);
 
   -- ---------------------------------------------------------- the product goal and its counter
   v_m := v_m || jsonb_build_array(
@@ -209,14 +157,14 @@ begin
                             and a.status in ('confirmed', 'completed')))),
       v_answered));
 
-  -- call_feedback: the false commitments and the correction rate (their people rule is worked out above).
+  -- call_feedback: the false commitments and the correction rate (call counts, no people rule).
   v_m := v_m || jsonb_build_array(
     private.pilot_metric('false_commitments', 'All', 'counter', 'Calls flagged for a false commitment',
       'Calls this week that someone at the business flagged as wrong information, a promise it should not have made, a wrong price or a booking problem. The target is 0.',
-      'week', v_fc_calls, null, v_fc_hide),
+      'week', v_fc_calls),
     private.pilot_metric('correction_rate', 'All', 'counter', 'Calls flagged as wrong',
       'Calls this week that someone at the business flagged with Something was wrong, of all calls recorded this week. This is the counter-measure for the whole product.',
-      'week', v_cr_calls, v_received, v_cr_hide));
+      'week', v_cr_calls, v_received));
 
   -- ---------------------------------------------------------- UC01 reach, UC03 and UC11 jobs
   v_m := v_m || jsonb_build_array(
@@ -360,7 +308,7 @@ begin
       (select count(*) from public.audit_log al
         where al.tenant_id = p_tenant_id and al.action = 'calls.exported' and al.created_at >= v_from and al.created_at < v_to)));
 
-  -- ---------------------------------------------------------- owner flags by reason (one cell each, hidden together)
+  -- ---------------------------------------------------------- owner flags by reason (one cell each)
   for r in
     select * from (values
       (1, 'wrong_information', 'Flags: wrong information'),
@@ -376,12 +324,10 @@ begin
     from public.call_feedback f
     join public.calls c on c.tenant_id = f.tenant_id and c.id = f.call_id
     where f.tenant_id = p_tenant_id and f.withdrawn_at is null and c.sort_at >= v_from and c.sort_at < v_to and f.reason = r.k;
-    -- v_reason_hit already holds this reason's own people rule (true when any reason, this one included, is under 3 people)
-    -- and the hidden false_commitments (see above).
     v_m := v_m || jsonb_build_array(
       private.pilot_metric('feedback_' || r.k, 'Screens', 'counter', r.l,
         'Calls this week that someone at the business flagged with this reason. Counted for the whole business, never per person.',
-        'week', v_flagged, null, v_few or v_reason_hit));
+        'week', v_flagged));
   end loop;
 
   -- ---------------------------------------------------------- usage signals (one cell each; no total is published beside them)
@@ -423,11 +369,9 @@ begin
         (8, 'urgent_callbacks', 'UC09', 'Urgent callbacks and time to owner action', 'S3 and S4'),
         (9, 'time_to_first_open', 'UC10', 'Time from the end of a call to the first open', 'a new record'),
         (10, 'done_in_a_day', 'UC10', 'Calls that needed you and were done within a business day', 'a new record'),
-        (11, 'subscriptions', 'UC13', 'Active subscriptions and recovered failed payments', 'S5'),
         (12, 'knowledge_publish', 'UC14', 'Days since the last publish', 'S3'),
         (13, 'provisioning', 'UC16', 'Provisioning checklist complete', 'a new record'),
         (14, 'releases', 'UC17', 'Releases with an evaluation run, and rollbacks', 'S3'),
-        (15, 'ingest_lag', 'UC18', 'Ingest lag and failed jobs', 'S7'),
         (16, 'duplicates_refused', 'UC19', 'Duplicate events refused', 'a new record'),
         (17, 'deletion_requests', 'UC20', 'Export and deletion requests completed', 'a new record'),
         (18, 'forwarding_mode', 'UC22', 'Forwarding mode and the date it was tested', 'live calls')

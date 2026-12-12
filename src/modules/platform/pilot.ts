@@ -9,9 +9,8 @@ import { z } from "zod";
 /** Below this many cases a ratio is shown as "3 of 7", never as a percentage (docs/26 principle 3). */
 export const RATIO_MIN_CASES = 20;
 /**
- * What a hidden cell shows instead of its number, and the page legend. One sentence for every hidden cell: the database hides
- * a cell for its own people (fewer than 3) or to keep a hidden number from being worked out from the ones shown, and does not
- * say which (docs/26, red finding).
+ * What a hidden cell shows instead of its number, and the page legend. Only the usage-signal cells are ever hidden: the
+ * database hides one built from fewer than 3 people. Flag counts (call_feedback) count calls and are always shown (docs/26).
  */
 export const SUPPRESSED_TEXT = "Hidden so no one person's answers can be worked out.";
 
