@@ -123,3 +123,19 @@ Archived 2026-12-11 (PR 22 CI fix): L-046 (1 citation, guarded by tests/unit/bil
 - Root cause: "list before create" matched on our metadata only, the Idempotency-Key never changed between attempts (Stripe replays the failed response for 24 h), and the row kept the failed object's id.
 - Lesson: list-before-create adopts only objects in a live state (pending, requires_action, succeeded); every retry after a failure clears the stored provider id and uses a new idempotency key (attempt number in the key); an event for an object other than the stored one never moves the row.
 - Guard: tests/unit/billing-refund.test.ts (failed R1 then re-approve gives one create with a new key); pgTAP 050 (an event for R1 after approve-from-failed does not move the row).
+
+Archived 2026-12-12 (launch blockers): L-053 (1 citation, guarded, see its Guard line), for L-066.
+
+## L-053 testing: a volatile call in a WHERE clause cannot see the row it inserts
+- Symptom (S7 schedules review, before CI): `select url from net.http_request_queue where id = public.job_invoke(...)` returned NULL, so four pgTAP checks would have failed.
+- Root cause: the scan's snapshot is taken before the volatile function runs as a filter; the row the function inserts belongs to a later command and is invisible to that same statement (a CTE shares the snapshot too).
+- Lesson: when a function both writes a row and returns its id, capture the id in one statement (temp table or variable) and read the row in the next.
+- Guard: temp tables `req`, `r_sched`, `r_long`, `r_short`, `r_trim`, `r_local` in supabase/tests/database/023_s7_job_schedules.test.sql.
+
+Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard line), for L-067.
+
+## L-058 testing: a test that needs a scheduled run inside N simulated minutes pins when that run is due
+- Symptom: tests/integration/scheduling-ledger.test.ts T2 ("the old event goes after the new one is recorded") failed in CI on three branches and passed on others: the old generation's Google event was left next to the new one after three simulated minutes. Locally 3 of 6 repeats failed. A stray event looked like an engine bug.
+- Root cause: not the engine. `calendar_connection_save_service` first lists a new calendar 0 to 4 minutes after it is saved (`hashtext(connection id) % 5`, so calendars do not all fall due together). The old generation is removed by the listing of the OLD calendar, once the new copy is synced. When the random id gave 4 minutes, the first listing came after the test's third minute. The engine removed the event at minute 4, within five minutes of the new copy syncing.
+- Lesson: when production spreads first runs by a hash or jitter, a test whose assertion needs that first run inside its few simulated minutes pins the moment (`w.listIn`), and a second test covers the worst jitter with the bound the design gives (five minutes after the new copy syncs). Before calling an intermittent "left behind" result an engine bug or a timing bug, print the due times of the clocks involved for a failing repeat; both answers then come from evidence.
+- Guard: `w.listIn` in tests/support/scheduling-world.ts; T2 (pinned) and T2b (worst jitter, event gone within five minutes of the new copy syncing) in tests/integration/scheduling-ledger.test.ts.

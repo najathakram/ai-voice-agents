@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-12** Launch blockers Q01-Q04, Q06-Q14 (PRs 25, 26, 27) and Q21: alert and text jobs scheduled, claim skips, one live subscription, redacted transcript first (phonic/normalize.ts), stale calls in Needs you, opt-out wording, Google delete lookup, recordings loop; migrations 20261213010000, 010100, 020000; rows in core, billing, ops, texts, scheduling, measurement, receptionist. L-066, L-067.
 - **2026-12-12** P41 owner-rule hooks: .claude/hooks/lead-rules.mjs + scripts/lib/lead-rules.mjs (PreToolUse: agent needs a model and a ponytail line; gh pr merge needs the head sha and green CI; UserPromptSubmit handoff warning at 88%); core.md row; tests/unit/lead-rules.test.ts.
 - **2026-12-12** S6 B8 Google connect + P26-F2 + P33 (PR 22): calendars.readonly scope and calendars.get('primary') at connect, fail closed; disconnect revokes only when no colleague or other business shares the Google account; callback awaits connection() before its try (L-065, guard tests/unit/dynamic-get-routes.test.ts); first connect copies existing visits; scheduling actions revalidate /appointments; disconnect integration tests own their Google account (L-026).
 - **2026-12-12** P37 and P38 (PR 23): e2e landing checks allow Today's ?pane=<uuid> pin (helpers.ts and 4 specs); hydrated() moved to helpers.ts and used before Appointments keyboard presses (L-050).
@@ -29,6 +30,3 @@
 - **2026-12-10** Cleanup (P27, P28): removed unused phonic and next-themes; added money, redact-addresses, html-escape, strict-fake, CI job guards (audit gate, migration immutability, test tamper report). Rows in core.md.
 - **2026-12-10** P24: scripts/lib/unmeasured-merges.mjs (+ .d.mts); docs-sync metrics check skips a merge that adds its own metrics row (numstat, one git log); a load or run failure of the merge check is reported as a problem (exit 2).
 - **2026-12-10** scripts/test-process-gate.sh (pnpm test:gate): 28 cases for hooks and process scripts in a throwaway clone.
-- **2026-12-10** Process gate hardening: repoRoot() in scripts/lib/tasks.mjs, unpushed-work lines in resume scan, shell-independent hook commands, status rule limited to product code.
-
-Older entries: `git log -- .claude/code-map`
