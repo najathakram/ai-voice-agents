@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-73 tasks: 9 in progress; 8 waiting on the owner; 18 queued; 0 waiting for the merge; 38 done.
+73 tasks: 8 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 40 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (9)
+## In progress (8)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -19,7 +19,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 6 | P26-F1 | Scheduling sync: recheck the connection before a no-calendar delete (generation 255 edge); INV-7b also covers completed and no_show | A visit at generation 255 cannot take a new generation, so a stale pass could remove its event; needs about 255 calendar changes. The property check skips two live states. | IN_PROGRESS | P26 | 1h | 2026-12-31 | Review 3 of PR #12 (PASS, minors) |
 | 7 | P26-F2 | Scheduling sync: a person who first connects a calendar gets their existing confirmed visits copied | Reconnect re-points only visits that already had a calendar; visits booked before the first connect never reach Google. | IN_PROGRESS | P26 | 2h | 2026-12-31 | Review 3 of PR #12; gap existed before P26 |
 | 8 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | IN_PROGRESS | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
-| 9 | P37 | Main red: Today writes ?pane= for the auto-picked call so sign-in waits for / time out on desktop | Ruling: the URL names only a pane the person chose; the auto-pick never writes ?pane=. Deterministic e2e: after load settles on desktop the URL is still /. Tests not weakened. | IN_PROGRESS | P30 | 1h | 2026-12-12 | 2026-12-12: main CI 48932418862 after PR 21 (4c77129): calls-strip.spec.ts:177 failed, measurement.spec.ts:16 and notifications.spec.ts:28 flaky; each expected URL / and got /?pane=<auto-picked id> |
 
 ## Waiting on the owner (8)
 
@@ -34,7 +33,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (18)
+## Queue, in the order it will be done (17)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -55,9 +54,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 15 | S6-F6 | Texting sender state: admin check should use the shared platform admin function | text_sender_set_state_service calls is_platform_admin(); pgTAP for admin and non-admin. | NOT_STARTED | C01-S2-P3 | 30m | 2026-12-31 | B4/B7 review m4; consistency of the admin check |
 | 16 | P35 | CI database image pulls hit the Docker Hub rate limit when several runs start together | Pull Supabase images from a registry without the anonymous limit (the CLI image registry setting) or cache them; prove with two runs started together. | NOT_STARTED | P09 | 1h | 2026-12-31 | 2026-12-11: PRs 21 and 22 failed CI on toomanyrequests from Docker Hub; each rerun costs about 10 minutes |
 | 17 | P36 | Today auto-picked Done test marks a shared call (flake risk) and the code map skips the live-URL rule | Seed an own auto-picked call per worker or pin the pick, so the test touches only its own row; add the live-URL rule to core.md. | NOT_STARTED | P30 | 1h | 2026-12-13 | 2026-12-11: PR 21 Opus check minors: today-race.spec.ts:110 marks whatever call Today picked, which other workers use; core.md:15 omits that the pane is read from the live URL |
-| 18 | P38 | Appointments keyboard tests press Enter before the page hydrates (slow desktop runner) | Wait for hydration on the visit before Enter in :95 and :119, as pause.spec hydrated() does; prove with repeat runs in CI. | NOT_STARTED | C01-S2-P2 | 1h | 2026-12-13 | 2026-12-12: PR 22 run 48933535899 desktop: appointments.spec.ts:95 Enter on the visit never opened the drawer in 10 s, first try and retry; no appointments code changed since the green run (L-050 class) |
 
-## Done (38)
+## Done (40)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -99,3 +97,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 36 | S6-F2 | Pause history: undoing a resume can overlap two manual pauses; times can show out of order under a race | History display only; the receptionist state itself is correct. Needs a pgTAP case for each and a fix that keeps manual pauses non-overlapping. | DONE | S6-9 | 1h | 2026-12-31 | Minors from the Opus review of the pause race fix in PR #11; both predate the fix |
 | 37 | P32 | Scheduling sync sometimes leaves the old Google event after a move (scheduling-ledger.test.ts:382 T2) | Root-cause the interleaving that skips deleting the older generation, red test first, fix, own PR. | DONE | P26 | 3h | 2026-12-12 | Intermittent: failed on PR #11 run 48795780585 and on PR #14; passed on main twice. Live events [..00, ..01] where only ..01 should remain. |
 | 38 | S4-F3 | notification_pref_set: the text-alert switch is enforced on the server for owner and manager only | Match the database function to the action rule in a forward migration, with a pgTAP case. | DONE | S4 | 30m | 2026-12-31 | Pre-existing minor found in the PR #11 review; own row only, no cross-user reach |
+| 39 | P37 | Main red: Today writes ?pane= for the auto-picked call so sign-in waits for / time out on desktop | Ruling: the URL names only a pane the person chose; the auto-pick never writes ?pane=. Deterministic e2e: after load settles on desktop the URL is still /. Tests not weakened. | DONE | P30 | 1h | 2026-12-12 | 2026-12-12: main CI 48932418862 after PR 21 (4c77129): calls-strip.spec.ts:177 failed, measurement.spec.ts:16 and notifications.spec.ts:28 flaky; each expected URL / and got /?pane=<auto-picked id> |
+| 40 | P38 | Appointments keyboard tests press Enter before the page hydrates (slow desktop runner) | Wait for hydration on the visit before Enter in :95 and :119, as pause.spec hydrated() does; prove with repeat runs in CI. | DONE | C01-S2-P2 | 1h | 2026-12-13 | 2026-12-12: PR 22 run 48933535899 desktop: appointments.spec.ts:95 Enter on the visit never opened the drawer in 10 s, first try and retry; no appointments code changed since the green run (L-050 class) |
