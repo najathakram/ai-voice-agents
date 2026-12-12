@@ -547,7 +547,7 @@ test.describe("staff", () => {
     await expect(page.getByText(`Hidden ${world.suffix}`)).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
   });
 
   test("staff cannot change scheduling through the database either", async () => {

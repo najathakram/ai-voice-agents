@@ -124,7 +124,7 @@ test("invite a new person, they follow the link, press Join, and land in the bus
   await expect(p.getByRole("heading", { level: 1, name: "Join a business" })).toBeVisible();
   await expectNoSeriousA11yViolations(p);
   await p.getByRole("button", { name: /^Join/ }).click();
-  await expect(p).toHaveURL(/\/$/);
+  await expect(p).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
   await expect(p.getByRole("heading", { level: 1 })).toBeVisible();
   await invitee.close();
 
