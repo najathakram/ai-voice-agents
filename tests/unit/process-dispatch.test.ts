@@ -5,6 +5,7 @@ const handler = {
   calls: 0,
   impl: async (): Promise<string | null> => null,
 };
+vi.mock("@/modules/billing/wire", () => ({ ensureBillingAlertWired: () => undefined }));
 vi.mock("@/modules/billing/events", () => {
   class BillingPermanentError extends Error {}
   return {

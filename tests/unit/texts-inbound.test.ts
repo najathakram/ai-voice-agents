@@ -32,17 +32,15 @@ describe("inbound text payload", () => {
 });
 
 describe("matchOptOut", () => {
-  it("matches the whole message or the first word, case and accent folded", () => {
-    for (const w of ["STOP", "stop", " Stop. ", "STOP please", "Cancelar", "BAJA", "Detener", "alto ya", "QUIT", "unsubscribe", "optout", "revoke", "end"]) {
+  it("matches the whole message, case and accent folded", () => {
+    for (const w of ["STOP", "stop", " Stop. ", "Cancelar", "BAJA", "Detener", "ALTO!", "QUIT", "unsubscribe", "optout", "revoke", "end"]) {
       expect(matchOptOut(w)).toBe("keyword_app");
     }
     expect(matchOptOut("CANCELAŔ")).toBe("keyword_app");
   });
-  it("does not match a stop word buried later in a sentence", () => {
-    for (const w of ["please do not stop", "the end", "", "   ", "baja la tarifa por favor?"]) {
-      // "baja" as the first word does match; the others do not
-      if (w.startsWith("baja")) expect(matchOptOut(w)).toBe("keyword_app");
-      else expect(matchOptOut(w)).toBeNull();
+  it("does not match a stop word inside a longer message, first word or not", () => {
+    for (const w of ["Cancel my appointment Tuesday", "End of day works", "STOP please", "alto ya", "please do not stop", "the end", "", "   ", "baja la tarifa por favor?"]) {
+      expect(matchOptOut(w)).toBeNull();
     }
   });
 });

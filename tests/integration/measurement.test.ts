@@ -32,7 +32,7 @@ const { recordSignalAction } = await import("@/modules/measurement/actions");
 const { purgeUsageSignals } = await import("@/modules/measurement/maintenance");
 const { queryToday, listCalls, queryLast7, queryCallsForExport } = await import("@/modules/calls/queries");
 const { CALL_DISPOSITIONS, FOLLOW_UP_STATUSES } = await import("@/modules/calls/types");
-const { HANDLED_FILTER, NEEDS_OWNER_FILTER, isHandled, needsOwner } = await import("@/modules/calls/triage");
+const { HANDLED_FILTER, needsOwnerFilter, isHandled, needsOwner } = await import("@/modules/calls/triage");
 
 const db = serviceClient();
 let tenant: SyntheticTenant;
@@ -381,7 +381,7 @@ describe("the last 7 days strip", () => {
     expect(mine.done).toBe(combos.filter((c) => isHandled(c)).length);
     expect(mine.answered).toBe(combos.filter((c) => c.status === "completed" && c.disposition !== "spam").length);
     // The strings the strip counted with are the list's own constants, not a copy.
-    expect(NEEDS_OWNER_FILTER).toContain("follow_up_status.eq.needs_action");
+    expect(needsOwnerFilter()).toContain("follow_up_status.eq.needs_action");
     expect(HANDLED_FILTER).toContain("follow_up_status.eq.done");
   });
 

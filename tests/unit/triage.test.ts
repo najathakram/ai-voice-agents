@@ -37,6 +37,20 @@ describe("needReason", () => {
   });
 });
 
+describe("a call stuck in progress", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const at = (hoursAgo: number) => new Date(now - hoursAgo * 3600 * 1000).toISOString();
+  const c = (sortAt: string, followUpStatus: FollowUpStatus = "none") => ({ status: "in_progress" as const, disposition: "unknown" as const, followUpStatus, sortAt });
+  it("is left alone for 2 hours, then needs the owner as unsorted", () => {
+    expect(needReason(c(at(1.9)), now)).toBeNull();
+    expect(needReason(c(at(2.1)), now)).toBe("unsorted");
+  });
+  it("still obeys follow-up: flagged wins, done hides it", () => {
+    expect(needReason(c(at(5), "needs_action"), now)).toBe("flagged");
+    expect(needReason(c(at(5), "done"), now)).toBeNull();
+  });
+});
+
 describe("isHandled", () => {
   it("done is handled", () => {
     expect(isHandled({ status: "completed", disposition: "unknown", followUpStatus: "done" })).toBe(true);
