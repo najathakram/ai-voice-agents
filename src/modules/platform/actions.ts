@@ -1,0 +1,141 @@
+"use server";
+
+import "server-only";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { RESEND_GAP_SECONDS } from "@/modules/team/model";
+import { sendInvitationEmail } from "@/modules/team/send";
+import { loadAdminState } from "./context";
+import { loadTenant } from "./queries";
+import {
+  explainInviteRefusal,
+  normalizeOwnerEmail,
+  parseCreateAnswer,
+  parseFirstOwnerAnswer,
+  parseStatusAnswer,
+  sessionActiveFrom,
+  type PlatformFailCode,
+  type SetStatusResult,
+} from "./model";
+
+/**
+ * Platform admin actions. Each is one audited database function on the person's OWN client: the database refuses anyone
+ * who is not an admin with a fresh aal2 session, so a stale tab cannot do anything. `not_found` shows as "forbidden".
+ * The invitation email goes through the same send path the team screen uses (that path holds the Auth admin call; nothing
+ * under /admin touches the service client itself).
+ */
+type Fail = { ok: false; code: PlatformFailCode };
+const fail = (code: PlatformFailCode): Fail => ({ ok: false, code });
+const Id = z.uuid();
+const Status = z.enum(["onboarding", "active", "suspended"]);
+/** Shape only: the database judges the values and answers with the field that is wrong. */
+const CreateInput = z.object({ name: z.string().max(400), slug: z.string().max(100), timezone: z.string().max(100), ownerEmail: z.string().max(400) });
+
+async function adminOk(): Promise<boolean> {
+  return (await loadAdminState()).access === "ok";
+}
+
+export type CreateAndInviteResult =
+  | { ok: true; tenantId: string; invited: true; emailState: "sent" | "failed" | "unknown" }
+  /** The business exists but the first owner invitation was not saved: the tenant page offers it again. */
+  | { ok: true; tenantId: string; invited: false }
+  | Fail;
+
+/** New business plus its first owner invitation. The two steps are separate database calls; the result says which one landed. */
+export async function createTenant(input: { name: string; slug: string; timezone: string; ownerEmail: string }): Promise<CreateAndInviteResult> {
+  const parsed = CreateInput.safeParse(input);
+  if (!parsed.success) return fail("invalid");
+  const email = normalizeOwnerEmail(parsed.data.ownerEmail);
+  if (!email) return fail("invalid_email");
+  if (!(await adminOk())) return fail("forbidden");
+  try {
+    const supabase = await createClient();
+    const made = await supabase.rpc("platform_tenant_create", { p_name: parsed.data.name, p_slug: parsed.data.slug, p_timezone: parsed.data.timezone });
+    if (made.error) return fail("failed");
+    const tenant = parseCreateAnswer(made.data);
+    if (!tenant.ok) return tenant;
+    revalidatePath("/admin");
+    const invited = await inviteOwner(tenant.tenantId, email);
+    if (!invited.ok) return { ok: true, tenantId: tenant.tenantId, invited: false };
+    return { ok: true, tenantId: tenant.tenantId, invited: true, emailState: invited.emailState };
+  } catch {
+    return fail("failed");
+  }
+}
+
+/**
+ * `invitation_create` answers `not_found` for a lost admin session, the admin's own address and a business that already has
+ * an owner. Re-read each fact on the person's own client (not `adminOk`: that is remembered for the whole request) and say the
+ * true one.
+ */
+async function whyNotInvited(tenantId: string, email: string): Promise<PlatformFailCode> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_access");
+  const sessionActive = sessionActiveFrom(error, data);
+  const { data: claims } = await supabase.auth.getClaims();
+  const own = claims?.claims?.email;
+  const tenant = sessionActive === true ? await loadTenant(tenantId) : null;
+  return explainInviteRefusal({
+    sessionActive,
+    ownAddress: typeof own === "string" && own.trim().toLowerCase() === email,
+    activeOwners: tenant ? tenant.activeOwners : null,
+  });
+}
+
+async function inviteOwner(tenantId: string, email: string): Promise<{ ok: true; emailState: "sent" | "failed" | "unknown" } | Fail> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("invitation_create", { p_tenant_id: tenantId, p_email: email, p_role: "owner" });
+  if (error) return fail("failed");
+  const made = parseFirstOwnerAnswer(data);
+  // An open invitation from an earlier try (the database has already checked the admin, the no-owner rule and the address):
+  // send that one again, so the screen's "try again" works and answers like a first send.
+  const invitationId = made.ok ? made.invitationId : made.code === "already_invited" ? made.invitationId : undefined;
+  if (!invitationId) {
+    if (made.ok) return fail("failed");
+    return fail(made.code === "forbidden" ? await whyNotInvited(tenantId, email) : made.code);
+  }
+  try {
+    const sent = await sendInvitationEmail(invitationId, { tenantId, minGapSeconds: RESEND_GAP_SECONDS });
+    if (sent.status === "too_soon") return fail("too_soon");
+    return { ok: true, emailState: sent.status === "done" ? (sent.state === "sent" ? "sent" : sent.state === "failed" ? "failed" : "unknown") : "unknown" };
+  } catch {
+    return { ok: true, emailState: "unknown" };
+  }
+}
+
+/** The first owner invitation for a business that has no owner (the database refuses anything else, and the admin's own address). */
+export async function inviteFirstOwner(input: { tenantId: string; ownerEmail: string }): Promise<{ ok: true; emailState: "sent" | "failed" | "unknown" } | Fail> {
+  const id = Id.safeParse(input?.tenantId);
+  const email = normalizeOwnerEmail(input?.ownerEmail);
+  if (!id.success) return fail("invalid");
+  if (!email) return fail("invalid_email");
+  if (!(await adminOk())) return fail("forbidden");
+  try {
+    const r = await inviteOwner(id.data, email);
+    if (r.ok) revalidatePath(`/admin/tenants/${id.data}`);
+    return r;
+  } catch {
+    return fail("failed");
+  }
+}
+
+/** Suspend or resume. `expected` is the status the screen showed; the database refuses a stale one. */
+export async function setTenantStatus(input: { tenantId: string; to: "suspended" | "active"; expected: "onboarding" | "active" | "suspended" }): Promise<SetStatusResult> {
+  const id = Id.safeParse(input?.tenantId);
+  const to = z.enum(["suspended", "active"]).safeParse(input?.to);
+  const expected = Status.safeParse(input?.expected);
+  if (!id.success || !to.success || !expected.success) return fail("invalid");
+  if (!(await adminOk())) return fail("forbidden");
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("platform_tenant_set_status", { p_tenant_id: id.data, p_status: to.data, p_expected_status: expected.data });
+    if (error) return fail("failed");
+    const r = parseStatusAnswer(data);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${id.data}`);
+    return r;
+  } catch {
+    return fail("failed");
+  }
+}
