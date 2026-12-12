@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-90 tasks: 6 in progress; 8 waiting on the owner; 31 queued; 0 waiting for the merge; 45 done.
+91 tasks: 5 in progress; 8 waiting on the owner; 32 queued; 0 waiting for the merge; 46 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (5)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -16,7 +16,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 3 | P10 | E2E test data per worker (Playwright worker fixtures) and one local database stack | Each browser-test worker gets its own data, and the two local databases become one. Ends tests breaking each other. | IN_PROGRESS | nothing | 2h | 2026-12-15 | builder on fix/flakes 2026-12-10; metrics row 79bad28 |
 | 4 | C01-S2-P3 | Settings; Google Calendar connect; pause switch and scheduled pauses (D3) | Settings: connect Google Calendar, a pause switch, and scheduled pauses (owner decision D3). | IN_PROGRESS | C01-S2-P1 | 4h | 2026-12-17 | in the S6 panel 2026-12-10; |
 | 5 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | IN_PROGRESS | S5 | 16h, rough | 2026-12-31 | S8 merged PR #6 0e6fa86; S7 merged PR #7 04a1f27 2026-12-11 (P14 kept the hand-built queue); S6 and S7 Full panels running, S8 spec running 2026-12-10 (factory/briefs/2026-12-11-s6, -s7, -specs); briefs not written yet |
-| 6 | P41 | Hooks bake in the owner rules: agents name a model and work in ponytail; merges need green CI and the head sha; a handoff warning before auto-compact | PreToolUse Agent and Bash/PowerShell guards plus a UserPromptSubmit context warning; unit tests for the pure checks. | IN_PROGRESS | nothing | 2h | 2026-12-12 | 2026-12-12 owner: add hooks and auto triggers so the efficiency and review rules are part of the workflow |
 
 ## Waiting on the owner (8)
 
@@ -31,7 +30,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (31)
+## Queue, in the order it will be done (32)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -66,8 +65,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 29 | Q12 | Calls stuck in_progress never appear in Needs you or Handled | Show stale in_progress calls in Needs you; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review A #1: triage.ts:19 |
 | 30 | Q13 | Privacy item in stored transcripts (detail in lead notes) | Fix per the private review note; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review A #2 (private report) |
 | 31 | Q14 | The link_call_contact job rule runs before the call disposition is set | Order the steps so the rule sees the disposition; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review A #3: process.ts:139-143 |
+| 32 | P42 | Hook mergeTarget misses flags before the PR number and URL forms and can match the phrase inside commit text; fixed 400K window | Match gh pr merge only at a command start with any flag order and URL; tests for each form; drop the unneeded export. | NOT_STARTED | P41 | 1h | 2026-12-18 | 2026-12-12 PR 24 Opus review minors: lead-rules.mjs:21 (gh pr merge --squash 24, -R, URL; phrase in a commit message), :15 window; READ_ONLY_AGENTS export unneeded |
 
-## Done (45)
+## Done (46)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -116,3 +116,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 43 | P38 | Appointments keyboard tests press Enter before the page hydrates (slow desktop runner) | Wait for hydration on the visit before Enter in :95 and :119, as pause.spec hydrated() does; prove with repeat runs in CI. | DONE | C01-S2-P2 | 1h | 2026-12-13 | 2026-12-12: PR 22 run 48933535899 desktop: appointments.spec.ts:95 Enter on the visit never opened the drawer in 10 s, first try and retry; no appointments code changed since the green run (L-050 class) |
 | 44 | P39 | Ponytail audit of the whole repo at main f4351d4 (bugs; security; load; untested risk; slow paths; what to delete) | Ranked report (private; security detail stays out of the repo); each kept finding becomes its own row. | DONE | nothing | 3h | 2026-12-12 | 2026-12-12 owner: run /ponytail:ponytail-audit on the whole repo |
 | 45 | P40 | Ponytail review of every built feature and every open or planned one (PR 20; PR 22; B4/B7; C02; C03; D01) | Four review reports by area; kept findings become rows; plans for C02/C03/D01 trimmed before build. | DONE | P39 | 3h | 2026-12-12 | 2026-12-12 owner: run /ponytail:ponytail-review on each feature developed and about to develop |
+| 46 | P41 | Hooks bake in the owner rules: agents name a model and work in ponytail; merges need green CI and the head sha; a handoff warning before auto-compact | PreToolUse Agent and Bash/PowerShell guards plus a UserPromptSubmit context warning; unit tests for the pure checks. | DONE | nothing | 2h | 2026-12-12 | 2026-12-12 owner: add hooks and auto triggers so the efficiency and review rules are part of the workflow |
