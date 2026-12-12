@@ -82,7 +82,7 @@ async function PilotContent({ params, searchParams }: { params: Params; searchPa
             {g.title}
           </h2>
           <p className="text-sm text-muted-foreground">{g.note}</p>
-          <div className="mt-3 min-w-0 overflow-x-auto rounded-md border bg-card">
+          <div tabIndex={0} role="region" aria-labelledby={`pilot-${g.id}`} className="mt-3 min-w-0 overflow-x-auto rounded-md border bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <table className="w-full min-w-[34rem] text-left text-sm">
               <caption className="sr-only">{g.title}</caption>
               <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
