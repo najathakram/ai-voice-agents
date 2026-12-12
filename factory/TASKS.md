@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-91 tasks: 5 in progress; 8 waiting on the owner; 32 queued; 0 waiting for the merge; 46 done.
+91 tasks: 5 in progress; 9 waiting on the owner; 31 queued; 0 waiting for the merge; 46 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -17,7 +17,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | C01-S2-P3 | Settings; Google Calendar connect; pause switch and scheduled pauses (D3) | Settings: connect Google Calendar, a pause switch, and scheduled pauses (owner decision D3). | IN_PROGRESS | C01-S2-P1 | 4h | 2026-12-17 | in the S6 panel 2026-12-10; |
 | 5 | S6-9 | Remaining slices S6 to S9 of the build plan | The last four slices of the build plan. Their briefs are not written yet, so the estimate is the weakest on this list. | IN_PROGRESS | S5 | 16h, rough | 2026-12-31 | S8 merged PR #6 0e6fa86; S7 merged PR #7 04a1f27 2026-12-11 (P14 kept the hand-built queue); S6 and S7 Full panels running, S8 spec running 2026-12-10 (factory/briefs/2026-12-11-s6, -s7, -specs); briefs not written yet |
 
-## Waiting on the owner (8)
+## Waiting on the owner (9)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -29,8 +29,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 6 | B02-F1 | Today pane never shows another call than the selected one; E2E signs in once per role | The Today side pane never shows a different call from the selected one. In main since pull request 1 (c2aa477). | FIXTURE_VERIFIED_LIVE_BLOCKED | B02 | none | 2026-12-14 | commit a4df917; tests/e2e/today-race.spec.ts failed before the fix; logs/38f6202-verify.txt |
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
+| 9 | Q05 | inbox_claim scans the whole inbox table on every claim | Add the partial index the claim query needs; prove with EXPLAIN. | DEFERRED | P39 | 1h | 2026-12-18 | 2026-12-12 ponytail audit #5: 20261212030100_inbox_lanes.sql:44 |
 
-## Queue, in the order it will be done (32)
+## Queue, in the order it will be done (31)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -55,17 +56,16 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | Q02 | Billing alerts are lost when the Twilio inbound route drains the inbox | Wire the billing alert handler on that drain path like the other webhooks; test. | NOT_STARTED | P39 | 1h | 2026-12-17 | 2026-12-12 ponytail audit #2: twilio/inbound/route.ts:31 |
 | 20 | Q03 | Access item in queued owner alerts (detail in lead notes) | Fix per the private audit note; pgTAP test. | NOT_STARTED | P39 | 1h | 2026-12-17 | 2026-12-12 ponytail audit #3 (private report) |
 | 21 | Q04 | Recordings copy one per minute and can expire before they are copied | Copy in batches per run; test the backlog case. | NOT_STARTED | P39 | 2h | 2026-12-17 | 2026-12-12 ponytail audit #4: jobs/recordings/route.ts:27 |
-| 22 | Q05 | inbox_claim scans the whole inbox table on every claim | Add the partial index the claim query needs; prove with EXPLAIN. | NOT_STARTED | P39 | 1h | 2026-12-18 | 2026-12-12 ponytail audit #5: 20261212030100_inbox_lanes.sql:44 |
-| 23 | Q06 | A caller reply starting with Cancel, End or Stop mutes the number and the owner never sees it | Opt out only on the exact carrier keywords; owner still sees the message; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review C #1: optout-words.ts:39 |
-| 24 | Q07 | Two live subscriptions can slip past the duplicate guard (double monthly billing, no alert) | MONEY: owner decision before any fix; then guard plus alert and a test. | NOT_STARTED | P40 | 2h | 2026-12-17 | 2026-12-12 ponytail review C #2: events.ts:372 |
-| 25 | Q08 | The Spanish safety line can come from an unreviewed release snapshot | Serve only the reviewed safety line; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review C #3: emergency/route.ts:62 |
-| 26 | Q09 | A Google event deleted by a person, then a visit change: the connection stays in backoff and is never repaired | Treat the patch result like the real adapter; make the fake match; test. | NOT_STARTED | P40 | 2h | 2026-12-17 | 2026-12-12 ponytail review B #1: sync.ts:339 (test fake answers not_found unlike the real adapter) |
-| 27 | Q10 | The Move dialog counts the moving visit's own Google event as busy | Exclude the visit's own event from busy times; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review B #2: queries.ts:240,268 |
-| 28 | Q11 | A calendar reconnect rewrites every past confirmed visit | Limit the reconnect copy to current and future visits; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review B #3: 20261212070000 :1234 (kept by PR 22) |
-| 29 | Q12 | Calls stuck in_progress never appear in Needs you or Handled | Show stale in_progress calls in Needs you; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review A #1: triage.ts:19 |
-| 30 | Q13 | Privacy item in stored transcripts (detail in lead notes) | Fix per the private review note; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review A #2 (private report) |
-| 31 | Q14 | The link_call_contact job rule runs before the call disposition is set | Order the steps so the rule sees the disposition; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review A #3: process.ts:139-143 |
-| 32 | P42 | Hook mergeTarget misses flags before the PR number and URL forms and can match the phrase inside commit text; fixed 400K window | Match gh pr merge only at a command start with any flag order and URL; tests for each form; drop the unneeded export. | NOT_STARTED | P41 | 1h | 2026-12-18 | 2026-12-12 PR 24 Opus review minors: lead-rules.mjs:21 (gh pr merge --squash 24, -R, URL; phrase in a commit message), :15 window; READ_ONLY_AGENTS export unneeded |
+| 22 | Q06 | A caller reply starting with Cancel, End or Stop mutes the number and the owner never sees it | Opt out only on the exact carrier keywords; owner still sees the message; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review C #1: optout-words.ts:39 |
+| 23 | Q07 | Two live subscriptions can slip past the duplicate guard (double monthly billing, no alert) | Owner 2026-12-12: block and alert. The server refuses a second live subscription per business; platform-admin alert if one exists; test. | NOT_STARTED | P40 | 2h | 2026-12-17 | 2026-12-12 ponytail review C #2: events.ts:372 |
+| 24 | Q08 | The Spanish safety line can come from an unreviewed release snapshot | Serve only the reviewed safety line; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review C #3: emergency/route.ts:62 |
+| 25 | Q09 | A Google event deleted by a person, then a visit change: the connection stays in backoff and is never repaired | Treat the patch result like the real adapter; make the fake match; test. | NOT_STARTED | P40 | 2h | 2026-12-17 | 2026-12-12 ponytail review B #1: sync.ts:339 (test fake answers not_found unlike the real adapter) |
+| 26 | Q10 | The Move dialog counts the moving visit's own Google event as busy | Exclude the visit's own event from busy times; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review B #2: queries.ts:240,268 |
+| 27 | Q11 | A calendar reconnect rewrites every past confirmed visit | Limit the reconnect copy to current and future visits; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review B #3: 20261212070000 :1234 (kept by PR 22) |
+| 28 | Q12 | Calls stuck in_progress never appear in Needs you or Handled | Show stale in_progress calls in Needs you; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review A #1: triage.ts:19 |
+| 29 | Q13 | Privacy item in stored transcripts (detail in lead notes) | Fix per the private review note; test. | NOT_STARTED | P40 | 1h | 2026-12-17 | 2026-12-12 ponytail review A #2 (private report) |
+| 30 | Q14 | The link_call_contact job rule runs before the call disposition is set | Order the steps so the rule sees the disposition; test. | NOT_STARTED | P40 | 1h | 2026-12-18 | 2026-12-12 ponytail review A #3: process.ts:139-143 |
+| 31 | P42 | Hook mergeTarget misses flags before the PR number and URL forms and can match the phrase inside commit text; fixed 400K window | Match gh pr merge only at a command start with any flag order and URL; tests for each form; drop the unneeded export. | NOT_STARTED | P41 | 1h | 2026-12-18 | 2026-12-12 PR 24 Opus review minors: lead-rules.mjs:21 (gh pr merge --squash 24, -R, URL; phrase in a commit message), :15 window; READ_ONLY_AGENTS export unneeded |
 
 ## Done (46)
 
