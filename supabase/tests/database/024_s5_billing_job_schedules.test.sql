@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(16);
+select plan(18);
 
 -- ------------------------------------------------------------ the billing job rows
 -- The heartbeat rule (src/modules/billing/reconcile.ts) calls a job stale after twice its interval: 15 and 60 minutes.
@@ -24,8 +24,10 @@ select lives_ok($$select public.job_invoke('/api/jobs/billing')$$, 'the billing 
 select lives_ok($$select public.job_invoke('/api/jobs/billing-reconcile')$$, 'the billing reconcile path is allowed');
 select throws_ok($$select public.job_invoke('/api/jobs/billing/')$$, '22023', 'job_invoke: unknown job path',
   'a path with a trailing slash is still refused');
-select throws_ok($$select public.job_invoke('/api/jobs/notifications')$$, '22023', 'job_invoke: unknown job path',
-  'a route that is not scheduled stays outside the allowlist');
+select lives_ok($$select public.job_invoke('/api/jobs/notifications')$$, 'the notifications path is allowed (Q01)');
+select lives_ok($$select public.job_invoke('/api/jobs/texts')$$, 'the caller texts path is allowed (Q01)');
+select throws_ok($$select public.job_invoke('/api/jobs/routing')$$, '22023', 'job_invoke: unknown job path',
+  'a route that is not scheduled (routing) stays outside the allowlist');
 select throws_ok($$select public.job_invoke('/api/billing/checkout')$$, '22023', 'job_invoke: unknown job path',
   'the customer checkout route can never be called from cron');
 select throws_ok($$select public.job_invoke('/api/jobs/unknown')$$, '22023', 'job_invoke: unknown job path',

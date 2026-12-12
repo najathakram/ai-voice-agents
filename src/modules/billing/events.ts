@@ -13,7 +13,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import { StripeInboxPayload } from "./ingest";
 import { parsePlanRow } from "./plan";
 import { deriveBillingState } from "./state";
-import { isTerminalSubscriptionStatus, SUBSCRIPTION_STATUSES, type BillingPlan } from "./types";
+import { SUBSCRIPTION_STATUSES, type BillingPlan } from "./types";
 
 /**
  * Handlers for the eleven Stripe event types. Each one treats the event as a TRIGGER: it re-fetches the object from
@@ -368,16 +368,6 @@ export async function syncSubscription(ctx: EventContext, subscriptionId: string
   // A customer we never linked is not a oiee customer (the dashboard may hold others): nothing to do.
   if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
 
-  // A second live subscription for the same business is never activated (decision: Checkout).
-  if (!isTerminalSubscriptionStatus(sub.status)) {
-    const held = await ctx.store.listSubscriptions(tenantId);
-    const other = held.some((r) => r.stripe_subscription_id !== sub.id && !isTerminalSubscriptionStatus(r.status));
-    if (other) {
-      await ctx.alert("duplicate_payment", { tenant_id: tenantId, subscription_id: sub.id });
-      return { tenantId, outcome: "duplicate_payment" };
-    }
-  }
-
   const planCode = await ctx.store.planCodeForPrices(sub.priceIds);
   if (!planCode) {
     // The prices are part of the key: the same subscription moved to another unknown price is a new problem.
@@ -400,6 +390,12 @@ export async function syncSubscription(ctx: EventContext, subscriptionId: string
     updatedKey: new Date(fetchStartedAt).toISOString(),
   });
   if (!result.applied && result.reason === "unknown_customer") return { tenantId: null, outcome: "unknown_customer" };
+  // A second live subscription for the same business is never activated: the database refuses it under the tenant lock
+  // (billing_apply_subscription), and a person decides what to do with the alert. Nothing is canceled or refunded here.
+  if (!result.applied && result.reason === "duplicate_payment") {
+    await ctx.alert("duplicate_payment", { tenant_id: tenantId, subscription_id: sub.id });
+    return { tenantId, outcome: "duplicate_payment" };
+  }
 
   // Lapse: unpaid or canceled. (The grace clock running out is time-driven: jobs/billing runLapseAlerts raises that one.)
   const state = deriveBillingState(

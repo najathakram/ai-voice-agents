@@ -6,7 +6,8 @@ import { audioKey, supabaseCopyStore, type CopyStore } from "./recording-copy";
 export const SWEEP_AFTER_HOURS = 26;
 /** Queue lease of the copy job (function maximum plus 30 s); a job that ran within one lease may still land. */
 export const RECORDING_LEASE_SECONDS = 330;
-const SWEEP_LIMIT = 50;
+/** The stored function caps a call at 200. */
+const SWEEP_LIMIT = 200;
 
 export interface SweepResult {
   checked: number;

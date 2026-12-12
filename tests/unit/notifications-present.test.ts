@@ -34,7 +34,7 @@ function allCopy(): string[] {
   for (const k of NOTIFICATION_KINDS) out.push(KIND_INFO[k].name, KIND_INFO[k].sentence, KIND_INFO[k].line);
   out.push(...Object.values(SENDER_LABEL), TRY_AGAIN_SMS_WARNING, emailStatusLine(true), emailStatusLine(false));
   for (const r of TEXT_SKIP_REASONS) out.push(skipReasonText(r));
-  out.push(skipReasonText(null), skipReasonText("something_new"));
+  out.push(skipReasonText(null), skipReasonText("something_new"), skipReasonText("not_a_member"));
   for (const c of ["invalid_phone", "stopped", "already_verified", "too_soon", "too_many", "forbidden", "other"]) out.push(verifyStartError(c));
   for (const c of ["wrong_code", "expired", "too_many_tries", "no_code", "invalid", "forbidden", "other"]) out.push(verifyConfirmError(c, 2));
   for (const s of ["waiting", "held", "sending", "unknown", "sent", "delivered", "undelivered", "failed", "skipped"] as const) out.push(callTextLine(s, "bad_number").text);
@@ -67,6 +67,10 @@ describe("skip reasons in plain words", () => {
       expect(text, r).not.toMatch(JARGON);
       expect(text, r).not.toContain("_");
     }
+  });
+  it("words too_late and not_a_member so they read right for an email as well as a text", () => {
+    expect(skipReasonText("too_late")).not.toMatch(/text/i);
+    expect(skipReasonText("not_a_member")).toBe("This person is no longer on the team, so it was not sent.");
   });
   it("gives an unknown reason a calm sentence, never the raw code", () => {
     expect(skipReasonText("brand_new_code")).toBe("This text was not sent.");

@@ -28,12 +28,14 @@ select results_eq(
     ('oiee-billing-reconcile', '37 * * * *'),
     ('oiee-cron-history-purge', '41 3 * * *'),
     ('oiee-maintenance', '17 * * * *'),
+    ('oiee-notifications', '* * * * *'),
     ('oiee-ops', '* * * * *'),
     ('oiee-process-inbox', '* * * * *'),
     ('oiee-reconcile', '*/5 * * * *'),
     ('oiee-recordings', '* * * * *'),
-    ('oiee-scheduling', '* * * * *')$$,
-  'nine oiee jobs on their schedules (S7 six and the purge, S5-F2 two billing)');
+    ('oiee-scheduling', '* * * * *'),
+    ('oiee-texts', '* * * * *')$$,
+  'eleven oiee jobs on their schedules (S7 six and the purge, S5-F2 two billing, Q01 notifications and texts)');
 select ok((select bool_and(active) from cron.job where jobname like 'oiee-%'), 'every oiee job is active');
 select results_eq(
   $$select jobname::text, command::text from cron.job
@@ -42,11 +44,13 @@ select results_eq(
     ('oiee-billing', 'select public.job_invoke(''/api/jobs/billing'', 300000)'),
     ('oiee-billing-reconcile', 'select public.job_invoke(''/api/jobs/billing-reconcile'', 300000)'),
     ('oiee-maintenance', 'select public.job_invoke(''/api/jobs/maintenance'', 300000)'),
+    ('oiee-notifications', 'select public.job_invoke(''/api/jobs/notifications'', 300000)'),
     ('oiee-ops', 'select public.job_invoke(''/api/jobs/ops'', 300000)'),
     ('oiee-process-inbox', 'select public.job_invoke(''/api/jobs/process-inbox'', 300000)'),
     ('oiee-reconcile', 'select public.job_invoke(''/api/jobs/reconcile'', 90000)'),
     ('oiee-recordings', 'select public.job_invoke(''/api/jobs/recordings'', 330000)'),
-    ('oiee-scheduling', 'select public.job_invoke(''/api/jobs/scheduling'', 300000)')$$,
+    ('oiee-scheduling', 'select public.job_invoke(''/api/jobs/scheduling'', 300000)'),
+    ('oiee-texts', 'select public.job_invoke(''/api/jobs/texts'', 300000)')$$,
   'each route job calls job_invoke with its own path and timeout');
 select is((select command::text from cron.job where jobname = 'oiee-cron-history-purge'),
   'delete from cron.job_run_details where coalesce(end_time, start_time) < now() - interval ''7 days''',

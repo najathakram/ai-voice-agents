@@ -159,7 +159,8 @@ export async function listCalendarLeftovers(db: SupabaseClient, tenantId: string
     .from("appointments")
     .select("id, starts_at, calendar_connection_id, sync_problem, sync_seen_starts_at, sync_seen_ends_at, staff_id")
     .eq("tenant_id", tenantId)
-    .in("sync_problem", ["edited_in_google", "removed_in_google", "duplicate", "refused", "stale", "no_calendar"])
+    // A past no_calendar row is shown nowhere (every consumer counts only upcoming ones) and would pile up behind the limit.
+    .or(`sync_problem.in.(edited_in_google,removed_in_google,duplicate,refused,stale),and(sync_problem.eq.no_calendar,starts_at.gt.${new Date().toISOString()})`)
     .in("status", ["pending_external", "confirmed", "reconciliation_required", "completed", "no_show"])
     .order("starts_at")
     .limit(VISIT_LIMIT);
@@ -238,7 +239,8 @@ export async function slotInputFor(
     .gt("block_end", lo)
     .limit(2000);
   if (error) throw new Error("busy read failed");
-  const visits = ((data ?? []) as Json[]).filter((v) => v.id !== q.ignoreAppointmentId);
+  const rows = (data ?? []) as Json[];
+  const visits = rows.filter((v) => v.id !== q.ignoreAppointmentId);
   const busy: BusyBlock[] = visits.map((v) => ({
     staffId: s(v.staff_id),
     start: new Date(s(v.block_start)).toISOString(),
@@ -268,7 +270,8 @@ export async function slotInputFor(
       externalUnavailable = true;
       continue;
     }
-    const own = visits.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
+    // From all rows: the visit being moved still has its event on the calendar, and that event is not outside busy time.
+    const own = rows.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
     for (const b of out.value.busy) {
       const bs = Date.parse(b.start);
       const be = Date.parse(b.end);
