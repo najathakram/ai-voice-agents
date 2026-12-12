@@ -132,6 +132,8 @@ export interface TroubleRow {
   callId: string | null;
   phoneE164: string | null;
   createdAt: string;
+  /** The alert's own time (an email's age limit is held to it); the delivery's when the alert is unknown, and for caller texts. */
+  alertCreatedAt: string;
 }
 
 const TROUBLE_STATUSES = ["failed", "undelivered", "unknown"];
@@ -162,9 +164,9 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
   if (mine.error || theirs.error) throw new Error("delivery lookup failed");
 
   const noteIds = [...new Set((mine.data ?? []).map((d) => d.notification_id as string).filter((x) => UUID.test(x)))];
-  const kindByNote = new Map<string, { kind: NotificationKind; reason: UrgentReasonCode | null }>();
+  const kindByNote = new Map<string, { kind: NotificationKind; reason: UrgentReasonCode | null; createdAt: string }>();
   if (noteIds.length > 0) {
-    const { data: notes, error: noteError } = await client.from("notifications").select("id, event_id").eq("tenant_id", tenantId).in("id", noteIds);
+    const { data: notes, error: noteError } = await client.from("notifications").select("id, event_id, created_at").eq("tenant_id", tenantId).in("id", noteIds);
     if (noteError) throw new Error("notification lookup failed");
     const eventIds = [...new Set((notes ?? []).map((n) => n.event_id as string))];
     const { data: events, error: eventError } = eventIds.length
@@ -174,7 +176,7 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
     const eventById = new Map((events ?? []).map((e) => [e.id as string, e]));
     for (const n of notes ?? []) {
       const e = eventById.get(n.event_id as string);
-      if (e && isNotificationKind(e.kind as string)) kindByNote.set(n.id as string, { kind: e.kind as NotificationKind, reason: (e.reason as UrgentReasonCode | null) ?? null });
+      if (e && isNotificationKind(e.kind as string)) kindByNote.set(n.id as string, { kind: e.kind as NotificationKind, reason: (e.reason as UrgentReasonCode | null) ?? null, createdAt: n.created_at as string });
     }
   }
 
@@ -192,6 +194,7 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
       callId: null,
       phoneE164: null,
       createdAt: d.created_at as string,
+      alertCreatedAt: k?.createdAt ?? (d.created_at as string),
     });
   }
   for (const t of theirs.data ?? []) {
@@ -208,6 +211,7 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
       callId: (t.call_id as string | null) ?? null,
       phoneE164: (t.to_e164 as string | null) ?? null,
       createdAt: t.created_at as string,
+      alertCreatedAt: t.created_at as string,
     });
   }
   return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, TROUBLE_LIMIT);

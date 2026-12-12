@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeBilling } from "@/integrations/stripe/billing";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { BillingNotifier } from "./notifier";
+import type { PlatformEmailSummary } from "./platform-alerts";
 import { runOverage, type OverageStore, type OverageSummary } from "./overage";
 import { runRefundSteps, type RefundStore, type RefundSummary } from "./refund";
 import {
@@ -125,6 +126,8 @@ export interface BillingJobDeps {
   refund: RefundStore;
   lapse: LapseStore;
   heartbeat: HeartbeatStore;
+  /** Emails the platform admin alerts that are still undelivered (never throws for a failed send). */
+  emailPlatformAlerts: () => Promise<PlatformEmailSummary>;
   /** How many recorded alerts have not been delivered (the notifier's own table). */
   countUndelivered: () => Promise<number>;
   /** Null when Stripe is not configured. */
@@ -140,6 +143,7 @@ export interface BillingJobResult {
   overage: OverageSummary | { error: true };
   refunds: RefundSummary | { error: true };
   lapses: LapseSummary | { error: true };
+  platformEmail: PlatformEmailSummary | { error: true };
   reconcileStale: boolean;
   /** Alerts nobody has been told about, from billing_alerts. -1 when it could not be read. */
   undelivered_alerts: number;
@@ -212,6 +216,9 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     reconcileStale = true;
   }
 
+  // After every step that records alerts, before the count, so what was just sent is not counted.
+  const platformEmail = await isolated(() => deps.emailPlatformAlerts());
+
   // Counted last, so alerts this very run recorded are included.
   let undelivered = -1;
   try {
@@ -220,12 +227,12 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     // Reported as -1 and counted as an error below.
   }
 
-  const errors = [booking, alerts, overage, refunds, lapses].filter(failed).length + (undelivered < 0 ? 1 : 0) + counted.failures();
+  const errors = [booking, alerts, overage, refunds, lapses, platformEmail].filter(failed).length + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
   try {
     await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors === 0 ? "ok" : `errors:${errors}`);
   } catch {
     // The heartbeat is how a stopped job is noticed; failing to write it is itself an error in the answer.
-    return { booking, alerts, overage, refunds, lapses, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
+    return { booking, alerts, overage, refunds, lapses, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
   }
-  return { booking, alerts, overage, refunds, lapses, reconcileStale, undelivered_alerts: undelivered, errors };
+  return { booking, alerts, overage, refunds, lapses, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors };
 }

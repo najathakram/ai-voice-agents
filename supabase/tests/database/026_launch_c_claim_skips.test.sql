@@ -4,26 +4,29 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(16);
+select plan(17);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a1000000-0000-4000-8000-0000000000a1', 'owner@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}'),
   ('a1000000-0000-4000-8000-0000000000a2', 'manager@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}'),
   ('a1000000-0000-4000-8000-0000000000a3', 'removed@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}'),
   ('a1000000-0000-4000-8000-0000000000a4', 'owner-c@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}'),
-  ('a1000000-0000-4000-8000-0000000000a5', 'owner-d@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}');
+  ('a1000000-0000-4000-8000-0000000000a5', 'owner-d@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}'),
+  ('a1000000-0000-4000-8000-0000000000a6', 'owner-e@launch-c.synthetic.test', 'authenticated', 'authenticated', '{}');
 insert into public.tenants (id, slug, name, status, timezone) values
   ('11000000-0000-4000-8000-0000000000a1', 'launchc-a', 'Launch C Alpha (synthetic)', 'active', 'America/New_York'),
   ('22000000-0000-4000-8000-0000000000b2', 'launchc-b', 'Launch C Bravo (synthetic)', 'active', 'America/Chicago'),
   ('33000000-0000-4000-8000-0000000000c3', 'launchc-c', 'Launch C Charlie (synthetic)', 'active', 'America/Chicago'),
-  ('44000000-0000-4000-8000-0000000000d4', 'launchc-d', 'Launch C Delta (synthetic)', 'active', 'America/Chicago');
+  ('44000000-0000-4000-8000-0000000000d4', 'launchc-d', 'Launch C Delta (synthetic)', 'active', 'America/Chicago'),
+  ('55000000-0000-4000-8000-0000000000e5', 'launchc-e', 'Launch C Echo (synthetic)', 'active', 'America/Chicago');
 insert into public.memberships (tenant_id, user_id, role, active) values
   ('11000000-0000-4000-8000-0000000000a1', 'a1000000-0000-4000-8000-0000000000a1', 'owner', true),
   ('11000000-0000-4000-8000-0000000000a1', 'a1000000-0000-4000-8000-0000000000a2', 'manager', true),
   ('11000000-0000-4000-8000-0000000000a1', 'a1000000-0000-4000-8000-0000000000a3', 'manager', true),
   ('22000000-0000-4000-8000-0000000000b2', 'a1000000-0000-4000-8000-0000000000a3', 'owner', true),
   ('33000000-0000-4000-8000-0000000000c3', 'a1000000-0000-4000-8000-0000000000a4', 'owner', true),
-  ('44000000-0000-4000-8000-0000000000d4', 'a1000000-0000-4000-8000-0000000000a5', 'owner', true);
+  ('44000000-0000-4000-8000-0000000000d4', 'a1000000-0000-4000-8000-0000000000a5', 'owner', true),
+  ('55000000-0000-4000-8000-0000000000e5', 'a1000000-0000-4000-8000-0000000000a6', 'owner', true);
 
 -- A delivery by business, person and event key.
 create function pg_temp.d(p_tenant uuid, p_user uuid, p_key text) returns public.notification_deliveries language sql stable as $f$
@@ -49,17 +52,23 @@ select public.notify_service('22000000-0000-4000-8000-0000000000b2', 'usage_100'
 -- fallback email (a trigger), created now whatever the age of the alert.
 insert into public.member_text_phones (tenant_id, user_id, phone_e164, state, verified_at) values
   ('33000000-0000-4000-8000-0000000000c3', 'a1000000-0000-4000-8000-0000000000a4', '+15550170031', 'verified', now()),
-  ('44000000-0000-4000-8000-0000000000d4', 'a1000000-0000-4000-8000-0000000000a5', '+15550170032', 'verified', now());
+  ('44000000-0000-4000-8000-0000000000d4', 'a1000000-0000-4000-8000-0000000000a5', '+15550170032', 'verified', now()),
+  ('55000000-0000-4000-8000-0000000000e5', 'a1000000-0000-4000-8000-0000000000a6', '+15550170033', 'verified', now());
 insert into public.notification_prefs (tenant_id, user_id, kind, email) values
   ('33000000-0000-4000-8000-0000000000c3', 'a1000000-0000-4000-8000-0000000000a4', 'urgent_call', false),
-  ('44000000-0000-4000-8000-0000000000d4', 'a1000000-0000-4000-8000-0000000000a5', 'urgent_call', false);
+  ('44000000-0000-4000-8000-0000000000d4', 'a1000000-0000-4000-8000-0000000000a5', 'urgent_call', false),
+  ('55000000-0000-4000-8000-0000000000e5', 'a1000000-0000-4000-8000-0000000000a6', 'urgent_call', false);
 select public.notify_urgent_call_service('33000000-0000-4000-8000-0000000000c3', 'conv-lc-c', null, 'gas_smell', null);
 select public.notify_urgent_call_service('44000000-0000-4000-8000-0000000000d4', 'conv-lc-d', null, 'gas_smell', null);
+select public.notify_urgent_call_service('55000000-0000-4000-8000-0000000000e5', 'conv-lc-e', null, 'gas_smell', null);
 -- C: the person is removed after the alert was raised. D: an active member, and the alert is two weeks old.
 update public.memberships set active = false
   where tenant_id = '33000000-0000-4000-8000-0000000000c3' and user_id = 'a1000000-0000-4000-8000-0000000000a4';
 update public.notifications set created_at = now() - interval '14 days' where tenant_id = '44000000-0000-4000-8000-0000000000d4';
 update public.notification_deliveries set created_at = now() - interval '14 days' where tenant_id = '44000000-0000-4000-8000-0000000000d4';
+-- E: an active member, and the alert is 7 hours old: past the 6 hour text limit, inside the 24 hour email limit.
+update public.notifications set created_at = now() - interval '7 hours' where tenant_id = '55000000-0000-4000-8000-0000000000e5';
+update public.notification_deliveries set created_at = now() - interval '7 hours' where tenant_id = '55000000-0000-4000-8000-0000000000e5';
 -- A verify code waiting for the removed person.
 insert into public.notification_deliveries (tenant_id, user_id, kind, channel, verify_code)
 values ('11000000-0000-4000-8000-0000000000a1', 'a1000000-0000-4000-8000-0000000000a3', 'verify_code', 'sms', '123456');
@@ -107,6 +116,11 @@ select results_eq(
      where tenant_id = '44000000-0000-4000-8000-0000000000d4' order by channel$$,
   $$values ('email'::text, 'skipped'::text, 'too_late'::text), ('sms'::text, 'skipped'::text, 'too_late'::text)$$,
   'the old text and the fallback email it queued both end skipped as too_late, none left waiting');
+select results_eq(
+  $$select channel, status, skip_reason from public.notification_deliveries
+     where tenant_id = '55000000-0000-4000-8000-0000000000e5' order by channel$$,
+  $$values ('email'::text, 'sending'::text, null::text), ('sms'::text, 'skipped'::text, 'too_late'::text)$$,
+  'a 7-hour-old urgent text for an active member is skipped, and the fallback email it queued is claimed (24 hour limit, by the alert''s age)');
 select ok(has_function_privilege('service_role', 'public.notification_deliveries_claim_service(integer)', 'execute')
       and not has_function_privilege('authenticated', 'public.notification_deliveries_claim_service(integer)', 'execute')
       and not has_function_privilege('anon', 'public.notification_deliveries_claim_service(integer)', 'execute'),
