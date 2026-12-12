@@ -9,6 +9,7 @@ import {
   bellCountLabel,
   callTextLine,
   canTryAgain,
+  tooOldToTryAgain,
   dayLabel,
   deliveryTroubleText,
   emailStatusLine,
@@ -118,6 +119,17 @@ describe("Try again on owner alerts", () => {
   it("is offered for failed, undelivered and may-have-been-sent alerts only", () => {
     for (const status of ["failed", "undelivered", "unknown"] as const) expect(canTryAgain({ status, kind: "alert" })).toBe(true);
     for (const status of ["waiting", "held", "sending", "sent", "delivered", "skipped"] as const) expect(canTryAgain({ status, kind: "alert" })).toBe(false);
+  });
+  it("is not offered once the claim would skip it: texts after 6 hours, emails after 24 hours of the alert's age, the limit itself still goes", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+    const H = 3_600_000;
+    expect(tooOldToTryAgain("sms", ago(6 * H), now)).toBe(false);
+    expect(tooOldToTryAgain("sms", ago(6 * H + 1), now)).toBe(true);
+    expect(tooOldToTryAgain("email", ago(24 * H), now)).toBe(false);
+    expect(tooOldToTryAgain("email", ago(24 * H + 1), now)).toBe(true);
+    expect(tooOldToTryAgain("email", ago(7 * H), now)).toBe(false);
+    expect(tooOldToTryAgain("sms", ago(7 * H), now)).toBe(true);
   });
   it("is never offered for the code that proves a phone", () => {
     expect(canTryAgain({ status: "failed", kind: "verify_code" })).toBe(false);

@@ -38,6 +38,9 @@ const REJECTED_NAMES = new Set([
   "not_found",
 ]);
 
+/** The SDK has no timeout of its own. The same 15 seconds the Twilio adapter allows. */
+const SEND_TIMEOUT_MS = 15_000;
+
 export interface ResendEmailOptions {
   apiKey: string | undefined;
   /** `Name <address@domain>` on a domain verified in Resend. */
@@ -54,12 +57,15 @@ export function createResendEmail(options: ResendEmailOptions): EmailProvider {
     async send(message: EmailMessage): Promise<EmailResult> {
       if (!options.apiKey || !options.from) return { kind: "not_configured" };
       client ??= new Resend(options.apiKey);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
       try {
         const { data, error } = await client.emails.send(
           { from: options.from, to: message.to, subject: message.subject, text: message.text, html: message.html },
-          { idempotencyKey: message.idempotencyKey },
+          { idempotencyKey: message.idempotencyKey, signal: controller.signal },
         );
         if (error) {
+          if (controller.signal.aborted) return { kind: "retryable", code: "timeout" };
           const name = String(error.name ?? "unknown");
           const status = typeof error.statusCode === "number" ? error.statusCode : null;
           if (RETRYABLE_NAMES.has(name)) return { kind: "retryable", code: name };
@@ -70,7 +76,9 @@ export function createResendEmail(options: ResendEmailOptions): EmailProvider {
         if (!data?.id) return { kind: "retryable", code: "no_id_in_answer" };
         return { kind: "sent", providerMessageId: data.id };
       } catch {
-        return { kind: "retryable", code: "network_error" };
+        return { kind: "retryable", code: controller.signal.aborted ? "timeout" : "network_error" };
+      } finally {
+        clearTimeout(timer);
       }
     },
   };

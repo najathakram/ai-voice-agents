@@ -36,8 +36,6 @@ export const BILLING_JOB_HEARTBEAT_SCOPE = "billing-job";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-/** An invoice search starts this long before the cursor, so a lagging list cannot hide a payment. */
-const CURSOR_OVERLAP_MS = DAY_MS;
 /** Dead inbox rows older than this are no longer raised (they were raised on every run since). */
 const DEAD_ROW_WINDOW_MS = 7 * DAY_MS;
 /** A subscription this new may simply be waiting for its webhook: no "first payment missing" alert yet. */
@@ -69,7 +67,6 @@ export interface SubscriptionSummary {
 
 export interface ReconcileStore {
   listCustomers(): Promise<LinkedCustomer[]>;
-  getCursor(scope: string): Promise<{ cursorAt: string | null; lastRunAt: string | null } | null>;
   /** Records a pass: cursor (only when given), last_run_at and a short result word. */
   putState(scope: string, state: { cursorAt?: string; lastRunAt: string; lastResult: string }): Promise<void>;
   listSubscriptionSummaries(tenantId: string): Promise<SubscriptionSummary[]>;
@@ -87,18 +84,6 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
       const { data, error } = await db.from("billing_customers").select("tenant_id, stripe_customer_id");
       if (error) throw new Error("billing_read_failed");
       return (data ?? []) as LinkedCustomer[];
-    },
-    async getCursor(scope) {
-      const { data, error } = await db
-        .from("provider_sync_state")
-        .select("cursor_at, last_run_at")
-        .eq("provider", STRIPE_PROVIDER)
-        .eq("scope", scope)
-        .maybeSingle();
-      if (error) throw new Error("billing_read_failed");
-      if (!data) return null;
-      const r = data as Row;
-      return { cursorAt: (r.cursor_at as string | null) ?? null, lastRunAt: (r.last_run_at as string | null) ?? null };
     },
     async putState(scope, state) {
       const { error } = await db.from("provider_sync_state").upsert(
@@ -198,9 +183,6 @@ async function reconcileCustomer(
   startedAt: number,
 ): Promise<{ recorded: number; failed: boolean }> {
   const { store } = deps;
-  const state = await store.getCursor(customer.tenant_id);
-  const cursorMs = state?.cursorAt ? Date.parse(state.cursorAt) : NaN;
-  const paidSince = Number.isFinite(cursorMs) ? cursorMs - CURSOR_OVERLAP_MS : null;
   let recorded = 0;
   let failed = false;
 
@@ -225,15 +207,18 @@ async function reconcileCustomer(
       customerId: customer.stripe_customer_id,
       subscriptionId: sub.stripe_subscription_id,
     });
-    const first = invoices.find(
-      (i) =>
-        i.billingReason === "subscription_create" &&
-        i.status === "paid" &&
-        (paidSince === null || i.paidAt === null || i.paidAt * 1000 >= paidSince),
-    );
+    // No date filter: the search is one call per subscription with no payment recorded whatever its age, and a payment
+    // made long before a late apply is recorded all the same (recording is idempotent per invoice).
+    const first = invoices.find((i) => i.billingReason === "subscription_create" && i.status === "paid");
     if (first) {
-      const result = await recordFirstPaymentForInvoice(event, first.id);
-      if (result.outcome === "first_payment_recorded") recorded += 1;
+      try {
+        const result = await recordFirstPaymentForInvoice(event, first.id);
+        if (result.outcome === "first_payment_recorded") recorded += 1;
+      } catch (error) {
+        // Same rule as the subscription loop: a refusal for one subscription must not hide the others or the refund step.
+        if (!(error instanceof BillingPermanentError)) throw error;
+        failed = true;
+      }
     } else if (
       (sub.status === "active" || sub.status === "past_due") &&
       startedAt - Date.parse(sub.created_at) > FIRST_PAYMENT_GRACE_MS

@@ -735,7 +735,6 @@ describe("alert keys name their episode", () => {
     function reconcileStore(over: Partial<ReconcileStore>): ReconcileStore {
       return {
         listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }],
-        getCursor: async () => null,
         putState: async () => undefined,
         listSubscriptionSummaries: async () => [],
         deadStripeRows: async () => [],
@@ -792,6 +791,50 @@ describe("alert keys name their episode", () => {
       expect(applied).toEqual(["sub_ok"]);
       expect(summariesRead).toBe(1);
       expect(result.failed).toBe(1);
+    });
+
+    describe("first payment search", () => {
+      const summary = { id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status: "active", created_at: "2026-12-01T00:00:00.000Z", payment: null };
+      async function run(inv: StripeInvoice, ch: StripeCharge) {
+        const h = harness({
+          stripe: {
+            subscriptions: { list: async () => [sub()], retrieve: async () => sub() },
+            invoices: { list: async () => [inv], retrieve: async () => inv },
+            charges: { retrieve: async () => ch },
+          },
+        });
+        const states: Array<{ scope: string; state: { cursorAt?: string; lastResult: string } }> = [];
+        const result = await runBillingReconcile({
+          store: reconcileStore({
+            listSubscriptionSummaries: async () => [summary],
+            putState: async (scope, state) => {
+              states.push({ scope, state });
+            },
+          }),
+          event: h.deps,
+          alert: h.deps.alert,
+          now: () => NOW,
+        });
+        return { h, result, states };
+      }
+
+      it("records a payment made days before a late apply, however old the invoice", async () => {
+        const threeDaysBefore = Math.floor(NOW / 1000) - 3 * 86_400;
+        const { h, result, states } = await run(invoice({ paidAt: threeDaysBefore }), charge());
+        expect(result).toMatchObject({ firstPaymentsRecorded: 1, failed: 0 });
+        expect(h.writes.recordFirstPayment).toHaveLength(1);
+        expect(h.alerts.find((a) => a.kind === "first_payment_missing")).toBeUndefined();
+        expect(states[0]?.state.lastResult).toBe("ok");
+      });
+
+      it("a refused customer counts as failed: lastResult error, no new cursor, nothing recorded, the other businesses still run", async () => {
+        const { h, result, states } = await run(invoice(), charge({ customerId: "cus_other" }));
+        expect(result).toMatchObject({ firstPaymentsRecorded: 0, failed: 1 });
+        expect(h.writes.recordFirstPayment).toBeUndefined();
+        expect(states[0]).toEqual({ scope: TENANT_A, state: expect.objectContaining({ lastResult: "error" }) });
+        expect(states[0]?.state.cursorAt).toBeUndefined();
+        expect(states.at(-1)?.scope).toBe("billing-reconcile-job");
+      });
     });
 
     it("a stall in March is a new billing_job_stale alert, not the January one; the same stall twice is one key", async () => {

@@ -1,0 +1,97 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { EmailProvider } from "@/integrations/email/provider";
+import { escapeHtml } from "@/lib/html-escape";
+import { createServiceClient } from "@/server/supabase-admin";
+import { audienceFor, BILLING_NOTIFICATION_KINDS } from "./notifier";
+
+/**
+ * Platform admin billing alerts have no in-app channel, so they end as undelivered `billing_alerts` rows. The billing job
+ * emails each such row to one configured address (PLATFORM_ALERT_EMAIL) and marks it delivered on a definite "sent". Only
+ * the kinds the platform admin is an audience for are sent: the rest (usage, payment failed) are the owner's, go through
+ * the notification tables and are retried and marked by their own jobs. The row id is the idempotency key, so a crash
+ * between sending and marking sends nothing twice. The mail holds the kind, the business id and the time, nothing else.
+ */
+
+/** Bounds one run: 15 minutes later the next run takes the next rows. */
+export const PLATFORM_ALERT_EMAIL_LIMIT = 20;
+
+const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).includes("platform_admin"));
+
+export interface PlatformAlertRow {
+  id: string;
+  kind: string;
+  tenantId: string | null;
+  dedupeKey: string;
+  createdAt: string;
+}
+
+export interface PlatformAlertStore {
+  listUndelivered(kinds: readonly string[], limit: number): Promise<PlatformAlertRow[]>;
+  markDelivered(dedupeKey: string): Promise<void>;
+}
+
+export function createPlatformAlertStore(client: SupabaseClient = createServiceClient()): PlatformAlertStore {
+  return {
+    async listUndelivered(kinds, limit) {
+      const { data, error } = await client
+        .from("billing_alerts")
+        .select("id, kind, tenant_id, dedupe_key, created_at")
+        .is("delivered_at", null)
+        .in("kind", [...kinds])
+        .order("created_at")
+        .limit(limit);
+      if (error) throw new Error("billing read failed");
+      return ((data ?? []) as Array<{ id: string; kind: string; tenant_id: string | null; dedupe_key: string; created_at: string }>).map(
+        (r) => ({ id: r.id, kind: r.kind, tenantId: r.tenant_id, dedupeKey: r.dedupe_key, createdAt: r.created_at }),
+      );
+    },
+    async markDelivered(dedupeKey) {
+      const { error } = await client.rpc("billing_alert_mark_delivered", { p_dedupe_key: dedupeKey });
+      if (error) throw new Error("billing write failed");
+    },
+  };
+}
+
+export interface PlatformEmailSummary {
+  sent: number;
+  /** Rows that could not be sent or marked this run; they stay undelivered and are tried again. */
+  failed: number;
+  /** False when the address or the email key is missing: nothing was read or sent. */
+  configured: boolean;
+}
+
+export async function runPlatformAlertEmails(deps: {
+  store: PlatformAlertStore;
+  email: EmailProvider;
+  /** PLATFORM_ALERT_EMAIL. */
+  to: string | undefined;
+}): Promise<PlatformEmailSummary> {
+  if (!deps.to || !deps.email.configured()) return { sent: 0, failed: 0, configured: false };
+  const summary: PlatformEmailSummary = { sent: 0, failed: 0, configured: true };
+  for (const row of await deps.store.listUndelivered(PLATFORM_KINDS, PLATFORM_ALERT_EMAIL_LIMIT)) {
+    const business = row.tenantId ?? "none (platform-wide)";
+    const lines = [`Billing alert: ${row.kind}`, `Business: ${business}`, `Recorded: ${row.createdAt}`];
+    const result = await deps.email.send({
+      to: deps.to,
+      subject: `oiee billing alert: ${row.kind}`,
+      text: lines.join("\n"),
+      html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join(""),
+      idempotencyKey: row.id,
+    });
+    if (result.kind !== "sent") {
+      // Rate limits, outages and a refused address hit every row alike: stop, and try again next run.
+      summary.failed += 1;
+      break;
+    }
+    try {
+      await deps.store.markDelivered(row.dedupeKey);
+      summary.sent += 1;
+    } catch {
+      // Sent but not marked: the next run sends the same key, which the provider answers without a second email.
+      summary.failed += 1;
+      break;
+    }
+  }
+  return summary;
+}

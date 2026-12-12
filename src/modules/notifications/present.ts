@@ -250,6 +250,19 @@ export function canTryAgain(delivery: { status: TextProgress; kind: "alert" | "v
   return delivery.kind === "alert" && (delivery.status === "failed" || delivery.status === "undelivered" || delivery.status === "unknown");
 }
 
+/**
+ * The claim function skips a waiting text alert older than 6 hours and a waiting email alert whose ALERT is older than 24
+ * hours (migration 20261213010000: an email is held to its alert's age, a text to its own). Try again puts the delivery back
+ * to waiting, so past these limits the next claim would skip it: the button is not offered. Equal to the limit still goes out.
+ */
+export const TRY_AGAIN_MAX_AGE_HOURS = { sms: 6, email: 24 } as const;
+
+/** `createdAt` is the delivery's for a text and the alert's for an email. */
+export function tooOldToTryAgain(channel: "email" | "sms", createdAt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(createdAt) > TRY_AGAIN_MAX_AGE_HOURS[channel] * 3_600_000;
+}
+export const TOO_OLD_TO_TRY_AGAIN = "Too old to send again.";
+
 // ---------------------------------------------------------------- the sender and email status lines
 
 export type SenderStateCode = "not_set_up" | "pending" | "ready" | "suspended";

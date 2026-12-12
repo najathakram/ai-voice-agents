@@ -71,6 +71,34 @@ describe("Resend adapter request shape (provider-contracts section 8)", () => {
   });
 });
 
+describe("Resend adapter timeout", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("a send that never answers is retryable after 15 seconds, and no timer is left behind", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))),
+      ),
+    );
+    const pending = make().send(message);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toEqual({ kind: "retryable", code: "timeout" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a quick answer clears the timer", async () => {
+    vi.useFakeTimers();
+    stubFetch(json(200, { id: "re_msg_2" }));
+    expect((await make().send(message)).kind).toBe("sent");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe("email templates", () => {
   it("every kind has a plain subject; no caller details in emails except the urgent number", () => {
     for (const kind of NOTIFICATION_KINDS) {
