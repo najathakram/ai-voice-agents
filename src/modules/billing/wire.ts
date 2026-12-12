@@ -5,8 +5,8 @@ import { createBillingAlert, createBillingNotifier } from "./notifier";
 let wired = false;
 
 /**
- * Connects S5-B's alert hook to S5-C's notifier once per server instance. Every route that can run a Stripe handler
- * (the Stripe webhook, the inbox worker, the reconcile sweep) calls this first. The notifier never throws; any alert it
+ * Connects S5-B's alert hook to S5-C's notifier once per server instance. processInboxBatch and the reconcile sweep call this first,
+ * so every route that can run a Stripe handler is covered. The notifier never throws; any alert it
  * cannot deliver (no S4 sender, no tenant, a kind S4 does not take) is kept in billing_alerts, and both billing jobs
  * report the undelivered count.
  */

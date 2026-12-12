@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(77);
+select plan(79);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -149,6 +149,13 @@ select is((select count(*)::int from public.appointments a join pre b on b.id = 
 select is((select metadata ->> 'visits_copied' from public.audit_log where resource_id = 'c1000000-0000-4000-8000-000000000001' and action = 'calendar.connected'), '2',
   'F2: the audit row counts the two visits copied (upcoming and in progress)');
 
+-- Q11: a past confirmed visit that is still on the first connection (nobody marked it finished) must not follow a reconnect.
+select private.appointment_write_on();
+update public.appointments set calendar_connection_id = 'c1000000-0000-4000-8000-000000000001' where id = 'e1000000-0000-4000-8000-000000000002';
+select private.appointment_write_off();
+create temp table pre_past as select sync_version as v, calendar_event_gen as g from public.appointments where id = 'e1000000-0000-4000-8000-000000000002';
+grant all on pre_past to public;
+
 -- A reconnect still follows: the visit goes to the new connection, and nothing is "copied" a second time.
 select is(public.calendar_connection_save_service('11111111-1111-4111-8111-1111111111a1', 'a1000000-0000-4000-8000-000000000001',
   'c1000000-0000-4000-8000-000000000002', 'alice@example.com', 'alice@example.com', 'CIPHER-2', 'IV-2', 'TAG-2', now() + interval '1 hour') ->> 'status',
@@ -157,6 +164,10 @@ select is((select calendar_connection_id from public.appointments where id = 'e1
   'the reconnect re-points her visit to the new connection');
 select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000007'), 'c1000000-0000-4000-8000-000000000002'::uuid,
   'and her in-progress visit follows too');
+select is((select calendar_connection_id from public.appointments where id = 'e1000000-0000-4000-8000-000000000002'), 'c1000000-0000-4000-8000-000000000001'::uuid,
+  'Q11: a past confirmed visit stays on the replaced connection');
+select ok((select a.sync_version = p.v and a.calendar_event_gen = p.g from public.appointments a, pre_past p where a.id = 'e1000000-0000-4000-8000-000000000002'),
+  'Q11: and keeps its sync_version and generation (nothing is written to the new calendar)');
 select is((select metadata ->> 'visits_followed' || '/' || (metadata ->> 'visits_copied') from public.audit_log
            where resource_id = 'c1000000-0000-4000-8000-000000000002' and action = 'calendar.connected'), '2/0', 'followed 2 (the upcoming and the in-progress visit), copied 0 on a reconnect');
 select is((select status from public.calendar_connections where id = 'c1000000-0000-4000-8000-000000000001'), 'replaced', 'the old connection is replaced, never lost silently');
