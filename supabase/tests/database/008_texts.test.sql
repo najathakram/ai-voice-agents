@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(208);
+select plan(213);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -555,6 +555,19 @@ select is(public.text_inbound_record_service('MGtenantA0001', '+15550184003', 'S
 select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'and tells the owner');
 select public.text_inbound_record_service('MGtenantA0001', '+15550184004', 'SMin00000014', 'STOP', 'keyword_app');
 select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'a Twilio STOP the app also matched stays silent');
+select is(public.text_inbound_record_service('MGplatform0001', '+15550186002', 'SMin00000015', null, 'keyword_app') ->> 'result', 'suppressed',
+  'our own word match on the platform sender suppresses');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'and raises no notice (no business owner)');
+-- A failing notice must not undo the opt-out: make every notice insert fail for a moment.
+create function public.t_fail_notice() returns trigger language plpgsql as $f$ begin raise exception 'boom' using errcode = '23514'; end $f$;
+create trigger t_fail_notice before insert on public.notification_events for each row execute function public.t_fail_notice();
+select is(public.text_inbound_record_service('MGtenantA0001', '+15550184005', 'SMin00000016', null, 'keyword_app') ->> 'result', 'suppressed',
+  'a notice that fails still returns suppressed');
+select is((select count(*)::int from public.text_suppressions where tenant_id = pg_temp.ta() and phone_e164 = '+15550184005' and cleared_at is null), 1,
+  'and the opt-out stays');
+drop trigger t_fail_notice on public.notification_events;
+select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and metadata = '{"name": "text_optout_notice", "sqlstate": "23514"}'::jsonb), 1,
+  'and the failure is logged with its name and sqlstate only');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000004', 'START', null) ->> 'result', 'cleared', 'START clears');
 select is(public.caller_text_promise_allowed(pg_temp.ta(), '+15550184001'), true, 'A can promise again');
 select is((select count(*)::int from public.text_consents) - (select n from cnt where k = 'consents_before'), 0, 'START with no prior consent creates no consent');
