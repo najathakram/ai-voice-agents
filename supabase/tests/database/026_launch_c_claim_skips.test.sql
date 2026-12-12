@@ -117,9 +117,9 @@ select results_eq(
   $$values ('email'::text, 'skipped'::text, 'too_late'::text), ('sms'::text, 'skipped'::text, 'too_late'::text)$$,
   'the old text and the fallback email it queued both end skipped as too_late, none left waiting');
 select results_eq(
-  $select channel, status, skip_reason from public.notification_deliveries
-     where tenant_id = '55000000-0000-4000-8000-0000000000e5' order by channel$,
-  $values ('email'::text, 'sending'::text, null::text), ('sms'::text, 'skipped'::text, 'too_late'::text)$,
+  $$select channel, status, skip_reason from public.notification_deliveries
+     where tenant_id = '55000000-0000-4000-8000-0000000000e5' order by channel$$,
+  $$values ('email'::text, 'sending'::text, null::text), ('sms'::text, 'skipped'::text, 'too_late'::text)$$,
   'a 7-hour-old urgent text for an active member is skipped, and the fallback email it queued is claimed (24 hour limit, by the alert''s age)');
 select ok(has_function_privilege('service_role', 'public.notification_deliveries_claim_service(integer)', 'execute')
       and not has_function_privilege('authenticated', 'public.notification_deliveries_claim_service(integer)', 'execute')
