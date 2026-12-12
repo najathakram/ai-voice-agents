@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(125);
+select plan(133);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-0000000050a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated'),
@@ -22,7 +22,8 @@ insert into public.tenants (id, slug, name, status) values
   ('44444444-4444-4444-8444-4444444450d4', 'bill-delta', 'Bill Delta (synthetic)', 'active'),
   ('55555555-5555-4555-8555-5555555550e5', 'bill-echo', 'Bill Echo (synthetic)', 'active'),
   ('66666666-6666-4666-8666-6666666650f6', 'bill-foxtrot', 'Bill Foxtrot (synthetic)', 'active'),
-  ('77777777-7777-4777-8777-7777777750a7', 'bill-golf', 'Bill Golf (synthetic)', 'active');
+  ('77777777-7777-4777-8777-7777777750a7', 'bill-golf', 'Bill Golf (synthetic)', 'active'),
+  ('88888888-8888-4888-8888-8888888850a8', 'bill-hotel', 'Bill Hotel (synthetic)', 'active');
 insert into public.memberships (tenant_id, user_id, role) values
   ('11111111-1111-4111-8111-1111111150a1', 'a0000000-0000-4000-8000-0000000050a1', 'owner'),
   ('11111111-1111-4111-8111-1111111150a1', 'a0000000-0000-4000-8000-0000000050a2', 'manager'),
@@ -154,6 +155,26 @@ select throws_ok($$select public.billing_apply_subscription('cus_synthB1', 'sub_
     false, null, null, null, now() + interval '1 hour')$$, '23505', null,
   'apply: a subscription cannot move to another tenant');
 
+-- Q07: one live subscription per business, decided under the tenant lock. The same one updating is not a second; an ended
+-- one (canceled, incomplete_expired) makes room; a direct call is refused before the plan lookup.
+select public.billing_link_customer('88888888-8888-4888-8888-8888888850a8', 'cus_synthH');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH1', 'standard', 'active', false, false, null, null, null,
+    now()))->>'applied', 'true', 'one live: the first subscription applies');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH2', 'standard', 'active', false, false, null, null, null,
+    now() + interval '1 second'))->>'reason', 'duplicate_payment', 'one live: a second live subscription is refused');
+select is((select count(*)::int from public.billing_subscriptions where stripe_subscription_id = 'sub_synthH2'), 0,
+  'one live: the refused subscription writes no row');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH1', 'standard', 'past_due', false, false, null, null, null,
+    now() + interval '2 seconds'))->>'applied', 'true', 'one live: the same subscription can still be updated');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH2', 'no_such_plan', 'active', false, false, null, null, null,
+    now() + interval '3 seconds'))->>'reason', 'duplicate_payment', 'one live: a direct call is refused before the plan lookup (the app resolves the plan first)');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH3', 'standard', 'canceled', false, false, null, null,
+    now(), now() + interval '4 seconds'))->>'applied', 'true', 'one live: an ended subscription is never a second live one');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH1', 'standard', 'canceled', false, false, null, null,
+    now(), now() + interval '5 seconds'))->>'applied', 'true', 'one live: the first subscription ends');
+select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH2', 'standard', 'active', false, false, null, null, null,
+    now() + interval '6 seconds'))->>'applied', 'true', 'one live: a new one is allowed after the first ended');
+
 -- ------------------------------------------------------------ first payment routing (D4 row)
 select is((pg_temp.setup_paid('33333333-3333-4333-8333-3333333350c3', 'synthC', 0, null))->>'d4_state', 'not_offered',
   'first payment: recorded setup 0 and no setup line -> not_offered');
@@ -183,6 +204,8 @@ select is((select count(*)::int from public.billing_payments where tenant_id = '
 select is((pg_temp.setup_paid('66666666-6666-4666-8666-6666666650f6', 'synthF', 59900, 59900))->>'d4_state', 'eligible',
   'returning: the first payment creates the one D4 row');
 select public.billing_record_checkout_terms('66666666-6666-4666-8666-6666666650f6', 0);
+select public.billing_apply_subscription('cus_synthF', 'sub_synthF', 'standard', 'canceled', false, false,
+  now() - interval '1 day', now() + interval '29 days', now(), now() + interval '1 second');
 select public.billing_apply_subscription('cus_synthF', 'sub_synthF2', 'standard', 'active', false, false,
   now() - interval '1 day', now() + interval '29 days', null, now() + interval '2 seconds');
 select is((public.billing_record_first_payment('cus_synthF', 'sub_synthF2', 'in_synthF2', 'pi_synthF2', 'ch_synthF2', 'usd',
@@ -223,7 +246,7 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-0000000050a3","r
 select is((select count(*)::int from public.billing_customers) + (select count(*)::int from public.billing_payments), 0,
   'staff read no billing row');
 set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-0000000050d1","role":"authenticated"}';
-select is((select count(*)::int from public.billing_customers), 7, 'a platform admin reads every tenant''s customer');
+select is((select count(*)::int from public.billing_customers), 8, 'a platform admin reads every tenant''s customer');
 select is((select count(*)::int from public.billing_plans where active), 1, 'a platform admin reads plan config');
 reset role;
 

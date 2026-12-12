@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createServiceClient } from "@/server/supabase-admin";
 import {
+  BillingPermanentError,
   createEventContext,
   getBillingAlert,
   recordFirstPaymentForInvoice,
@@ -195,16 +196,26 @@ async function reconcileCustomer(
   event: EventContext,
   customer: LinkedCustomer,
   startedAt: number,
-): Promise<{ recorded: number }> {
+): Promise<{ recorded: number; failed: boolean }> {
   const { store } = deps;
   const state = await store.getCursor(customer.tenant_id);
   const cursorMs = state?.cursorAt ? Date.parse(state.cursorAt) : NaN;
   const paidSince = Number.isFinite(cursorMs) ? cursorMs - CURSOR_OVERLAP_MS : null;
   let recorded = 0;
+  let failed = false;
 
   // 1. Subscriptions: every one Stripe lists goes through the same compare-and-set apply the webhooks use.
   const listed = await event.stripe.subscriptions.list({ customerId: customer.stripe_customer_id });
-  for (const sub of listed) await syncSubscription(event, sub.id);
+  for (const sub of listed) {
+    try {
+      await syncSubscription(event, sub.id);
+    } catch (error) {
+      // A permanent refusal for one subscription (for example a price that matches no plan) must not hide this customer's
+      // other subscriptions, payments and refunds; the customer still counts as failed so the next run looks again.
+      if (!(error instanceof BillingPermanentError)) throw error;
+      failed = true;
+    }
+  }
 
   // 2. The first invoice: any subscription with no recorded payment is searched for a paid subscription_create invoice.
   const summaries = await store.listSubscriptionSummaries(customer.tenant_id);
@@ -238,7 +249,7 @@ async function reconcileCustomer(
     if (!pay.charge_id && !pay.payment_intent_id) continue;
     await syncRefunds(event, { chargeId: pay.charge_id, paymentIntentId: pay.payment_intent_id, refundId: null });
   }
-  return { recorded };
+  return { recorded, failed };
 }
 
 export async function runBillingReconcile(partial: Partial<ReconcileDeps> = {}): Promise<ReconcileResult> {
@@ -266,6 +277,7 @@ export async function runBillingReconcile(partial: Partial<ReconcileDeps> = {}):
       try {
         const done = await reconcileCustomer(deps, event, customer, startedAt);
         result.firstPaymentsRecorded += done.recorded;
+        if (done.failed) throw new Error("subscription_refused");
         await store.putState(customer.tenant_id, {
           cursorAt: new Date(startedAt).toISOString(),
           lastRunAt: new Date(now()).toISOString(),
