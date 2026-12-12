@@ -2,6 +2,7 @@
 
 - **2026-12-12** PR 22 CI: Google callback awaits connection() before its try (was built static, 500); dynamic-get-routes unit guard (L-065); e2e picks rows by test id and catches the start redirect.
 - **2026-12-12** S6 B8 Google connect + P26-F2 + P33: start and callback routes, oauth_states, finishConnect, Google rows on /settings/scheduling, five-scope check, calendars.get id (provider-contracts section 19), migration 20261212120000, pgTAP 013; revalidatePath(/appointments) with a guard test. Fix round 1: Disconnect skips the Google revoke when another person is on the same account (google-account.ts), Check now owner only, `wrong_address` and the start gate, 404 HTML page, `__Secure-` cookie, seam guard, pgTAP 013 via calendar_reconcile_due_service.
+- **2026-12-11** UI follow-ups: today-queue pane URL via history.replaceState (P30, offline bar no longer lost to /offline); e2e: offline-after-load (pwa), Billing in phone More for owner only (billing), 1024 px evidence width (settings-scheduling).
 - **2026-12-11** S4-F3 and S6-F2: migration 20261212070000_db_followups (notification_pref_set staff refusal for the text switch; pause_reopen skips a manual row under a later one; pause_history times monotone); pgTAP 025 and 024; rows in pause.md and texts.md.
 - **2026-12-11** S7 schedules: 20261212060000_job_schedules.sql (`job_invoke`, Vault-wired pg_cron plus pg_net, `oiee-*` jobs incl. scheduling); ops.md Schedules line; provider-contracts section 18 (S6 holds 17).
 - **2026-12-11** P32: scheduling-ledger T2 flaked on the 0-4 minute first-listing jitter of a new calendar (not an engine bug); `w.listIn` in scheduling-world.ts, T2 pinned, T2b worst case; scheduling.md note; L-058.
@@ -29,6 +30,5 @@
 - **2026-12-10** Process gate hardening: repoRoot() in scripts/lib/tasks.mjs, unpushed-work lines in resume scan, shell-independent hook commands, status rule limited to product code.
 - **2026-12-10** Process gate: resume scan, task ledger check, metrics recorder, git hooks, briefs moved to factory/briefs. Row in core.md.
 - **2026-12-09** Customers bug batch 1 merged (versions, merged numbers, search, consent); Today failure toasts sticky. Rows in core.md.
-- **2026-12-09** Audit bug batch 1 (Today, shell): calls group/search/recording modules, refresh component, session and redirect helpers, root pages; docs gate (validators, Stop hook). Rows in core.md.
 
 Older entries: `git log -- .claude/code-map`
