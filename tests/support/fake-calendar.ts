@@ -28,8 +28,10 @@ import { withCallBudget } from "@/modules/scheduling/provider";
  *       This includes a 5xx delete that lands after a 200 lookup.
  *   A2  Google never reuses an event id: an id that was ever created answers 409 duplicate (switch `strictIds`).
  *   A3  a write that answered 2xx or a documented 4xx is visible to a later get (the store is updated at once).
- *   P1  a patch on a deleted event does not bring it back (calendar.ts:21: a patch cannot create): `not_found`, and
- *       a late patch that finds the event gone changes nothing.
+ *   P1  a patch on a deleted event does not bring it back (calendar.ts:21: a patch cannot create). Like the real
+ *       adapter it answers `unknown` for an event a person deleted (Google returns a cancelled body; use `remove`, not
+ *       `calendars.get(..).delete(..)`, so the stub is remembered) and `not_found` for an id never used. A late patch
+ *       that finds the event gone changes nothing.
  */
 
 export type Operation = "freeBusy" | "create" | "get" | "patch" | "delete" | "list";
@@ -445,7 +447,8 @@ export class FakeCalendar implements CalendarProvider {
     const apply = (): ProviderOutcome<EventSnapshot> => {
       const e = this.event(calendarId, eventId);
       // P1: a patch cannot create an event, and never brings a deleted one back.
-      if (!e) return { kind: "not_found" };
+      // The real adapter answers `unknown` for a deleted event (Google returns a cancelled body), a plain 404 for an unused id.
+      if (!e) return this.cancelledIds.has(`${calendarId}\u0000${eventId}`) ? { kind: "unknown" } : { kind: "not_found" };
       e.startsAt = change.startsAt;
       e.endsAt = change.endsAt;
       if (change.stamp) Object.assign(e, FakeCalendar.stampFields(change.stamp));
