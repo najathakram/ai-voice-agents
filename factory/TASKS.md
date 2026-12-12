@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-73 tasks: 8 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 40 done.
+75 tasks: 10 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 40 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (8)
+## In progress (10)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -19,6 +19,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 6 | P26-F1 | Scheduling sync: recheck the connection before a no-calendar delete (generation 255 edge); INV-7b also covers completed and no_show | A visit at generation 255 cannot take a new generation, so a stale pass could remove its event; needs about 255 calendar changes. The property check skips two live states. | IN_PROGRESS | P26 | 1h | 2026-12-31 | Review 3 of PR #12 (PASS, minors) |
 | 7 | P26-F2 | Scheduling sync: a person who first connects a calendar gets their existing confirmed visits copied | Reconnect re-points only visits that already had a calendar; visits booked before the first connect never reach Google. | IN_PROGRESS | P26 | 2h | 2026-12-31 | Review 3 of PR #12; gap existed before P26 |
 | 8 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | IN_PROGRESS | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
+| 9 | P39 | Ponytail audit of the whole repo at main f4351d4 (bugs; security; load; untested risk; slow paths; what to delete) | Ranked report (private; security detail stays out of the repo); each kept finding becomes its own row. | IN_PROGRESS | nothing | 3h | 2026-12-12 | 2026-12-12 owner: run /ponytail:ponytail-audit on the whole repo |
+| 10 | P40 | Ponytail review of every built feature and every open or planned one (PR 20; PR 22; B4/B7; C02; C03; D01) | Four review reports by area; kept findings become rows; plans for C02/C03/D01 trimmed before build. | IN_PROGRESS | P39 | 3h | 2026-12-12 | 2026-12-12 owner: run /ponytail:ponytail-review on each feature developed and about to develop |
 
 ## Waiting on the owner (8)
 
