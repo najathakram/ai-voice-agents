@@ -243,14 +243,14 @@ begin
     private.pilot_metric('visits_stale_external', 'UC06', 'counter', 'Visits the calendar could not be told about',
       'Right now: live visits whose outside calendar could not be updated because its connection is gone.', 'now',
       (select count(*) from public.appointments a
-        where a.tenant_id = p_tenant_id and a.external_stale
+        where a.tenant_id = p_tenant_id and a.sync_problem = 'stale'
           and a.status in ('confirmed', 'pending_external', 'reconciliation_required'))),
     private.pilot_metric('visits_external', 'UC12', 'success', 'Visits that are on the calendar',
       'Of the confirmed or completed visits that start this week for people with a connected calendar, those with an event in that calendar.',
       'week',
       (select count(*) from public.appointments a
         where a.tenant_id = p_tenant_id and a.status in ('confirmed', 'completed') and a.starts_at >= v_from and a.starts_at < v_to
-          and a.external_event_id is not null
+          and public.appointment_calendar_state(a) = 'synced'
           and exists (select 1 from public.calendar_connections cc
                        where cc.tenant_id = a.tenant_id and cc.staff_id = a.staff_id and cc.status = 'connected')),
       (select count(*) from public.appointments a
