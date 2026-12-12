@@ -167,6 +167,39 @@ test.describe("alerts", () => {
     expect((still.data ?? []).length).toBe(ids.length);
   });
 
+  test("Try again on a page left open past the alert's age is refused: the button goes and the line shows", async ({ browser, page }, info) => {
+    const db = serviceClient();
+    const mine = await createMemberSessionCreds(db, world.alpha.tenantId, "owner", `Olive Late ${info.project.name}`);
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const event = await db.from("notification_events").insert({ tenant_id: world.alpha.tenantId, kind: "ingest_delayed", subject_type: "system", dedupe_key: `e2e:${randomUUID()}` }).select("id").single();
+    if (event.error) throw event.error;
+    const note = await db.from("notifications").insert({ tenant_id: world.alpha.tenantId, event_id: event.data.id, user_id: mine.userId, created_at: hoursAgo(23.9) }).select("id").single();
+    if (note.error) throw note.error;
+    const delivery = await db
+      .from("notification_deliveries")
+      .insert({ tenant_id: world.alpha.tenantId, notification_id: note.data.id, user_id: mine.userId, channel: "email", status: "failed", created_at: hoursAgo(23.9) })
+      .select("id")
+      .single();
+    if (delivery.error) throw delivery.error;
+
+    await signInAs(browser, page, mine);
+    await page.goto("/notifications");
+    const trouble = page.getByTestId("could-not-deliver");
+    await expect(trouble.getByText("Calls are arriving late")).toBeVisible();
+    const again = trouble.getByRole("button", { name: "Try again" });
+    await expect(again).toBeVisible();
+    await expect(trouble.getByText("Too old to send again.")).toHaveCount(0);
+
+    // The page stays open while the alert passes 24 hours; the database now refuses, and the screen says so.
+    const aged = await db.from("notifications").update({ created_at: hoursAgo(24.5) }).eq("id", note.data.id);
+    if (aged.error) throw aged.error;
+    await again.click();
+    await expect(trouble.getByText("Too old to send again.")).toBeVisible();
+    await expect(trouble.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    const after = await db.from("notification_deliveries").select("status").eq("id", delivery.data.id).single();
+    expect(after.data?.status).toBe("failed");
+  });
+
   test("settings: honest email status and one switch per kind with Undo", async ({ browser, page }) => {
     await signInAs(browser, page, owner);
     await page.goto("/settings/notifications");
