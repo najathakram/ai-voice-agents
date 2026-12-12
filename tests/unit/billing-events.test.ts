@@ -12,7 +12,7 @@ import {
   type EventDeps,
 } from "@/modules/billing/events";
 import { isHeartbeatStale, runBillingReconcile, type ReconcileStore } from "@/modules/billing/reconcile";
-import { notificationForAlert } from "@/modules/billing/notifier";
+import { audienceFor, notificationForAlert } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
 import type { StripeInboxPayload } from "@/modules/billing/ingest";
 
@@ -125,6 +125,8 @@ function harness(opts: {
   customers?: Record<string, string>;
   held?: Array<{ id: string; stripe_subscription_id: string; status: string }>;
   planCode?: string | null;
+  /** What the database answers to applySubscription; a second live subscription is refused there, under the tenant lock. */
+  applyResult?: { applied: boolean; reason?: string };
   periods?: Array<{ id: string; overage_state: string }>;
   clock?: () => number;
   refundResult?: { applied: boolean; d4Id?: string; d4State?: string };
@@ -143,7 +145,7 @@ function harness(opts: {
     planForSubscription: async () => plan,
     applySubscription: async (a) => {
       record("applySubscription", a);
-      return { applied: true };
+      return opts.applyResult ?? { applied: true };
     },
     recordFirstPayment: async (a) => {
       record("recordFirstPayment", a);
@@ -221,23 +223,23 @@ describe("subscription events", () => {
     expect(h.writes.applySubscription).toBeUndefined();
   });
 
-  it("never activates a second live subscription, and alerts duplicate_payment", async () => {
+  it("a second live subscription is refused by the database: duplicate_payment is alerted once, for platform admins only", async () => {
     const h = harness({
-      held: [{ id: "row1", stripe_subscription_id: "sub_first", status: "active" }],
+      applyResult: { applied: false, reason: "duplicate_payment" },
       stripe: { subscriptions: { retrieve: async () => sub({ id: "sub_second" }) } },
     });
     await handleStripeInboxRow({ payload: payload({ object_id: "sub_second" }) }, h.deps);
-    expect(h.writes.applySubscription).toBeUndefined();
-    expect(h.alerts.map((a) => a.kind)).toEqual(["duplicate_payment"]);
+    expect(h.writes.applySubscription).toHaveLength(1);
+    expect(h.alerts).toEqual([{ kind: "duplicate_payment", ids: { tenant_id: TENANT_A, subscription_id: "sub_second" } }]);
+    expect(audienceFor(notificationForAlert("duplicate_payment", h.alerts[0]!.ids).kind)).toEqual(["platform_admin"]);
+    expect(h.fake.calls.map((c) => c.op)).toEqual(["subscriptions.retrieve"]); // nothing canceled, refunded or charged
   });
 
-  it("still applies an update to the subscription it already holds", async () => {
-    const h = harness({
-      held: [{ id: "row1", stripe_subscription_id: "sub_1", status: "active" }],
-      stripe: { subscriptions: { retrieve: async () => sub() } },
-    });
+  it("applies the subscription and raises no alert when the database accepts it", async () => {
+    const h = harness({ stripe: { subscriptions: { retrieve: async () => sub() } } });
     await handleStripeInboxRow({ payload: payload({}) }, h.deps);
     expect(h.writes.applySubscription).toHaveLength(1);
+    expect(h.alerts).toEqual([]);
   });
 
   it("a price that matches no plan is permanent and alerts", async () => {
@@ -340,11 +342,10 @@ describe("checkout.session.completed", () => {
 
   it("a second paid session for a business with a live subscription is duplicate_payment", async () => {
     const h = harness({
-      held: [{ id: "row1", stripe_subscription_id: "sub_first", status: "active" }],
+      applyResult: { applied: false, reason: "duplicate_payment" },
       stripe: { subscriptions: { retrieve: async () => sub({ id: "sub_second" }) } },
     });
     await handleStripeInboxRow({ payload: completed({ subscription_id: "sub_second" }) }, h.deps);
-    expect(h.writes.applySubscription).toBeUndefined();
     expect(h.alerts.filter((a) => a.kind === "duplicate_payment")).toHaveLength(1);
   });
 });
