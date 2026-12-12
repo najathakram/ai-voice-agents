@@ -1,7 +1,7 @@
 /**
  * Triage rule for the Today queue: which calls need the owner. Pure and client-safe (no server-only).
  * The two PostgREST filters below MUST select exactly what needReason() / isHandled() say
- * (tests/integration/today-queue.test.ts proves it over all 81 combinations).
+ * (tests/integration/today-queue.test.ts proves it over all 81 combinations, and again once every open call is stale).
  */
 import type { CallDisposition, CallStatus, FollowUpStatus } from "./types";
 
@@ -11,12 +11,17 @@ export interface TriageInput {
   status: CallStatus;
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
+  /** The call's start (the `sort_at` column: coalesce(started_at, created_at)). Only read for an `in_progress` call. */
+  sortAt?: string;
 }
 
-export function needReason(call: TriageInput): NeedReason | null {
+/** A call still `in_progress` this long after `sort_at` lost its end event: the owner takes a look. */
+const STALE_IN_PROGRESS_MS = 2 * 3600 * 1000;
+
+export function needReason(call: TriageInput, now: number = Date.now()): NeedReason | null {
   if (call.followUpStatus === "needs_action") return "flagged";
   if (call.followUpStatus === "done") return null;
-  if (call.status === "in_progress") return null;
+  if (call.status === "in_progress") return call.sortAt && now - Date.parse(call.sortAt) > STALE_IN_PROGRESS_MS ? "unsorted" : null;
   if (call.status === "failed") return "failed";
   switch (call.disposition) {
     case "callback_requested":
@@ -37,8 +42,8 @@ export function needReason(call: TriageInput): NeedReason | null {
   }
 }
 
-export function needsOwner(call: TriageInput): boolean {
-  return needReason(call) !== null;
+export function needsOwner(call: TriageInput, now: number = Date.now()): boolean {
+  return needReason(call, now) !== null;
 }
 
 const AUTO_HANDLED: readonly CallDisposition[] = ["booked", "info_only", "spam"];
@@ -71,7 +76,9 @@ export const NEED_URGENCY: readonly NeedReason[] = [
   "unsorted",
 ];
 
-export const NEEDS_OWNER_FILTER =
-  "follow_up_status.eq.needs_action,and(follow_up_status.eq.none,status.eq.failed),and(follow_up_status.eq.none,status.eq.completed,disposition.in.(unknown,lead_captured,booking_pending,callback_requested,abandoned,transferred))";
+export function needsOwnerFilter(now: number = Date.now()): string {
+  const stale = new Date(now - STALE_IN_PROGRESS_MS).toISOString();
+  return `follow_up_status.eq.needs_action,and(follow_up_status.eq.none,status.eq.failed),and(follow_up_status.eq.none,status.eq.completed,disposition.in.(unknown,lead_captured,booking_pending,callback_requested,abandoned,transferred)),and(follow_up_status.eq.none,status.eq.in_progress,sort_at.lt.${stale})`;
+}
 export const HANDLED_FILTER =
   "follow_up_status.eq.done,and(follow_up_status.eq.none,status.eq.completed,disposition.in.(booked,info_only,spam))";

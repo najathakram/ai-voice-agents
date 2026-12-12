@@ -259,7 +259,7 @@ describe("disposition precedence", () => {
   });
 });
 
-describe("the inbox worker calls it after link_call_contact", () => {
+describe("the inbox worker calls it before link_call_contact", () => {
   it("a delivered call ends up with the language and urgency of its conversation", async () => {
     const conv = conversationId();
     await toolCall(a, conv, { lang: "es" });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FIXED_LINES, SPANISH_REVIEW, type FixedLineKey } from "@/modules/receptionist/fixed-lines";
+import { FIXED_LINES, type FixedLineKey } from "@/modules/receptionist/fixed-lines";
 import { resolveLang } from "@/modules/receptionist/i18n";
 import { spanishAllowed } from "@/modules/receptionist/say";
 import { EMERGENCY_KINDS, SERVICE_RPC, URGENT_REASON_BY_KIND, type EmergencyKind, type Lang } from "@/modules/receptionist/types";
@@ -40,7 +40,7 @@ function constantAnswer(body: Record<string, unknown>): string {
 }
 
 type Lines = Record<string, Partial<Record<Lang, unknown>>> | undefined;
-type Snapshot = { lines?: Lines; review?: { reviewedBy?: unknown; sha256?: unknown } } | null | undefined;
+type Snapshot = { lines?: Lines } | null | undefined;
 
 /** The agent's published release snapshot, or null (none published, or the read failed: then the constants answer). */
 async function publishedSnapshot(ctx: ToolCtx): Promise<Snapshot> {
@@ -58,10 +58,9 @@ async function publishedSnapshot(ctx: ToolCtx): Promise<Snapshot> {
   return data?.fixed_lines as Snapshot;
 }
 
-/** A snapshot line, with Spanish only from a snapshot carrying the review that is current now. */
+/** A snapshot line for English. Spanish is always the reviewed constant: a snapshot's label does not prove its text. */
 function pick(snapshot: Snapshot, key: FixedLineKey, lang: Lang): string {
-  const trustedEs = lang !== "es" || (snapshot?.review?.reviewedBy && snapshot.review.sha256 === SPANISH_REVIEW.sha256);
-  const fromSnapshot = trustedEs ? snapshot?.lines?.[key]?.[lang] : undefined;
+  const fromSnapshot = lang === "en" ? snapshot?.lines?.[key]?.en : undefined;
   return typeof fromSnapshot === "string" && fromSnapshot.trim() !== "" ? fromSnapshot : FIXED_LINES[key][lang];
 }
 

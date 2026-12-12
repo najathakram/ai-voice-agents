@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { processInboxBatch } from "@/modules/calls/process";
-import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { hasBearer } from "@/server/bearer";
 import { serverEnv } from "@/server/env";
 
@@ -12,7 +11,6 @@ async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
-  ensureBillingAlertWired();
   const result = await processInboxBatch({ batch: 25 });
   return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
 }
