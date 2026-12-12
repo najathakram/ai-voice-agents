@@ -13,6 +13,7 @@ import {
   type BillingAlert,
   type EventContext,
 } from "./events";
+import type { PlatformEmailSummary } from "./platform-alerts";
 
 /**
  * The Stripe reconcile sweep (red team F1). A webhook can be lost outright: we ACK once the event is in the inbox, and a
@@ -67,8 +68,8 @@ export interface SubscriptionSummary {
 
 export interface ReconcileStore {
   listCustomers(): Promise<LinkedCustomer[]>;
-  /** Records a pass: cursor (only when given), last_run_at and a short result word. */
-  putState(scope: string, state: { cursorAt?: string; lastRunAt: string; lastResult: string }): Promise<void>;
+  /** Records a pass: last_run_at and a short result word. */
+  putState(scope: string, state: { lastRunAt: string; lastResult: string }): Promise<void>;
   listSubscriptionSummaries(tenantId: string): Promise<SubscriptionSummary[]>;
   /** Dead Stripe inbox rows received since a time: ids only. */
   deadStripeRows(sinceIso: string): Promise<Array<{ id: number }>>;
@@ -90,7 +91,6 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
         {
           provider: STRIPE_PROVIDER,
           scope,
-          ...(state.cursorAt ? { cursor_at: state.cursorAt } : {}),
           last_run_at: state.lastRunAt,
           last_result: state.lastResult,
         },
@@ -173,6 +173,8 @@ export interface ReconcileResult {
   firstPaymentsRecorded: number;
   deadRows: number;
   staleJob: boolean;
+  /** Set when the route passed an emailer: the platform admin alerts mailed after the sweep. */
+  platformEmail?: PlatformEmailSummary | { error: true };
   skipped?: "not_configured";
 }
 
@@ -237,7 +239,9 @@ async function reconcileCustomer(
   return { recorded, failed };
 }
 
-export async function runBillingReconcile(partial: Partial<ReconcileDeps> = {}): Promise<ReconcileResult> {
+export async function runBillingReconcile(
+  partial: Partial<ReconcileDeps> & { emailPlatformAlerts?: () => Promise<PlatformEmailSummary> } = {},
+): Promise<ReconcileResult> {
   const now = partial.now ?? Date.now;
   const alert = safeAlert(partial.alert ?? getBillingAlert());
   const store = partial.store ?? createReconcileStore();
@@ -264,12 +268,11 @@ export async function runBillingReconcile(partial: Partial<ReconcileDeps> = {}):
         result.firstPaymentsRecorded += done.recorded;
         if (done.failed) throw new Error("subscription_refused");
         await store.putState(customer.tenant_id, {
-          cursorAt: new Date(startedAt).toISOString(),
           lastRunAt: new Date(now()).toISOString(),
           lastResult: "ok",
         });
       } catch {
-        // One business never stops the others; its cursor stays put so the next run covers the same span.
+        // One business never stops the others; the next run looks at it again.
         result.failed += 1;
         await store
           .putState(customer.tenant_id, { lastRunAt: new Date(now()).toISOString(), lastResult: "error" })
@@ -296,9 +299,15 @@ export async function runBillingReconcile(partial: Partial<ReconcileDeps> = {}):
     }
   }
 
+  // billing_job_stale is raised here, so a dead billing job is only ever mailed from this run. A failure here never fails the sweep.
+  if (partial.emailPlatformAlerts) {
+    result.platformEmail = await partial.emailPlatformAlerts().catch(() => ({ error: true as const }));
+  }
+  const mailFailed = result.platformEmail !== undefined && ("error" in result.platformEmail || result.platformEmail.failed > 0);
+
   await store.putState(RECONCILE_HEARTBEAT_SCOPE, {
     lastRunAt: new Date(now()).toISOString(),
-    lastResult: result.failed > 0 ? "partial" : "ok",
+    lastResult: result.failed > 0 || mailFailed ? "partial" : "ok",
   });
   return result;
 }

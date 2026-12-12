@@ -1,11 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createResendEmail } from "@/integrations/email/resend";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createHeartbeatStore, createLapseStore, runBillingJob } from "@/modules/billing/job";
 import { countUndeliveredAlerts, createBillingNotifier } from "@/modules/billing/notifier";
 import { createOverageStore } from "@/modules/billing/overage";
 import { getActivePlan } from "@/modules/billing/plan";
-import { createPlatformAlertStore, runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
+import { createPlatformAlertEmailer } from "@/modules/billing/platform-alerts";
 import { createRefundStore } from "@/modules/billing/refund";
 import { createUsageStore } from "@/modules/billing/usage";
 import { hasBearer } from "@/server/bearer";
@@ -30,12 +29,7 @@ async function run(request: NextRequest, secret: string | undefined) {
     refund: createRefundStore(service),
     lapse: createLapseStore(service),
     heartbeat: createHeartbeatStore(service),
-    emailPlatformAlerts: () =>
-      runPlatformAlertEmails({
-        store: createPlatformAlertStore(service),
-        email: createResendEmail({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }),
-        to: env.PLATFORM_ALERT_EMAIL,
-      }),
+    emailPlatformAlerts: createPlatformAlertEmailer(service, env),
     countUndelivered: () => countUndeliveredAlerts(service),
     stripe: stripe.ok ? stripe.stripe : null,
     getPlan: () => getActivePlan(service),

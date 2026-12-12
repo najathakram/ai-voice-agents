@@ -11,6 +11,8 @@ import {
   type BillingEventStore,
   type EventDeps,
 } from "@/modules/billing/events";
+import type { EmailProvider } from "@/integrations/email/provider";
+import { runPlatformAlertEmails, type PlatformAlertRow, type PlatformAlertStore, type PlatformEmailSummary } from "@/modules/billing/platform-alerts";
 import { isHeartbeatStale, runBillingReconcile, type ReconcileStore } from "@/modules/billing/reconcile";
 import { audienceFor, notificationForAlert } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
@@ -803,7 +805,7 @@ describe("alert keys name their episode", () => {
             charges: { retrieve: async () => ch },
           },
         });
-        const states: Array<{ scope: string; state: { cursorAt?: string; lastResult: string } }> = [];
+        const states: Array<{ scope: string; state: { lastResult: string } }> = [];
         const result = await runBillingReconcile({
           store: reconcileStore({
             listSubscriptionSummaries: async () => [summary],
@@ -827,12 +829,88 @@ describe("alert keys name their episode", () => {
         expect(states[0]?.state.lastResult).toBe("ok");
       });
 
-      it("a refused customer counts as failed: lastResult error, no new cursor, nothing recorded, the other businesses still run", async () => {
+      it("a refusal for one subscription does not hide the customer's other subscription or the refund step", async () => {
+        const mk = (n: number, status = "active", payment: null | { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null } = null) => ({
+          id: `4444444${n}-4444-4444-8444-444444444444`, stripe_subscription_id: `sub_${n}`, status, created_at: "2026-12-01T00:00:00.000Z", payment,
+        });
+        const invoices: Record<string, StripeInvoice> = {
+          sub_1: invoice({ id: "in_1", subscriptionId: "sub_1", payments: [{ paymentIntentId: "pi_1", chargeId: "ch_1", status: "paid" }] }),
+          sub_2: invoice({ id: "in_2", subscriptionId: "sub_2", payments: [{ paymentIntentId: "pi_2", chargeId: "ch_2", status: "paid" }] }),
+        };
+        const refundLists: string[] = [];
+        const h = harness({
+          stripe: {
+            subscriptions: { list: async () => [], retrieve: async (id: string) => sub({ id }) },
+            invoices: {
+              list: async ({ subscriptionId }: { subscriptionId?: string }) => [invoices[subscriptionId as string] as StripeInvoice],
+              retrieve: async (id: string) => Object.values(invoices).find((i) => i.id === id) as StripeInvoice,
+            },
+            // Subscription 1's charge belongs to someone else: a permanent refusal.
+            charges: { retrieve: async (id: string) => charge({ id, paymentIntentId: id.replace("ch", "pi"), customerId: id === "ch_1" ? "cus_other" : "cus_A" }) },
+            refunds: {
+              list: async ({ paymentIntentId }: { paymentIntentId: string }) => {
+                refundLists.push(paymentIntentId);
+                return [];
+              },
+            },
+          },
+        });
+        const result = await runBillingReconcile({
+          store: reconcileStore({
+            listSubscriptionSummaries: async () => [mk(1), mk(2), mk(3, "active", { charge_id: "ch_3", payment_intent_id: null, refund_state: "approved" })],
+          }),
+          event: h.deps,
+          alert: h.deps.alert,
+          now: () => NOW,
+        });
+        expect(h.writes.recordFirstPayment).toHaveLength(1);
+        expect((h.writes.recordFirstPayment?.[0] as { invoiceId: string }).invoiceId).toBe("in_2");
+        expect(refundLists).toEqual(["pi_3"]);
+        expect(result).toMatchObject({ firstPaymentsRecorded: 1, failed: 1 });
+      });
+
+      it("mails the platform alerts this very run raised (billing_job_stale), and a mail that fails does not fail the sweep", async () => {
+        const rows: PlatformAlertRow[] = [];
+        const alert = (kind: BillingAlertKind, ids: Record<string, string>) => {
+          const n = notificationForAlert(kind, ids);
+          rows.push({ id: "00000000-0000-4000-8000-000000000001", kind: n.kind, tenantId: n.tenantId, dedupeKey: n.dedupeKey, createdAt: "2026-12-11T12:00:00+00:00" });
+        };
+        const delivered: string[] = [];
+        const store: PlatformAlertStore = {
+          listUndelivered: async () => rows.filter((r) => !delivered.includes(r.dedupeKey)),
+          markDelivered: async (k) => void delivered.push(k),
+        };
+        const mails: string[] = [];
+        const email: EmailProvider = {
+          configured: () => true,
+          send: async (m) => (mails.push(m.subject), { kind: "sent", providerMessageId: "re_1" }),
+        };
+        const fake = createStrictStripeFake({ subscriptions: { list: async () => [] } });
+        const sweepWith = (emailPlatformAlerts: () => Promise<PlatformEmailSummary>) =>
+          runBillingReconcile({
+            store: reconcileStore({ heartbeatOf: async () => null }),
+            event: { stripe: fake.stripe, store: harness({}).deps.store, alert, now: () => NOW },
+            alert,
+            now: () => NOW,
+            emailPlatformAlerts,
+          });
+        const result = await sweepWith(() => runPlatformAlertEmails({ store, email, to: "admin@synthetic.test" }));
+        expect(result.staleJob).toBe(true);
+        expect(mails).toEqual(["oiee billing alert: billing_job_stale"]);
+        expect(result.platformEmail).toEqual({ sent: 1, failed: 0, configured: true });
+        expect(delivered).toHaveLength(1);
+        const broken = await sweepWith(async () => {
+          throw new Error("mail down");
+        });
+        expect(broken.platformEmail).toEqual({ error: true });
+        expect(broken.staleJob).toBe(true);
+      });
+
+      it("a refused customer counts as failed: lastResult error, nothing recorded, the other businesses still run", async () => {
         const { h, result, states } = await run(invoice(), charge({ customerId: "cus_other" }));
         expect(result).toMatchObject({ firstPaymentsRecorded: 0, failed: 1 });
         expect(h.writes.recordFirstPayment).toBeUndefined();
         expect(states[0]).toEqual({ scope: TENANT_A, state: expect.objectContaining({ lastResult: "error" }) });
-        expect(states[0]?.state.cursorAt).toBeUndefined();
         expect(states.at(-1)?.scope).toBe("billing-reconcile-job");
       });
     });

@@ -56,13 +56,13 @@ describe("platform billing alert emails", () => {
     expect(m.sent).toHaveLength(2);
   });
 
-  it("the mail holds only the kind, the business id and the time", async () => {
+  it("the mail holds only the kind, the business id, the dedupe key and the time", async () => {
     const s = fakeStore([row(1)]);
     const m = fakeEmail(SENT);
     await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO });
     const mail = m.sent[0]!;
     expect(mail.subject).toBe("oiee billing alert: billing_attention");
-    expect(mail.text).toBe(`Billing alert: billing_attention\nBusiness: ${TENANT}\nRecorded: 2026-12-20T10:00:00+00:00`);
+    expect(mail.text).toBe(`Billing alert: billing_attention\nBusiness: ${TENANT}\nDetail: alert:duplicate_payment:1\nRecorded: 2026-12-20T10:00:00+00:00`);
     expect(mail.html).toContain(TENANT);
   });
 
@@ -76,7 +76,6 @@ describe("platform billing alert emails", () => {
 
   it.each<[string, EmailResult]>([
     ["retryable", { kind: "retryable", code: "timeout" }],
-    ["rejected", { kind: "rejected", code: "invalid_parameter" }],
     ["not_configured", { kind: "not_configured" }],
   ])("a %s answer leaves the row undelivered, stops this run, and is retried next run", async (_n, answer) => {
     const s = fakeStore([row(1), row(2)]);
@@ -89,6 +88,14 @@ describe("platform billing alert emails", () => {
     expect(good.sent.map((x) => x.idempotencyKey)).toEqual([row(1).id, row(2).id]);
   });
 
+  it("a refused row is counted and left undelivered, and the next row is still sent", async () => {
+    const s = fakeStore([row(1), row(2)]);
+    const m = fakeEmail((x) => (x.idempotencyKey === row(1).id ? { kind: "rejected", code: "invalid_parameter" } : SENT));
+    expect(await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO })).toEqual({ sent: 1, failed: 1, configured: true });
+    expect(m.sent).toHaveLength(2);
+    expect([...s.delivered]).toEqual(["alert:duplicate_payment:2"]);
+  });
+
   it("a send that went out but could not be marked is sent again with the same key", async () => {
     const s = fakeStore([row(1)], true);
     const m = fakeEmail(SENT);
@@ -97,16 +104,17 @@ describe("platform billing alert emails", () => {
     expect(m.sent.map((x) => x.idempotencyKey)).toEqual([row(1).id, row(1).id]);
   });
 
-  it("without an address or without the email key it reads and sends nothing", async () => {
-    const s = fakeStore([row(1)]);
+  it("without an address or without the email key nothing is sent; waiting rows count one failure, no rows stay quiet", async () => {
+    const s = fakeStore([row(1), row(2)]);
     const m = fakeEmail(SENT);
-    expect(await runPlatformAlertEmails({ store: s.store, email: m.email, to: undefined })).toEqual({ sent: 0, failed: 0, configured: false });
+    expect(await runPlatformAlertEmails({ store: s.store, email: m.email, to: undefined })).toEqual({ sent: 0, failed: 2, configured: false });
     const off = fakeEmail(SENT, false);
-    expect(await runPlatformAlertEmails({ store: s.store, email: off.email, to: TO })).toEqual({ sent: 0, failed: 0, configured: false });
+    expect(await runPlatformAlertEmails({ store: s.store, email: off.email, to: TO })).toEqual({ sent: 0, failed: 2, configured: false });
     expect(m.sent).toHaveLength(0);
     expect(off.sent).toHaveLength(0);
-    expect(s.kindsAsked).toHaveLength(0);
     expect(s.delivered.size).toBe(0);
+    const empty = fakeStore([]);
+    expect(await runPlatformAlertEmails({ store: empty.store, email: m.email, to: undefined })).toEqual({ sent: 0, failed: 0, configured: false });
   });
 
   it("sends at most the per-run limit", async () => {
