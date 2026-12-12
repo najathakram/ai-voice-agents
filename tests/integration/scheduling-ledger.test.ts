@@ -363,6 +363,20 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
     nextDay();
   });
 
+  it("T12b: the delete is found by one lookup, not a backoff: another visit on the same connection still syncs", async () => {
+    const s = await env.newStaff(true);
+    const [a, b] = [await booked(w, env, s, slot(15)), await booked(w, env, s, slot(12))];
+    env.fake.calendars.get(env.calOf(s))!.delete(w.eventId(a));
+    ok(await moveVisit(env.deps(), moveArgs(a, slot(17))));
+    ok(await moveVisit(env.deps(), moveArgs(b, slot(13))));
+    await w.minutes(env, 2);
+    expect((await w.sync(a)).problem).toBe("removed_in_google");
+    const sb = await w.sync(b);
+    expect(sb.synced).toBe(sb.version);
+    expect(env.fake.event(env.calOf(s), w.eventId(b))?.startsAt).toBe(slot(13));
+    nextDay();
+  });
+
   it("T2 (no revert): the new create lands late and the old event goes after it is recorded: the visit stays with Bob; one event, Bob's", async () => {
     const e2 = w.makeEnv({ budgetMs: 120 });
     const [alice, bob] = [await e2.newStaff(true), await e2.newStaff(true)];

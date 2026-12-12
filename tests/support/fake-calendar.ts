@@ -445,7 +445,8 @@ export class FakeCalendar implements CalendarProvider {
     const apply = (): ProviderOutcome<EventSnapshot> => {
       const e = this.event(calendarId, eventId);
       // P1: a patch cannot create an event, and never brings a deleted one back.
-      if (!e) return { kind: "not_found" };
+      // The real adapter answers `unknown` for a deleted event (Google returns a cancelled body), a plain 404 for an unused id.
+      if (!e) return this.cancelledIds.has(`${calendarId}\u0000${eventId}`) ? { kind: "unknown" } : { kind: "not_found" };
       e.startsAt = change.startsAt;
       e.endsAt = change.endsAt;
       if (change.stamp) Object.assign(e, FakeCalendar.stampFields(change.stamp));

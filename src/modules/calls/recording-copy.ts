@@ -282,26 +282,46 @@ export interface RecordingBatchResult {
 }
 
 /**
- * Claims one lane `job` row, copies its recording, and settles the row with its claim token (a stale worker's
- * settle is a no-op). `leaseSeconds` is the queue lease;
- * the copy stops DEADLINE_MARGIN_SECONDS before it ends.
+ * Claims lane `job` rows, copies each recording, and settles the row with its claim token (a stale worker's
+ * settle is a no-op). `leaseSeconds` is the queue lease; the copy stops DEADLINE_MARGIN_SECONDS before it ends.
+ * One pass by default. With `loopSeconds` it keeps claiming until that many seconds have passed or the queue is
+ * empty, and stops at the first retry (a provider fault would otherwise spend one attempt of every queued row).
  */
 export async function runRecordingCopyBatch(
   db: SupabaseClient,
   deps: CopyDeps,
-  options: { leaseSeconds: number; batch?: number; maxDurationSeconds?: number },
+  options: { leaseSeconds: number; batch?: number; maxDurationSeconds?: number; loopSeconds?: number; now?: () => number },
 ): Promise<RecordingBatchResult> {
   const result: RecordingBatchResult = { claimed: 0, stored: 0, discarded: 0, skipped: 0, failed: 0, retried: 0 };
-  const startedAt = Date.now();
-  const { data: rows, error } = await db.rpc("inbox_claim", {
-    p_batch: options.batch ?? 1,
-    p_lease_seconds: options.leaseSeconds,
-    p_lane: "job",
-    p_event_type: COPY_JOB_EVENT_TYPE,
-  });
-  if (error) throw new Error("inbox_claim_failed");
+  const now = options.now ?? Date.now;
+  const startedAt = now();
+  do {
+    const { data: rows, error } = await db.rpc("inbox_claim", {
+      p_batch: options.batch ?? 1,
+      p_lease_seconds: options.leaseSeconds,
+      p_lane: "job",
+      p_event_type: COPY_JOB_EVENT_TYPE,
+    });
+    if (error) throw new Error("inbox_claim_failed");
+    const claimed = (rows ?? []) as ClaimedJob[];
+    if (claimed.length === 0) break;
+    const retriedBefore = result.retried;
+    await copyClaimed(db, deps, options, claimed, result, startedAt, now);
+    if (result.retried > retriedBefore) break;
+  } while (options.loopSeconds !== undefined && now() - startedAt < options.loopSeconds * 1000);
+  return result;
+}
 
-  for (const row of (rows ?? []) as ClaimedJob[]) {
+async function copyClaimed(
+  db: SupabaseClient,
+  deps: CopyDeps,
+  options: { leaseSeconds: number; maxDurationSeconds?: number },
+  rows: ClaimedJob[],
+  result: RecordingBatchResult,
+  startedAt: number,
+  now: () => number,
+): Promise<void> {
+  for (const row of rows) {
     result.claimed += 1;
     const parsed = CopyJobPayload.safeParse(row.payload);
     if (!parsed.success) {
@@ -312,7 +332,7 @@ export async function runRecordingCopyBatch(
 
     const controller = new AbortController();
     const deadlineSeconds = Math.min(options.leaseSeconds, options.maxDurationSeconds ?? options.leaseSeconds) - DEADLINE_MARGIN_SECONDS;
-    const remainingMs = deadlineSeconds * 1000 - (Date.now() - startedAt);
+    const remainingMs = deadlineSeconds * 1000 - (now() - startedAt);
     const timer = setTimeout(() => controller.abort(), Math.max(remainingMs, 0));
     let outcome: CopyOutcome;
     try {
@@ -340,5 +360,4 @@ export async function runRecordingCopyBatch(
     else if (outcome.kind === "skipped") result.skipped += 1;
     else result.failed += 1;
   }
-  return result;
 }

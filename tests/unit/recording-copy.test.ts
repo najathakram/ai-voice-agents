@@ -278,3 +278,43 @@ describe("runRecordingCopyBatch", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("runRecordingCopyBatch loop", () => {
+  // A queue that hands out one row per claim and advances an injected clock by `stepMs` on every claim.
+  function queueDb(count: number, stepMs: number) {
+    let left = count;
+    let t = 0;
+    let claims = 0;
+    const db = {
+      rpc: vi.fn(async (name: string) => {
+        if (name === "inbox_claim") {
+          claims += 1;
+          t += stepMs;
+          return { data: left-- > 0 ? [claimed()] : [], error: null };
+        }
+        return { data: true, error: null };
+      }),
+    } as unknown as SupabaseClient;
+    return { db, now: () => t, claims: () => claims };
+  }
+
+  it("drains a backlog in one run and stops when the queue is empty", async () => {
+    const q = queueDb(3, 1000);
+    const result = await runRecordingCopyBatch(q.db, harness().deps, { leaseSeconds: 330, loopSeconds: 240, now: q.now });
+    expect(result).toMatchObject({ claimed: 3, stored: 3 });
+    expect(q.claims()).toBe(4);
+  });
+
+  it("stops claiming once the time budget has passed", async () => {
+    const q = queueDb(10, 100_000);
+    const result = await runRecordingCopyBatch(q.db, harness().deps, { leaseSeconds: 330, loopSeconds: 240, now: q.now });
+    expect(result.claimed).toBe(3);
+  });
+
+  it("a retried copy ends the run instead of spending an attempt of every queued row", async () => {
+    const q = queueDb(5, 1000);
+    const result = await runRecordingCopyBatch(q.db, harness({ status: 500 }).deps, { leaseSeconds: 330, loopSeconds: 240, now: q.now });
+    expect(result).toMatchObject({ claimed: 1, retried: 1 });
+    expect(q.claims()).toBe(1);
+  });
+});

@@ -238,7 +238,8 @@ export async function slotInputFor(
     .gt("block_end", lo)
     .limit(2000);
   if (error) throw new Error("busy read failed");
-  const visits = ((data ?? []) as Json[]).filter((v) => v.id !== q.ignoreAppointmentId);
+  const rows = (data ?? []) as Json[];
+  const visits = rows.filter((v) => v.id !== q.ignoreAppointmentId);
   const busy: BusyBlock[] = visits.map((v) => ({
     staffId: s(v.staff_id),
     start: new Date(s(v.block_start)).toISOString(),
@@ -268,7 +269,8 @@ export async function slotInputFor(
       externalUnavailable = true;
       continue;
     }
-    const own = visits.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
+    // From all rows: the visit being moved still has its event on the calendar, and that event is not outside busy time.
+    const own = rows.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
     for (const b of out.value.busy) {
       const bs = Date.parse(b.start);
       const be = Date.parse(b.end);

@@ -12,9 +12,11 @@ import { createServiceClient } from "@/server/supabase-admin";
  */
 export const maxDuration = 300;
 const MAX_DURATION_SECONDS = 300;
+/** Keep claiming until this many seconds have passed; the last copy may run on to the 285 s deadline. */
+const LOOP_SECONDS = 240;
 
 /**
- * Copies one recording per invocation (lane `job`, batch 1). POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
+ * Copies recordings one at a time for up to LOOP_SECONDS, or until the queue is empty (lane `job`). POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
  * GET for Vercel Cron (Bearer CRON_SECRET). Returns counts only, never an id or a link.
  */
 async function run(request: NextRequest, secret: string | undefined) {
@@ -24,7 +26,7 @@ async function run(request: NextRequest, secret: string | undefined) {
   try {
     const db = createServiceClient();
     const deps = createCopyDeps(db, phonicAudioSource(createPhonicClient()));
-    const result = await runRecordingCopyBatch(db, deps, { leaseSeconds: RECORDING_LEASE_SECONDS, batch: 1, maxDurationSeconds: MAX_DURATION_SECONDS });
+    const result = await runRecordingCopyBatch(db, deps, { leaseSeconds: RECORDING_LEASE_SECONDS, batch: 1, maxDurationSeconds: MAX_DURATION_SECONDS, loopSeconds: LOOP_SECONDS });
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "failed" }, { status: 500, headers: { "Cache-Control": "no-store" } });
