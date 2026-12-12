@@ -657,7 +657,7 @@ select is((select count(*)::int from public.caller_texts), 3, 'tenant B reads it
 reset role;
 
 -- ------------------------------------------------------------ nothing failed quietly
-select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and created_at >= now()), 0, 'no text or alert trigger failed in this test');
+select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and metadata ->> 'name' <> 'text_optout_notice' and created_at >= now()), 0, 'no text or alert trigger failed in this test (but the one made on purpose)');
 
 select * from finish();
 rollback;
