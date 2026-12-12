@@ -5,9 +5,9 @@ import { z } from "zod";
 import { AdminFrame } from "@/components/admin/admin-frame";
 import { TenantControls } from "@/components/admin/tenant-controls";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDateTime, timeZoneLabel } from "@/lib/format";
+import { timeZoneLabel } from "@/lib/format";
 import { requirePlatformAdmin } from "@/modules/platform/context";
-import { STATUS_LABEL } from "@/modules/platform/model";
+import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { loadTenant } from "@/modules/platform/queries";
 
 export const metadata = { title: "Business" };
@@ -31,7 +31,7 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
     ["Status", STATUS_LABEL[tenant.status]],
     ["Short name", tenant.slug],
     ["Time zone", timeZoneLabel(tenant.timezone)],
-    ["Created", formatDateTime(tenant.createdAt, tenant.timezone)],
+    ["Created", createdLabel(tenant.createdAt, tenant.timezone)],
     ["Active people", String(tenant.activeMembers)],
     ["Owners", String(tenant.activeOwners)],
     ["Open invitations", String(tenant.openInvitations)],

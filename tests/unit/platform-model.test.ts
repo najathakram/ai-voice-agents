@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   NOT_SET_UP,
   adminAccess,
+  createdLabel,
   explainInviteRefusal,
   normalizeOwnerEmail,
   parseAccess,
@@ -143,6 +144,13 @@ describe("form helpers", () => {
       expect(platformMessage(c)).not.toMatch(/[\u2013\u2014]/);
     }
     for (const verb of [statusChange("active"), statusChange("suspended")]) expect(verb?.confirm).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+describe("createdLabel", () => {
+  it("shows the business's own time and falls back to UTC for a zone name Intl cannot read", () => {
+    expect(createdLabel("2026-12-12T17:00:00Z", "America/New_York")).toBe("Dec 12, 12:00 PM");
+    expect(createdLabel("2026-12-12T17:00:00Z", "Factory")).toBe("Dec 12, 5:00 PM UTC");
   });
 });
 

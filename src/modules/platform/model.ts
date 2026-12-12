@@ -1,8 +1,18 @@
 import { z } from "zod";
+import { formatDateTime } from "@/lib/format";
 
 /** Pure rules for the platform admin console (no I/O): shared by the screens, the server actions and the unit tests. */
 
 export type TenantStatus = "onboarding" | "active" | "suspended";
+
+/** When a business was made. One business whose saved zone name the app cannot read must not take the whole console down: show UTC. */
+export function createdLabel(iso: string, timeZone: string): string {
+  try {
+    return formatDateTime(iso, timeZone);
+  } catch {
+    return `${formatDateTime(iso, "UTC")} UTC`;
+  }
+}
 
 export const STATUS_LABEL: Record<TenantStatus, string> = {
   onboarding: "Setting up",

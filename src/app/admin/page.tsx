@@ -4,9 +4,8 @@ import { AdminFrame } from "@/components/admin/admin-frame";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/format";
 import { requirePlatformAdmin } from "@/modules/platform/context";
-import { STATUS_LABEL } from "@/modules/platform/model";
+import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { loadTenants } from "@/modules/platform/queries";
 
 export const metadata = { title: "Businesses" };
@@ -50,7 +49,7 @@ async function TenantsContent() {
                     </Link>
                   </TableCell>
                   <TableCell>{STATUS_LABEL[t.status]}</TableCell>
-                  <TableCell>{formatDateTime(t.createdAt, t.timezone)}</TableCell>
+                  <TableCell>{createdLabel(t.createdAt, t.timezone)}</TableCell>
                   <TableCell className="text-right">{t.activeMembers}</TableCell>
                   <TableCell className="text-right">{t.openInvitations}</TableCell>
                   <TableCell className="text-right">{t.answered7d}</TableCell>
