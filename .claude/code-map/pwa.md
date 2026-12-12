@@ -10,4 +10,4 @@
 - pwa/pwa-client.tsx: `PwaClient` registers /sw.js (production only) and starts the install store; renders nothing; mounted in app/layout.tsx
 - pwa/offline-bar.tsx: `OfflineBar` (in-flow, polite live region without role=status, `data-testid=offline-bar`); rendered in (app)/layout.tsx inside SidebarInset above the header
 - Cross-refs: next.config.ts (`/sw.js` no-cache header, CSP worker-src/manifest-src), lib/route-access.ts (`/sw.js`, `/offline` public), root metadata (icons.apple, appleWebApp)
-- Tests: tests/unit/pwa-{manifest,sw-policy,install,install-store,headers}.test.ts, route-access.test.ts, tests/e2e/pwa.spec.ts
+- Tests: tests/unit/pwa-{manifest,sw-policy,install,install-store,headers}.test.ts, route-access.test.ts, tests/e2e/pwa.spec.ts (incl. P30: offline right after Today loads shows the bar, not /offline)

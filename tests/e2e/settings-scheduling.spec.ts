@@ -29,7 +29,7 @@ const world = {
 const STANDARD = "Standard hours: Monday to Friday, 8 am to 5 pm";
 const CAPTURE = process.env.CAPTURE_EVIDENCE === "1";
 const OUT = "factory/evidence/screenshots/C02-appointments";
-const WIDTHS = [360, 390, 430, 768, 1280, 1440] as const;
+const WIDTHS = [360, 390, 430, 768, 1024, 1280, 1440] as const;
 
 function db() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
@@ -601,7 +601,7 @@ test.describe("another business", () => {
   });
 });
 
-test("evidence: Scheduling settings at the six target widths, with no sideways scrolling", async ({ page }, info) => {
+test("evidence: Scheduling settings at the seven target widths, with no sideways scrolling", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "screenshots run once");
   test.setTimeout(240_000);
   if (CAPTURE) mkdirSync(OUT, { recursive: true });

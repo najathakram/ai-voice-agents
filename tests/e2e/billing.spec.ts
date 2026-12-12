@@ -19,6 +19,7 @@ let db: SupabaseClient;
 let tenantId: string;
 let owner: { email: string; password: string; userId: string };
 let manager: { email: string; password: string; userId: string };
+let staff: { email: string; password: string; userId: string };
 const n = randomUUID().slice(0, 8);
 let tick = 0;
 let subscribed = false;
@@ -63,11 +64,12 @@ test.beforeAll(async () => {
   tenantId = t.tenantId;
   owner = await createMemberSessionCreds(db, tenantId, "owner", "Billing Owner");
   manager = await createMemberSessionCreds(db, tenantId, "manager", "Billing Manager");
+  staff = await createMemberSessionCreds(db, tenantId, "staff", "Billing Staff");
 });
 
 test.afterAll(async () => {
   if (!db) return;
-  for (const u of [owner, manager]) if (u) await db.auth.admin.deleteUser(u.userId);
+  for (const u of [owner, manager, staff]) if (u) await db.auth.admin.deleteUser(u.userId);
   if (tenantId) await db.from("tenants").delete().eq("id", tenantId);
 });
 
@@ -178,6 +180,32 @@ test("a manager has no Billing link and gets the not found page", async ({ page 
   await expect(page.getByText("Page not found").first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toHaveCount(0);
   await expect(page.locator("[data-billing-state]")).toHaveCount(0);
+});
+
+test("Billing is in the phone More sheet for the owner only", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "the More sheet is the phone navigation");
+  const openMore = async () => {
+    await page.getByRole("button", { name: "More" }).filter({ visible: true }).click();
+    await expect(page.getByRole("heading", { name: "More" })).toBeVisible();
+  };
+  // Owner: Billing is there, beside Settings.
+  await signInWithForm(page, owner);
+  await openMore();
+  await expect(page.getByRole("link", { name: "Billing" }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings" }).filter({ visible: true })).toBeVisible();
+  // Manager: Settings, no Billing. Absence checks are never filtered by visible (L-034).
+  await page.context().clearCookies();
+  await signInWithForm(page, manager);
+  await openMore();
+  await expect(page.getByRole("link", { name: "Settings" }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
+  // Staff: neither Settings nor Billing.
+  await page.context().clearCookies();
+  await signInWithForm(page, staff);
+  await openMore();
+  await expect(page.getByRole("link", { name: "Appointments" }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
 });
 
 test("people who are signed out are sent to sign in", async ({ page }) => {
