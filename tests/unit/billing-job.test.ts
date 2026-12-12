@@ -64,6 +64,7 @@ function deps(over: Partial<BillingJobDeps> = {}) {
     overage: emptyOverage,
     refund: emptyRefund,
     lapse: emptyLapse,
+    emailPlatformAlerts: async () => ({ sent: 0, failed: 0, configured: false }),
     countUndelivered: async () => 0,
     heartbeat: hb.store,
     stripe: null,
@@ -158,6 +159,26 @@ describe("the billing job", () => {
     const b = await runBillingJob(bad.d);
     expect(b.undelivered_alerts).toBe(-1);
     expect(b.errors).toBe(1);
+  });
+
+  it("emails platform alerts after the other steps, before the count; a failed or thrown send is an error but the heartbeat still writes", async () => {
+    const order: string[] = [];
+    const ok = deps({
+      emailPlatformAlerts: async () => (order.push("email"), { sent: 1, failed: 0, configured: true }),
+      countUndelivered: async () => (order.push("count"), 0),
+    });
+    const r = await runBillingJob(ok.d);
+    expect(order).toEqual(["email", "count"]);
+    expect(r.platformEmail).toEqual({ sent: 1, failed: 0, configured: true });
+    expect(r.errors).toBe(0);
+    const bad = deps({ emailPlatformAlerts: async () => ({ sent: 0, failed: 1, configured: true }) });
+    expect((await runBillingJob(bad.d)).errors).toBe(1);
+    expect(bad.hb.writes[0]?.result).toBe("errors:1");
+    const thrown = deps({ emailPlatformAlerts: async () => { throw new Error("x"); } });
+    const t = await runBillingJob(thrown.d);
+    expect(t.platformEmail).toEqual({ error: true });
+    expect(t.errors).toBe(1);
+    expect(thrown.hb.writes).toHaveLength(1);
   });
 
   it("raises billing_job_stale only when the reconcile heartbeat is older than twice its interval", async () => {

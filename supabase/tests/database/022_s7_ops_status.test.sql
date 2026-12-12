@@ -55,7 +55,7 @@ select throws_ok($$select public.ops_metrics_service()$$, '42501', null, 'a memb
 reset role;
 
 set local role authenticated;
-set local request.jwt.claims = '{"sub":"c0000000-0000-4000-8000-0000000000f3","role":"authenticated"}';
+select set_config('request.jwt.claims', json_build_object('sub', 'c0000000-0000-4000-8000-0000000000f3', 'role', 'authenticated', 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select lives_ok($$select public.ops_metrics_admin()$$, 'a platform admin reads the metrics');
 select is(jsonb_typeof(public.ops_metrics_admin() -> 'tool_call_p95_seconds'), 'null', 'tool call P95 is null: Not measured yet');
 select ok(position('f1111111' in public.ops_metrics_admin()::text) = 0, 'metrics are aggregates: no tenant id in them');

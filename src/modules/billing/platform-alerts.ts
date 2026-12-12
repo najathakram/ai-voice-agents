@@ -1,0 +1,121 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { EmailProvider } from "@/integrations/email/provider";
+import { createResendEmail } from "@/integrations/email/resend";
+import { escapeHtml } from "@/lib/html-escape";
+import { createServiceClient } from "@/server/supabase-admin";
+import { audienceFor, BILLING_NOTIFICATION_KINDS } from "./notifier";
+
+/**
+ * Platform admin billing alerts have no in-app channel, so they end as undelivered `billing_alerts` rows. The billing job and
+ * the reconcile job (which raises billing_job_stale, so a dead billing job is mailed from there) email each such row to one
+ * configured address (PLATFORM_ALERT_EMAIL) and mark it delivered on a definite "sent". Only the kinds the platform admin is
+ * an audience for are sent: usage_80 and usage_100 are the owner's and are retried and marked by their own job; payment_failed
+ * and setup_fee_refunded are the owner's too and nothing retries or mails them yet. The row id is the idempotency key, so a
+ * crash between sending and marking sends nothing twice for as long as the provider keeps the key (24 hours with Resend).
+ * The mail holds the kind, the business id, the dedupe key and the time. The dedupe key is built only from kind words, our
+ * own ids, Stripe ids and times (every builder was read), never a name, number, address or amount.
+ */
+
+/** Bounds one run: 15 minutes later the next run takes the next rows. */
+export const PLATFORM_ALERT_EMAIL_LIMIT = 20;
+
+const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).includes("platform_admin"));
+
+export interface PlatformAlertRow {
+  id: string;
+  kind: string;
+  tenantId: string | null;
+  dedupeKey: string;
+  createdAt: string;
+}
+
+export interface PlatformAlertStore {
+  listUndelivered(kinds: readonly string[], limit: number): Promise<PlatformAlertRow[]>;
+  markDelivered(dedupeKey: string): Promise<void>;
+}
+
+export function createPlatformAlertStore(client: SupabaseClient = createServiceClient()): PlatformAlertStore {
+  return {
+    async listUndelivered(kinds, limit) {
+      const { data, error } = await client
+        .from("billing_alerts")
+        .select("id, kind, tenant_id, dedupe_key, created_at")
+        .is("delivered_at", null)
+        .in("kind", [...kinds])
+        .order("created_at")
+        .limit(limit);
+      if (error) throw new Error("billing read failed");
+      return ((data ?? []) as Array<{ id: string; kind: string; tenant_id: string | null; dedupe_key: string; created_at: string }>).map(
+        (r) => ({ id: r.id, kind: r.kind, tenantId: r.tenant_id, dedupeKey: r.dedupe_key, createdAt: r.created_at }),
+      );
+    },
+    async markDelivered(dedupeKey) {
+      const { error } = await client.rpc("billing_alert_mark_delivered", { p_dedupe_key: dedupeKey });
+      if (error) throw new Error("billing write failed");
+    },
+  };
+}
+
+export interface PlatformEmailSummary {
+  sent: number;
+  /** Rows that could not be sent or marked this run (or, when not configured, rows left waiting): they stay undelivered. */
+  failed: number;
+  /** False when the address or the email key is missing: nothing was sent. */
+  configured: boolean;
+}
+
+export async function runPlatformAlertEmails(deps: {
+  store: PlatformAlertStore;
+  email: EmailProvider;
+  /** PLATFORM_ALERT_EMAIL. */
+  to: string | undefined;
+}): Promise<PlatformEmailSummary> {
+  const rows = await deps.store.listUndelivered(PLATFORM_KINDS, PLATFORM_ALERT_EMAIL_LIMIT);
+  // Nothing can go out: say so as a failure only when something is waiting, so an unused feature stays quiet.
+  if (!deps.to || !deps.email.configured()) return { sent: 0, failed: rows.length, configured: false };
+  const summary: PlatformEmailSummary = { sent: 0, failed: 0, configured: true };
+  for (const row of rows) {
+    const lines = [
+      `Billing alert: ${row.kind}`,
+      `Business: ${row.tenantId ?? "none (platform-wide)"}`,
+      `Detail: ${row.dedupeKey}`,
+      `Recorded: ${row.createdAt}`,
+    ];
+    const result = await deps.email.send({
+      to: deps.to,
+      subject: `oiee billing alert: ${row.kind}`,
+      text: lines.join("\n"),
+      html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join(""),
+      idempotencyKey: row.id,
+    });
+    if (result.kind !== "sent") {
+      summary.failed += 1;
+      // A refused message is about this row (go on to the next); a rate limit, an outage or a missing key hits every row alike.
+      if (result.kind === "rejected") continue;
+      break;
+    }
+    try {
+      await deps.store.markDelivered(row.dedupeKey);
+      summary.sent += 1;
+    } catch {
+      // Sent but not marked: the next run sends the same key, which the provider answers without a second email.
+      summary.failed += 1;
+      break;
+    }
+  }
+  return summary;
+}
+
+/** The job routes' one wiring of the above: the service client, Resend from the environment, the configured address. */
+export function createPlatformAlertEmailer(
+  client: SupabaseClient,
+  env: { RESEND_API_KEY?: string; EMAIL_FROM?: string; PLATFORM_ALERT_EMAIL?: string },
+): () => Promise<PlatformEmailSummary> {
+  return () =>
+    runPlatformAlertEmails({
+      store: createPlatformAlertStore(client),
+      email: createResendEmail({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }),
+      to: env.PLATFORM_ALERT_EMAIL,
+    });
+}

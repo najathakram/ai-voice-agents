@@ -99,9 +99,11 @@ select is((select count(*)::int from storage.objects where bucket_id = 'recordin
   'outsider reads no recordings (malformed path included)');
 
 -- ------------------------------------------------------------ platform admin
-set local request.jwt.claims = '{"sub":"d0000000-0000-4000-8000-00000000000d","role":"authenticated"}';
+-- S6 B4: a platform admin counts only with an aal2 session and a totp sign-in no older than 8 hours (see 010_s6_platform_admin).
+select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-00000000000d', 'role', 'authenticated', 'aal', 'aal2',
+  'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
 select is((select count(*)::int from public.tenants where id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')), 2,
-  'platform admin sees both synthetic tenants (scoped so other local data cannot skew it)');
+  'platform admin at aal2 with a fresh totp sees both synthetic tenants (scoped so other local data cannot skew it)');
 select is((select count(*)::int from storage.objects where bucket_id = 'recordings'), 0,
   'platform admin has no default recording access');
 

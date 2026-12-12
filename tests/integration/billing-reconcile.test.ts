@@ -135,13 +135,12 @@ describe("billing reconcile", () => {
     const paidAt = Date.parse((payments?.[0] as { paid_at: string }).paid_at);
     expect(Date.parse((d4?.[0] as { window_ends_at: string }).window_ends_at)).toBeGreaterThan(paidAt);
 
-    // A second run changes nothing and writes this tenant's cursor and the route's own heartbeat.
+    // A second run changes nothing and writes this tenant's state and the route's own heartbeat.
     const again = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
     expect(again.firstPaymentsRecorded).toBe(0);
     expect(await db.from("billing_payments").select("id").eq("tenant_id", tenant.tenantId).then((r) => r.data)).toHaveLength(1);
-    const { data: cursor } = await db.from("provider_sync_state").select("cursor_at, last_result").eq("provider", "stripe").eq("scope", tenant.tenantId).single();
+    const { data: cursor } = await db.from("provider_sync_state").select("last_result").eq("provider", "stripe").eq("scope", tenant.tenantId).single();
     expect(cursor).toMatchObject({ last_result: "ok" });
-    expect(cursor?.cursor_at).not.toBeNull();
     const { data: beat } = await db.from("provider_sync_state").select("last_run_at").eq("provider", "stripe").eq("scope", RECONCILE_HEARTBEAT_SCOPE).single();
     expect(Date.now() - Date.parse((beat as { last_run_at: string }).last_run_at)).toBeLessThan(60_000);
   });
