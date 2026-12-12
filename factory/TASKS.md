@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-72 tasks: 9 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 38 done.
+73 tasks: 9 in progress; 8 waiting on the owner; 18 queued; 0 waiting for the merge; 38 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -34,7 +34,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | C01-BUGS1 | UX audit bug batch 1 (A1 to A12) | Twelve fixes from the UX audit across Today, the shell and Customers. Lands on main with pull request 1; the customers version rule was closed by P04. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01-S1b C01-M | none | 2026-12-14 | Today 31e0dc4+b04e9bd; shell 9b59f5a+963d994; customers 1b287c9+fa6562e; all merged on feat/product-build; full suite green; logs/6703cf3-verify.txt |
 | 8 | H01 | Hosting setup: keys and live Google; Twilio; Phonic and Stripe connections | Hosting, keys and the live Google, Twilio, Phonic and Stripe connections, plus the five provider points A03 could not verify. Deferred by the owner until the project is hosted. | DEFERRED | nothing | 1d once keys exist | owner | after hosting on Railway or Vercel |
 
-## Queue, in the order it will be done (17)
+## Queue, in the order it will be done (18)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -55,6 +55,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 15 | S6-F6 | Texting sender state: admin check should use the shared platform admin function | text_sender_set_state_service calls is_platform_admin(); pgTAP for admin and non-admin. | NOT_STARTED | C01-S2-P3 | 30m | 2026-12-31 | B4/B7 review m4; consistency of the admin check |
 | 16 | P35 | CI database image pulls hit the Docker Hub rate limit when several runs start together | Pull Supabase images from a registry without the anonymous limit (the CLI image registry setting) or cache them; prove with two runs started together. | NOT_STARTED | P09 | 1h | 2026-12-31 | 2026-12-11: PRs 21 and 22 failed CI on toomanyrequests from Docker Hub; each rerun costs about 10 minutes |
 | 17 | P36 | Today auto-picked Done test marks a shared call (flake risk) and the code map skips the live-URL rule | Seed an own auto-picked call per worker or pin the pick, so the test touches only its own row; add the live-URL rule to core.md. | NOT_STARTED | P30 | 1h | 2026-12-13 | 2026-12-11: PR 21 Opus check minors: today-race.spec.ts:110 marks whatever call Today picked, which other workers use; core.md:15 omits that the pane is read from the live URL |
+| 18 | P38 | Appointments keyboard tests press Enter before the page hydrates (slow desktop runner) | Wait for hydration on the visit before Enter in :95 and :119, as pause.spec hydrated() does; prove with repeat runs in CI. | NOT_STARTED | C01-S2-P2 | 1h | 2026-12-13 | 2026-12-12: PR 22 run 48933535899 desktop: appointments.spec.ts:95 Enter on the visit never opened the drawer in 10 s, first try and retry; no appointments code changed since the green run (L-050 class) |
 
 ## Done (38)
 
