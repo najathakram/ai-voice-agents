@@ -59,7 +59,7 @@ test.describe("A7 and A11: signed out", () => {
     await page.getByLabel("Email").fill(world.staffA.email);
     await page.getByLabel("Password").fill(world.staffA.password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page).toHaveURL(/localhost:\d+\/$/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/localhost:\d+\/(\?pane=[0-9a-f-]{36})?$/, { timeout: 15_000 });
   });
 
   test("a save after the session ended says so and the link returns to the same page", async ({ page, mine }) => {
@@ -88,7 +88,7 @@ test.describe("A11: dead ends", () => {
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
     // Today records the call its pane shows in the URL (?pane=), so the path alone is what must be Today.
-    await expect(page).toHaveURL(/\/(\?pane=[\w-]+)?$/);
+    await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
   });
 
   test("a signed-in person with no business sees the no-access page with Sign out, not a loop", async ({ page }) => {

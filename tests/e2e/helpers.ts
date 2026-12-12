@@ -30,7 +30,7 @@ export async function signInWithForm(page: Page, creds: { email: string; passwor
   await page.getByLabel("Email").fill(creds.email);
   await page.getByLabel("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
@@ -47,7 +47,7 @@ export async function signIn(page: Page, creds: { email: string; password: strin
   await page.context().addCookies(state.cookies);
   await page.goto("/");
   // Today records the call its pane shows in the URL (?pane=, R1), so under load the check can run after that replace.
-  await expect(page).toHaveURL(/\/(\?pane=[\w-]+)?$/);
+  await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
