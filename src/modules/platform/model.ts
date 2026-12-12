@@ -85,6 +85,8 @@ export interface PlatformTenant {
   activeOwners: number;
   openInvitations: number;
   answered7d: number;
+  /** Open first owner invitations of a business with no owner (the one-business read only; empty in the list). */
+  firstOwnerInvitations: { id: string; email: string }[];
 }
 
 const Status = z.enum(["onboarding", "active", "suspended"]);
@@ -99,6 +101,7 @@ const TenantRow = z.object({
   active_owners: z.number(),
   open_invitations: z.number(),
   answered_7d: z.number(),
+  first_owner_invitations: z.array(z.object({ id: z.uuid(), email: z.string() })).default([]),
 });
 type TenantRowT = z.infer<typeof TenantRow>;
 const toTenant = (r: TenantRowT): PlatformTenant => ({
@@ -112,6 +115,7 @@ const toTenant = (r: TenantRowT): PlatformTenant => ({
   activeOwners: r.active_owners,
   openInvitations: r.open_invitations,
   answered7d: r.answered_7d,
+  firstOwnerInvitations: r.first_owner_invitations,
 });
 
 const ListAnswer = z.object({ ok: z.literal(true), tenants: z.array(TenantRow) });
@@ -193,6 +197,13 @@ export function parseStatusAnswer(data: unknown): SetStatusResult {
 }
 
 /** What an invitation_create answer means to the console (the owner-only codes of the team screen do not apply). */
+const RevokeAnswer = z.union([z.object({ ok: z.literal(true) }), z.object({ error: z.literal("not_found") })]);
+/** `not_found` is every refusal (session ended, a team invitation, a business that has an owner, an invitation already gone): the caller says which. */
+export function parseRevokeAnswer(data: unknown): "done" | "refused" | "failed" {
+  const r = RevokeAnswer.safeParse(data);
+  return !r.success ? "failed" : "ok" in r.data ? "done" : "refused";
+}
+
 const InviteAnswer = z.union([
   z.object({ ok: z.literal(true), invitation_id: z.uuid() }),
   z.object({ error: z.string(), invitation_id: z.uuid().optional() }),
@@ -232,6 +243,9 @@ export function explainInviteRefusal(input: { sessionActive: boolean | null; own
   if (input.ownAddress) return "own_address";
   return "invalid";
 }
+
+/** A business still "Setting up" can be marked Active (the database allows onboarding to active; it changes the label, not access). */
+export const ACTIVATE = { to: "active", verb: "Activate", confirm: "Marks the business as live. Its people keep the same access." } as const;
 
 /** The confirm dialog text for each status change. */
 export function statusChange(current: TenantStatus): { to: "suspended" | "active"; verb: "Suspend" | "Resume"; confirm: string } | null {

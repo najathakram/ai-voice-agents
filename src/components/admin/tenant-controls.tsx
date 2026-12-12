@@ -6,19 +6,38 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { inviteFirstOwner, setTenantStatus } from "@/modules/platform/actions";
-import { platformMessage, statusChange, type TenantStatus } from "@/modules/platform/model";
+import { inviteFirstOwner, revokeFirstOwnerInvitation, setTenantStatus } from "@/modules/platform/actions";
+import { ACTIVATE, platformMessage, statusChange, type TenantStatus } from "@/modules/platform/model";
 
-/** Suspend or Resume with a confirm dialog, and the first owner invitation while the business has no owner. One status region. */
-export function TenantControls({ tenantId, name, status, hasOwner }: { tenantId: string; name: string; status: TenantStatus; hasOwner: boolean }) {
+type Change = { to: "suspended" | "active"; verb: string; confirm: string };
+/** What the one confirm dialog is asking: a status change, or withdrawing one open first owner invitation. */
+type Ask = { change: Change } | { revoke: { id: string; email: string } };
+
+/** Activate, Suspend or Resume, and the first owner invitations while the business has no owner, each behind one confirm dialog. One status region. */
+export function TenantControls({
+  tenantId,
+  name,
+  status,
+  hasOwner,
+  firstOwnerInvitations,
+}: {
+  tenantId: string;
+  name: string;
+  status: TenantStatus;
+  hasOwner: boolean;
+  firstOwnerInvitations: { id: string; email: string }[];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState("");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const change = statusChange(status);
+  const trigger = useRef<HTMLElement | null>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const other = statusChange(status);
+  const changes: Change[] = [...(status === "onboarding" ? [ACTIVATE] : []), ...(other ? [other] : [])];
 
   function say(text: string, isFailure = false) {
     setMessage(text);
@@ -26,17 +45,29 @@ export function TenantControls({ tenantId, name, status, hasOwner }: { tenantId:
   }
 
   async function confirm() {
-    if (busy || !change) return;
+    if (busy || !ask) return;
     setBusy(true);
     try {
-      const r = await setTenantStatus({ tenantId, to: change.to, expected: status });
+      if ("revoke" in ask) {
+        const r = await revokeFirstOwnerInvitation({ tenantId, invitationId: ask.revoke.id });
+        setOpen(false);
+        if (!r.ok) {
+          say(platformMessage(r.code), true);
+          if (r.code === "stale" || r.code === "forbidden") router.refresh();
+          return;
+        }
+        say("Invitation withdrawn.");
+        router.refresh();
+        return;
+      }
+      const r = await setTenantStatus({ tenantId, to: ask.change.to, expected: status });
       setOpen(false);
       if (!r.ok) {
         say(platformMessage(r.code), true);
         if (r.code === "stale" || r.code === "forbidden") router.refresh();
         return;
       }
-      say(r.status === "suspended" ? `${name} is suspended.` : `${name} is active again.`);
+      say(r.status === "suspended" ? `${name} is suspended.` : r.previousStatus === "suspended" ? `${name} is active again.` : `${name} is active.`);
       router.refresh();
     } catch {
       setOpen(false);
@@ -65,18 +96,49 @@ export function TenantControls({ tenantId, name, status, hasOwner }: { tenantId:
 
   return (
     <div className="flex flex-col gap-6">
-      {change && (
-        <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        {changes.map((c) => (
           <Button
-            ref={trigger}
+            key={c.verb}
             type="button"
-            variant={change.to === "suspended" ? "destructive" : "default"}
-            className="min-h-11 self-start"
+            variant={c.to === "suspended" ? "destructive" : "default"}
+            className="min-h-11"
             disabled={busy}
-            onClick={() => setOpen(true)}
+            onClick={(e) => {
+              trigger.current = e.currentTarget;
+              setAsk({ change: c });
+              setOpen(true);
+            }}
           >
-            {change.verb}
+            {c.verb}
           </Button>
+        ))}
+      </div>
+      {!hasOwner && firstOwnerInvitations.length > 0 && (
+        <div className="flex max-w-md flex-col gap-2 border-t pt-4">
+          <h2 className="text-base font-semibold">Open first owner invitations</h2>
+          <p className="text-sm text-muted-foreground">Anyone who signs in with one of these addresses can join as owner. Withdraw one sent to the wrong address.</p>
+          <ul className="flex flex-col gap-2">
+            {firstOwnerInvitations.map((i) => (
+              <li key={i.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-all text-sm">{i.email}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={busy}
+                  aria-label={`Withdraw the invitation to ${i.email}`}
+                  onClick={(e) => {
+                    trigger.current = e.currentTarget;
+                    setAsk({ revoke: i });
+                    setOpen(true);
+                  }}
+                >
+                  Withdraw
+                </Button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {!hasOwner && (
@@ -84,7 +146,7 @@ export function TenantControls({ tenantId, name, status, hasOwner }: { tenantId:
           <h2 className="text-base font-semibold">Invite the first owner</h2>
           <div className="grid gap-2">
             <Label htmlFor="first-owner">First owner email</Label>
-            <Input id="first-owner" type="email" autoComplete="off" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} className="h-11 text-base md:text-sm" />
+            <Input id="first-owner" ref={emailInput} type="email" autoComplete="off" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} className="h-11 text-base md:text-sm" />
           </div>
           <Button type="submit" variant="outline" className="min-h-11 self-start" disabled={busy}>
             Send invitation
@@ -98,21 +160,28 @@ export function TenantControls({ tenantId, name, status, hasOwner }: { tenantId:
         <DialogContent
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            trigger.current?.focus();
+            // A withdrawn invitation's button is gone after the refresh: go to the invitation form instead.
+            (trigger.current?.isConnected ? trigger.current : emailInput.current)?.focus();
           }}
         >
           <DialogHeader>
-            <DialogTitle>
-              {change?.verb} {name}?
-            </DialogTitle>
-            <DialogDescription>{change?.confirm}</DialogDescription>
+            <DialogTitle>{ask && ("revoke" in ask ? "Withdraw this invitation?" : `${ask.change.verb} ${name}?`)}</DialogTitle>
+            <DialogDescription>
+              {ask && ("revoke" in ask ? `${ask.revoke.email} will no longer be able to join ${name} as owner.` : ask.change.confirm)}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-2">
             <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" variant={change?.to === "suspended" ? "destructive" : "default"} className="min-h-11" disabled={busy} onClick={confirm}>
-              {change?.verb}
+            <Button
+              type="button"
+              variant={ask && ("revoke" in ask || ask.change.to === "suspended") ? "destructive" : "default"}
+              className="min-h-11"
+              disabled={busy}
+              onClick={confirm}
+            >
+              {ask && ("revoke" in ask ? "Withdraw" : ask.change.verb)}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -59,7 +59,7 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
         </Link>
       </p>
       <div className="mt-4">
-        <TenantControls tenantId={tenant.id} name={tenant.name} status={tenant.status} hasOwner={tenant.activeOwners > 0} />
+        <TenantControls tenantId={tenant.id} name={tenant.name} status={tenant.status} hasOwner={tenant.activeOwners > 0} firstOwnerInvitations={tenant.firstOwnerInvitations} />
       </div>
     </AdminFrame>
   );

@@ -237,3 +237,87 @@ test("account security shows the set up authenticator app and sends an admin to 
   await expect(page.getByRole("link", { name: "Go to the admin console" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
 });
+
+/** A business that is still being set up and has no owner, with the open first owner invitations given (no email is sent). */
+async function seedSettingUp(emails: string[]) {
+  const { data, error } = await db()
+    .from("tenants")
+    .insert({ slug: `up-${test.info().project.name}-${randomUUID().slice(0, 8)}`, name: `Setting up ${test.info().project.name} ${world.suffix}`, status: "onboarding", timezone: "America/New_York" })
+    .select("id, name")
+    .single();
+  if (error) throw new Error(`could not seed the business: ${error.message}`);
+  const { error: iError } = await db()
+    .from("invitations")
+    .insert(emails.map((email) => ({ tenant_id: data.id, email, role: "owner" })));
+  if (iError) throw new Error(`could not seed the invitations: ${iError.message}`);
+  return { id: data.id as string, name: data.name as string };
+}
+
+test("the admin sees the address of an open first owner invitation and withdraws the wrong one", async ({ page }) => {
+  const wrong = `typo-${world.suffix}@synthetic.test`;
+  const right = `right-${world.suffix}@synthetic.test`;
+  const tenant = await seedSettingUp([wrong, right]);
+  await open(page, "aal2", `/admin/tenants/${tenant.id}`);
+  const list = page.getByRole("list").filter({ hasText: wrong });
+  await expect(list.getByText(wrong)).toBeVisible();
+  await expect(list.getByText(right)).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
+  const open_ = async (email: string) => (await db().from("invitations").select("revoked_at").eq("tenant_id", tenant.id).eq("email", email).single()).data?.revoked_at === null;
+
+  const withdraw = page.getByRole("button", { name: `Withdraw the invitation to ${wrong}` });
+  await controlReady(withdraw);
+  await withdraw.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(`${wrong} will no longer be able to join`);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await open_(wrong)).toBe(true);
+
+  await withdraw.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Withdraw", exact: true }).click();
+  await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "Invitation withdrawn." })).toBeVisible();
+  await expect(list.getByText(wrong)).toHaveCount(0);
+  await expect(page.getByText(right)).toBeVisible();
+  expect(await open_(wrong)).toBe(false);
+  expect(await open_(right)).toBe(true);
+  const { data: rows } = await db().from("audit_log").select("actor_kind, metadata").eq("tenant_id", tenant.id).eq("action", "platform.first_owner_invitation_revoked");
+  expect(rows).toEqual([{ actor_kind: "platform_admin", metadata: {} }]);
+});
+
+test("an owner who joined while the page was open: the withdraw is refused and the page shows the latest", async ({ page }) => {
+  const email = `late-${world.suffix}@synthetic.test`;
+  const tenant = await seedSettingUp([email]);
+  await open(page, "aal2", `/admin/tenants/${tenant.id}`);
+  const withdraw = page.getByRole("button", { name: `Withdraw the invitation to ${email}` });
+  await controlReady(withdraw);
+  await createMemberSessionCreds(db(), tenant.id, "owner", `joined ${world.suffix}`);
+  await withdraw.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Withdraw", exact: true }).click();
+  await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "Someone changed this business" })).toBeVisible();
+  await expect(page.getByText(email)).toHaveCount(0);
+  expect((await db().from("invitations").select("revoked_at").eq("tenant_id", tenant.id).eq("email", email).single()).data?.revoked_at).toBeNull();
+});
+
+test("a business that is setting up has an Activate button behind a confirm dialog", async ({ page }) => {
+  const tenant = await seedSettingUp([`first-${world.suffix}@synthetic.test`]);
+  await open(page, "aal2", `/admin/tenants/${tenant.id}`);
+  const status = async () => (await db().from("tenants").select("status").eq("id", tenant.id).single()).data?.status;
+  const activate = page.getByRole("button", { name: "Activate", exact: true });
+  await controlReady(activate);
+  await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
+  await activate.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(`Activate ${tenant.name}?`);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await status()).toBe("onboarding");
+
+  await activate.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Activate", exact: true }).click();
+  await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "is active." })).toBeVisible();
+  await expect.poll(status).toBe("active");
+  await expect(page.getByRole("button", { name: "Activate", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
+  const { data: rows } = await db().from("audit_log").select("metadata").eq("tenant_id", tenant.id).eq("action", "platform.tenant_status_changed");
+  expect(rows?.map((r) => r.metadata)).toEqual([{ from: "onboarding", to: "active" }]);
+});
