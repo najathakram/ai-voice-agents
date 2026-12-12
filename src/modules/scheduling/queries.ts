@@ -159,7 +159,8 @@ export async function listCalendarLeftovers(db: SupabaseClient, tenantId: string
     .from("appointments")
     .select("id, starts_at, calendar_connection_id, sync_problem, sync_seen_starts_at, sync_seen_ends_at, staff_id")
     .eq("tenant_id", tenantId)
-    .in("sync_problem", ["edited_in_google", "removed_in_google", "duplicate", "refused", "stale", "no_calendar"])
+    // A past no_calendar row is shown nowhere (every consumer counts only upcoming ones) and would pile up behind the limit.
+    .or(`sync_problem.in.(edited_in_google,removed_in_google,duplicate,refused,stale),and(sync_problem.eq.no_calendar,starts_at.gt.${new Date().toISOString()})`)
     .in("status", ["pending_external", "confirmed", "reconciliation_required", "completed", "no_show"])
     .order("starts_at")
     .limit(VISIT_LIMIT);

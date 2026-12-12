@@ -12,11 +12,15 @@ import { createServiceClient } from "@/server/supabase-admin";
  */
 export const maxDuration = 300;
 const MAX_DURATION_SECONDS = 300;
-/** Keep claiming until this many seconds have passed; the last copy may run on to the 285 s deadline. */
-const LOOP_SECONDS = 240;
+/**
+ * Keep claiming until this many seconds have passed; the last copy may run on to the 285 s deadline. Short on purpose: the
+ * pg_net worker waits for every request of a batch before it sends the next, so a long run here would hold up process-inbox,
+ * scheduling and ops (provider-contracts.md section 18). A new run starts every minute.
+ */
+const LOOP_SECONDS = 45;
 
 /**
- * Copies recordings one at a time for up to LOOP_SECONDS, or until the queue is empty (lane `job`). POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
+ * Copies recordings one at a time for about LOOP_SECONDS (the last copy may run on), or until the queue is empty (lane `job`). POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
  * GET for Vercel Cron (Bearer CRON_SECRET). Returns counts only, never an id or a link.
  */
 async function run(request: NextRequest, secret: string | undefined) {

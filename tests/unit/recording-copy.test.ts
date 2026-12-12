@@ -311,10 +311,20 @@ describe("runRecordingCopyBatch loop", () => {
     expect(result.claimed).toBe(3);
   });
 
-  it("a retried copy ends the run instead of spending an attempt of every queued row", async () => {
+  it("three retried copies in a row end the run instead of spending an attempt of every queued row", async () => {
     const q = queueDb(5, 1000);
     const result = await runRecordingCopyBatch(q.db, harness({ status: 500 }).deps, { leaseSeconds: 330, loopSeconds: 240, now: q.now });
-    expect(result).toMatchObject({ claimed: 1, retried: 1 });
-    expect(q.claims()).toBe(1);
+    expect(result).toMatchObject({ claimed: 3, retried: 3 });
+    expect(q.claims()).toBe(3);
+  });
+
+  it("one retried copy between good ones does not end the run", async () => {
+    const q = queueDb(4, 1000);
+    const h = harness();
+    let n = 0;
+    const fetchAudio = h.deps.fetchAudio;
+    h.deps.fetchAudio = async (url, signal) => (++n === 2 ? new Response(null, { status: 500 }) : fetchAudio(url, signal));
+    const result = await runRecordingCopyBatch(q.db, h.deps, { leaseSeconds: 330, loopSeconds: 240, now: q.now });
+    expect(result).toMatchObject({ claimed: 4, stored: 3, retried: 1 });
   });
 });

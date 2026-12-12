@@ -13,6 +13,8 @@ export const COPY_JOB_EVENT_TYPE = "recording.copy";
 export const AUDIO_FILE_NAME = "audio.wav";
 /** The copy stops this long before its queue lease ends, so a stale worker never writes after the lease. */
 export const DEADLINE_MARGIN_SECONDS = 15;
+/** A looping run ends after this many retried copies in a row. */
+const MAX_RETRY_STREAK = 3;
 
 export type RecordingFailReason = "too_large" | "provider_deleted" | "provider_error" | "expired" | "no_audio";
 
@@ -285,7 +287,8 @@ export interface RecordingBatchResult {
  * Claims lane `job` rows, copies each recording, and settles the row with its claim token (a stale worker's
  * settle is a no-op). `leaseSeconds` is the queue lease; the copy stops DEADLINE_MARGIN_SECONDS before it ends.
  * One pass by default. With `loopSeconds` it keeps claiming until that many seconds have passed or the queue is
- * empty, and stops at the first retry (a provider fault would otherwise spend one attempt of every queued row).
+ * empty, and stops after MAX_RETRY_STREAK retried copies in a row (a provider fault would otherwise spend one attempt of
+ * every queued row; one bad recording does not end the run).
  */
 export async function runRecordingCopyBatch(
   db: SupabaseClient,
@@ -295,6 +298,7 @@ export async function runRecordingCopyBatch(
   const result: RecordingBatchResult = { claimed: 0, stored: 0, discarded: 0, skipped: 0, failed: 0, retried: 0 };
   const now = options.now ?? Date.now;
   const startedAt = now();
+  let streak = 0;
   do {
     const { data: rows, error } = await db.rpc("inbox_claim", {
       p_batch: options.batch ?? 1,
@@ -307,7 +311,8 @@ export async function runRecordingCopyBatch(
     if (claimed.length === 0) break;
     const retriedBefore = result.retried;
     await copyClaimed(db, deps, options, claimed, result, startedAt, now);
-    if (result.retried > retriedBefore) break;
+    streak = result.retried > retriedBefore ? streak + 1 : 0;
+    if (streak >= MAX_RETRY_STREAK) break;
   } while (options.loopSeconds !== undefined && now() - startedAt < options.loopSeconds * 1000);
   return result;
 }
