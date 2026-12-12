@@ -809,6 +809,7 @@ describe("reconnect: the visit follows the person's new connection; the event is
     await w.minutes(env, 12);
     expect(env.fake.eventsWithPrefix(hexOf(id))).toHaveLength(0);
     expect(await stateOf(id)).toBe("confirmed");
+    expect((await w.sync(id)).problem).toBe("removed_in_google");
     nextDay();
   });
 
