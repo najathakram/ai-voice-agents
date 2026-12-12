@@ -8,3 +8,11 @@
 | S6 item 2: invite email sender | "Resend, the texting-alerts provider" | Supabase sign-in mailer through custom SMTP on Resend, sender domain under oiee.io with SPF and DKIM. Domain and DNS setup is an owner step at hosting time. |
 
 Still parked on the recommended defaults (not asked this round): S5 M2, M4, M5, M6, M7, M8; S6 items 1 and 3.
+
+## Later on 2026-12-11
+
+| Question | Owner's answer | Effect |
+|---|---|---|
+| Launch order | "Calls first, texts later" | First customer goes live with calls, dashboard, booking and billing; texts switch on when the US carrier approves the business registration. |
+| Efficiency fixes | "All 7" | Builders report once, skip shared code-map and lessons lines (lead adds them after merge), review after green CI, at most 3 local database stacks, CI noise rows P34/P35/P36 queued, short sessions per piece; fresh lead session after PRs 20 and 22 merge. |
+| TOTP config commit | "You run it, I approve" | Lead committed the two TOTP lines on feat/s6-admin (0c4dd04) with the guard's override, for that one commit only. |
