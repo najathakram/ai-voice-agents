@@ -42,7 +42,7 @@ const aadFor = (tenantId: string, connectionId: string) => `${tenantId}:${connec
 export async function storeConnection(
   service: SupabaseClient,
   config: GoogleConfig,
-  input: { tenantId: string; staffId: string; providerCalendarId: string; accountEmail: string | null; tokens: TokenSet & { refreshToken: string } },
+  input: { tenantId: string; staffId: string; providerCalendarId: string; accountEmail: string | null; tokens: Omit<TokenSet, "refreshToken" | "idToken"> & { refreshToken: string } },
 ): Promise<{ ok: true; connectionId: string } | { ok: false }> {
   const plain: Plain = { accessToken: input.tokens.accessToken, refreshToken: input.tokens.refreshToken, scope: input.tokens.scope };
   const expiresAt = new Date(input.tokens.expiresAt).toISOString();

@@ -43,7 +43,8 @@ export async function loadSetup(db: SupabaseClient, tenantId: string): Promise<S
       .from("calendar_connections")
       .select("id, staff_id, provider, provider_calendar_id, account_email, status, last_checked_at, last_error_code")
       .eq("tenant_id", tenantId)
-      .neq("status", "revoked"),
+      // The live connection of each person only (connected, or in error = access withdrawn): a revoked or replaced one is history.
+      .in("status", ["connected", "error"]),
   ]);
   for (const r of [staff, types, links, hours, closed, conns]) if (r.error) throw new Error("scheduling setup read failed");
 
