@@ -199,9 +199,10 @@ test.describe("owner", () => {
     await expect(card).toContainText("Estimator");
     await expect(card).toContainText(`Only does: Free estimate ${world.suffix}.`);
     await expect(card).toContainText("Not linked to a team member.");
-    await expect(card).toContainText("Google Calendar: set up next");
-    // No Google button until the connect brief: the row has Edit and Deactivate only.
-    await expect(card.getByRole("button")).toHaveCount(2);
+    // S6 B8: the Google row. The browser suite runs with a synthetic Google configuration (playwright.config.ts), so a person
+    // with no calendar says "Not connected yet" and the owner gets Connect next to Edit and Deactivate.
+    await expect(card).toContainText("Not connected yet");
+    await expect(card.getByRole("button")).toHaveCount(3);
 
     await card.getByRole("button", { name: `Edit ${name}` }).click();
     const edit = dialog(page, `Edit ${name}`);

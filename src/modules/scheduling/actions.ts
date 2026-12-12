@@ -92,7 +92,8 @@ async function visitAction<S extends z.ZodType>(
   try {
     const d = await deps();
     const result = await withBusyRetry(() => call(d, t.tenantId, parsed.data));
-    revalidatePath("/calendar");
+    // The visits screen is /appointments (P33: this used to name /calendar, which has no page).
+    revalidatePath("/appointments");
     return result;
   } catch {
     return { ok: false, code: "failed" };
