@@ -420,7 +420,7 @@ describe("emergency", () => {
       const published = await db.from("agent_releases").update({ status: "published" }).eq("id", relId).eq("tenant_id", org.tenant.tenantId);
       expect(published.error).toBeNull();
       expect((await call(emergency, org, conv(), { kind: "gas", lang: "en" })).body?.say).toBe("SNAPSHOT gas line en.");
-      expect((await call(emergency, org, conv(), { kind: "gas", lang: "es" })).body?.say).toBe("SNAPSHOT gas line es.");
+      expect((await call(emergency, org, conv(), { kind: "gas", lang: "es" })).body?.say).toBe(FIXED_LINES.safety_gas.es); // Spanish is the reviewed constant, never snapshot text
       // A kind the snapshot does not carry falls back to the current constant.
       expect((await call(emergency, org, conv(), { kind: "carbon_monoxide", lang: "en" })).body?.say).toBe(FIXED_LINES.safety_co.en);
     } finally {

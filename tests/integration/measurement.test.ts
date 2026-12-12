@@ -263,7 +263,7 @@ describe("the last 7 days strip", () => {
   let own: SyntheticTenant; // the business whose strip is read
   let other: SyntheticTenant; // a second business with its own rows in the same window
   let ownOwner: Caller;
-  const inWindowCombos = new Map<string, { status: (typeof STATUSES)[number]; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
+  const inWindowCombos = new Map<string, { sortAt: string; status: (typeof STATUSES)[number]; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
   let apptN = 0;
 
   async function seedCalls(t: SyntheticTenant, startedAt: string, tag: string) {
@@ -337,7 +337,7 @@ describe("the last 7 days strip", () => {
     const s = await createMemberSession(db, own.tenantId, "owner");
     userIds.push(s.userId);
     ownOwner = { client: s.client, userId: s.userId, role: "owner" };
-    for (const r of await seedCalls(own, inWindow, "in")) inWindowCombos.set(r.id, { status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
+    for (const r of await seedCalls(own, inWindow, "in")) inWindowCombos.set(r.id, { sortAt: inWindow, status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
     await seedCalls(own, outsideWindow, "out");
     await seedCalls(other, inWindow, "in");
     for (const t of [own, other]) {
@@ -364,7 +364,7 @@ describe("the last 7 days strip", () => {
   it("[X] last 7 days counts only own tenant", async () => {
     const mine = await queryLast7(ownOwner.client, own.tenantId, now);
     // The other business has the same rows in the same window; none of them are counted here.
-    const expectedNeeds = [...inWindowCombos.values()].filter((c) => needsOwner(c)).length;
+    const expectedNeeds = [...inWindowCombos.values()].filter((c) => needsOwner(c, now)).length;
     expect(mine).toMatchObject({ needsYou: expectedNeeds, jobs: 2, visits: 2 });
     // Reading the other business's id through this person's session counts nothing (RLS), not even a leak of zero rows with a number.
     expect(await queryLast7(ownOwner.client, other.tenantId, now)).toMatchObject({ answered: 0, needsYou: 0, done: 0, jobs: 0, visits: 0 });
@@ -377,7 +377,7 @@ describe("the last 7 days strip", () => {
     const mine = await queryLast7(ownOwner.client, own.tenantId, now);
     const combos = [...inWindowCombos.values()];
     expect(combos).toHaveLength(81);
-    expect(mine.needsYou).toBe(combos.filter((c) => needsOwner(c)).length);
+    expect(mine.needsYou).toBe(combos.filter((c) => needsOwner(c, now)).length);
     expect(mine.done).toBe(combos.filter((c) => isHandled(c)).length);
     expect(mine.answered).toBe(combos.filter((c) => c.status === "completed" && c.disposition !== "spam").length);
     // The strings the strip counted with are the list's own constants, not a copy.
@@ -395,10 +395,10 @@ describe("the last 7 days strip", () => {
     expect(needsList).toHaveLength(strip.needsYou);
     expect(doneList).toHaveLength(strip.done);
     // And they are the right rows: the same ids the rule picks, none from outside the window.
-    const byRule = (pick: (c: { status: string; disposition: string; followUpStatus: string }) => boolean) =>
+    const byRule = (pick: (c: { sortAt: string; status: string; disposition: string; followUpStatus: string }) => boolean) =>
       [...inWindowCombos].filter(([, c]) => pick(c as never)).map(([id]) => id).sort();
     expect(answeredList.map((i) => i.id).sort()).toEqual(byRule((c) => c.status === "completed" && c.disposition !== "spam"));
-    expect(needsList.map((i) => i.id).sort()).toEqual(byRule((c) => needsOwner(c as never)));
+    expect(needsList.map((i) => i.id).sort()).toEqual(byRule((c) => needsOwner(c as never, now)));
     expect(doneList.map((i) => i.id).sort()).toEqual(byRule((c) => isHandled(c as never)));
     // The paged list (25 a page) walks to the same total.
     state.caller = ownOwner;
