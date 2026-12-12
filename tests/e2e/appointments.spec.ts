@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { at, blockSlot, createApptWorld, resetVisits, visitRow, type ApptWorld, type Creds, type Project } from "./appointments-world";
-import { expectNoSeriousA11yViolations, signIn } from "./helpers";
+import { expectNoSeriousA11yViolations, hydrated, signIn } from "./helpers";
 
 /**
  * Appointments screen /appointments (SYNTHETIC data). Each Playwright project owns one business (appointments-world.ts),
@@ -39,6 +39,8 @@ async function open(page: Page, who: Creds, w: ApptWorld, query: string) {
 /** Presses Tab until the focused element names the customer; fails with what had focus after `max` presses. */
 async function tabToVisit(page: Page, customer: string, max = 250) {
   let last = "";
+  // A key pressed before React attaches to the visit does nothing (L-050): wait for the visit, then Tab.
+  await hydrated(page, visitButton(page, customer));
   for (let i = 0; i < max; i += 1) {
     await page.keyboard.press("Tab");
     const label = await page.evaluate(() => {
@@ -227,6 +229,7 @@ test("the open items list the visits that need a look, and Enter opens one", asy
   await expect(items.filter(visible)).toContainText("Sy Syncing");
   await expect(items.filter(visible)).not.toContainText("Sol Synced");
   const row = items.filter(visible).getByRole("button", { name: /Hana Held/ }).first();
+  await hydrated(page, row);
   await row.focus();
   await page.keyboard.press("Enter");
   await expect(drawer(page)).toBeVisible();

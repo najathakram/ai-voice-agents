@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { loadWorld, seedCustomers, serviceClient, type Project } from "./world";
 
@@ -30,7 +30,7 @@ export async function signInWithForm(page: Page, creds: { email: string; passwor
   await page.getByLabel("Email").fill(creds.email);
   await page.getByLabel("Password").fill(creds.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/, { timeout: 15_000 });
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
@@ -47,7 +47,7 @@ export async function signIn(page: Page, creds: { email: string; password: strin
   await page.context().addCookies(state.cookies);
   await page.goto("/");
   // Today records the call its pane shows in the URL (?pane=, R1), so under load the check can run after that replace.
-  await expect(page).toHaveURL(/\/(\?pane=[\w-]+)?$/);
+  await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 }
 
@@ -139,4 +139,22 @@ export async function signalsSince(userId: string, since: Date) {
     .gte("created_at", since.toISOString());
   if (error) throw new Error(`could not read signals: ${error.message}`);
   return data ?? [];
+}
+
+/**
+ * Waits until React has attached to an element (a selector, or a locator's first match). A key pressed or a value typed
+ * before that is lost: the Pause form wipes a date typed early (its field is controlled) and an Enter on a visit button
+ * opens nothing (L-050). `fill` and `press` fire before hydration and the screen state never sees them.
+ */
+export async function hydrated(page: Page, target: string | Locator) {
+  if (typeof target === "string") {
+    await page.waitForFunction((sel) => {
+      const el = document.querySelector(sel);
+      return el !== null && Object.keys(el).some((k) => k.startsWith("__reactProps$"));
+    }, target);
+    return;
+  }
+  await expect
+    .poll(() => target.first().evaluate((el) => Object.keys(el).some((k) => k.startsWith("__reactProps$"))))
+    .toBe(true);
 }

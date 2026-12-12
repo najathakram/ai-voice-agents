@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
+import { expectNoSeriousA11yViolations, hydrated, signInWithForm } from "./helpers";
 import { createMemberSessionCreds, serviceClient, tenantDay } from "./world";
 
 /**
@@ -71,22 +71,12 @@ async function seedMatchingReading() {
   if (error) throw new Error(error.message);
 }
 
-/**
- * The Pause section streams in and hydrates after the first paint. A date typed before React has attached to the
- * form is wiped when it does (the field is controlled), so wait for hydration before touching the form. (Playwright's
- * `fill` fires its events before hydration and the screen state never sees the value.)
- */
-async function hydrated(page: Page) {
-  await page.waitForFunction(() => {
-    const form = document.querySelector('form[aria-label="Schedule a pause"]');
-    return form !== null && Object.keys(form).some((k) => k.startsWith("__reactProps$"));
-  });
-}
+const pauseForm = 'form[aria-label="Schedule a pause"]';
 
 async function open(page: Page, role: Role, path: string) {
   await page.context().addCookies(world.cookies[role]);
   await page.goto(path);
-  if (path === "/settings/pause" && role !== "staff") await hydrated(page);
+  if (path === "/settings/pause" && role !== "staff") await hydrated(page, pauseForm);
 }
 
 /** L-034: on a streamed page a locator can also match the hidden copy; only the visible one counts. */
@@ -233,7 +223,7 @@ test.describe("owner: the Pause section", () => {
     const creds = await createMemberSessionCreds(client, data.id as string, "owner", `owner ${suffix}`);
     await signInWithForm(page, creds);
     await page.goto("/settings/pause");
-    await hydrated(page);
+    await hydrated(page, pauseForm);
     await expect(page.getByRole("heading", { level: 1, name: "Pause" })).toBeVisible();
     await expect(page.getByText("No changes yet.").filter(vis)).toBeVisible();
   });

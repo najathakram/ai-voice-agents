@@ -201,7 +201,7 @@ test.describe("staff", () => {
     }
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
     await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
     if (isMobile()) {
       await page.getByRole("button", { name: "More" }).click();
