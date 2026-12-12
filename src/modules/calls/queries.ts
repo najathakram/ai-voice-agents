@@ -5,7 +5,7 @@ import { countCallers } from "./group";
 import { sinceCutoff, type OutcomeFilter, type Since } from "./outcome-filter";
 import { SIGNED_URL_SECONDS } from "./recording";
 import { parseCallSearch } from "./search";
-import { HANDLED_FILTER, NEEDS_OWNER_FILTER } from "./triage";
+import { HANDLED_FILTER, needsOwnerFilter } from "./triage";
 import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
 
 export interface CallListItem {
@@ -125,7 +125,7 @@ async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filter
 
   const outcome = filters.outcome ?? (filters.needs ? "needs" : "all");
   const cutoff = filters.since ? sinceCutoff(filters.now ?? Date.now()) : null;
-  if (outcome === "needs") query = query.or(NEEDS_OWNER_FILTER);
+  if (outcome === "needs") query = query.or(needsOwnerFilter(filters.now));
   else if (outcome === "done") query = query.or(HANDLED_FILTER);
   else if (outcome !== "all") query = query.eq("disposition", outcome);
   else if (cutoff) query = onlyAnswered(query);
@@ -290,7 +290,7 @@ export async function queryToday(
   if (searching) {
     list = list.like("caller_e164", `%${digits}%`);
   } else if (opts.tab === "needs") {
-    list = list.or(NEEDS_OWNER_FILTER);
+    list = list.or(needsOwnerFilter(opts.now));
   } else if (opts.tab === "handled") {
     list = list.or(HANDLED_FILTER).gte("sort_at", since);
   }
@@ -300,7 +300,7 @@ export async function queryToday(
       .from("calls")
       .select("id, caller_e164, caller_withheld", { count: "exact" })
       .eq("tenant_id", tenantId)
-      .or(NEEDS_OWNER_FILTER)
+      .or(needsOwnerFilter(opts.now))
       .limit(NEEDS_SCAN_LIMIT),
     onlyAnswered(supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId)).gte("sort_at", since),
     list,
@@ -380,7 +380,7 @@ export async function loadLast7(tenantId: string, now?: number): Promise<Last7> 
 }
 
 /**
- * The strip: five exact counts over the same window, from the same filter constants the lists use (NEEDS_OWNER_FILTER,
+ * The strip: five exact counts over the same window, from the same filter constants the lists use (needsOwnerFilter(),
  * HANDLED_FILTER and `onlyAnswered`). There is no second copy of the triage rule in SQL. RLS scopes every read.
  */
 export async function queryLast7(supabase: SupabaseClient, tenantId: string, now: number = Date.now()): Promise<Last7> {
@@ -388,7 +388,7 @@ export async function queryLast7(supabase: SupabaseClient, tenantId: string, now
   const head = (table: string) => supabase.from(table).select("id", { count: "exact", head: true }).eq("tenant_id", tenantId);
   const [answeredRes, needsRes, doneRes, jobsRes, visitsRes] = await Promise.all([
     onlyAnswered(head("calls")).gte("sort_at", since),
-    head("calls").or(NEEDS_OWNER_FILTER).gte("sort_at", since),
+    head("calls").or(needsOwnerFilter(now)).gte("sort_at", since),
     head("calls").or(HANDLED_FILTER).gte("sort_at", since),
     head("leads").not("source_call_id", "is", null).gte("created_at", since),
     head("appointments").not("source_call_id", "is", null).in("status", ["confirmed", "completed"]).gte("created_at", since),

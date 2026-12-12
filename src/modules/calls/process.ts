@@ -8,6 +8,7 @@ import {
 } from "@/integrations/phonic/reconciled";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
@@ -136,11 +137,12 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
     if (findError || !found) throw new Error("link_lookup_failed");
     linkedCallId = found.id as string;
   }
-  const { error: linkError } = await db.rpc("link_call_contact", { p_tenant_id: tenantId, p_call_id: linkedCallId });
-  if (linkError) throw new Error("link_failed");
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
+  // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (artifactError) throw new Error("artifacts_link_failed");
+  const { error: linkError } = await db.rpc("link_call_contact", { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (linkError) throw new Error("link_failed");
   // Transfer follow-up and loop alert (S3 L7). Idempotent, so a retry of the inbox row is safe.
   const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (transferError) throw new Error("transfer_checks_failed");
@@ -199,6 +201,8 @@ export async function processInboxBatch(
   options: { batch?: number; leaseSeconds?: number } = {},
   db: SupabaseClient = createServiceClient(),
 ): Promise<BatchResult> {
+  // Any route that drains the shared inbox can run a Stripe handler, so the alert hook is wired here, once.
+  ensureBillingAlertWired();
   const batch = options.batch ?? 10;
   const leaseSeconds = options.leaseSeconds ?? 60;
   const claimLane = async (lane: "event" | "reconcile", size: number): Promise<InboxRow[]> => {

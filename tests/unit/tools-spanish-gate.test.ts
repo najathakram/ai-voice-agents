@@ -136,11 +136,10 @@ describe("reviewed Spanish", () => {
     expect((await post(emergency, {})).say).toBe(`${FIXED_LINES.safety_other.en} ${FIXED_LINES.safety_other.es}`);
   });
 
-  it("a snapshot's Spanish line is used only with the current review hash", async () => {
+  it("Spanish is always the reviewed constant, never a snapshot's text, even one labelled with the current hash", async () => {
     review();
     state.snapshot = { lines: { safety_gas: { en: "SNAP EN", es: "SNAP ES" } }, review: { reviewedBy: "Test Person", sha256: SPANISH_REVIEW.sha256 } };
-    expect((await post(emergency, { kind: "gas", lang: "es" })).say).toBe("SNAP ES");
-    state.snapshot = { lines: { safety_gas: { en: "SNAP EN", es: "SNAP ES" } }, review: { reviewedBy: "Test Person", sha256: "stale" } };
     expect((await post(emergency, { kind: "gas", lang: "es" })).say).toBe(FIXED_LINES.safety_gas.es);
+    expect((await post(emergency, { kind: "gas", lang: "en" })).say).toBe("SNAP EN");
   });
 });

@@ -1,7 +1,7 @@
 /** Today queue: the PostgREST filter strings must select exactly what triage.ts says. Synthetic rows only. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { HANDLED_FILTER, NEEDS_OWNER_FILTER, isHandled, needsOwner } from "@/modules/calls/triage";
+import { HANDLED_FILTER, isHandled, needsOwner, needsOwnerFilter } from "@/modules/calls/triage";
 import {
   CALL_DISPOSITIONS,
   FOLLOW_UP_STATUSES,
@@ -13,7 +13,7 @@ import { createMemberSession, createTenant, deleteTenant, serviceClient, type Sy
 const db = serviceClient();
 const STATUSES: CallStatus[] = ["in_progress", "completed", "failed"];
 let tenant: SyntheticTenant;
-const all = new Map<string, { status: CallStatus; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
+const all = new Map<string, { sortAt: string; status: CallStatus; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
 
 beforeAll(async () => {
   tenant = await createTenant(db, "today");
@@ -30,10 +30,10 @@ beforeAll(async () => {
           disposition,
           follow_up_status: followUpStatus,
         });
-  const { data, error } = await db.from("calls").insert(rows).select("id, provider_conversation_id, status, disposition, follow_up_status");
+  const { data, error } = await db.from("calls").insert(rows).select("id, provider_conversation_id, sort_at, status, disposition, follow_up_status");
   if (error) throw error;
   for (const r of data ?? [])
-    all.set(r.id, { status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
+    all.set(r.id, { sortAt: r.sort_at, status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
 });
 
 afterAll(async () => {
@@ -53,9 +53,17 @@ describe("triage filters match the rule", () => {
 
   it("NEEDS_OWNER_FILTER equals needsOwner()", async () => {
     const expected = [...all].filter(([, v]) => needsOwner(v)).map(([id]) => id).sort();
-    const got = await ids(NEEDS_OWNER_FILTER);
+    const got = await ids(needsOwnerFilter());
     expect(got).toEqual(expected);
     expect(got).toHaveLength(42);
+  });
+
+  it("NEEDS_OWNER_FILTER equals needsOwner() once every open call is stale", async () => {
+    const later = Date.now() + 3 * 3600 * 1000;
+    const expected = [...all].filter(([, v]) => needsOwner(v, later)).map(([id]) => id).sort();
+    const got = await ids(needsOwnerFilter(later));
+    expect(got).toEqual(expected);
+    expect(got).toHaveLength(42 + 9); // plus the 9 in_progress rows with no follow-up, one per disposition
   });
 
   it("HANDLED_FILTER equals isHandled()", async () => {
@@ -66,7 +74,7 @@ describe("triage filters match the rule", () => {
   });
 
   it("the two sets are disjoint", async () => {
-    const needs = new Set(await ids(NEEDS_OWNER_FILTER));
+    const needs = new Set(await ids(needsOwnerFilter()));
     const handled = await ids(HANDLED_FILTER);
     expect(handled.filter((id) => needs.has(id))).toEqual([]);
   });

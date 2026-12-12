@@ -5,6 +5,8 @@ const handler = {
   calls: 0,
   impl: async (): Promise<string | null> => null,
 };
+const wired = { calls: 0 };
+vi.mock("@/modules/billing/wire", () => ({ ensureBillingAlertWired: () => void (wired.calls += 1) }));
 vi.mock("@/modules/billing/events", () => {
   class BillingPermanentError extends Error {}
   return {
@@ -31,6 +33,7 @@ vi.mock("@/modules/texts/inbound", () => {
 import { BillingPermanentError } from "@/modules/billing/events";
 import { InboundPermanentError } from "@/modules/texts/inbound";
 import { processInboxBatch } from "@/modules/calls/process";
+import { endedPayload } from "../support/phonic-fixtures";
 
 interface Row {
   id: number;
@@ -68,6 +71,7 @@ beforeEach(() => {
   handler.calls = 0;
   handler.impl = async () => null;
   twilio.calls = 0;
+  wired.calls = 0;
   twilio.impl = async () => null;
 });
 
@@ -171,5 +175,34 @@ describe("Stripe rows under the S7 claim-token fence", () => {
     const { db, of } = fakeDb([stripeRow({ provider: "twilio" })], "dead");
     await processInboxBatch({}, db);
     expect(of("inbox_fail")[0]?.args).toMatchObject({ p_permanent: true, p_error: "unsupported_twilio_event" });
+  });
+});
+
+describe("processInboxBatch wiring and call step order", () => {
+  it("wires the billing alert itself, so any route that drains the inbox raises alerts", async () => {
+    await processInboxBatch({}, fakeDb([]).db);
+    expect(wired.calls).toBe(1);
+  });
+
+  it("sets language and disposition (artifacts) before link_call_contact reads the disposition", async () => {
+    const names: string[] = [];
+    const fails: unknown[] = [];
+    const agents = { id: "agent-1", tenant_id: "tenant-1", provider_project_id: "proj-1" };
+    const chain: unknown = new Proxy(() => undefined, { get: (_t, p) => (p === "maybeSingle" ? async () => ({ data: agents, error: null }) : () => chain) });
+    const db = {
+      from: () => chain,
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        names.push(name);
+        if (name === "inbox_fail") fails.push(args.p_error);
+        if (name === "inbox_claim") return { data: args.p_lane === "event" ? [stripeRow({ provider: "phonic", payload: endedPayload({ conversationId: "conv_synthetic-0001", agentId: "prov-agent", projectId: "proj-1" }) })] : [], error: null };
+        if (name === "apply_call_snapshot") return { data: "call-1", error: null };
+        if (name === "inbox_complete") return { data: true, error: null };
+        return { data: null, error: null };
+      },
+    };
+    await processInboxBatch({}, db as never);
+    expect(fails).toEqual([]);
+    expect(names.indexOf("link_conversation_artifacts_service")).toBeGreaterThan(names.indexOf("apply_call_snapshot"));
+    expect(names.indexOf("link_conversation_artifacts_service")).toBeLessThan(names.indexOf("link_call_contact"));
   });
 });
