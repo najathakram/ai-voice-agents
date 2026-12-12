@@ -39,6 +39,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks; pre-push and test-process-gate.sh clear GIT_* first (L-037) |
 | Task board | scripts/tasks-board.mjs, factory/TASKS.md | Board generated from TASKS.csv (does, estimate, eta); `--check` in pre-commit and check:docs |
 | Task triggers | .claude/hooks/tasks-trigger.mjs, .github/workflows/tasks.yml | PostToolUse: check list, rewrite board; UserPromptSubmit: one status line; daily overdue watch |
+| Owner-rule hooks | .claude/hooks/lead-rules.mjs, scripts/lib/lead-rules.mjs | PreToolUse: agent needs model + ponytail line; gh pr merge needs head sha + green CI. UserPromptSubmit: handoff warning at 88% |
 | Unattended runs | factory/AUTOPILOT.md, scripts/next-task.mjs, scripts/autopilot.mjs | nextTask(tasks) in lib/tasks.mjs picks; `autopilot start/end` holds a 6 hour lock in .scratch/ |
 | Money helpers | src/lib/money.ts | `toCents` (refuses NaN, empty, negative), `fromCents` (whole cents only), `roundMoney` (half away from zero). Copied from RouteFlow; not wired yet |
 | Provider text safety | src/lib/redact-addresses.ts, src/lib/html-escape.ts | `redactAddresses` (emails masked, IPs hidden, bounded regexes); `escapeHtml`, `safeLinkHref` (http and https only, null otherwise). Not wired yet |

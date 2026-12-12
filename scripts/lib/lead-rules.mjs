@@ -1,0 +1,48 @@
+/**
+ * Owner rules turned into checks (P41, 2026-12-12). Pure functions; the hook .claude/hooks/lead-rules.mjs wires them.
+ *   checkAgent    every subagent names a model; one that writes or reviews code works in ponytail mode.
+ *   checkMerge    `gh pr merge` carries --match-head-commit and every CI check has passed.
+ *   contextShare  how full the session's context is, from the transcript's last usage record.
+ */
+
+// Agents that only read or fetch: no ponytail line needed.
+export const READ_ONLY_AGENTS = new Set(["Explore", "web-fetch", "claude-code-guide", "inventory-worker", "statusline-setup"]);
+
+export function checkAgent(input = {}) {
+  const type = input.subagent_type || "general-purpose";
+  if (type === "fork") return null; // a fork inherits the session's model by design
+  if (!input.model) return "Name a model for every agent (Opus judges, Sonnet builds, Haiku mechanics): owner rule 2026-12-11.";
+  if (!READ_ONLY_AGENTS.has(type) && !/ponytail/i.test(input.prompt || ""))
+    return "Add a ponytail line to the brief (builders: invoke ponytail:ponytail; reviewers: use ponytail-review as the checklist): owner rule 2026-12-12.";
+  return null;
+}
+
+export function mergeTarget(command = "") {
+  const m = /\bgh\s+pr\s+merge\s+(\d+)/.exec(command);
+  if (!m) return null;
+  const sha = /--match-head-commit[\s=]+([0-9a-f]{40})\b/.exec(command);
+  return { pr: m[1], sha: sha ? sha[1] : null };
+}
+
+// checks: the array from `gh pr checks <n> --json name,bucket`.
+export function checkMerge(target, checks) {
+  if (!target.sha) return `Merge PR ${target.pr} with --match-head-commit <full 40-char sha>, so a later push cannot slip in.`;
+  if (!Array.isArray(checks) || checks.length === 0) return `PR ${target.pr} has no CI checks to show green; merge only on green CI.`;
+  const notGreen = checks.filter((c) => c.bucket !== "pass" && c.bucket !== "skipping");
+  return notGreen.length ? `PR ${target.pr} is not green: ${notGreen.map((c) => `${c.name} (${c.bucket})`).join(", ")}. Merge only on green CI.` : null;
+}
+
+// text: the tail of a session transcript (JSONL). Returns 0..1, or null when no usage record is found.
+export function contextShare(text, windowTokens) {
+  const lines = String(text).split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"usage"')) continue;
+    try {
+      const u = JSON.parse(lines[i])?.message?.usage;
+      if (!u) continue;
+      const used = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+      return used / windowTokens;
+    } catch { /* a cut first line or a non-JSON line */ }
+  }
+  return null;
+}
