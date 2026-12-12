@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-75 tasks: 9 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 41 done.
+76 tasks: 10 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 41 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (9)
+## In progress (10)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -20,6 +20,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 7 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | IN_PROGRESS | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
 | 8 | P39 | Ponytail audit of the whole repo at main f4351d4 (bugs; security; load; untested risk; slow paths; what to delete) | Ranked report (private; security detail stays out of the repo); each kept finding becomes its own row. | IN_PROGRESS | nothing | 3h | 2026-12-12 | 2026-12-12 owner: run /ponytail:ponytail-audit on the whole repo |
 | 9 | P40 | Ponytail review of every built feature and every open or planned one (PR 20; PR 22; B4/B7; C02; C03; D01) | Four review reports by area; kept findings become rows; plans for C02/C03/D01 trimmed before build. | IN_PROGRESS | P39 | 3h | 2026-12-12 | 2026-12-12 owner: run /ponytail:ponytail-review on each feature developed and about to develop |
+| 10 | P41 | Hooks bake in the owner rules: agents name a model and work in ponytail; merges need green CI and the head sha; a handoff warning before auto-compact | PreToolUse Agent and Bash/PowerShell guards plus a UserPromptSubmit context warning; unit tests for the pure checks. | IN_PROGRESS | nothing | 2h | 2026-12-12 | 2026-12-12 owner: add hooks and auto triggers so the efficiency and review rules are part of the workflow |
 
 ## Waiting on the owner (8)
 
