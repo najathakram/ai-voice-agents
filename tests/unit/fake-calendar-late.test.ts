@@ -136,13 +136,14 @@ describe("assumptions A2, A3 and P1", () => {
     expect((await fake.getEvent(CAL, "e1")).kind).toBe("not_found");
   });
 
-  it("P1: a patch on a deleted event answers not_found, and a late patch does not bring it back", async () => {
+  it("P1: a patch on a deleted event answers unknown (as the real adapter does; an unused id is a plain not_found), and a late patch does not bring it back", async () => {
     const fake = new FakeCalendar();
     await fake.createEvent(CAL, input("e1"));
     fake.failNext("patch", "late_timeout");
     await fake.patchEvent(CAL, "e1", { ...times, timeZone: "UTC" });
     await fake.deleteEvent(CAL, "e1");
-    expect((await fake.patchEvent(CAL, "e1", { ...times, timeZone: "UTC" })).kind).toBe("not_found");
+    expect((await fake.patchEvent(CAL, "e1", { ...times, timeZone: "UTC" })).kind).toBe("unknown");
+    expect((await fake.patchEvent(CAL, "never-used", { ...times, timeZone: "UTC" })).kind).toBe("not_found");
     fake.landAll();
     expect(fake.event(CAL, "e1")).toBeUndefined();
   });

@@ -310,7 +310,7 @@ export async function syncVisit(deps: SyncDeps, tenantId: string, visitId: strin
   // A generation that was synced before has its event: patch it. A new generation is created.
   if (v.synced !== null && v.synced !== undefined) {
     const out = await p.patchEvent(calendarId, eventId, { ...timesOf(v), stamp: stampOf(v, tenantId) });
-    await afterWrite(deps, tenantId, v, out, "patch");
+    await afterWrite(deps, tenantId, v, out, "patch", () => p.getEvent(calendarId, eventId));
     return;
   }
   const out = await p.createEvent(calendarId, {
@@ -327,14 +327,26 @@ export async function syncVisit(deps: SyncDeps, tenantId: string, visitId: strin
   await afterWrite(deps, tenantId, v, out, "create");
 }
 
-/** What a create or a patch answered: a 2xx is recorded; a vanished event under a patch is a person's delete; anything else waits. */
-async function afterWrite(deps: SyncDeps, tenantId: string, v: Loaded, out: ProviderOutcome<EventSnapshot>, op: "create" | "patch"): Promise<void> {
+/**
+ * What a create or a patch answered: a 2xx is recorded; a vanished event under a patch is a person's delete; anything else waits.
+ * A patch on an event a person deleted answers `unknown` (Google returns a cancelled body), so `lookup` asks once: only a
+ * definite `not_found` is a delete. A timed-out or refused patch is not looked up (its outcome is not settled).
+ */
+async function afterWrite(
+  deps: SyncDeps,
+  tenantId: string,
+  v: Loaded,
+  out: ProviderOutcome<EventSnapshot>,
+  op: "create" | "patch",
+  lookup?: () => Promise<ProviderOutcome<EventSnapshot>>,
+): Promise<void> {
   if (out.kind === "ok" && out.value.startsAt && out.value.endsAt) {
     await record(deps.service, tenantId, v, { kind: "present", startsAt: out.value.startsAt, endsAt: out.value.endsAt });
     await note(deps.service, tenantId, v.connectionId, true);
     return;
   }
-  if (out.kind === "not_found" && op === "patch") {
+  const gone = out.kind === "not_found" || (out.kind === "unknown" && !out.timedOut && !out.denied && (await lookup?.())?.kind === "not_found");
+  if (gone && op === "patch") {
     await record(deps.service, tenantId, v, { kind: "problem", problem: "removed_in_google" });
     await note(deps.service, tenantId, v.connectionId, true);
     return;

@@ -352,7 +352,7 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
   it("T12: an event deleted by hand on a confirmed visit: the next write asks a person and never re-inserts; the visit keeps its new time", async () => {
     const s = await env.newStaff(true);
     const id = await booked(w, env, s, slot(15));
-    env.fake.calendars.get(env.calOf(s))!.delete(w.eventId(id)); // someone deleted it in Google Calendar
+    env.fake.remove(env.calOf(s), w.eventId(id)); // someone deleted it in Google Calendar (Google keeps a cancelled stub)
     const to = slot(17);
     ok(await moveVisit(env.deps(), moveArgs(id, to)));
     await w.minutes(env, 2);
@@ -360,6 +360,20 @@ describe("moving: a move is final in our records; the calendar follows; nothing 
     expect(env.fake.events(env.calOf(s))).toHaveLength(0);
     expect(env.fake.everCreated.filter(([, ev]) => ev === w.eventId(id)).length).toBe(1); // the id is never written again
     expect(iso((await w.row(id)).starts_at)).toBe(to);
+    nextDay();
+  });
+
+  it("T12b: the delete is found by one lookup, not a backoff: another visit on the same connection still syncs", async () => {
+    const s = await env.newStaff(true);
+    const [a, b] = [await booked(w, env, s, slot(15)), await booked(w, env, s, slot(12))];
+    env.fake.remove(env.calOf(s), w.eventId(a)); // a real delete: the patch answers unknown and the lookup decides
+    ok(await moveVisit(env.deps(), moveArgs(a, slot(17))));
+    ok(await moveVisit(env.deps(), moveArgs(b, slot(13))));
+    await w.minutes(env, 2);
+    expect((await w.sync(a)).problem).toBe("removed_in_google");
+    const sb = await w.sync(b);
+    expect(sb.synced).toBe(sb.version);
+    expect(env.fake.event(env.calOf(s), w.eventId(b))?.startsAt).toBe(slot(13));
     nextDay();
   });
 
@@ -790,7 +804,7 @@ describe("reconnect: the visit follows the person's new connection; the event is
   it("J5c: same calendar but the event is not there (deleted by hand): not re-inserted; a person is asked", async () => {
     const s = await env.newStaff(true);
     const id = await booked(w, env, s, slot());
-    env.fake.calendars.get(`cal-${s}`)!.delete(w.eventId(id));
+    env.fake.remove(`cal-${s}`, w.eventId(id));
     await env.connect(s, `cal-${s}`);
     await w.minutes(env, 12);
     expect(env.fake.eventsWithPrefix(hexOf(id))).toHaveLength(0);
