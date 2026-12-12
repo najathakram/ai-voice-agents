@@ -48,8 +48,9 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         speaker: item.role === "user" ? "caller" : "assistant",
         startedAt: iso(item.started_at),
         durationMs: item.duration_ms == null ? null : Math.round(item.duration_ms),
-        // Prefer the post-call (higher accuracy) transcript; fall back to live, then redacted.
-        text: (item.post_call_transcript ?? item.live_transcript ?? item.redacted_transcript ?? "").trim(),
+        // The redacted text wins whenever Phonic sends one (null or missing means none, an empty string is an answer);
+        // otherwise the post-call (higher accuracy) transcript, then the live one.
+        text: (item.redacted_transcript ?? item.post_call_transcript ?? item.live_transcript ?? "").trim(),
       }));
       return {
         ...base,
