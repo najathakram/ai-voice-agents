@@ -213,6 +213,9 @@ async function load(service: SupabaseClient, tenantId: string, id: string): Prom
   const r = await service.rpc("calendar_sync_load_service", { p_tenant_id: tenantId, p_id: id });
   const d = r.data as Json | null;
   if (r.error || !d || typeof d.error === "string") return null;
+  // A field the decision rests on that is absent is unknown, never its default (L-048): "no connection" is `null`, not a
+  // missing key; a missing status, generation or version is not 0.
+  if (typeof d.status !== "string" || num(d.gen) === null || num(d.version) === null || !("connection_id" in d)) return null;
   return {
     id,
     status: str(d.status) ?? "",
@@ -440,7 +443,9 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
     return result;
   }
   if (visits.truncated) result.errors += 1;
-  const plans = planCalendar(visits.plan, events.map((e): PlanEvent => ({ id: e.id, startsAt: e.startsAt, endsAt: e.endsAt, tenant: e.tenant, version: e.version, cancelled: e.cancelled })), now, { tenantId, calendarId, complete });
+  const planEvents = events.map((e): PlanEvent => ({ id: e.id, startsAt: e.startsAt, endsAt: e.endsAt, tenant: e.tenant, version: e.version, cancelled: e.cancelled }));
+  const eventsById = new Map(planEvents.map((e) => [e.id, e]));
+  const plans = planCalendar(visits.plan, planEvents, now, { tenantId, calendarId, complete });
   const byId = new Map(visits.plan.map((v) => [v.id, v]));
   const maxWrites = options.maxWrites ?? 100;
 
@@ -454,7 +459,8 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
     const pv = byId.get(plan.visitId);
     if (!pv) continue;
     const v = { id: pv.id, version: pv.version, connectionId: visits.connectionOf.get(pv.id) ?? null, gen: pv.gen };
-    result.writes += plan.action === "record" || plan.action === "ask" ? 0 : 1;
+    // A delete counts once it is sent: one that the fresh row cancels is not a write.
+    result.writes += plan.action === "record" || plan.action === "ask" || plan.action === "delete" ? 0 : 1;
     switch (plan.action) {
       case "record": {
         await rec(v, { kind: "present", startsAt: plan.startsAt, endsAt: plan.endsAt });
@@ -474,9 +480,42 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
         break;
       }
       case "delete": {
+        // A delete planned because the visit has NO calendar rests on a row read before the listing finished. At generation
+        // 255 a visit that gets its calendar back takes no new generation, so that copy would be its current event. Read
+        // the row again just before the call and plan again from it: the delete goes ahead only if the planner still
+        // wants it. An unreadable or incomplete answer is unknown, never "still none" (L-048).
+        const checked = pv.calendarId === null && !DEAD.has(pv.status);
+        if (checked) {
+          const fresh = await load(deps.service, tenantId, pv.id);
+          const ev = eventsById.get(plan.eventId);
+          const asPlanned = fresh && ev ? planVisitOf(fresh, visits.onThis, calendarId) : null;
+          if (!fresh || !ev || !asPlanned) {
+            result.errors += 1;
+            break;
+          }
+          const again = planCalendar([asPlanned], [ev], now, { tenantId, calendarId, complete });
+          // The current copy of a visit that now belongs to ANOTHER calendar is a stray here (only at generation 255 can the
+          // generation stay the same across a move): the planner leaves it alone, this delete does not.
+          const strayHere = !DEAD.has(fresh.status) && fresh.connectionId !== null && !visits.onThis.has(fresh.connectionId) && parseEventId(plan.eventId)?.gen === fresh.gen;
+          if (!strayHere && !again.some((p) => p.action === "delete" && p.eventId === plan.eventId)) break;
+        }
+        result.writes += 1;
         const out = await provider.deleteEvent(gcal, plan.eventId);
         if (out.kind !== "ok" && out.kind !== "not_found") result.errors += 1;
         else if (DEAD.has(pv.status) && parseEventId(plan.eventId)?.gen === pv.gen) await rec(v, { kind: "removed" });
+        else if (checked && out.kind === "ok") {
+          // The visit may have got its calendar back between that read and the call, and a current event cannot be
+          // written again under the same id: read the row once more. If the copy just deleted was its current one, a
+          // person is asked (removed_in_google) and the pass reports an error: never a silent loss. What stays is the
+          // time between the two reads and the call; the next run sees an ask, not a confirmed visit with no event.
+          const after = await load(deps.service, tenantId, pv.id);
+          const gone = parseEventId(plan.eventId);
+          if (!after) result.errors += 1;
+          else if (gone && !DEAD.has(after.status) && after.connectionId !== null && visits.onThis.has(after.connectionId) && gone.gen === after.gen) {
+            result.errors += 1;
+            await rec({ id: after.id, version: after.version, connectionId: after.connectionId, gen: after.gen }, { kind: "problem", problem: "removed_in_google" });
+          }
+        }
         break;
       }
       case "ask":
@@ -493,9 +532,26 @@ export async function reconcileCalendar(deps: SyncDeps, tenantId: string, calend
   return result;
 }
 
+/**
+ * A freshly read row as the planner sees it. A connection on this calendar is this calendar; any other connection is
+ * another calendar (which one does not matter to the planner). A connection whose calendar the row does not name is
+ * unknown: null, so the caller decides nothing.
+ */
+function planVisitOf(v: Loaded, onThis: ReadonlySet<string>, calendarId: string): PlanVisit | null {
+  let cal: string | null = null;
+  if (v.connectionId !== null) {
+    if (onThis.has(v.connectionId)) cal = calendarId;
+    else if (v.calendarId !== null) cal = `${v.calendarId}#other`;
+    else return null;
+  }
+  return { id: v.id, status: v.status, calendarId: cal, gen: v.gen, version: v.version, synced: v.synced, problem: v.problem, startsAt: v.startsAt, endsAt: v.endsAt };
+}
+
 interface VisitSet {
   plan: PlanVisit[];
   connectionOf: Map<string, string>;
+  /** The connections that are this calendar (one calendar id under one account). */
+  onThis: ReadonlySet<string>;
   /** Reads that came back short (a row cap was reached): the plan is partial, so the pass reports an error. */
   truncated: boolean;
 }
@@ -552,7 +608,7 @@ async function visitsFor(service: SupabaseClient, tenantId: string, calendarId: 
       endsAt: iso(r.ends_at),
     });
   }
-  return { plan, connectionOf, truncated };
+  return { plan, connectionOf, onThis: new Set(onThis), truncated };
 }
 
 /** Deletes the event of one earlier generation through the connection it was written on (best effort; the pass repairs a miss). */

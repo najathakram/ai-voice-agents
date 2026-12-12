@@ -15,7 +15,8 @@
  *   INV-7 one event after the drain each confirmed visit on a usable connection with no ask has exactly one event, and no
  *                   cancelled or failed visit on a usable connection has one
  *   INV-7b strays   after the drain no event of ours survives on a calendar we can still write to when the visit is no
- *                   longer assigned to it (a create that timed out but was applied is looked up and deleted)
+ *                   longer assigned to it (a create that timed out but was applied is looked up and deleted); confirmed,
+ *                   completed and no_show visits are all checked (P7 finishes visits, P26-F1)
  *
  * The seed is printed in the failure message; `PROPERTY_SEED=<n>` replays one run, `PROPERTY_RUNS=<n>` sets the runs per
  * test (default 10: seven tests, 70 runs). Each test (P1 to P7) uses a different fault profile and asserts them all.
@@ -24,6 +25,7 @@ import { describe, expect, it } from "vitest";
 import { answerCard, cancelVisit, confirmVisit, holdVisit, moveVisit, resolveVisit } from "@/modules/scheduling/book";
 import { watchConfirmations } from "../support/confirm-proof";
 import { type Fault, type Operation } from "../support/fake-calendar";
+import { ownerSql } from "../support/owner-sql";
 import { db, defineWorld, hexOf, sleep, type Env } from "../support/scheduling-world";
 
 const w = defineWorld("sched-property", { firstDay: 10, horizonDays: 180 });
@@ -45,7 +47,7 @@ function mulberry32(seed: number): () => number {
 
 type ActionName =
   | "hold" | "moveSame" | "moveCal" | "moveNone" | "undo" | "cancel" | "resolveKeep" | "resolveCancel" | "answer"
-  | "disconnect" | "reconnect" | "unavailable" | "job" | "jobWithMove" | "jobWithCancel" | "age" | "personDrags" | "personDeletes";
+  | "disconnect" | "reconnect" | "unavailable" | "job" | "jobWithMove" | "jobWithCancel" | "age" | "personDrags" | "personDeletes" | "finish";
 type FaultKind = Fault | "slow" | "late";
 
 interface Profile {
@@ -68,7 +70,7 @@ const PROFILES: Array<[string, Profile]> = [
   ["P4 bounded: unavailable and denied", { faultP: 0.5, faults: ["unavailable", "denied", "auth_revoked", "rate_limited"], weights: { unavailable: 4, disconnect: 3, reconnect: 3, age: 3, job: 3 } }],
   ["P5 cancel: cancels during in-flight writes", { faultP: 0.5, faults: ["late", "slow", "denied", "unknown_after_apply"], weights: { cancel: 4, jobWithCancel: 4, resolveCancel: 2, hold: 3 } }],
   ["P6 people: edits and deletes in Google, reconnects and answers", { faultP: 0.4, faults: ALL_FAULTS, weights: { personDrags: 4, personDeletes: 3, answer: 4, reconnect: 3, moveCal: 3 } }],
-  ["P7 one event: heavy on timeouts and moves, then repeated jobs", { faultP: 0.6, faults: ["late", "unknown_after_apply", "slow", "forbidden"], weights: { moveCal: 4, moveNone: 2, undo: 3, jobWithMove: 3, job: 3 } }],
+  ["P7 one event: heavy on timeouts and moves, then repeated jobs", { faultP: 0.6, faults: ["late", "unknown_after_apply", "slow", "forbidden"], weights: { moveCal: 4, moveNone: 2, undo: 3, jobWithMove: 3, job: 3, finish: 2 } }],
 ];
 
 interface Visit {
@@ -285,6 +287,16 @@ async function runOne(seed: number, profile: Profile): Promise<string[]> {
         await w.ageFast(rng() < 0.5 ? 3 : 31);
         return;
       }
+      case "finish": {
+        // The product finishes only a visit whose time has come, which a run of seconds cannot reach. The status is set as the
+        // finish function leaves it (no version change), so INV-7b can be checked on completed and no_show visits too.
+        const now = await statuses();
+        const open = rowsLive.filter((x) => now.get(x.id)?.status === "confirmed");
+        if (open.length === 0) return;
+        const outcome = pick(["completed", "no_show"] as const);
+        ownerSql(`select set_config('app.appointment_write', 'on', true); update public.appointments set status = '${outcome}', finished_at = now() where id = '${pick(open).id}' and status = 'confirmed';`);
+        return;
+      }
     }
   }
 
@@ -304,9 +316,9 @@ async function runOne(seed: number, profile: Profile): Promise<string[]> {
   // ---- the run
   const names = Object.keys({
     hold: 0, moveSame: 0, moveCal: 0, moveNone: 0, undo: 0, cancel: 0, resolveKeep: 0, resolveCancel: 0, answer: 0, disconnect: 0,
-    reconnect: 0, unavailable: 0, job: 0, jobWithMove: 0, jobWithCancel: 0, age: 0, personDrags: 0, personDeletes: 0,
+    reconnect: 0, unavailable: 0, job: 0, jobWithMove: 0, jobWithCancel: 0, age: 0, personDrags: 0, personDeletes: 0, finish: 0,
   }) as ActionName[];
-  const bag = names.flatMap((n) => Array.from({ length: profile.weights[n] ?? 1 }, () => n));
+  const bag = names.flatMap((n) => Array.from({ length: profile.weights[n] ?? (n === "finish" ? 0 : 1) }, () => n));
   // Always start with one visit so the actions have something to work on.
   await newVisit(pick(calStaff));
   await Promise.all(proofChecks.splice(0));
@@ -348,7 +360,8 @@ async function runOne(seed: number, profile: Profile): Promise<string[]> {
     // INV-7b: no event of ours survives on a calendar we can still write to when the visit is no longer assigned to it
     // (a copy whose create timed out but was applied is looked up and deleted, never assumed absent: L-027).
     const dead = ["cancelled", "failed", "expired"].includes(s.status);
-    if (dead || (s.status === "confirmed" && !asked && (s.calendar_connection_id === null || (onUsable && s.synced_version === s.sync_version)))) {
+    // completed and no_show are live for the calendar (their event stays, and they may return to confirmed), so they are checked like confirmed.
+    if (dead || (["confirmed", "completed", "no_show"].includes(s.status) && !asked && (s.calendar_connection_id === null || (onUsable && s.synced_version === s.sync_version)))) {
       const assigned = s.calendar_connection_id
         ? env.fr.scopedCalendarId(s.calendar_connection_id, ((await db.from("calendar_connections").select("provider_calendar_id").eq("id", s.calendar_connection_id).single()).data as { provider_calendar_id: string }).provider_calendar_id)
         : null;
