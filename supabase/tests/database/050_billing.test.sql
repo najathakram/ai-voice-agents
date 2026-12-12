@@ -156,7 +156,7 @@ select throws_ok($$select public.billing_apply_subscription('cus_synthB1', 'sub_
   'apply: a subscription cannot move to another tenant');
 
 -- Q07: one live subscription per business, decided under the tenant lock. The same one updating is not a second; an ended
--- one (canceled, incomplete_expired) makes room; the refusal wins over an unknown plan.
+-- one (canceled, incomplete_expired) makes room; a direct call is refused before the plan lookup.
 select public.billing_link_customer('88888888-8888-4888-8888-8888888850a8', 'cus_synthH');
 select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH1', 'standard', 'active', false, false, null, null, null,
     now()))->>'applied', 'true', 'one live: the first subscription applies');
@@ -167,7 +167,7 @@ select is((select count(*)::int from public.billing_subscriptions where stripe_s
 select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH1', 'standard', 'past_due', false, false, null, null, null,
     now() + interval '2 seconds'))->>'applied', 'true', 'one live: the same subscription can still be updated');
 select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH2', 'no_such_plan', 'active', false, false, null, null, null,
-    now() + interval '3 seconds'))->>'reason', 'duplicate_payment', 'one live: the refusal wins over an unknown plan');
+    now() + interval '3 seconds'))->>'reason', 'duplicate_payment', 'one live: a direct call is refused before the plan lookup (the app resolves the plan first)');
 select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH3', 'standard', 'canceled', false, false, null, null,
     now(), now() + interval '4 seconds'))->>'applied', 'true', 'one live: an ended subscription is never a second live one');
 select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH1', 'standard', 'canceled', false, false, null, null,

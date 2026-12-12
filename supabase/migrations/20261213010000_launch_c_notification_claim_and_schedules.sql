@@ -4,7 +4,10 @@
 -- without Q03. Routing is not scheduled (its adapter is not connected; that step needs the owner).
 
 -- ------------------------------------------------------------ Q03: notification_deliveries_claim_service
--- The same function as in 20261212020100_notifications.sql with two more skip rules before the pick. Grants unchanged.
+-- The same function as in 20261212020100_notifications.sql with two more skip rules and the same two guards on the pick.
+-- Grants unchanged. Order matters: a skipped urgent text queues a fallback email (trigger notification_deliveries_fallback),
+-- so every text skip runs first and the email skips after, and the pick re-checks both rules for anything that slipped in.
+-- An email's age is its alert's age (notifications.created_at), because a fallback email is created long after the alert.
 create or replace function public.notification_deliveries_claim_service(p_limit integer)
 returns setof public.notification_deliveries
 language plpgsql
@@ -15,24 +18,37 @@ begin
   -- A lease that ran out: we do not know whether it went out. Never sent again by the worker.
   update public.notification_deliveries set status = 'unknown', verify_code = null
   where status = 'sending' and locked_at < now() - interval '5 minutes';
-  -- The person is no longer an active member of this business: nothing is sent to them.
-  update public.notification_deliveries d set status = 'skipped', skip_reason = 'not_a_member', verify_code = null, locked_at = null
-  where d.status = 'waiting'
-    and not exists (select 1 from public.memberships m
-                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active);
-  -- An alert that waited for hours is no longer news (6 hours for a text, 24 for an email); a verify code lives 10 minutes.
+  -- A text alert that waited for hours is no longer news; a verify code lives 10 minutes.
   update public.notification_deliveries set status = 'skipped', skip_reason = 'too_late', locked_at = null
-  where status = 'waiting' and kind = 'alert'
-    and ((channel = 'sms' and created_at < now() - interval '6 hours')
-      or (channel = 'email' and created_at < now() - interval '24 hours'));
+  where status = 'waiting' and kind = 'alert' and channel = 'sms' and created_at < now() - interval '6 hours';
   update public.notification_deliveries set status = 'skipped', skip_reason = 'expired', verify_code = null, locked_at = null
   where status = 'waiting' and kind = 'verify_code' and created_at < now() - interval '10 minutes';
+  -- The person is no longer an active member of this business: nothing is sent to them (texts first, see the header).
+  update public.notification_deliveries d set status = 'skipped', skip_reason = 'not_a_member', verify_code = null, locked_at = null
+  where d.status = 'waiting' and d.channel = 'sms'
+    and not exists (select 1 from public.memberships m
+                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active);
+  update public.notification_deliveries d set status = 'skipped', skip_reason = 'not_a_member', locked_at = null
+  where d.status = 'waiting' and d.channel = 'email'
+    and not exists (select 1 from public.memberships m
+                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active);
+  -- An email alert is no longer news 24 hours after its alert was raised.
+  update public.notification_deliveries d set status = 'skipped', skip_reason = 'too_late', locked_at = null
+  from public.notifications n
+  where d.status = 'waiting' and d.kind = 'alert' and d.channel = 'email'
+    and n.tenant_id = d.tenant_id and n.id = d.notification_id and n.created_at < now() - interval '24 hours';
 
   return query
     with picked as (
       select d.id
       from public.notification_deliveries d
       where d.status = 'waiting' and d.next_attempt_at <= now()
+        and exists (select 1 from public.memberships m
+                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active)
+        and (d.notification_id is null
+             or exists (select 1 from public.notifications n
+                        where n.tenant_id = d.tenant_id and n.id = d.notification_id
+                          and n.created_at > now() - interval '24 hours'))
       order by d.next_attempt_at, d.id
       limit least(greatest(coalesce(p_limit, 1), 1), 100)
       for update skip locked

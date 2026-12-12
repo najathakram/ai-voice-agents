@@ -758,6 +758,42 @@ describe("alert keys name their episode", () => {
       return alerts;
     }
 
+    it("a permanent refusal for one subscription does not skip the customer's other subscriptions or later passes, and still counts as failed", async () => {
+      const applied: string[] = [];
+      let summariesRead = 0;
+      const base = harness({}).deps.store;
+      const store = {
+        ...base,
+        planCodeForPrices: async (ids: string[]) => (ids.includes("price_unknown") ? null : "test_plan"),
+        applySubscription: async (a: { subscriptionId: string }) => {
+          applied.push(a.subscriptionId);
+          return { applied: true };
+        },
+      } as BillingEventStore;
+      const subs: Record<string, StripeSubscription> = {
+        sub_bad: sub({ id: "sub_bad", priceIds: ["price_unknown"] }),
+        sub_ok: sub({ id: "sub_ok" }),
+      };
+      const fake = createStrictStripeFake({
+        subscriptions: { list: async () => Object.values(subs), retrieve: async (id: string) => subs[id] as StripeSubscription },
+      });
+      const alert = () => undefined;
+      const result = await runBillingReconcile({
+        store: reconcileStore({
+          listSubscriptionSummaries: async () => {
+            summariesRead += 1;
+            return [];
+          },
+        }),
+        event: { stripe: fake.stripe, store, alert, now: () => NOW },
+        alert,
+        now: () => NOW,
+      });
+      expect(applied).toEqual(["sub_ok"]);
+      expect(summariesRead).toBe(1);
+      expect(result.failed).toBe(1);
+    });
+
     it("a stall in March is a new billing_job_stale alert, not the January one; the same stall twice is one key", async () => {
       const jan = "2026-01-10T00:00:00.000Z";
       const mar = "2026-03-10T00:00:00.000Z";

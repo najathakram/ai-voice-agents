@@ -1,7 +1,8 @@
 -- Launch blocker Q07 (decision: factory/briefs/2026-12-12-launch-blockers/decision.md). Forward only.
 -- billing_apply_subscription refuses a non-terminal subscription when the business already holds a different one, and
 -- answers {applied:false, reason:'duplicate_payment'}. The same function as in 20261212050000_billing.sql with that one
--- check added after the tenant lock (and before the plan lookup, so a duplicate still wins over an unknown plan here).
+-- check added after the tenant lock and before the plan lookup. (The app resolves the plan before it calls, so for the app an
+-- unknown plan is answered before this check; the order only matters to a direct caller.)
 -- Grants are unchanged and re-applied.
 
 create or replace function public.billing_apply_subscription(
