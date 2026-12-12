@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-71 tasks: 8 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 38 done.
+72 tasks: 9 in progress; 8 waiting on the owner; 17 queued; 0 waiting for the merge; 38 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (8)
+## In progress (9)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -19,6 +19,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 6 | P26-F1 | Scheduling sync: recheck the connection before a no-calendar delete (generation 255 edge); INV-7b also covers completed and no_show | A visit at generation 255 cannot take a new generation, so a stale pass could remove its event; needs about 255 calendar changes. The property check skips two live states. | IN_PROGRESS | P26 | 1h | 2026-12-31 | Review 3 of PR #12 (PASS, minors) |
 | 7 | P26-F2 | Scheduling sync: a person who first connects a calendar gets their existing confirmed visits copied | Reconnect re-points only visits that already had a calendar; visits booked before the first connect never reach Google. | IN_PROGRESS | P26 | 2h | 2026-12-31 | Review 3 of PR #12; gap existed before P26 |
 | 8 | P33 | Scheduling actions refresh /calendar but the calendar screen lives at /appointments | Point revalidatePath at the real route (and settings/scheduling where needed); add a unit check that every revalidated path is a real route. | IN_PROGRESS | C01-S2-P2 | 30m | 2026-12-31 | Noted by the P2 session after PR #16 merged; no visible break today (the screen refreshes itself) |
+| 9 | P37 | Main red: Today writes ?pane= for the auto-picked call so sign-in waits for / time out on desktop | Ruling: the URL names only a pane the person chose; the auto-pick never writes ?pane=. Deterministic e2e: after load settles on desktop the URL is still /. Tests not weakened. | IN_PROGRESS | P30 | 1h | 2026-12-12 | 2026-12-12: main CI 48932418862 after PR 21 (4c77129): calls-strip.spec.ts:177 failed, measurement.spec.ts:16 and notifications.spec.ts:28 flaky; each expected URL / and got /?pane=<auto-picked id> |
 
 ## Waiting on the owner (8)
 
