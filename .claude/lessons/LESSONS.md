@@ -1,11 +1,6 @@
 # Lessons learned (ai-receptionist)
 Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format: Symptom / Root cause / Lesson / Guard.
 
-## L-006 testing: parallel Playwright projects must not share mutable rows
-- Symptom: desktop follow-up click timed out after the mobile project toggled the same call.
-- Lesson: give each project its own seeded record for any test that writes.
-- Guard: global-setup writes aCallIds per project.
-
 ## L-008 testing: privileged-role assertions must be scoped to the test's own rows
 - Symptom: pgTAP passed on a fresh DB, failed after E2E/seed data existed (admin saw 19 tenants, turns 82).
 - Root cause: count(*) under service/admin roles sees every row in the shared local DB.
@@ -227,3 +222,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: "no bad rows" and "no rows at all" both gave 0, so an emptied or renamed input read as all clear.
 - Lesson: a pass-on-zero gate first checks the input it counted is present and non-empty (and fails closed when it is not); test the empty input, not only the bad one.
 - Guard: tests/unit/release-check.test.ts "treats a register with no billing rows as unverified"; billingRows in scripts/release-check.mjs.
+
+## L-074 domain: a lookup added to a shared reader runs at every caller's page size
+- Symptom: PR 45 review: adding customer names to the shared calls page reader broke CSV export; its 500-row pages sent up to 500 ids in one PostgREST `in()` and got 414 URI too long from 250 ids.
+- Root cause: the list (25 rows) and the export (500 rows) share fetchCallsPage; the new lookup was sized for the list only.
+- Lesson: before adding a join or lookup to a shared reader, list every caller and its page size; keep the extra read with the caller that shows it, or batch an `in()` list to 200 ids or fewer; test the largest caller.
+- Guard: tests/integration/calls-export.test.ts "520 calls linked to 520 different customers"; queryCallsPage vs fetchCallsPage(withNames=false) in src/modules/calls/queries.ts.
