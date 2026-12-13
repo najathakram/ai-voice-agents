@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-124 tasks: 2 in progress; 21 waiting on the owner; 10 queued; 0 waiting for the merge; 91 done.
+125 tasks: 2 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 93 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -40,7 +40,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q20 | A booked call with no lead gets no customer job: booked is set only later, from the visits | First confirm with a test that it can happen; then link the job when the booking is recorded. | DEFERRED | Q14 | 1h | 2026-12-31 | 2026-12-12 lead, after the PR 31 Opus review: nothing in src passes a source call, so it waits for voice booking. Working draft and tests at 10a34f2 (migration 20261213050100, pgTAP 027). Before it returns: lock the visit and source-call contacts in private... |
 | 21 | Q34 | contact_merge updates calls in table order while the hold sweep and unmerge lock them in id order | With voice booking (Q20): lock the merged calls in id order before the update, the line contact_unmerge uses, with a test that fails first. | DEFERRED | Q20 | 30m | 2027-01-15 | 2026-12-12 PR 36 Opus review #1: 8 of 8 rounds deadlocked with the table-scan plan; cannot happen today because no product path makes a hold with a source call |
 
-## Queue, in the order it will be done (10)
+## Queue, in the order it will be done (9)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -52,10 +52,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 6 | P15 | Recorded contract fixtures for the Google; Twilio and Stripe adapters | Record real response shapes for the Google, Twilio and Stripe adapters so the tests check against the providers' actual contracts. | NOT_STARTED | nothing | 3h | 2026-12-24 | not started |
 | 7 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 8 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
-| 9 | C01-UXFIX3 | A reload with an unsaved invite email or next step warns first | Verify first; if real, a beforeunload guard only while a field holds unsaved text, with one e2e. | NOT_STARTED | C01-UXFIX2 | 1h | 2027-01-05 | 2026-12-13 quick re-walk: walkers saw a reload drop a typed invite email and a typed next step with no warning; not verified by the verifier |
-| 10 | C01-UXFIX4 | Two different places are both called Alerts (Settings link and phone bar) | Rename the Settings link to 'Alert settings' (the page title) unless the panel prefers otherwise; check the 12-press test. | NOT_STARTED | S6-F1 | 0.5h | 2027-01-05 | PR 52 review nit: Settings 'Alerts' opens alert settings, the phone bar 'Alerts' opens the alerts list |
+| 9 | Q36 | Scheduling closed-days e2e is flaky on main (toast covers Remove, or the toast never shows) | Find the cause (toast overlap or a missing status), fix the test or the screen, and prove 20 repeats green. | NOT_STARTED | nothing | 1h | 2027-01-05 | PR 55 review 2026-12-13: settings-scheduling.spec.ts:439 failed 5 of 6 on main and 3 of 6 on the PR head with --repeat-each=3 locally (lines 466 to 467); CI passed it |
 
-## Done (91)
+## Done (93)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -150,3 +149,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 89 | C01-UXFIX | Walk-through Top-10: skip link, caller names in Calls, next step first on the phone job card, calls and calendar polish, admin alert names the business | Build the director ruled Top-10 and three removals from the C01-UXWALK report; each item carries its acceptance line; re-walk after merge. | DONE | C01-UXWALK | 4h | 2026-12-15 | PR 45 merged 6b49ec0 (Opus review FAIL: export 414 and today unmarked; fix round; re-check FAIL: admin error page; one-line fix 7c08045 PASS); quick re-walk on 6b49ec0: 10 of 11 prior groups GONE, F07 STILL (17 presses Today to Invite, target 12; row C01-UX... |
 | 90 | C01-UXFIX2 | Keyboard: after a nav link, focus moves into the page; Invite someone comes before Scheduling and Pause on Team; a reload with an unsaved invite or next step warns first | A keyboard-only owner reaches Invite someone from Today in 12 presses or fewer. Re-walk F07 as the check. | DONE | C01-UXFIX | 2h | 2026-12-20 | PR 49 merged 87cb13b (Opus review PASS: 12 presses measured, 17 on main; 20 of 20 repeats; reload warnings not done, still unverified); 2026-12-13 quick re-walk (apple-ux retest) on 6b49ec0: Today to Invite someone is 17 presses (target 12): Enter on Settin... |
 | 91 | Q35 | Billing touch-target e2e found no buttons once on main (desktop); passed on re-run | Find why billing-page had no buttons (state left by the serial state matrix, or a render race) and make the test wait for the right state. | DONE | nothing | 1h | 2026-12-20 | PR 53 merged 22676ac: test race, buttons stream in after the heading; test sets active and waits for Manage billing (independent Opus review PASS; never reproduced locally); 2026-12-13 main ci on 6f86c62: billing.spec.ts:125 'the page has buttons to check' ... |
+| 92 | C01-UXFIX3 | A reload with an unsaved invite email or next step warns first | Verify first; if real, a beforeunload guard only while a field holds unsaved text, with one e2e. | DONE | C01-UXFIX2 | 1h | 2027-01-05 | PR 55 merged 601f713: both reload losses reproduced (red 4 of 4 on main); guard on only while unsaved trimmed text (Opus review PASS; one trailing-space fix round, delta CLOSED); 2026-12-13 quick re-walk: walkers saw a reload drop a typed invite email and a... |
+| 93 | C01-UXFIX4 | Two different places are both called Alerts (Settings link and phone bar) | Rename the Settings link to 'Alert settings' (the page title) unless the panel prefers otherwise; check the 12-press test. | DONE | S6-F1 | 0.5h | 2027-01-05 | PR 55 merged 601f713: Settings link reads 'Alert settings'; 'Settings' link selectors made exact; PR 52 review nit: Settings 'Alerts' opens alert settings, the phone bar 'Alerts' opens the alerts list |
