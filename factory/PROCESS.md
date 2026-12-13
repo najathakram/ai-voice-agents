@@ -46,7 +46,7 @@ nothing, because the scan reads the repository, not a conversation. Before switc
 | Docs, lessons and status follow the code | Stop hook `.claude/hooks/docs-sync.mjs`, `pnpm check:docs` |
 | Nothing half-done is forgotten | SessionStart hook `scripts/resume.mjs` |
 | No secrets or local config committed | `.githooks/pre-commit` |
-| Right repository, green build before a push | `.githooks/pre-push` |
+| Right repository and a type check before a push; lint and tests in CI | `.githooks/pre-push`, CI verify |
 | Every merge is measured | Stop hook (merge without a metrics row) |
 | The gate itself keeps working | `pnpm test:gate` (hooks and scripts proven in a throwaway clone) after any change to them |
 | Full suite on clean machines | `.github/workflows/ci.yml` (not yet proven: nothing has been pushed) |

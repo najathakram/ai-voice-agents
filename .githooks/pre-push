@@ -1,7 +1,7 @@
 #!/bin/sh
-# Wrong-account and broken-build guard before anything leaves this machine.
+# Wrong-account guard and a fast type check before anything leaves this machine. Lint and tests run in CI's verify job (P45).
 [ -f scripts/resume.mjs ] || exit 0
 node scripts/resume.mjs --check-remote || exit 1
 # A hook runs with GIT_DIR and friends set; tests and scripts that create throwaway repositories must not inherit them (L-037).
 for v in $(env | sed -n "s/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p"); do unset "$v"; done
-corepack pnpm lint && corepack pnpm typecheck && corepack pnpm test
+corepack pnpm typecheck
