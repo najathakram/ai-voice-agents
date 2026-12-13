@@ -168,3 +168,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
 - Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
 - Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
+
+## L-016 domain: an undoable bulk move records what it moved, and undo runs in reverse order only
+- Symptom: review found that merging A into B, then B into C, then undoing out of order put A's calls and jobs on B; history written between merge and undo stayed on the wrong customer.
+- Root cause: undo replayed the recorded ids wherever those rows were now, with no check that they still sat on the merge target, and rows created after the merge were not in the record.
+- Lesson: an undo for a move (merge, reassign, reschedule) refuses unless the target is still in the state the move left it, moves only rows still on that target, and carries along rows that hang off a moved parent. Test the stacked case and the "something happened in between" case, not only the round trip.
+- Guard: supabase/tests/database/004_customers.test.sql (stacked merge, later history, `merge_order`).
