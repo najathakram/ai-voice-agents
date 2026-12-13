@@ -292,6 +292,16 @@ describe("subscription events", () => {
     expect(h.alerts.map((a) => a.kind)).toEqual(["billing_lapsed"]);
   });
 
+  it("a canceled duplicate tells nobody the plan lapsed while the business holds another live subscription; a canceled only subscription still does", async () => {
+    const canceled = { stripe: { subscriptions: { retrieve: async () => sub({ id: "sub_dup", status: "canceled" }) } } };
+    const dup = harness({ ...canceled, held: [{ id: "row1", stripe_subscription_id: "sub_1", status: "active" }, { id: "row2", stripe_subscription_id: "sub_dup", status: "canceled" }] });
+    await handleStripeInboxRow({ payload: payload({}) }, dup.deps);
+    expect(dup.alerts).toEqual([]);
+    const only = harness({ ...canceled, held: [{ id: "row2", stripe_subscription_id: "sub_dup", status: "canceled" }, { id: "row0", stripe_subscription_id: "sub_old", status: "incomplete_expired" }] });
+    await handleStripeInboxRow({ payload: payload({}) }, only.deps);
+    expect(only.alerts.map((a) => a.kind)).toEqual(["billing_lapsed"]);
+  });
+
   it("passes pause_collection and cancel_at_period_end to the ledger", async () => {
     const h = harness({
       stripe: { subscriptions: { retrieve: async () => sub({ pauseCollection: true, cancelAtPeriodEnd: true }) } },
@@ -758,6 +768,25 @@ describe("alert keys name their episode", () => {
       });
       return alerts;
     }
+
+    it("the sweep also stays quiet about a canceled duplicate while another subscription is live, and says so for a canceled only one", async () => {
+      const sweepSubs = async (held: Array<{ id: string; stripe_subscription_id: string; status: string }>) => {
+        const alerts: Array<{ kind: BillingAlertKind }> = [];
+        const alert = (kind: BillingAlertKind) => void (kind === "billing_lapsed" && alerts.push({ kind }));
+        const fake = createStrictStripeFake({
+          subscriptions: { list: async () => [sub({ id: "sub_dup", status: "canceled" })], retrieve: async () => sub({ id: "sub_dup", status: "canceled" }) },
+        });
+        await runBillingReconcile({
+          store: reconcileStore({}),
+          event: { stripe: fake.stripe, store: harness({ held }).deps.store, alert, now: () => NOW },
+          alert,
+          now: () => NOW,
+        });
+        return alerts;
+      };
+      expect(await sweepSubs([{ id: "r1", stripe_subscription_id: "sub_1", status: "active" }, { id: "r2", stripe_subscription_id: "sub_dup", status: "canceled" }])).toEqual([]);
+      expect((await sweepSubs([{ id: "r2", stripe_subscription_id: "sub_dup", status: "canceled" }])).map((a) => a.kind)).toEqual(["billing_lapsed"]);
+    });
 
     it("a permanent refusal for one subscription does not skip the customer's other subscriptions or later passes, and still counts as failed", async () => {
       const applied: string[] = [];

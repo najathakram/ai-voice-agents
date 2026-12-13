@@ -4,7 +4,7 @@ import { createHeartbeatStore, createLapseStore, runBillingJob } from "@/modules
 import { countUndeliveredAlerts, createBillingNotifier } from "@/modules/billing/notifier";
 import { createOverageStore } from "@/modules/billing/overage";
 import { getActivePlan } from "@/modules/billing/plan";
-import { createPlatformAlertEmailer } from "@/modules/billing/platform-alerts";
+import { createPlatformAlertEmailer, createPlatformAlertStore } from "@/modules/billing/platform-alerts";
 import { createRefundStore } from "@/modules/billing/refund";
 import { createUsageStore } from "@/modules/billing/usage";
 import { hasBearer } from "@/server/bearer";
@@ -14,7 +14,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 /**
  * Billing job: books usage, sends usage alerts, closes periods and bills overage, runs the D4 setup fee refund steps, writes
  * its heartbeat and checks the reconcile job's. POST for our own schedulers (Bearer JOB_RUNNER_SECRET); GET for Vercel Cron
- * (Bearer CRON_SECRET). Emails platform admin alerts still undelivered to PLATFORM_ALERT_EMAIL. Returns counts only (including undelivered_alerts). Without Stripe keys it still books usage and closes periods; it moves no money.
+ * (Bearer CRON_SECRET). Emails platform admin alerts still undelivered to PLATFORM_ALERT_EMAIL and hands owner alerts that did not go out over again. Returns counts only (including undelivered_alerts). Without Stripe keys it still books usage and closes periods; it moves no money.
  */
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
@@ -28,6 +28,7 @@ async function run(request: NextRequest, secret: string | undefined) {
     overage: createOverageStore(service),
     refund: createRefundStore(service),
     lapse: createLapseStore(service),
+    alertStore: createPlatformAlertStore(service),
     heartbeat: createHeartbeatStore(service),
     emailPlatformAlerts: createPlatformAlertEmailer(service, env),
     countUndelivered: () => countUndeliveredAlerts(service),

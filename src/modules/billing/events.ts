@@ -13,7 +13,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import { StripeInboxPayload } from "./ingest";
 import { parsePlanRow } from "./plan";
 import { deriveBillingState } from "./state";
-import { SUBSCRIPTION_STATUSES, type BillingPlan } from "./types";
+import { SUBSCRIPTION_STATUSES, isTerminalSubscriptionStatus, type BillingPlan } from "./types";
 
 /**
  * Handlers for the eleven Stripe event types. Each one treats the event as a TRIGGER: it re-fetches the object from
@@ -407,7 +407,9 @@ export async function syncSubscription(ctx: EventContext, subscriptionId: string
     },
     { graceDays: 0, now: ctx.now() },
   );
-  if (result.applied && state === "lapsed") {
+  // A business that still holds another live subscription has not lapsed (an admin canceled a duplicate): say nothing.
+  const holdsAnother = state === "lapsed" && (await ctx.store.listSubscriptions(tenantId)).some((s) => s.stripe_subscription_id !== sub.id && !isTerminalSubscriptionStatus(s.status));
+  if (result.applied && state === "lapsed" && !holdsAnother) {
     // The episode is named in the key: a canceled subscription by when it ended, an unpaid one by the billing cycle that
     // went unpaid. A subscription that pays again and later lapses again is a new alert; a repeat delivery is not.
     const episode = sub.canceledAt !== null ? `canceled_${sub.canceledAt}` : `cycle_${sub.currentPeriodStart ?? "none"}`;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { retryDelivery } from "@/modules/notifications/actions";
 import {
@@ -43,6 +43,13 @@ export function CouldNotDeliver({
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
+  // Rows the database refused as too old, oldest first: a page left open past the limit still offered the button.
+  const [refused, setRefused] = useState<readonly string[]>([]);
+  // The button the person pressed is gone, so focus goes to the line that took its place.
+  useEffect(() => {
+    const last = refused[refused.length - 1];
+    if (last) document.getElementById(`too-old-${last}`)?.focus();
+  }, [refused]);
   const now = new Date(nowIso);
 
   async function again(id: string) {
@@ -52,7 +59,10 @@ export function CouldNotDeliver({
       if (r.ok) {
         notify("We will try again.");
         onChanged();
-      } else notify(failureText(r.code), { failure: true });
+      } else {
+        if (r.code === "too_old") setRefused((s) => [...s, id]);
+        notify(failureText(r.code), { failure: true });
+      }
     } finally {
       setBusy(null);
     }
@@ -68,7 +78,7 @@ export function CouldNotDeliver({
           const line = r.source === "customer" ? callTextLine(r.status, r.skipReason).text : deliveryTroubleText(r.channel, r.status, r.skipReason);
           const eligible = r.source === "mine" && canTryAgain({ status: r.status, kind: "alert" });
           // An email is held to its alert's age, a text to its own (see tooOldToTryAgain): past it nothing would be sent.
-          const tooOld = eligible && tooOldToTryAgain(r.channel, r.channel === "email" ? r.alertCreatedAt : r.createdAt, now);
+          const tooOld = eligible && (refused.includes(r.id) || tooOldToTryAgain(r.channel, r.channel === "email" ? r.alertCreatedAt : r.createdAt, now));
           const retry = eligible && !tooOld;
           return (
             <li key={`${r.source}-${r.id}`} className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
@@ -82,7 +92,11 @@ export function CouldNotDeliver({
                   </Link>
                 )}
                 {r.source === "customer" && r.phoneE164 && <CallBackLink phone={r.phoneE164} />}
-                {tooOld && <p className="text-xs text-muted-foreground">{TOO_OLD_TO_TRY_AGAIN}</p>}
+                {tooOld && (
+                  <p id={`too-old-${r.id}`} tabIndex={-1} className="text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                    {TOO_OLD_TO_TRY_AGAIN}
+                  </p>
+                )}
                 {retry && r.channel === "sms" && <p className="text-xs text-warning">{TRY_AGAIN_SMS_WARNING}</p>}
               </div>
               {retry && (

@@ -2,8 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeBilling } from "@/integrations/stripe/billing";
 import { createServiceClient } from "@/server/supabase-admin";
-import type { BillingNotifier } from "./notifier";
-import type { PlatformEmailSummary } from "./platform-alerts";
+import { OWNER_RETRY_KINDS, type BillingNotificationKind, type BillingNotifier } from "./notifier";
+import type { PlatformAlertStore, PlatformEmailSummary } from "./platform-alerts";
 import { runOverage, type OverageStore, type OverageSummary } from "./overage";
 import { runRefundSteps, type RefundStore, type RefundSummary } from "./refund";
 import {
@@ -120,11 +120,39 @@ export async function runLapseAlerts(deps: { store: LapseStore; notifier: Billin
   return summary;
 }
 
+/** An owner alert is handed over again for 24 hours from its row: the same limit the claim puts on an email, so nothing old goes out as news. */
+export const OWNER_RETRY_HOURS = 24;
+/** Bounds one run; the next run takes the next rows. */
+export const OWNER_RETRY_LIMIT = 50;
+
+export interface OwnerRetrySummary {
+  found: number;
+  sent: number;
+}
+
+/**
+ * An owner alert whose hand-off failed and that nothing raises again (a failed payment, a plan that ended) is handed over
+ * again with its own dedupe key, so asking twice never tells the owner twice. A row older than OWNER_RETRY_HOURS is left
+ * alone: it is not sent as news, and it stays counted as undelivered for a person to look at.
+ */
+export async function runOwnerAlertRetry(deps: { store: PlatformAlertStore; notifier: BillingNotifier; now: Date }): Promise<OwnerRetrySummary> {
+  const since = new Date(deps.now.getTime() - OWNER_RETRY_HOURS * 3_600_000).toISOString();
+  const rows = await deps.store.listUndelivered(OWNER_RETRY_KINDS, OWNER_RETRY_LIMIT, since);
+  const summary: OwnerRetrySummary = { found: rows.length, sent: 0 };
+  for (const row of rows) {
+    const result = await deps.notifier.notify({ kind: row.kind as BillingNotificationKind, tenantId: row.tenantId, subjectId: null, dedupeKey: row.dedupeKey });
+    if (result === "sent") summary.sent += 1;
+  }
+  return summary;
+}
+
 export interface BillingJobDeps {
   usage: UsageStore;
   overage: OverageStore;
   refund: RefundStore;
   lapse: LapseStore;
+  /** The undelivered rows of billing_alerts (owner alerts handed over again). */
+  alertStore: PlatformAlertStore;
   heartbeat: HeartbeatStore;
   /** Emails the platform admin alerts that are still undelivered (never throws for a failed send). */
   emailPlatformAlerts: () => Promise<PlatformEmailSummary>;
@@ -143,6 +171,7 @@ export interface BillingJobResult {
   overage: OverageSummary | { error: true };
   refunds: RefundSummary | { error: true };
   lapses: LapseSummary | { error: true };
+  ownerAlerts: OwnerRetrySummary | { error: true };
   platformEmail: PlatformEmailSummary | { error: true };
   reconcileStale: boolean;
   /** Alerts nobody has been told about, from billing_alerts. -1 when it could not be read. */
@@ -199,6 +228,8 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     runLapseAlerts({ store: deps.lapse, notifier: deps.notifier, plan: await plan(), now }),
   );
 
+  const ownerAlerts = await isolated(() => runOwnerAlertRetry({ store: deps.alertStore, notifier: deps.notifier, now }));
+
   let reconcileStale = false;
   try {
     reconcileStale = isHeartbeatStale((await deps.heartbeat.lastRun(RECONCILE_HEARTBEAT_SCOPE))?.toISOString() ?? null, BILLING_RECONCILE_INTERVAL_MINUTES, now.getTime());
@@ -227,12 +258,12 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     // Reported as -1 and counted as an error below.
   }
 
-  const errors = [booking, alerts, overage, refunds, lapses, platformEmail].filter(failed).length + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
+  const errors = [booking, alerts, overage, refunds, lapses, ownerAlerts, platformEmail].filter(failed).length + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
   try {
     await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors === 0 ? "ok" : `errors:${errors}`);
   } catch {
     // The heartbeat is how a stopped job is noticed; failing to write it is itself an error in the answer.
-    return { booking, alerts, overage, refunds, lapses, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
+    return { booking, alerts, overage, refunds, lapses, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
   }
-  return { booking, alerts, overage, refunds, lapses, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors };
+  return { booking, alerts, overage, refunds, lapses, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors };
 }

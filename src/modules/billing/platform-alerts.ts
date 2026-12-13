@@ -4,14 +4,14 @@ import type { EmailProvider } from "@/integrations/email/provider";
 import { createResendEmail } from "@/integrations/email/resend";
 import { escapeHtml } from "@/lib/html-escape";
 import { createServiceClient } from "@/server/supabase-admin";
-import { audienceFor, BILLING_NOTIFICATION_KINDS } from "./notifier";
+import { adminRowKind, audienceFor, BILLING_NOTIFICATION_KINDS } from "./notifier";
 
 /**
  * Platform admin billing alerts have no in-app channel, so they end as undelivered `billing_alerts` rows. The billing job and
  * the reconcile job (which raises billing_job_stale, so a dead billing job is mailed from there) email each such row to one
  * configured address (PLATFORM_ALERT_EMAIL) and mark it delivered on a definite "sent". Only the kinds the platform admin is
- * an audience for are sent: usage_80 and usage_100 are the owner's and are retried and marked by their own job; payment_failed
- * and setup_fee_refunded are the owner's too and nothing retries or mails them yet. The row id is the idempotency key, so a
+ * an audience for are sent: the owner's kinds are not (the billing job hands those to the owner and marks them). A kind both
+ * are told (refund_proposed, billing_lapsed) has an admin row of its own (adminRowKind), so this mail never marks the owner's. The row id is the idempotency key, so a
  * crash between sending and marking sends nothing twice for as long as the provider keeps the key (24 hours with Resend).
  * The mail holds the kind, the business id, the dedupe key and the time. The dedupe key is built only from kind words, our
  * own ids, Stripe ids and times (every builder was read), never a name, number, address or amount.
@@ -20,7 +20,7 @@ import { audienceFor, BILLING_NOTIFICATION_KINDS } from "./notifier";
 /** Bounds one run: 15 minutes later the next run takes the next rows. */
 export const PLATFORM_ALERT_EMAIL_LIMIT = 20;
 
-const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).includes("platform_admin"));
+const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).includes("platform_admin")).map(adminRowKind);
 
 export interface PlatformAlertRow {
   id: string;
@@ -31,20 +31,17 @@ export interface PlatformAlertRow {
 }
 
 export interface PlatformAlertStore {
-  listUndelivered(kinds: readonly string[], limit: number): Promise<PlatformAlertRow[]>;
+  /** Oldest first. `since` (ISO) leaves out rows recorded before it. */
+  listUndelivered(kinds: readonly string[], limit: number, since?: string): Promise<PlatformAlertRow[]>;
   markDelivered(dedupeKey: string): Promise<void>;
 }
 
 export function createPlatformAlertStore(client: SupabaseClient = createServiceClient()): PlatformAlertStore {
   return {
-    async listUndelivered(kinds, limit) {
-      const { data, error } = await client
-        .from("billing_alerts")
-        .select("id, kind, tenant_id, dedupe_key, created_at")
-        .is("delivered_at", null)
-        .in("kind", [...kinds])
-        .order("created_at")
-        .limit(limit);
+    async listUndelivered(kinds, limit, since) {
+      let query = client.from("billing_alerts").select("id, kind, tenant_id, dedupe_key, created_at").is("delivered_at", null).in("kind", [...kinds]);
+      if (since) query = query.gte("created_at", since);
+      const { data, error } = await query.order("created_at").limit(limit);
       if (error) throw new Error("billing read failed");
       return ((data ?? []) as Array<{ id: string; kind: string; tenant_id: string | null; dedupe_key: string; created_at: string }>).map(
         (r) => ({ id: r.id, kind: r.kind, tenantId: r.tenant_id, dedupeKey: r.dedupe_key, createdAt: r.created_at }),
@@ -76,15 +73,16 @@ export async function runPlatformAlertEmails(deps: {
   if (!deps.to || !deps.email.configured()) return { sent: 0, failed: rows.length, configured: false };
   const summary: PlatformEmailSummary = { sent: 0, failed: 0, configured: true };
   for (const row of rows) {
+    const kind = row.kind.replace(/^platform_/, "");
     const lines = [
-      `Billing alert: ${row.kind}`,
+      `Billing alert: ${kind}`,
       `Business: ${row.tenantId ?? "none (platform-wide)"}`,
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
     ];
     const result = await deps.email.send({
       to: deps.to,
-      subject: `oiee billing alert: ${row.kind}`,
+      subject: `oiee billing alert: ${kind}`,
       text: lines.join("\n"),
       html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join(""),
       idempotencyKey: row.id,
