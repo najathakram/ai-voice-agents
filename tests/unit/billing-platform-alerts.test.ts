@@ -70,8 +70,18 @@ describe("platform billing alert emails", () => {
     const s = fakeStore([]);
     await runPlatformAlertEmails({ store: s.store, email: fakeEmail(SENT).email, to: TO });
     const kinds = s.kindsAsked[0]!;
-    expect(kinds).toEqual(expect.arrayContaining(["billing_attention", "billing_job_stale", "refund_failed", "refund_proposed", "billing_lapsed", "overage_not_billed"]));
-    for (const owner of ["usage_80", "usage_100", "payment_failed", "setup_fee_refunded"]) expect(kinds).not.toContain(owner);
+    expect(kinds).toEqual(expect.arrayContaining(["billing_attention", "billing_job_stale", "refund_failed", "overage_not_billed"]));
+    // A kind the owner is told too has its own admin row: the owner's row (plain kind) is never taken by this mail.
+    expect(kinds).toEqual(expect.arrayContaining(["platform_refund_proposed", "platform_billing_lapsed"]));
+    for (const owner of ["usage_80", "usage_100", "payment_failed", "setup_fee_refunded", "refund_proposed", "billing_lapsed"]) expect(kinds).not.toContain(owner);
+  });
+
+  it("the mail names the kind the admin knows, not the row's own kind", async () => {
+    const s = fakeStore([row(1, { kind: "platform_refund_proposed", dedupeKey: "platform:refund_proposed:x" })]);
+    const m = fakeEmail(SENT);
+    await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO });
+    expect(m.sent[0]!.subject).toBe("oiee billing alert: refund_proposed");
+    expect(m.sent[0]!.text).toContain("Billing alert: refund_proposed\n");
   });
 
   it.each<[string, EmailResult]>([

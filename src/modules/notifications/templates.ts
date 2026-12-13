@@ -40,6 +40,12 @@ const LINES: Record<NotificationKind, { subject: string; line: string }> = {
   usage_80: { subject: "You have used most of your calls", line: "You have used 80 percent of the calls in your plan." },
   usage_100: { subject: "You have used all of your calls", line: "You have used all of the calls in your plan." },
   payment_failed: { subject: "A payment did not go through", line: "Your last payment did not go through. Please update your payment method." },
+  billing_lapsed: { subject: "Your plan is not active", line: "Your payment is overdue or your plan has ended. Please update your payment method or contact us." },
+  refund_proposed: {
+    subject: "We are reviewing your setup fee refund",
+    line: "We are reviewing your setup fee refund. Nothing has been refunded yet. You can see the result on your Billing page.",
+  },
+  setup_fee_refunded: { subject: "Your setup fee was refunded", line: "We refunded your setup fee. Banks usually show refunds within 5 to 10 business days." },
 };
 
 function escapeHtml(s: string): string {

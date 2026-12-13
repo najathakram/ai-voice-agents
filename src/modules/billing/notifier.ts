@@ -52,6 +52,24 @@ export function audienceFor(kind: BillingNotificationKind): readonly Notificatio
   return AUDIENCE[kind];
 }
 
+/**
+ * A kind the owner and the platform admin are both told keeps TWO rows in billing_alerts: the owner's (kind and key as
+ * raised, marked when the owner was told, retried by the billing job) and the admin's (this kind and key, recorded whatever
+ * the owner answered, marked by the admin's email). One row for both would let the admin's email hide an owner who was
+ * never told, and an owner told first would leave the admin unmailed.
+ */
+const ADMIN_KEY_PREFIX = "platform:";
+export function adminRowKind(kind: BillingNotificationKind): string {
+  return audienceFor(kind).includes("owner") ? `platform_${kind}` : kind;
+}
+
+/**
+ * The owner kinds whose only memory is their undelivered row, so the billing job hands them over again. The usage kinds
+ * are left out: runUsageAlerts works them out again from the period, and sending a late 80 percent row after the 100
+ * percent one would tell the owner the wrong thing.
+ */
+export const OWNER_RETRY_KINDS = ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"] as const satisfies readonly BillingNotificationKind[];
+
 export interface BillingNotification {
   kind: BillingNotificationKind;
   /** The business the message is about; null for a platform-wide alert (a stopped job). */
@@ -85,8 +103,8 @@ function isMissingFunction(error: { code?: string }): boolean {
 async function send(client: SupabaseClient, n: BillingNotification): Promise<NotifyResult> {
   try {
     if (n.tenantId === null) return "not_connected"; // no platform-wide channel exists yet
-    // Kinds S4 does not know yet (the refund kinds, billing_job_stale) are asked for anyway, so they flow the day S4
-    // adds them; until then S4 answers {"error":"invalid"}, which is "not connected".
+    // Kinds S4 does not take (the platform admin's: refund_failed, billing_job_stale, ...) are asked for anyway, so they flow
+    // the day S4 adds them; until then S4 answers {"error":"invalid"}, which is "not connected".
     const { data, error } = await client.rpc("notify_service", {
       p_tenant_id: n.tenantId,
       p_kind: n.kind,
@@ -112,12 +130,16 @@ async function send(client: SupabaseClient, n: BillingNotification): Promise<Not
  * twice for the same dedupe key keeps one row. Returns false when the record could not be written (supabase-js answers an
  * error object, it does not throw): the notifier then answers "failed", so the job counts an error rather than staying silent.
  */
-async function recordUndelivered(client: SupabaseClient, n: BillingNotification, result: NotifyResult): Promise<boolean> {
+async function recordUndelivered(
+  client: SupabaseClient,
+  row: { kind: string; tenantId: string | null; dedupeKey: string },
+  result: NotifyResult,
+): Promise<boolean> {
   try {
     const { error } = await client.rpc("billing_alert_record", {
-      p_kind: n.kind,
-      p_tenant_id: n.tenantId,
-      p_dedupe_key: n.dedupeKey,
+      p_kind: row.kind,
+      p_tenant_id: row.tenantId,
+      p_dedupe_key: row.dedupeKey,
       p_result: result,
     });
     return !error;
@@ -142,12 +164,16 @@ export function createBillingNotifier(client: SupabaseClient = createServiceClie
   return {
     async notify(n) {
       const result = await send(client, n);
+      // The admin's row is written whatever the owner answered, so the admin is told even when the owner was (see adminRowKind).
+      const adminRow = audienceFor(n.kind).includes("owner") && audienceFor(n.kind).includes("platform_admin")
+        ? await recordUndelivered(client, { kind: adminRowKind(n.kind), tenantId: n.tenantId, dedupeKey: ADMIN_KEY_PREFIX + n.dedupeKey }, "not_connected")
+        : true;
       if (result === "sent") {
         await markDelivered(client, n);
-        return result;
+        return adminRow ? result : "failed";
       }
       // Neither delivered nor written down is a failure the caller must see, whatever the send itself said.
-      return (await recordUndelivered(client, n, result)) ? result : "failed";
+      return (await recordUndelivered(client, n, result)) && adminRow ? result : "failed";
     },
   };
 }
@@ -192,6 +218,11 @@ const ALERT_KIND: Record<BillingAlertKind, BillingNotificationKind> = {
   billing_job_stale: "billing_job_stale",
 };
 
+/** One alert per subscription per spell of non-payment: the key names the spell, because the receiver keeps a key forever. */
+export function lapseAlertKey(row: { subscriptionId: string; pastDueSince: string }): string {
+  return `lapsed:${row.subscriptionId}:${row.pastDueSince}`;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Turns an alert (kind plus ids) into the notification it stands for. The same alert always gives the same dedupe key. */
@@ -200,9 +231,15 @@ export function notificationForAlert(kind: BillingAlertKind, ids: Record<string,
     .sort()
     .map((k) => `${k}=${ids[k]}`)
     .join(",");
-  const subject = [ids.d4_id, ids.subscription_id].find((v): v is string => typeof v === "string" && UUID.test(v)) ?? null;
+  const subject = [ids.d4_id, ids.subscription_id, ids.subscription_row_id].find((v): v is string => typeof v === "string" && UUID.test(v)) ?? null;
   const tenant = ids.tenant_id && UUID.test(ids.tenant_id) ? ids.tenant_id : null;
-  return { kind: ALERT_KIND[kind], tenantId: tenant, subjectId: subject, dedupeKey: `alert:${kind}:${stable}` };
+  // The refund finished is told by the webhook and again by the billing job's announce step: one key (refundAlertKeys.succeeded), one owner message.
+  const dedupeKey = kind === "setup_fee_refunded" && ids.d4_id && UUID.test(ids.d4_id) ? `setup_fee_refunded:${ids.d4_id}` : `alert:${kind}:${stable}`;
+  // The grace-over alert (the billing job) and the unpaid or canceled alert (the webhook) are one owner notice: one key.
+  const spellKey = kind === "billing_lapsed" && ids.subscription_row_id && UUID.test(ids.subscription_row_id) && ids.past_due_since
+    ? lapseAlertKey({ subscriptionId: ids.subscription_row_id, pastDueSince: ids.past_due_since })
+    : dedupeKey;
+  return { kind: ALERT_KIND[kind], tenantId: tenant, subjectId: subject, dedupeKey: spellKey };
 }
 
 /**

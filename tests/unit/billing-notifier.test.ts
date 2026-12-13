@@ -4,10 +4,10 @@ import { countUndeliveredAlerts, createBillingNotifier, type BillingNotification
 
 const T = "11111111-1111-4111-8111-111111111111";
 const note = (over: Partial<BillingNotification> = {}): BillingNotification => ({
-  kind: "refund_proposed",
+  kind: "payment_failed",
   tenantId: T,
   subjectId: "22222222-2222-4222-8222-222222222222",
-  dedupeKey: "refund_proposed:22222222-2222-4222-8222-222222222222",
+  dedupeKey: "alert:payment_failed:invoice_id=in_1,tenant_id=11111111-1111-4111-8111-111111111111",
   ...over,
 });
 
@@ -52,7 +52,7 @@ describe("an alert that did not go out is written down (review major 4)", () => 
     expect(await createBillingNotifier(f.client).notify(note())).toBe("not_connected");
     expect(f.calls[1]).toEqual({
       fn: "billing_alert_record",
-      args: { p_kind: "refund_proposed", p_tenant_id: T, p_dedupe_key: note().dedupeKey, p_result: "not_connected" },
+      args: { p_kind: "payment_failed", p_tenant_id: T, p_dedupe_key: note().dedupeKey, p_result: "not_connected" },
     });
   });
 
@@ -83,6 +83,46 @@ describe("an alert that did not go out is written down (review major 4)", () => 
   it("a record that throws never throws out of the notifier: the answer is failed", async () => {
     const f = fakeClient({ notify: { data: { error: "invalid" }, error: null }, record: "throw" });
     await expect(createBillingNotifier(f.client).notify(note())).resolves.toBe("failed");
+  });
+});
+
+describe("a kind the owner and the platform admin are both told (refund_proposed, billing_lapsed)", () => {
+  const shared = note({ kind: "refund_proposed", dedupeKey: "refund_proposed:22222222-2222-4222-8222-222222222222:2026-12-01T00:00:00+00:00" });
+  const adminRow = { p_kind: "platform_refund_proposed", p_tenant_id: T, p_dedupe_key: `platform:${shared.dedupeKey}`, p_result: "not_connected" };
+
+  it("the owner was told: the owner's row is cleared and the admin still gets a row of their own to be mailed from", async () => {
+    const f = fakeClient({});
+    expect(await createBillingNotifier(f.client).notify(shared)).toBe("sent");
+    expect(f.calls).toEqual([
+      { fn: "notify_service", args: expect.objectContaining({ p_kind: "refund_proposed", p_dedupe_key: shared.dedupeKey }) },
+      { fn: "billing_alert_record", args: adminRow },
+      { fn: "billing_alert_mark_delivered", args: { p_dedupe_key: shared.dedupeKey } },
+    ]);
+  });
+
+  it("the owner was not told: the owner's row (own kind and key) and the admin's row are both written, so neither hides the other", async () => {
+    const f = fakeClient({ notify: { data: null, error: { code: "XX000" } } });
+    expect(await createBillingNotifier(f.client).notify(shared)).toBe("failed");
+    expect(f.calls.map((c) => c.fn)).toEqual(["notify_service", "billing_alert_record", "billing_alert_record"]);
+    expect(f.calls[1]!.args).toEqual(adminRow);
+    expect(f.calls[2]!.args).toEqual({ p_kind: "refund_proposed", p_tenant_id: T, p_dedupe_key: shared.dedupeKey, p_result: "failed" });
+  });
+
+  it("an admin row that cannot be written is a failure the job counts, even though the owner was told; the next run asks again", async () => {
+    const f = fakeClient({ record: { data: null, error: { code: "42501" } } });
+    expect(await createBillingNotifier(f.client).notify(shared)).toBe("failed");
+  });
+
+  it("an owner-only kind writes no admin row, and an admin-only kind writes only its own row", async () => {
+    const owner = fakeClient({});
+    await createBillingNotifier(owner.client).notify(note({ kind: "setup_fee_refunded" }));
+    expect(owner.calls.map((c) => c.fn)).toEqual(["notify_service", "billing_alert_mark_delivered"]);
+    const admin = fakeClient({ notify: { data: { error: "invalid" }, error: null } });
+    await createBillingNotifier(admin.client).notify(note({ kind: "refund_failed" }));
+    expect(admin.calls.map((c) => [c.fn, c.args.p_kind])).toEqual([
+      ["notify_service", "refund_failed"],
+      ["billing_alert_record", "refund_failed"],
+    ]);
   });
 });
 
