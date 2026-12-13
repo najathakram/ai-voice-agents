@@ -178,7 +178,7 @@ test.describe("A5 (calls): name search", () => {
     await signIn(page, world.ownerA);
 
     await page.goto("/calls?q=quillon");
-    const main = page.locator("main");
+    const main = page.locator("main").filter({ visible: true });
     await expect(main.getByText(/matching "quillon"/).filter(visible)).toBeVisible();
     await expect(main.locator(`a[href="/calls/${callId}"]`).filter(visible).first()).toBeVisible();
     await expect(main.getByText("(555) 010-0100")).toHaveCount(0);

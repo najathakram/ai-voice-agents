@@ -34,6 +34,8 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm check:docs
+      - name: Keep the Supabase ports out of the range used for outgoing connections
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - name: Start local Supabase (synthetic data only)
         run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
       - name: Write .env.local for the local stack
@@ -93,6 +95,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Keep the Supabase ports out of the range used for outgoing connections
+        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - name: Start local Supabase (synthetic data only)
         run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
       - name: Write .env.local for the local stack

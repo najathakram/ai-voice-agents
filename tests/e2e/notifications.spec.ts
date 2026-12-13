@@ -208,7 +208,7 @@ test.describe("alerts", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Alert settings" })).toBeVisible();
     await expect(page.getByTestId("email-status").filter({ visible: true })).toContainText("Not connected yet");
     await expect(page.getByText("If a text cannot reach you, we email you instead.").filter({ visible: true })).toBeVisible();
-    for (const jargon of [/10DLC/i, /campaign/i, /messaging service/i]) await expect(page.locator("main")).not.toContainText(jargon);
+    for (const jargon of [/10DLC/i, /campaign/i, /messaging service/i]) await expect(page.locator("main").filter({ visible: true })).not.toContainText(jargon);
     const sw = page.getByRole("switch", { name: "A payment did not go through" });
     const before = await sw.getAttribute("aria-checked");
     await sw.click();

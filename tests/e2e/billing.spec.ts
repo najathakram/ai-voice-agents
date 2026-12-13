@@ -107,7 +107,7 @@ test("the owner sees Billing in the navigation and the page in every state, with
     // One always mounted status region for action results (L-015).
     await expect(page.getByTestId("billing-status").filter({ visible: true })).toHaveAttribute("role", "status");
     // Plain words: no dashes, no placeholder leaks, never "automatic" about the refund.
-    const text = (await page.locator("main").innerText()).toString();
+    const text = (await page.locator("main").filter({ visible: true }).innerText()).toString();
     expect(text, s.name).not.toMatch(/[–—]|automatic|undefined|null|NaN/i);
     await expectNoSeriousA11yViolations(page);
   }

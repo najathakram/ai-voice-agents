@@ -19,7 +19,7 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   // The list shows 25 calls, newest first, and other specs add newer calls to this business: look for this spec's own calls by number.
   await page.goto("/calls?q=555010010");
   await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
-  const main = page.locator("main");
+  const main = page.locator("main").filter({ visible: true });
   await expect(main.getByRole("link", { name: /\(555\) 010-0100/ }).filter({ visible: true }).first()).toBeVisible();
   await expect(main.getByText("(555) 010-0777")).toHaveCount(0);
   // Calls that need the owner carry a "Needs you" pill, and the filter link uses ?needs=1.
