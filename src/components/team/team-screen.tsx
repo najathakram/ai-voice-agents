@@ -2,6 +2,7 @@
 
 import { useCallback, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -344,6 +345,7 @@ function InviteDialog({
   const [role, setRole] = useState<MemberRole>("staff");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  useUnsavedGuard(open && email.trim() !== "");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

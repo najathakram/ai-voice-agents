@@ -52,7 +52,7 @@ describe("settings section list", () => {
     for (const role of ["owner", "manager"] as const) {
       const items = settingsNavFor(role);
       expect(items.map((i) => i.href)).toEqual([...sectionsFor(role).map((s) => s.href), "/settings/notifications"]);
-      expect(items.at(-1)?.label).toBe("Alerts");
+      expect(items.at(-1)?.label).toBe("Alert settings");
     }
     expect(settingsNavFor("staff")).toEqual([]);
   });
