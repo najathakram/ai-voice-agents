@@ -147,7 +147,7 @@ describe("the billing job", () => {
     expect(r.errors).toBe(1);
   });
 
-  it("handing owner alerts over again is its own step: it asks for the owner kinds from the last 24 hours, and a store that fails is one error that stops nothing", async () => {
+  it("handing owner alerts over again is its own step: it asks for the owner kinds, and a store that fails is one error that stops nothing", async () => {
     const asked: Array<{ kinds: readonly string[]; since: string | undefined }> = [];
     const { d } = deps({
       alertStore: {
@@ -159,7 +159,7 @@ describe("the billing job", () => {
       },
     });
     const r = await runBillingJob(d);
-    expect(asked).toEqual([{ kinds: ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"], since: "2026-12-19T12:00:00.000Z" }]);
+    expect(asked).toEqual([{ kinds: ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"], since: undefined }]);
     expect(r.ownerAlerts).toEqual({ error: true });
     expect(r.errors).toBe(1);
   });

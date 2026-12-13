@@ -130,7 +130,7 @@ describe("a kind the owner and the platform admin are both told", () => {
     expect(w.owner.told).toHaveLength(0);
     w.owner.up = true;
     const r = await w.job();
-    expect(r.ownerAlerts).toEqual({ found: 1, sent: 1 });
+    expect(r.ownerAlerts).toEqual({ found: 1, sent: 1, expired: 0 });
     expect(w.owner.told).toEqual([proposed.dedupeKey]);
     expect(r.undelivered_alerts).toBe(0);
     expect(w.mails).toHaveLength(1);
@@ -147,28 +147,52 @@ describe("an owner alert that was raised once and failed once (a failed payment,
     expect(await w.notifier.notify(failedPayment)).toBe("failed");
     expect(await w.count()).toBe(1);
     const stuck = await w.job(); // still down: nothing is lost, nothing is told
-    expect(stuck.ownerAlerts).toEqual({ found: 1, sent: 0 });
+    expect(stuck.ownerAlerts).toEqual({ found: 1, sent: 0, expired: 0 });
     expect(stuck.undelivered_alerts).toBe(1);
     w.owner.up = true;
     const r = await w.job();
-    expect(r.ownerAlerts).toEqual({ found: 1, sent: 1 });
+    expect(r.ownerAlerts).toEqual({ found: 1, sent: 1, expired: 0 });
     expect(r.undelivered_alerts).toBe(0);
     expect(r.errors).toBe(0);
     expect(w.owner.told).toEqual([failedPayment.dedupeKey]);
-    expect((await w.job()).ownerAlerts).toEqual({ found: 0, sent: 0 });
+    expect((await w.job()).ownerAlerts).toEqual({ found: 0, sent: 0, expired: 0 });
     expect(w.owner.told).toHaveLength(1);
   });
 
-  it("a row older than 24 hours is not sent as news: it stays counted for a person to look at", async () => {
+  const overdue = (w: ReturnType<typeof world>) => (w.clock.now = new Date(w.clock.now.getTime() + 24 * 3_600_000 + 1));
+
+  it("a row older than 24 hours is not sent as news: one admin alert says the owner was not told, the row is closed, and the next run does nothing", async () => {
     const w = world();
     w.owner.up = false;
     await w.notifier.notify(failedPayment);
     w.owner.up = true;
-    w.clock.now = new Date(w.clock.now.getTime() + 24 * 3_600_000 + 1);
+    overdue(w);
     const r = await w.job();
-    expect(r.ownerAlerts).toEqual({ found: 0, sent: 0 });
+    expect(r.ownerAlerts).toEqual({ found: 0, sent: 0, expired: 1 });
     expect(w.owner.told).toHaveLength(0);
-    expect(r.undelivered_alerts).toBe(1);
+    expect(w.rows.filter((x) => x.kind === "billing_attention").map((x) => x.dedupe_key)).toEqual([`owner_not_told:${failedPayment.dedupeKey}`]);
+    expect(w.mails.map((m) => m.subject)).toEqual(["oiee billing alert: billing_attention"]);
+    expect(r.undelivered_alerts).toBe(0);
+    expect(r.errors).toBe(0);
+    const again = await w.job();
+    expect(again.ownerAlerts).toEqual({ found: 0, sent: 0, expired: 0 });
+    expect(w.mails).toHaveLength(1);
+    expect(w.rows).toHaveLength(2);
+  });
+
+  it("a crash after the admin alert was recorded and before the old row was closed: the next run records nothing twice and closes the row", async () => {
+    const w = world();
+    w.owner.up = false;
+    await w.notifier.notify(failedPayment);
+    w.owner.up = true;
+    overdue(w);
+    await w.notifier.notify({ kind: "billing_attention", tenantId: T, subjectId: null, dedupeKey: `owner_not_told:${failedPayment.dedupeKey}` }); // recorded, then the crash
+    expect(w.rows.filter((x) => x.delivered_at === null)).toHaveLength(2);
+    const r = await w.job();
+    expect(r.ownerAlerts).toEqual({ found: 0, sent: 0, expired: 1 });
+    expect(w.rows).toHaveLength(2);
+    expect(w.mails).toHaveLength(1);
+    expect(r.undelivered_alerts).toBe(0);
   });
 
   it("a usage alert is left to the usage step, which works it out again from the period", async () => {
@@ -177,7 +201,7 @@ describe("an owner alert that was raised once and failed once (a failed payment,
     await w.notifier.notify({ kind: "usage_80", tenantId: T, subjectId: SUB, dedupeKey: `usage_80:${SUB}` });
     w.owner.up = true;
     const r = await w.job();
-    expect(r.ownerAlerts).toEqual({ found: 0, sent: 0 });
+    expect(r.ownerAlerts).toEqual({ found: 0, sent: 0, expired: 0 });
     expect(w.owner.told).toHaveLength(0);
   });
 });
