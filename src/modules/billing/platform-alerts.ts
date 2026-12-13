@@ -31,16 +31,15 @@ export interface PlatformAlertRow {
 }
 
 export interface PlatformAlertStore {
-  /** Oldest first. `since` (ISO) leaves out rows recorded before it. */
-  listUndelivered(kinds: readonly string[], limit: number, since?: string): Promise<PlatformAlertRow[]>;
+  /** Oldest first. */
+  listUndelivered(kinds: readonly string[], limit: number): Promise<PlatformAlertRow[]>;
   markDelivered(dedupeKey: string): Promise<void>;
 }
 
 export function createPlatformAlertStore(client: SupabaseClient = createServiceClient()): PlatformAlertStore {
   return {
-    async listUndelivered(kinds, limit, since) {
-      let query = client.from("billing_alerts").select("id, kind, tenant_id, dedupe_key, created_at").is("delivered_at", null).in("kind", [...kinds]);
-      if (since) query = query.gte("created_at", since);
+    async listUndelivered(kinds, limit) {
+      const query = client.from("billing_alerts").select("id, kind, tenant_id, dedupe_key, created_at").is("delivered_at", null).in("kind", [...kinds]);
       const { data, error } = await query.order("created_at").limit(limit);
       if (error) throw new Error("billing read failed");
       return ((data ?? []) as Array<{ id: string; kind: string; tenant_id: string | null; dedupe_key: string; created_at: string }>).map(

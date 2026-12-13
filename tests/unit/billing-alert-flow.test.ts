@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EmailMessage, EmailProvider } from "@/integrations/email/provider";
+import { syncSubscription, type BillingEventStore } from "@/modules/billing/events";
+import { createStrictStripeFake } from "@/integrations/stripe/fake";
+import type { StripeSubscription } from "@/integrations/stripe/billing";
 import { runBillingJob, type BillingJobDeps } from "@/modules/billing/job";
-import { countUndeliveredAlerts, createBillingNotifier, notificationForAlert, type BillingNotification } from "@/modules/billing/notifier";
+import { countUndeliveredAlerts, createBillingAlert, createBillingNotifier, notificationForAlert, type BillingNotification } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
 import { createPlatformAlertStore, runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
 import { refundAlertKeys } from "@/modules/billing/refund";
@@ -52,15 +55,14 @@ function world() {
     },
     from: () => ({
       select: (_cols: string, opts?: { head?: boolean }) => {
-        const f: { kinds: string[] | null; since: string | null; limit: number } = { kinds: null, since: null, limit: Infinity };
+        const f: { kinds: string[] | null; limit: number } = { kinds: null, limit: Infinity };
         const q = {
           is: () => q,
           in: (_c: string, kinds: string[]) => ((f.kinds = kinds), q),
-          gte: (_c: string, v: string) => ((f.since = v), q),
           order: () => q,
           limit: (n: number) => ((f.limit = n), q),
           then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => {
-            const m = rows.filter((r) => r.delivered_at === null && (!f.kinds || f.kinds.includes(r.kind)) && (!f.since || r.created_at >= f.since));
+            const m = rows.filter((r) => r.delivered_at === null && (!f.kinds || f.kinds.includes(r.kind)));
             return Promise.resolve(opts?.head ? { count: m.length, error: null } : { data: m.slice(0, f.limit), error: null }).then(res, rej);
           },
         };
@@ -71,6 +73,26 @@ function world() {
   const email: EmailProvider = {
     configured: () => true,
     send: async (m) => (mails.push(m), { kind: "sent", providerMessageId: `re_${mails.length}` }),
+  };
+  // The one subscription's row as billing_apply_subscription leaves it: the spell start is set by past_due and unpaid, kept by canceled, cleared by anything else.
+  const db = { status: "none", pastDueSince: null as string | null };
+  const stamp = () => clock.now.toISOString().replace("Z", "+00:00");
+  const eventStore = {
+    tenantForCustomer: async () => T,
+    planCodeForPrices: async () => "test_plan",
+    listSubscriptions: async () => [{ id: SUB, stripe_subscription_id: "sub_1", status: db.status, past_due_since: db.pastDueSince }],
+    applySubscription: async (a: { status: string }) => {
+      db.pastDueSince = ["past_due", "unpaid"].includes(a.status) ? (db.pastDueSince ?? stamp()) : a.status === "canceled" ? db.pastDueSince : null;
+      db.status = a.status;
+      return { applied: true };
+    },
+  } as unknown as BillingEventStore;
+  let stripeSub: StripeSubscription = { id: "sub_1", customerId: "cus_A", status: "active", pauseCollection: false, cancelAtPeriodEnd: false, canceledAt: null, currentPeriodStart: 1_790_000_000, currentPeriodEnd: 1_792_592_000, priceIds: ["price_monthly1"], created: 1_790_000_000 };
+  const stripe = createStrictStripeFake({ subscriptions: { retrieve: async () => stripeSub } }).stripe;
+  /** Stripe reports the subscription in this state; the webhook handler applies it and raises its alerts. */
+  const stripeSays = async (over: Partial<StripeSubscription>) => {
+    stripeSub = { ...stripeSub, ...over };
+    return syncSubscription({ stripe, store: eventStore, alert: createBillingAlert(notifier), now: () => clock.now.getTime() } as never, "sub_1");
   };
   const store = createPlatformAlertStore(client);
   const notifier = createBillingNotifier(client);
@@ -88,7 +110,7 @@ function world() {
       usage: { listTenantsToBook: async () => [], bookCalls: async () => ({ scanned: 0, booked: 0, adjusted: 0, waiting: 0, hasMore: false }), listAlertCandidates: async () => [], markAlert: async () => true },
       overage: { listClosable: async () => [], listInStates: async () => [], closePeriod: async () => ({ closed: false, state: null }), transition: async () => false },
       refund: { listRows: async () => [], seam: async () => "unknown", callFacts: async () => ({ completedEver: 0, sample: [] }), transition: async () => false },
-      lapse: { listGraceOver: async () => [] },
+      lapse: { listGraceOver: async (graceDays, now) => (db.status === "past_due" && db.pastDueSince && Date.parse(db.pastDueSince) <= now.getTime() - graceDays * 86_400_000 ? [{ subscriptionId: SUB, tenantId: T, pastDueSince: db.pastDueSince }] : []) },
       alertStore: store,
       heartbeat: { lastRun: async () => new Date(clock.now.getTime() - 60_000), write: async () => undefined },
       emailPlatformAlerts: mailAdmin,
@@ -98,7 +120,7 @@ function world() {
       notifier,
       now: () => clock.now,
     } satisfies BillingJobDeps);
-  return { clock, rows, owner, mails, notifier, mailAdmin, count, job };
+  return { clock, rows, owner, mails, notifier, mailAdmin, count, job, stripeSays, db };
 }
 
 const proposed: BillingNotification = { kind: "refund_proposed", tenantId: T, subjectId: D4, dedupeKey: `refund_proposed:${D4}:2026-12-19T00:00:00+00:00` };
@@ -211,5 +233,64 @@ describe("the refund paid is told by the webhook and by the announce step", () =
     const fromWebhook = notificationForAlert("setup_fee_refunded", { tenant_id: T, d4_id: D4, refund_id: "re_1" });
     expect(fromWebhook.dedupeKey).toBe(refundAlertKeys.succeeded({ id: D4 }));
     expect(fromWebhook).toMatchObject({ kind: "setup_fee_refunded", tenantId: T, subjectId: D4 });
+  });
+});
+
+describe("one owner notice per spell of non-payment, whichever path raises it", () => {
+  const days = (w: ReturnType<typeof world>, n: number) => (w.clock.now = new Date(w.clock.now.getTime() + n * 86_400_000));
+  const lapsedKeys = (w: ReturnType<typeof world>) => w.owner.told.filter((k) => k.includes("lapsed") || k.includes("billing_lapsed"));
+  const adminRows = (w: ReturnType<typeof world>) => w.rows.filter((r) => r.kind === "platform_billing_lapsed");
+
+  it("grace over, then unpaid, then a new cycle, then canceled: the owner is told once and the admin row is one", async () => {
+    const w = world();
+    await w.stripeSays({ status: "past_due" });
+    expect(w.owner.told).toHaveLength(0); // still in grace
+    days(w, 8);
+    await w.job(); // grace over
+    expect(lapsedKeys(w)).toEqual([`lapsed:${SUB}:${w.db.pastDueSince}`]);
+    await w.stripeSays({ status: "unpaid" });
+    await w.stripeSays({ status: "unpaid", currentPeriodStart: 1_792_592_000, currentPeriodEnd: 1_795_184_000 });
+    await w.stripeSays({ status: "canceled", canceledAt: 1_793_000_000 });
+    await w.job();
+    expect(lapsedKeys(w)).toHaveLength(1);
+    expect(adminRows(w)).toHaveLength(1);
+  });
+
+  it("unpaid and canceled with no grace-over notice in between are still one notice", async () => {
+    const w = world();
+    await w.stripeSays({ status: "past_due" });
+    await w.stripeSays({ status: "unpaid" });
+    await w.stripeSays({ status: "unpaid", currentPeriodStart: 1_792_592_000, currentPeriodEnd: 1_795_184_000 });
+    await w.stripeSays({ status: "canceled", canceledAt: 1_793_000_000 });
+    days(w, 8);
+    await w.job();
+    expect(lapsedKeys(w)).toEqual([`lapsed:${SUB}:${w.db.pastDueSince}`]);
+    expect(adminRows(w)).toHaveLength(1);
+  });
+
+  it("a recovery ends the spell: the next spell is a second notice", async () => {
+    const w = world();
+    await w.stripeSays({ status: "past_due" });
+    await w.stripeSays({ status: "unpaid" });
+    const first = w.db.pastDueSince;
+    days(w, 3);
+    await w.stripeSays({ status: "active" });
+    expect(w.db.pastDueSince).toBeNull();
+    days(w, 3);
+    await w.stripeSays({ status: "past_due" });
+    await w.stripeSays({ status: "unpaid" });
+    expect(w.db.pastDueSince).not.toBe(first);
+    expect(lapsedKeys(w)).toEqual([`lapsed:${SUB}:${first}`, `lapsed:${SUB}:${w.db.pastDueSince}`]);
+    expect(adminRows(w)).toHaveLength(2);
+  });
+
+  it("canceled straight from active is one notice, and the same event twice is still one", async () => {
+    const w = world();
+    await w.stripeSays({ status: "active" });
+    await w.stripeSays({ status: "canceled", canceledAt: 1_793_000_000 });
+    await w.stripeSays({ status: "canceled", canceledAt: 1_793_000_000 });
+    expect(lapsedKeys(w)).toHaveLength(1);
+    expect(w.owner.told[0]).toContain("canceled_1793000000");
+    expect(adminRows(w)).toHaveLength(1);
   });
 });

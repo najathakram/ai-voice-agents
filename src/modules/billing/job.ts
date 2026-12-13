@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeBilling } from "@/integrations/stripe/billing";
 import { createServiceClient } from "@/server/supabase-admin";
-import { OWNER_RETRY_KINDS, type BillingNotificationKind, type BillingNotifier } from "./notifier";
+import { OWNER_RETRY_KINDS, lapseAlertKey, type BillingNotificationKind, type BillingNotifier } from "./notifier";
 import type { PlatformAlertStore, PlatformEmailSummary } from "./platform-alerts";
 import { runOverage, type OverageStore, type OverageSummary } from "./overage";
 import { runRefundSteps, type RefundStore, type RefundSummary } from "./refund";
@@ -89,11 +89,6 @@ export function createLapseStore(client: SupabaseClient = createServiceClient())
       }));
     },
   };
-}
-
-/** One alert per subscription per spell of past due: the key names the spell, because the receiver keeps a key forever. */
-export function lapseAlertKey(row: { subscriptionId: string; pastDueSince: string }): string {
-  return `lapsed:${row.subscriptionId}:${row.pastDueSince}`;
 }
 
 export interface LapseSummary {
