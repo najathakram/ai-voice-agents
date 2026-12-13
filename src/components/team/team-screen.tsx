@@ -397,8 +397,17 @@ function InviteDialog({
               value={email}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${ids}-err` : undefined}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                // A stale "enter a valid email" must not outlive a valid one.
+                if (/^\S+@\S+\.\S+$/.test(e.target.value.trim())) setError(null);
+              }}
             />
+            {error && (
+              <p id={`${ids}-err`} role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-role`}>Role</Label>
@@ -417,11 +426,6 @@ function InviteDialog({
               ))}
             </ul>
           </div>
-          {error && (
-            <p id={`${ids}-err`} role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
           <DialogFooter>
             <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>
               Cancel

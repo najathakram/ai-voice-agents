@@ -23,7 +23,7 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
             </Link>
           </nav>
           <div className="ml-auto w-32">
-            <AuthSignOut />
+            <AuthSignOut variant="outline" />
           </div>
         </div>
       </header>

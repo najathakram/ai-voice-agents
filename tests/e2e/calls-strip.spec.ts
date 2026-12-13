@@ -145,7 +145,7 @@ test("the strip counts, each link opens a list with the same number, and the exp
   await expect(chips.locator("[aria-current=page]")).toHaveCount(0);
   await expect(chips.getByRole("link", { name: "Needs you" })).toHaveAttribute("href", /outcome=needs&since=7d/);
   await expect(chips.getByRole("link", { name: "All calls" })).toHaveAttribute("href", "/calls");
-  await expect(page.getByTestId("last7-done").filter(visible)).toContainText("Includes calls marked as spam.");
+  await expect(page.getByTestId("last7-strip").filter(visible)).toContainText("Done includes calls marked as spam.");
   await page.goto("/calls?outcome=done&since=7d");
   // The done chip is on the filter row, and Show all time leaves the window.
   await expect(page.getByRole("navigation", { name: "Filter calls by outcome" }).getByRole("link", { name: "Done" })).toHaveAttribute("aria-current", "page");

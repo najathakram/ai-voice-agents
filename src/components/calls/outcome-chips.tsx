@@ -12,8 +12,8 @@ export interface OutcomeChip {
 }
 
 /**
- * The outcome filter. On a phone it is one row that scrolls sideways, with a fade at the edge where more chips
- * wait; from the tablet width up it wraps. Every chip is a link, so Tab reaches all of them and the browser scrolls
+ * The outcome filter. It is one row that scrolls sideways, with a fade at the edge where more chips
+ * wait. Every chip is a link, so Tab reaches all of them and the browser scrolls
  * the focused one into view. Labels never break across lines.
  */
 export function OutcomeChips({ chips }: { chips: OutcomeChip[] }) {
@@ -40,7 +40,7 @@ export function OutcomeChips({ chips }: { chips: OutcomeChip[] }) {
 
   return (
     <div className="relative">
-      <nav ref={ref} aria-label="Filter calls by outcome" className="flex gap-2 overflow-x-auto pb-1 md:flex-wrap md:overflow-visible md:pb-0">
+      <nav ref={ref} aria-label="Filter calls by outcome" className="flex gap-2 overflow-x-auto pb-1">
         {chips.map((f) => (
           <Link
             key={f.value}
@@ -58,7 +58,7 @@ export function OutcomeChips({ chips }: { chips: OutcomeChip[] }) {
       <span
         aria-hidden="true"
         data-testid="chips-more"
-        className={cn("pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent md:hidden", moreRight ? "block" : "hidden")}
+        className={cn("pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent", moreRight ? "block" : "hidden")}
       />
     </div>
   );

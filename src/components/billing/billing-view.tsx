@@ -5,7 +5,6 @@ import { UsageMeter } from "@/components/billing/usage-meter";
 import {
   CHECKOUT_CANCELED_NOTICE,
   CHECKOUT_SUCCESS_NOTICE,
-  NOT_CONNECTED_TEXT,
   planTerms,
   stateCopy,
 } from "@/modules/billing/copy";
@@ -45,11 +44,6 @@ export function BillingView({
   const showPlanTerms = data.state === "none";
   return (
     <div className="flex flex-col gap-4">
-      {!data.connected && (
-        <p className="rounded-lg border border-dashed bg-card p-4 text-sm" data-testid="not-connected">
-          {NOT_CONNECTED_TEXT}
-        </p>
-      )}
       {checkout === "success" && data.state === "none" && <p className="text-sm text-muted-foreground">{CHECKOUT_SUCCESS_NOTICE}</p>}
       {checkout === "canceled" && <p className="text-sm text-muted-foreground">{CHECKOUT_CANCELED_NOTICE}</p>}
       <section

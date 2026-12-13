@@ -80,8 +80,8 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
           <Last7Section tenantId={ctx.active.tenantId} timeZone={tz} now={now} />
         </Suspense>
       )}
-      <form role="search" className="flex flex-col gap-3 sm:flex-row sm:items-end" action="/calls">
-        <div className="flex flex-1 flex-col gap-1.5">
+      <form role="search" className="flex items-end gap-2" action="/calls">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <label htmlFor="q" className="text-sm font-medium">Name or number</label>
           <Input id="q" name="q" defaultValue={q} placeholder="e.g. Pat or 555 0100" maxLength={SEARCH_MAX} className="h-11 sm:max-w-xs" aria-describedby={search.kind === "short" ? "q-hint" : undefined} />
         </div>
@@ -159,8 +159,9 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                 {page.items.map((c) => (
                   <TableRow key={c.id} className="relative">
                     <TableCell className="font-medium">
-                      <Link href={`/calls/${c.id}`} className="after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-ring">
-                        {formatPhone(c.callerE164, c.callerWithheld)}
+                      <Link href={`/calls/${c.id}`} className="flex flex-col after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-ring">
+                        {c.customerName && <span>{c.customerName}</span>}
+                        <span className={c.customerName ? "text-sm font-normal text-muted-foreground" : undefined}>{formatPhone(c.callerE164, c.callerWithheld)}</span>
                       </Link>
                     </TableCell>
                     <TableCell className="max-w-[22rem] truncate text-muted-foreground" title={c.summary ?? undefined}>
@@ -187,7 +188,10 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
               <li key={c.id}>
                 <Link href={`/calls/${c.id}`} className="flex flex-col gap-2 rounded-lg border bg-card p-4 focus-visible:outline-2 focus-visible:outline-ring">
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-medium">{formatPhone(c.callerE164, c.callerWithheld)}</span>
+                    <span className="flex min-w-0 flex-col font-medium">
+                      {c.customerName && <span className="truncate">{c.customerName}</span>}
+                      <span className={c.customerName ? "text-sm font-normal text-muted-foreground" : undefined}>{formatPhone(c.callerE164, c.callerWithheld)}</span>
+                    </span>
                     <span className="tabular text-xs whitespace-nowrap text-muted-foreground">
                       {timeAndDuration(formatDateTime(c.startedAt ?? c.sortAt, tz), c.durationSeconds)}
                     </span>

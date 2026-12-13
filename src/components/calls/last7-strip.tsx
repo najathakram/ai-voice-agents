@@ -9,8 +9,6 @@ interface Tile {
   label: string;
   /** Present only when the list it opens shows exactly this number (decision S6 section 5). */
   href: string | null;
-  /** One plain line under the label, where the number needs it. */
-  help?: string;
 }
 
 /**
@@ -22,7 +20,7 @@ export function Last7Strip({ data, windowText }: { data: Last7; windowText: stri
   const tiles: Tile[] = [
     { key: "answered", count: data.answered, label: "answered", href: outcomeHref("all", "", null, "7d") },
     { key: "needs", count: data.needsYou, label: "need you", href: outcomeHref("needs", "", null, "7d") },
-    { key: "done", count: data.done, label: "done", href: outcomeHref("done", "", null, "7d"), help: "Includes calls marked as spam." },
+    { key: "done", count: data.done, label: "done", href: outcomeHref("done", "", null, "7d") },
     { key: "jobs", count: data.jobs, label: "jobs from calls", href: null },
     { key: "visits", count: data.visits, label: "confirmed visits", href: null },
   ];
@@ -30,19 +28,20 @@ export function Last7Strip({ data, windowText }: { data: Last7; windowText: stri
     <>
       <span className="tabular text-2xl font-semibold tracking-tight">{t.count}</span>
       <span className="text-sm text-muted-foreground">{t.label}</span>
-      {t.help && <span className="text-xs text-muted-foreground">{t.help}</span>}
     </>
   );
-  const tileClass = "flex min-h-11 min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-4 py-3";
+  const tileClass = "flex h-full min-h-11 min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-4 py-3";
   return (
     <section aria-labelledby="last7-heading" data-testid="last7-strip" className="flex flex-col gap-3">
       <div>
         <h2 id="last7-heading" className="text-base font-semibold">Last 7 days</h2>
         <p className="text-sm text-muted-foreground">{windowText}</p>
+        <p className="text-xs text-muted-foreground">Done includes calls marked as spam.</p>
       </div>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {tiles.map((t) => (
-          <li key={t.key} className="min-w-0">
+      {/* Six columns: three tiles then two wide ones, so a phone has no orphan; one row of five from lg. */}
+      <ul className="grid grid-cols-6 gap-3 lg:grid-cols-5">
+        {tiles.map((t, i) => (
+          <li key={t.key} className={cn("min-w-0", i < 3 ? "col-span-2" : "col-span-3", "lg:col-span-1")}>
             {t.href ? (
               <Link
                 href={t.href}
@@ -67,8 +66,8 @@ export function Last7Skeleton() {
   return (
     <div aria-busy="true" aria-label="Loading the last 7 days" className="flex flex-col gap-3">
       <div className="h-10 w-48 animate-pulse rounded-md bg-muted" />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[4.5rem] animate-pulse rounded-lg bg-muted" />)}
+      <div className="grid grid-cols-6 gap-3 lg:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => <div key={i} className={cn("h-[4.5rem] animate-pulse rounded-lg bg-muted lg:col-span-1", i < 3 ? "col-span-2" : "col-span-3")} />)}
       </div>
     </div>
   );

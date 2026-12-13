@@ -2,7 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { serverEnv } from "@/server/env";
-import { billingHealthLines, parseBillingHealth } from "./billing-health";
+import { billingHealthLines, parseBillingHealth, type WaitingAlert } from "./billing-health";
 import { parseTenant, parseTenantList, type PlatformTenant } from "./model";
 
 /** Every business, counts only. Each call is recorded by the database. Null when it cannot be read (including a session below aal2). */
@@ -25,12 +25,17 @@ export async function loadTenant(id: string): Promise<PlatformTenant | null> {
  * What to say about billing alerts and the two billing jobs' last runs. Each call is recorded by the database. Null when it cannot be read.
  * The alert address, email key, sender address and Stripe are only checked for being set here on the server; the address itself never leaves it.
  */
-export async function loadBillingLines(): Promise<{ quiet: boolean; lines: string[] } | null> {
+export async function loadBillingLines(): Promise<{ quiet: boolean; lines: string[]; waiting: WaitingAlert[] } | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_billing_health");
   const health = error ? null : parseBillingHealth(data);
   if (!health) return null;
   const env = serverEnv();
   const alerts = Boolean(env.PLATFORM_ALERT_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM);
-  return billingHealthLines(health, { alerts, stripe: getStripeBilling().ok }, Date.now());
+  // Which alerts are waiting: kind and business only (never the dedupe key). RLS lets only a platform admin read them.
+  const { data: rows, error: alertsError } = await supabase.from("billing_alerts").select("kind, tenant_id").is("delivered_at", null).order("created_at", { ascending: false }).limit(20);
+  // Null shows the page's "could not be loaded" line and keeps the tenant list; never a count with an empty list.
+  if (alertsError) return null;
+  const waiting = (rows ?? []).map((r) => ({ kind: r.kind as string, tenantId: (r.tenant_id as string | null) ?? null }));
+  return { ...billingHealthLines(health, { alerts, stripe: getStripeBilling().ok }, Date.now()), waiting };
 }

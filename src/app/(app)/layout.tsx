@@ -20,8 +20,14 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const choices = switchableMemberships(ctx.memberships);
   return (
     <SidebarProvider>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-md focus:ring-2 focus:ring-ring"
+      >
+        Skip to content
+      </a>
       <AppSidebar tenantName={tenant.name} role={role} footer={<SignOutButton />} />
-      <SidebarInset className="min-w-0">
+      <SidebarInset id="main-content" tabIndex={-1} className="min-w-0 outline-none">
         <OfflineBar />
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur md:px-6">
           <SidebarTrigger className="-ml-1 size-11 md:size-8" aria-label="Show or hide navigation" />
@@ -34,7 +40,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
             </span>
           )}
           {/* Secondary: shortened on a phone, with the full text kept for screen readers. */}
-          <span className="ml-auto max-w-[7rem] shrink-0 truncate text-xs text-muted-foreground sm:max-w-none" aria-hidden="true">
+          <span className="ml-auto max-w-[7rem] shrink-0 text-right text-xs leading-tight text-muted-foreground sm:max-w-none" aria-hidden="true">
             Times in {tz}
           </span>
           <span className="sr-only">Times in {tz}</span>

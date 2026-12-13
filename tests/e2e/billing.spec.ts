@@ -97,8 +97,7 @@ test("the owner sees Billing in the navigation and the page in every state, with
     const section = page.locator(`[data-billing-state="${s.state}"]`).filter({ visible: true });
     await expect(section, s.name).toBeVisible();
     await expect(section.getByRole("heading", { level: 2 })).toHaveText(s.title);
-    // Not connected here: the page says so, and the Subscribe button explains why it cannot be used.
-    await expect(page.getByTestId("not-connected").filter({ visible: true })).toBeVisible();
+    // Not connected here: the Subscribe button explains why it cannot be used (the plan card says it once).
     if (s.state === "none") {
       const subscribe = page.getByRole("button", { name: "Subscribe" });
       await expect(subscribe).toBeDisabled();

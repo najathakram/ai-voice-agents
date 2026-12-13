@@ -181,6 +181,8 @@ test.describe("A5 (calls): name search", () => {
     const main = page.locator("main").filter({ visible: true });
     await expect(main.getByText(/matching "quillon"/).filter(visible)).toBeVisible();
     await expect(main.locator(`a[href="/calls/${callId}"]`).filter(visible).first()).toBeVisible();
+    // The list names the caller: a first-day owner finds the customer by name without opening the call (F02).
+    await expect(main.locator(`a[href="/calls/${callId}"]`).filter(visible).first()).toContainText(name);
     await expect(main.getByText("(555) 010-0100")).toHaveCount(0);
 
     // Typing it in the box does the same, case does not matter.
@@ -203,7 +205,7 @@ test.describe("A5 (calls): name search", () => {
 });
 
 test.describe("Chips: outcome filter", () => {
-  test("is one scrollable row on a phone with a cue, and Not sorted yet stays on one line", async ({ page }, info) => {
+  test("is one scrollable row with a cue on a phone, and Not sorted yet stays on one line", async ({ page }, info) => {
     await signIn(page, world.ownerA);
     await page.goto("/calls");
     const nav = page.getByRole("navigation", { name: "Filter calls by outcome" });
@@ -216,8 +218,9 @@ test.describe("Chips: outcome filter", () => {
     const boxes = await chips.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
     const top = boxes[0]!.top;
     const heights = new Set(boxes.map((b) => Math.round(b.height)));
+    // One row at every width (P03).
+    expect(boxes.every((b) => Math.abs(b.top - top) < 1), "all chips are on one row").toBe(true);
     if (info.project.name === "mobile") {
-      expect(boxes.every((b) => Math.abs(b.top - top) < 1), "all chips are on one row").toBe(true);
       expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       await expect(more).toBeVisible();
       // Keyboard reach: focusing the last chip scrolls it into view and the cue goes away.
@@ -248,5 +251,22 @@ test.describe("T1: the pane agrees with the card", () => {
     const meta = page.locator("main p.tabular").first();
     await expect(meta).toBeVisible();
     expect(await meta.innerText()).not.toMatch(/·|\s-$/);
+  });
+});
+
+test.describe("Skip link (F07)", () => {
+  test("is the first Tab stop on every screen and moves focus to the main area", async ({ page }) => {
+    await signIn(page, world.ownerA);
+    await page.goto("/calls");
+    await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("main#main-content").filter(visible)).toBeFocused();
+    // The next Tab lands inside the page, not back in the sidebar.
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.closest("main") !== null)).toBe(true);
   });
 });

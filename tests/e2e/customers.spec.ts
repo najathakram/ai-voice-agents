@@ -201,7 +201,7 @@ test("next step: set, change, Done and Undo; the form says what is missing", asy
   await expect(details(page).getByText("Call back about the roof").first()).toBeVisible();
   await details(page).getByRole("button", { name: /^Done/ }).click();
   await expect(toast(page)).toContainText("Next step done.");
-  await expect(details(page).getByText("No next step.")).toBeVisible();
+  await expect(details(page).getByRole("button", { name: /^Done/ })).toHaveCount(0);
   await expect(history(page)).toContainText("Next step done");
   await undo(page);
   await expect(details(page).getByRole("button", { name: /^Done\s*:\s*Call back about the roof$/ })).toBeVisible();
@@ -994,7 +994,7 @@ test("typed text is not wiped when the saved next step changes underneath it", a
   await due.fill(tenantDay(6));
   await details(page).getByRole("button", { name: /^Done/ }).click();
   await expect(toast(page)).toContainText("Next step done.");
-  await expect(details(page).getByText("No next step.")).toBeVisible();
+  await expect(details(page).getByRole("button", { name: /^Done/ })).toHaveCount(0);
   await expect(details(page).getByLabel("Set the next step")).toHaveValue("Send a photo of the roof");
   await expect(details(page).getByLabel("Due date")).toHaveValue(tenantDay(6));
   await details(page).getByRole("button", { name: "Save next step" }).click();

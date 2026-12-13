@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
+import { alertKindLabel } from "@/modules/platform/billing-health";
 import { loadBillingLines, loadTenants } from "@/modules/platform/queries";
 
 export const metadata = { title: "Businesses" };
@@ -34,6 +35,24 @@ async function TenantsContent() {
             {billing.lines.map((line) => (
               <li key={line}>{line}</li>
             ))}
+          </ul>
+        )}
+        {billing && billing.waiting.length > 0 && (
+          <ul className="mt-2 flex flex-col text-sm" aria-label="Alerts waiting">
+            {billing.waiting.map((a, i) => {
+              const name = tenants?.find((t) => t.id === a.tenantId)?.name;
+              return (
+                <li key={i}>
+                  {a.tenantId ? (
+                    <Link href={`/admin/tenants/${a.tenantId}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                      {name ?? "A business"}: {alertKindLabel(a.kind)}
+                    </Link>
+                  ) : (
+                    <span className="inline-flex min-h-11 items-center">{alertKindLabel(a.kind)}</span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>

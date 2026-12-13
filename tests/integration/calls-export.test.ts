@@ -189,3 +189,37 @@ describe("GET /api/exports/calls", () => {
     expect(asStaff.data).toEqual({ error: "not_found" });
   });
 });
+
+describe("export with many linked customers", () => {
+  it("still sends the file when 520 calls are linked to 520 different customers (the names are a list-only read)", async () => {
+    const c = await createTenant(db, "export-c");
+    try {
+      const s = await createMemberSession(db, c.tenantId, "owner");
+      userIds.push(s.userId);
+      const contacts = Array.from({ length: 520 }, (_, i) => ({ tenant_id: c.tenantId, name: `Linked ${i}`, phone_e164: `+1555019${String(3000 + i).padStart(4, "0")}` }));
+      const { data: made, error } = await db.from("contacts").insert(contacts).select("id");
+      if (error) throw error;
+      const calls = made!.map((m, i) => ({
+        tenant_id: c.tenantId,
+        agent_id: c.agentId,
+        provider_conversation_id: `export-many-${i}-${Math.random().toString(36).slice(2, 8)}`,
+        status: "completed",
+        disposition: "info_only",
+        follow_up_status: "none",
+        started_at: new Date(Date.now() - DAY).toISOString(),
+        caller_e164: `+1555019${String(3000 + i).padStart(4, "0")}`,
+        contact_id: m.id,
+      }));
+      const { error: callsError } = await db.from("calls").insert(calls);
+      if (callsError) throw callsError;
+      state.caller = { client: s.client, userId: s.userId, role: "owner" };
+      state.tenantId = c.tenantId;
+      const res = await GET(request());
+      expect(res.status).toBe(200);
+      expect((await res.text()).split("\r\n").filter(Boolean)).toHaveLength(521);
+    } finally {
+      await deleteTenant(db, c.tenantId);
+    }
+  }, 60_000);
+});
+

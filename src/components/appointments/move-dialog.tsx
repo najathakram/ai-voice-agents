@@ -100,7 +100,12 @@ export function MoveDialog({
           <Button variant="outline" className="min-h-11" onClick={onClose}>
             {SCREEN.cancel}
           </Button>
-          <Button className="min-h-11" disabled={picked === null || busy} onClick={() => picked && onMove(picked)}>
+          {picked === null && (
+            <p id={`${dateId}-hint`} className="text-sm text-muted-foreground sm:mr-auto sm:self-center">
+              Pick a time first
+            </p>
+          )}
+          <Button className="min-h-11" disabled={picked === null || busy} aria-describedby={picked === null ? `${dateId}-hint` : undefined} onClick={() => picked && onMove(picked)}>
             {SCREEN.moveHere}
           </Button>
         </DialogFooter>

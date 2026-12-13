@@ -14,6 +14,15 @@ export function parseBillingHealth(data: unknown): BillingHealth | null {
   return r.success ? r.data : null;
 }
 
+/** A billing alert still waiting: its kind and the business it is about (null for none). Never the dedupe key or any Stripe id. */
+export type WaitingAlert = { kind: string; tenantId: string | null };
+
+/** "platform_payment_failed" reads "Payment failed". */
+export function alertKindLabel(kind: string): string {
+  const words = kind.replace(/^platform_/, "").replaceAll("_", " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : "Billing alert";
+}
+
 function jobLine(name: string, beat: z.infer<typeof Beat>, intervalMinutes: number, nowMs: number): { text: string; well: boolean } {
   if (!beat?.last_run_at) return { text: `${name} has not run yet.`, well: false };
   const when = `${formatDateTime(beat.last_run_at, "UTC")} UTC`;
