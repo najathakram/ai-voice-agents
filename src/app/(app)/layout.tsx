@@ -1,3 +1,4 @@
+import { SkipLink } from "@/components/app-shell/skip-link";
 import { Suspense } from "react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -21,12 +22,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   const choices = switchableMemberships(ctx.memberships);
   return (
     <SidebarProvider>
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-md focus:ring-2 focus:ring-ring"
-      >
-        Skip to content
-      </a>
+      <SkipLink />
       <AppSidebar tenantName={tenant.name} role={role} footer={<SignOutButton />} />
       <SidebarInset id="main-content" tabIndex={-1} className="min-w-0 outline-none">
         <FocusOnNavigate />
