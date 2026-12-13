@@ -7,7 +7,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { alertKindLabel } from "@/modules/platform/billing-health";
-import { pausedSince } from "@/modules/platform/paused-senders";
 import { loadBillingLines, loadPausedSenders, loadTenants } from "@/modules/platform/queries";
 
 export const metadata = { title: "Businesses" };
@@ -70,12 +69,10 @@ async function TenantsContent() {
                 <li key={i}>
                   {s.tenantId ? (
                     <Link href={`/admin/tenants/${s.tenantId}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
-                      {s.name ?? "A business"}: {s.reason}, since {pausedSince(s.since)}
+                      {s.name ?? "A business"}: {s.reason}
                     </Link>
                   ) : (
-                    <span className="inline-flex min-h-11 items-center">
-                      Platform sender: {s.reason}, since {pausedSince(s.since)}
-                    </span>
+                    <span className="inline-flex min-h-11 items-center">Platform sender: {s.reason}</span>
                   )}
                 </li>
               ))}

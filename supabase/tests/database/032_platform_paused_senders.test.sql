@@ -54,10 +54,12 @@ set local role authenticated;
 select set_config('request.jwt.claims', '', true);
 select throws_ok($$select public.platform_paused_senders()$$, '42501', null, 'with no session the call is refused');
 
+create temp table base as select pg_temp.audit_n() as n;
+grant select on base to authenticated;
 select set_config('request.jwt.claims', pg_temp.claims('e0000000-0000-4000-8000-0000000000c2', 'ps-owner@synthetic.test', 'aal2', 'totp', 0), true);
 insert into answers select 'owner', public.platform_paused_senders();
 select is((select v ->> 'error' from answers where k = 'owner'), 'not_found', '[X] a business owner is refused');
-select is(pg_temp.audit_n(), 0, 'and the refusal wrote no audit row');
+select is(pg_temp.audit_n() - (select n from base), 0, 'and the refusal wrote no audit row');
 
 -- Only the one suspended tenant sender; ready, pending and the ready platform sender are left out.
 select set_config('request.jwt.claims', pg_temp.claims('e0000000-0000-4000-8000-0000000000c1', 'ps-admin@synthetic.test', 'aal2', 'totp', 0), true);
@@ -65,7 +67,7 @@ insert into answers select 'one', public.platform_paused_senders();
 select is((select jsonb_array_length(v -> 'senders') from answers where k = 'one'), 1, 'only the suspended sender is listed');
 select is((select v #>> '{senders,0,tenant_name}' from answers where k = 'one'), 'PS Alpha (synthetic)', 'with the business name');
 select is((select v #>> '{senders,0,state_reason}' from answers where k = 'one'), 'carrier_errors', 'and the reason');
-select is(pg_temp.audit_n(), 1, 'the admin read was audited once');
+select is(pg_temp.audit_n() - (select n from base), 1, 'the admin read was audited once');
 
 -- A suspended platform sender and a second suspended business.
 select pg_temp.suspend_platform();
@@ -75,8 +77,8 @@ select is((select jsonb_array_length(v -> 'senders') from answers where k = 'thr
 select is((select count(*)::int from jsonb_array_elements((select v -> 'senders' from answers where k = 'three')) e
            where e ->> 'scope' = 'platform' and e -> 'tenant_id' = 'null'::jsonb and e -> 'tenant_name' = 'null'::jsonb), 1, 'the platform sender has no business');
 select is((select count(*)::int from jsonb_array_elements((select v -> 'senders' from answers where k = 'three')) e
-           where (select array_agg(k order by k) from jsonb_object_keys(e) k) <> array['scope', 'state_reason', 'tenant_id', 'tenant_name', 'updated_at']), 0,
-  'no row carries a column beyond the listed ones');
+           where (select array_agg(k order by k) from jsonb_object_keys(e) k) <> array['scope', 'state_reason', 'tenant_id', 'tenant_name']), 0,
+  'no row carries a key beyond the four listed (no time)');
 select is((select position('MG-ps' in v::text) from answers where k = 'three'), 0, 'no service id');
 select is((select position('+1555' in v::text) from answers where k = 'three'), 0, 'no phone number');
 

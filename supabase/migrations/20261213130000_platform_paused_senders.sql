@@ -2,7 +2,7 @@
 -- not a member of any business is told. `platform_paused_senders()`: admin rule first (`private.is_platform_admin()`), any
 -- other caller gets {error:'not_found'} and no audit row, empty search_path, no grant to anon. A signed-in admin read is
 -- audited like the other console reads (count only). Returns tenant id and name (null for the platform sender), scope,
--- reason and when it changed. Never the phone number, the Messaging Service id or any token.
+-- and reason. No time: the breaker does not touch updated_at, so it would show the last setup, not the pause. Never the phone number, the Messaging Service id or any token.
 
 create or replace function public.platform_paused_senders()
 returns jsonb
@@ -22,7 +22,7 @@ begin
     return jsonb_build_object('error', 'not_found');
   end if;
   select coalesce(jsonb_agg(jsonb_build_object('tenant_id', s.tenant_id, 'tenant_name', t.name, 'scope', s.scope,
-           'state_reason', s.state_reason, 'updated_at', s.updated_at) order by s.updated_at desc), '[]'::jsonb) into v_rows
+           'state_reason', s.state_reason) order by t.name nulls first), '[]'::jsonb) into v_rows
     from public.text_senders s left join public.tenants t on t.id = s.tenant_id
     where s.state = 'suspended';
   perform private.write_audit(null, v_uid, 'platform_admin', 'platform.paused_senders_viewed', 'platform', null,

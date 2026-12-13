@@ -5,7 +5,7 @@ const state: { data: unknown; error: unknown } = { data: null, error: null };
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async () => ({ data: state.data, error: state.error }) }) }));
 const { loadPausedSenders } = await import("@/modules/platform/queries");
 
-const row = (o: object) => ({ tenant_id: "t1", tenant_name: "Acme", scope: "tenant", state_reason: "carrier_errors", updated_at: "2026-12-13T10:00:00Z", ...o });
+const row = (o: object) => ({ tenant_id: "t1", tenant_name: "Acme", scope: "tenant", state_reason: "carrier_errors", ...o });
 
 describe("pausedReasonLabel", () => {
   it("reads in plain words, never the raw code", () => {
@@ -19,8 +19,8 @@ describe("parsePausedSenders", () => {
   it("maps a tenant sender and a platform sender", () => {
     const r = parsePausedSenders({ ok: true, senders: [row({}), row({ tenant_id: null, tenant_name: null, scope: "platform", state_reason: "x" })] });
     expect(r).toEqual([
-      { tenantId: "t1", name: "Acme", reason: "Too many carrier errors", since: "2026-12-13T10:00:00Z" },
-      { tenantId: null, name: null, reason: "Paused by the system", since: "2026-12-13T10:00:00Z" },
+      { tenantId: "t1", name: "Acme", reason: "Too many carrier errors" },
+      { tenantId: null, name: null, reason: "Paused by the system" },
     ]);
   });
   it("is empty for none", () => expect(parsePausedSenders({ ok: true, senders: [] })).toEqual([]));
