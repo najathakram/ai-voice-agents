@@ -414,12 +414,15 @@ export async function syncSubscription(ctx: EventContext, subscriptionId: string
   if (result.applied && state === "lapsed" && !holdsAnother) {
     // One notice per spell of non-payment: the key is the one the billing job uses (lapseAlertKey), built from the spell's
     // start the ledger keeps. A subscription that pays again and lapses later has a new start, so a new alert; a repeat
-    // delivery is not. Canceled straight from active has no start: it is named by when it ended.
+    // delivery is not. Canceled straight from active has no start: it is named by when it ended. No start and not canceled
+    // means a newer webhook already cleared the spell (the business paid): nothing to say.
     const row = subs.find((s) => s.stripe_subscription_id === sub.id);
-    const spell: Record<string, string> = row?.past_due_since
+    const spell: Record<string, string> | null = row?.past_due_since
       ? { subscription_row_id: row.id, past_due_since: row.past_due_since }
-      : { episode: sub.canceledAt !== null ? `canceled_${sub.canceledAt}` : `cycle_${sub.currentPeriodStart ?? "none"}` };
-    await ctx.alert("billing_lapsed", { tenant_id: tenantId, subscription_id: sub.id, ...spell });
+      : sub.status === "canceled"
+        ? { episode: `canceled_${sub.canceledAt ?? "none"}` }
+        : null;
+    if (spell) await ctx.alert("billing_lapsed", { tenant_id: tenantId, subscription_id: sub.id, ...spell });
   }
   return { tenantId, outcome: result.applied ? "applied" : (result.reason ?? "not_applied") };
 }

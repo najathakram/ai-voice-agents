@@ -125,7 +125,7 @@ interface Harness {
 function harness(opts: {
   stripe?: Parameters<typeof createStrictStripeFake>[0];
   customers?: Record<string, string>;
-  held?: Array<{ id: string; stripe_subscription_id: string; status: string }>;
+  held?: Array<{ id: string; stripe_subscription_id: string; status: string; past_due_since?: string | null }>;
   planCode?: string | null;
   /** What the database answers to applySubscription; a second live subscription is refused there, under the tenant lock. */
   applyResult?: { applied: boolean; reason?: string };
@@ -300,6 +300,15 @@ describe("subscription events", () => {
     const only = harness({ ...canceled, held: [{ id: "row2", stripe_subscription_id: "sub_dup", status: "canceled" }, { id: "row0", stripe_subscription_id: "sub_old", status: "incomplete_expired" }] });
     await handleStripeInboxRow({ payload: payload({}) }, only.deps);
     expect(only.alerts.map((a) => a.kind)).toEqual(["billing_lapsed"]);
+  });
+
+  it("an unpaid subscription whose spell a newer webhook already cleared (the business paid) tells nobody", async () => {
+    const h = harness({
+      held: [{ id: "row1", stripe_subscription_id: "sub_1", status: "active", past_due_since: null }],
+      stripe: { subscriptions: { retrieve: async () => sub({ status: "unpaid" }) } },
+    });
+    await handleStripeInboxRow({ payload: payload({}) }, h.deps);
+    expect(h.alerts).toEqual([]);
   });
 
   it("passes pause_collection and cancel_at_period_end to the ledger", async () => {
@@ -714,11 +723,12 @@ describe("alert keys name their episode", () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
-  it("the same subscription lapsing twice (unpaid in two billing cycles) is two alerts; a repeat delivery is one", async () => {
+  it("the same subscription lapsing twice (two spells of non-payment) is two alerts; a repeat delivery is one", async () => {
     const keys: string[] = [];
-    for (const start of [1_790_000_000, 1_790_000_000, 1_792_600_000]) {
+    for (const since of ["2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00", "2027-01-01T00:00:00+00:00"]) {
       const h = harness({
-        stripe: { subscriptions: { retrieve: async () => sub({ status: "unpaid", currentPeriodStart: start, currentPeriodEnd: start + 2_592_000 }) } },
+        held: [{ id: "55555555-5555-4555-8555-555555555555", stripe_subscription_id: "sub_1", status: "unpaid", past_due_since: since }],
+        stripe: { subscriptions: { retrieve: async () => sub({ status: "unpaid" }) } },
       });
       await handleStripeInboxRow({ payload: payload({}) }, h.deps);
       keys.push(keyOf(h.alerts[0] as never));
