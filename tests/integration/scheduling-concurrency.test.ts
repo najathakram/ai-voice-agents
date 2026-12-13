@@ -302,3 +302,24 @@ describe("(ix) the Google sync writers wait for no customer while they hold a pe
     }, 60_000);
   }
 });
+
+describe("(x) a confirmed visit that is edited in Google, within 60 minutes, on a dead connection (Q33)", () => {
+  // The dead-connection flagging must not write a visit whose problem it leaves alone: the put-back loop of the same job
+  // then writes it a second time, which takes a late KEY SHARE lock on the customer (L-069), after the visit.
+  it("the flag job and a session holding the customer finish with no 40P01", async () => {
+    const s = await env.newStaff(true);
+    const c = await newContact(w);
+    const v = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), contactId: c }));
+    ok(await confirmVisit(deps, w.tenantId, v.id));
+    await ownerSqlFast(`select set_config('app.appointment_write', 'on', true);
+      update public.appointments set starts_at = now() + interval '30 minutes', ends_at = now() + interval '90 minutes',
+        block_start = now() + interval '30 minutes', block_end = now() + interval '90 minutes',
+        sync_problem = 'edited_in_google', sync_problem_at = now() where id = '${v.id}';`);
+    await env.disconnect(s);
+    const { got, done } = await writerAgainstCustomer("flag job", s, c, `select 1 from public.appointments where id = '${v.id}' for update;`);
+    expect(got.error).toBeNull();
+    expect(done.error).toBeNull();
+    expect(sink).toEqual([]);
+    expect((await w.row(v.id)).sync_problem).toBeNull(); // put back
+  }, 60_000);
+});

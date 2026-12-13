@@ -39,7 +39,8 @@ begin
           hold_expires_at = case when a.status = 'pending_external' then null else a.hold_expires_at end,
           sync_problem = case when a.sync_problem is null or a.sync_problem in ('stale', 'no_calendar') then 'no_calendar' else a.sync_problem end,
           sync_problem_at = case when a.sync_problem is null or a.sync_problem in ('stale', 'no_calendar') then now() else a.sync_problem_at end
-      where a.id = r.id and a.tenant_id = p_tenant_id;
+      where a.id = r.id and a.tenant_id = p_tenant_id
+        and (a.status = 'pending_external' or a.sync_problem is null or a.sync_problem in ('stale', 'no_calendar'));
       perform private.appointment_write_off();
       if r.status = 'pending_external' then
         if r.source_call_id is not null then
