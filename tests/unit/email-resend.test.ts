@@ -71,6 +71,22 @@ describe("Resend adapter request shape (provider-contracts section 8)", () => {
   });
 });
 
+describe("Resend adapter unknown error names (S4-F1)", () => {
+  it("an unlisted name is retryable whatever its status, and a retry reuses the same idempotency key", async () => {
+    const seen = stubFetch(json(400, { name: "brand_new_error", statusCode: 400, message: "m" }), json(404, { name: "other_new_error", statusCode: 404, message: "m" }), json(200, { id: "re_msg_3" }));
+    expect(await make().send(message)).toEqual({ kind: "retryable", code: "brand_new_error" });
+    expect(await make().send(message)).toEqual({ kind: "retryable", code: "other_new_error" });
+    expect(await make().send(message)).toEqual({ kind: "sent", providerMessageId: "re_msg_3" });
+    expect(new Set(seen.map((s) => s.headers.get("idempotency-key")))).toEqual(new Set([message.idempotencyKey]));
+  });
+
+  it("every listed permanent name stays rejected, even on a 5xx", async () => {
+    const names = ["validation_error", "missing_api_key", "restricted_api_key", "invalid_api_key", "invalid_idempotency_key", "invalid_idempotent_request", "invalid_from_address", "invalid_parameter", "missing_required_field", "invalid_attachment", "invalid_access", "invalid_permission", "suspended_api_key", "not_found"];
+    stubFetch(...names.map((name) => json(500, { name, statusCode: 500, message: "m" })));
+    for (const name of names) expect(await make().send(message)).toEqual({ kind: "rejected", code: name });
+  });
+});
+
 describe("Resend adapter timeout", () => {
   afterEach(() => vi.useRealTimers());
 

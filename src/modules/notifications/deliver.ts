@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createResendEmail } from "@/integrations/email/resend";
-import type { EmailProvider } from "@/integrations/email/provider";
+import type { EmailProvider, EmailResult } from "@/integrations/email/provider";
 import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 import { ClaimedTextRowSchema, defaultSendDeps, jobOptions, sendOwnerDelivery, type SendDeps } from "@/modules/texts/send";
@@ -117,7 +117,8 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
     link: emailLink(deps.appBaseUrl, { kind, subject_type: event.subject_type as string, subject_id: (event.subject_id as string | null) ?? null }),
     callbackE164: (event.phone_e164 as string | null) ?? null,
   });
-  const result = await deps.email.send({ to, ...mail, idempotencyKey: row.id });
+  // A provider that throws must not leave the row `sending` (it would turn `unknown`); the delivery id keeps a resend safe.
+  const result = await deps.email.send({ to, ...mail, idempotencyKey: row.id }).catch((): EmailResult => ({ kind: "retryable", code: "send_failed" }));
   switch (result.kind) {
     case "sent":
       await finish(db, row.id, "sent", null, result.providerMessageId);
