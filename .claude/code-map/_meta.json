@@ -1,5 +1,5 @@
 {
-  "mappedSha": "f187742278788ec5e0bb3c442da08ccdba3e0417",
+  "mappedSha": "567d9494dcd4f35cbb5778f98f7b7b411f66681f",
   "updatedAt": "2026-12-12",
-  "note": "Launch blockers (PRs 25, 26, 27) and Q21 mapped; B4 and B7 wait on PR 28 (feat/s6-admin); Q15-Q18 on fix/launch-d. Older notes: CHANGELOG.md."
+  "note": "Launch rounds through PR 38 mapped; PR 37 (Q28, Q30, Q31) adds its own rows when it merges. Older notes: CHANGELOG.md."
 }
