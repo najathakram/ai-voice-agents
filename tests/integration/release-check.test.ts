@@ -9,6 +9,7 @@ describe("release-check gather", () => {
     expect(facts.plans.filter((p) => p.active)).toEqual([expect.objectContaining({ code: "standard", refund_mode: "approve", overage_mode: "off" })]);
     expect(facts.undelivered).toEqual(expect.any(Object));
     expect(Object.keys(facts.heartbeats).sort()).toEqual(Object.keys(JOB_INTERVALS).sort());
+    // Turns into "billing rows > 0" once every billing row is verified.
     expect(facts.unverifiedBilling).toBeGreaterThan(0);
     expect(facts.s5f3).toMatch(/^[A-Z_]+/);
   });

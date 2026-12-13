@@ -13,6 +13,7 @@ const clean = (over: Partial<Facts> = {}): Facts => ({
     "billing-job": { last_run_at: minutesAgo(1), last_result: "ok" },
     "billing-reconcile-job": { last_run_at: minutesAgo(1), last_result: "ok" },
   },
+  billingRows: 25,
   unverifiedBilling: 0,
   s5f3: "DEFERRED",
   ...over,
@@ -27,6 +28,11 @@ describe("billing_plan gate", () => {
   it("refuses auto refunds while a billing contract row is UNVERIFIED, and only then", () => {
     expect(gates(clean({ plans: [plan({ refund_mode: "auto" })], unverifiedBilling: 1 }))).toEqual(["billing_plan"]);
     expect(gates(clean({ plans: [plan({ refund_mode: "auto" })], unverifiedBilling: 0 }))).toEqual([]);
+  });
+  it("treats a register with no billing rows as unverified", () => {
+    expect(gates(clean({ plans: [plan({ refund_mode: "auto" })], billingRows: 0 }))).toEqual(["billing_plan"]);
+    expect(gates(clean({ plans: [plan({ overage_mode: "review" })], billingRows: 0, s5f3: "DONE" }))).toEqual(["billing_plan"]);
+    expect(gates(clean({ billingRows: 0 }))).toEqual([]);
   });
   it("refuses overage on while S5-F3 is not DONE, and passes once it is", () => {
     expect(gates(clean({ plans: [plan({ overage_mode: "auto" })], s5f3: "DEFERRED" }))).toEqual(["billing_plan"]);

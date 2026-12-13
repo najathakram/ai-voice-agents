@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Release check (S9): refuses a release while a money or job gate is open. Read-only.
 //
-//   node --env-file=.env.local scripts/release-check.mjs     (run through `pnpm release:check`)
+//   node --env-file=.env.local scripts/release-check.mjs     (`pnpm release:check` does not load .env.local: export the target's variables first)
 //
 // Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY of the TARGET database. Fails closed.
 // Exit codes: 0 every gate passes, 1 a gate failed (one "FAIL <gate>: <why>" line each), 2 the check could not run.
@@ -35,6 +35,7 @@ export async function gather(client, root) {
     plans,
     undelivered: alerts.reduce((n, a) => ({ ...n, [a.kind]: (n[a.kind] ?? 0) + 1 }), {}),
     heartbeats: Object.fromEntries(Object.keys(JOB_INTERVALS).map((s) => [s, syncs.find((r) => r.scope === s) ?? null])),
+    billingRows: rows.filter((r) => r[owner] === "billing").length,
     unverifiedBilling: rows.filter((r) => r[owner] === "billing" && r[status] === "UNVERIFIED").length,
     s5f3: readTasks(root).tasks.find((t) => t.id === "S5-F3")?.status ?? "",
   };
@@ -48,8 +49,8 @@ export function judge(facts, nowMs) {
   if (active.length !== 1) plan.push(`${active.length} active billing plans, exactly 1 is required`);
   else {
     const [p] = active;
-    if ((p.refund_mode === "auto" || p.overage_mode !== "off") && facts.unverifiedBilling > 0) {
-      plan.push(`refund_mode ${p.refund_mode} / overage_mode ${p.overage_mode} rest on ${facts.unverifiedBilling} billing contract rows still UNVERIFIED`);
+    if ((p.refund_mode === "auto" || p.overage_mode !== "off") && (facts.unverifiedBilling > 0 || facts.billingRows === 0)) {
+      plan.push(`refund_mode ${p.refund_mode} / overage_mode ${p.overage_mode} rest on ${facts.billingRows === 0 ? "no billing contract rows (treated as unverified)" : `${facts.unverifiedBilling} billing contract rows still UNVERIFIED`}`);
     }
     if (p.overage_mode !== "off" && facts.s5f3 !== "DONE") plan.push(`overage_mode ${p.overage_mode} while S5-F3 is ${facts.s5f3 || "missing"}, not DONE`);
   }

@@ -8,6 +8,7 @@ export interface Facts {
   plans: { code: string; refund_mode: string; overage_mode: string; active: boolean }[];
   undelivered: Record<string, number>;
   heartbeats: Record<string, Heartbeat | null>;
+  billingRows: number;
   unverifiedBilling: number;
   s5f3: string;
 }
