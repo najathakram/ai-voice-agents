@@ -181,7 +181,7 @@ test("a one-person business shows its flag counts and hides the cells about that
   // One person raised everything this week, so even a signal nobody raised is hidden: a plain 0 would say what that person did not do.
   await expect(value(page, "signal_undo_used")).toHaveText(/hidden so no one person.s answers can be worked out/i);
   // Nobody is named anywhere on the page.
-  const body = await page.locator("main").innerText();
+  const body = await page.locator("main").filter({ visible: true }).innerText();
   expect(body).not.toContain(world.ownerEmail);
   expect(body).not.toMatch(/user_id/);
 });

@@ -128,7 +128,7 @@ test("calls outcome filter: chips, URL, one outcome each, help text, empty state
     "Transferred", "Questions only", "Hung up", "Spam", "Not sorted yet",
   ]);
   await expect(nav.getByRole("link", { name: "All calls" })).toHaveAttribute("aria-current", "page");
-  const main = page.locator("main");
+  const main = page.locator("main").filter({ visible: true });
   const num = (n: string) => main.getByRole("link", { name: new RegExp(n.replace(/[()]/g, "\\$&")) }).filter(visible);
 
   await nav.getByRole("link", { name: "Booked", exact: true }).click();
