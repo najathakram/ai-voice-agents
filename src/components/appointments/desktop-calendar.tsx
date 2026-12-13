@@ -74,11 +74,14 @@ export default function DesktopCalendar({
         const s = surfaceFor(v.p, v.staffColor);
         const compact = info.view.type === "dayGridMonth";
         const moving = busy.has(v.row.id);
+        // Week columns are narrow: the time and a status icon only. The full status is in the accessible name.
+        const week = info.view.type === "timeGridWeek";
         return (
           <button
             id={info.isMirror ? undefined : eventButtonId(v.row.id)}
             type="button"
             aria-label={v.name}
+            title={week ? v.name : undefined}
             aria-busy={moving || undefined}
             data-visit-id={v.row.id}
             onClick={() => {
@@ -88,7 +91,12 @@ export default function DesktopCalendar({
             className={cn("flex h-full w-full min-w-0 gap-1 overflow-hidden rounded-md px-1.5 py-0.5 text-left text-xs", compact ? "items-center" : "flex-col items-start", s.className, FOCUS_RING)}
             style={s.style}
           >
-            {compact ? (
+            {week ? (
+              <span className="flex items-center gap-1">
+                <StatusIcon p={v.p} />
+                <span className="tabular font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
+              </span>
+            ) : compact ? (
               <>
                 <StatusIcon p={v.p} />
                 <span className="truncate">

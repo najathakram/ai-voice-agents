@@ -197,6 +197,22 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
 
   return (
     <>
+      <div role="group" aria-labelledby="next-heading" className="flex min-w-0 flex-col gap-3">
+        <h4 id="next-heading" className="text-sm font-medium">Next step</h4>
+        {job.nextStep ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
+            <p className="min-w-0 text-sm break-words">
+              <span className="font-medium">{job.nextStep}</span>
+              {due && <span className={cn("tabular block text-xs", DUE_TONE[due.tone])}>{due.text}</span>}
+            </p>
+            <Button type="button" variant="outline" className="min-h-11" aria-disabled={busy} onClick={done}>
+              Done<span className="sr-only">: {job.nextStep}</span>
+            </Button>
+          </div>
+        ) : null}
+        <NextStepForm job={serverJob} />
+      </div>
+
       <div role="group" aria-labelledby="stage-heading" className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h4 id="stage-heading" className="text-sm font-medium">Stage</h4>
@@ -266,24 +282,6 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
           </dl>
         )}
         <p className="text-xs text-muted-foreground">{job.source ? `${job.source} ` : ""}Started {job.started}.</p>
-      </div>
-
-      <div role="group" aria-labelledby="next-heading" className="flex min-w-0 flex-col gap-3">
-        <h4 id="next-heading" className="text-sm font-medium">Next step</h4>
-        {job.nextStep ? (
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
-            <p className="min-w-0 text-sm break-words">
-              <span className="font-medium">{job.nextStep}</span>
-              {due && <span className={cn("tabular block text-xs", DUE_TONE[due.tone])}>{due.text}</span>}
-            </p>
-            <Button type="button" variant="outline" className="min-h-11" aria-disabled={busy} onClick={done}>
-              Done<span className="sr-only">: {job.nextStep}</span>
-            </Button>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">No next step.</p>
-        )}
-        <NextStepForm job={serverJob} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-1.5">

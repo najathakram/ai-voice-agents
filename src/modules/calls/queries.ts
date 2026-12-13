@@ -20,6 +20,8 @@ export interface CallListItem {
   followUpStatus: FollowUpStatus;
   summary: string | null;
   hasFullSnapshot: boolean;
+  /** The linked customer's name, when the call is linked and the name is known. List only. */
+  customerName?: string | null;
 }
 
 export interface CallListPage {
@@ -50,7 +52,7 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
   }
 }
 
-const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary, has_full_snapshot";
+const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary, has_full_snapshot, contact_id";
 
 interface ListRow {
   id: string;
@@ -64,6 +66,7 @@ interface ListRow {
   follow_up_status: string;
   summary: string | null;
   has_full_snapshot: boolean;
+  contact_id: string | null;
 }
 
 function toListItem(r: ListRow): CallListItem {
@@ -159,8 +162,16 @@ async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filter
   const rows = data ?? [];
   const page = rows.slice(0, pageSize);
   const last = page.at(-1);
+  // The same tenant-scoped contacts read the detail view makes, once for the whole page.
+  const contactIds = [...new Set(page.map((r) => r.contact_id).filter((id): id is string => Boolean(id)))];
+  const names = new Map<string, string | null>();
+  if (contactIds.length > 0) {
+    const { data: people, error: peopleError } = await supabase.from("contacts").select("id, name").eq("tenant_id", tenantId).in("id", contactIds);
+    if (peopleError) throw new Error("calls_customer_lookup_failed");
+    for (const c of people ?? []) names.set(c.id as string, (c.name as string | null) ?? null);
+  }
   return {
-    items: page.map(toListItem),
+    items: page.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
     nextCursor: rows.length > pageSize && last ? encodeCursor({ s: last.sort_at, i: last.id }) : null,
   };
 }

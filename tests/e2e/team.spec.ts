@@ -157,3 +157,39 @@ test("keyboard: the invite dialog opens from the button, closes with Escape, and
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(button).toBeFocused();
 });
+
+test("the email error clears once the address is valid, and sits under the field", async ({ page }) => {
+  await open(page, "owner", "/settings/team");
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  const dialog = page.getByRole("dialog");
+  const email = dialog.getByLabel("Email address");
+  await dialog.getByRole("button", { name: "Send invite" }).click();
+  const err = dialog.getByRole("alert");
+  await expect(err).toBeVisible();
+  await expect(email).toHaveAttribute("aria-describedby", /.+/);
+  await expect(email).toHaveAccessibleDescription(await err.innerText());
+  // The message sits directly under the field it is about.
+  const [f, e, role] = await Promise.all([email.boundingBox(), err.boundingBox(), dialog.getByLabel("Role").boundingBox()]);
+  expect(e!.y).toBeGreaterThan(f!.y);
+  expect(e!.y).toBeLessThan(role!.y);
+  await email.fill("someone@synthetic.test");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(email).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("keyboard: the skip link gets to Invite someone in a few presses", async ({ page }) => {
+  test.skip(test.info().project.name === "mobile", "keyboard path is checked on desktop");
+  await open(page, "owner", "/settings/team");
+  await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
+  const invite = page.getByRole("button", { name: "Invite someone" });
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  let presses = 2;
+  while (presses < 8 && !(await invite.evaluate((el) => el === document.activeElement))) {
+    await page.keyboard.press("Tab");
+    presses++;
+  }
+  await expect(invite).toBeFocused();
+  expect(presses).toBeLessThanOrEqual(8); // 15 without the skip link
+});

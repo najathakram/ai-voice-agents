@@ -104,7 +104,13 @@ test("keyboard: Tab to the visit, Enter, Move to another time, Move here, toast,
   await drawer(page).getByRole("button", { name: "Move to another time" }).click();
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByLabel("Pick a date")).toBeVisible();
+  // While no time is picked the disabled button says why (F03).
+  const moveHere = dialog(page).getByRole("button", { name: "Move here" });
+  await expect(moveHere).toBeDisabled();
+  await expect(dialog(page).getByText("Pick a time first")).toBeVisible();
+  await expect(moveHere).toHaveAccessibleDescription("Pick a time first");
   await pickFirstFreeTime(page);
+  await expect(dialog(page).getByText("Pick a time first")).toHaveCount(0);
   await dialog(page).getByRole("button", { name: "Move here" }).click();
   await expect(toast(page)).toContainText(/^Moved to /);
   expect(new Date((await visitRow(w.visits.move.id)).starts_at).toISOString()).not.toBe(w.visits.move.startsAt);

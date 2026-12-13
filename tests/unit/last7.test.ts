@@ -54,7 +54,7 @@ describe("the strip", () => {
     expect(hrefs).toEqual(["/calls?since=7d", "/calls?outcome=needs&amp;since=7d", "/calls?outcome=done&amp;since=7d"]);
   });
   it("explains the done count in one line", () => {
-    expect(html).toContain("Includes calls marked as spam.");
+    expect(html).toContain("Done includes calls marked as spam.");
   });
   it("has counts only: no percentages, no dashes", () => {
     expect(html).not.toContain("%");

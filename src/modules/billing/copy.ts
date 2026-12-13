@@ -34,7 +34,6 @@ export function formatDay(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", year: "numeric" }).format(new Date(iso));
 }
 
-export const NOT_CONNECTED_TEXT = "Billing is not connected yet, so you cannot pay here. We will let you know when it is ready.";
 export const NOT_CONNECTED_REASON = "Billing is not connected yet.";
 
 // ---------------------------------------------------------------- the meter

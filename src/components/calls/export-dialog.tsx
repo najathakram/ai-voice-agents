@@ -67,7 +67,7 @@ export function ExportDialog({ href, viewLabel, zoneLabel }: { href: string; vie
 
   return (
     <Dialog open={open} onOpenChange={change}>
-      <Button id={EXPORT_BUTTON_ID} type="button" variant="outline" className="min-h-11" onClick={() => setOpen(true)}>
+      <Button id={EXPORT_BUTTON_ID} type="button" variant="outline" className="min-h-11 shrink-0 px-3" onClick={() => setOpen(true)}>
         <Download className="size-4" aria-hidden="true" />
         Export
       </Button>
