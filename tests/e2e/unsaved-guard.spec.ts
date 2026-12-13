@@ -57,3 +57,15 @@ test("Next step: a reload with a step typed asks first; with nothing typed it do
   await step.pressSequentially(" and more");
   expect(await reload()).toEqual(["beforeunload"]);
 });
+
+test("Next step: after saving text that ends in a space, a reload does not ask", async ({ page }, info) => {
+  const reload = reloader(page);
+  const step = await openNextStep(page, customerOf(info));
+  await step.click();
+  await step.press("End");
+  await step.pressSequentially(" and more ");
+  await page.getByRole("button", { name: "Save next step" }).click();
+  await expect(page.getByRole("status")).toContainText("Next step saved.");
+  await expect(page.getByRole("button", { name: "Save next step" })).toBeVisible(); // the save has settled
+  expect(await reload()).toEqual([]);
+});

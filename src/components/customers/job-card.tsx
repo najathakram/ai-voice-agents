@@ -386,7 +386,7 @@ function NextStepForm({ job }: { job: JobVM }) {
   const savedText = job.nextStep ?? "";
   const savedDue = job.nextStepDue ?? "";
   const [seen, setSeen] = useState({ text: savedText, due: savedDue });
-  useUnsavedGuard((text !== "" && text !== savedText) || (date !== "" && date !== savedDue));
+  useUnsavedGuard((text.trim() !== "" && text.trim() !== savedText) || (date !== "" && date !== savedDue));
   if (seen.text !== savedText || seen.due !== savedDue) {
     setSeen({ text: savedText, due: savedDue });
     const followText = text === seen.text;
