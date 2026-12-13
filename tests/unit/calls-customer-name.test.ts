@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { queryCallsForExport } from "@/modules/calls/queries";
+import { queryCallsPage } from "@/modules/calls/queries";
 
 const CONTACT = "11111111-1111-4111-8111-111111111111";
 const row = (id: string, contact_id: string | null) => ({
@@ -29,7 +29,7 @@ describe("call list carries the linked customer's name (F02)", () => {
   it("names linked calls, leaves others null, and reads contacts for this tenant only", async () => {
     const seen: Array<[string, string, unknown]> = [];
     const db = fake({ calls: [row("a", CONTACT), row("b", null)], contacts: [{ id: CONTACT, name: "Ruth Ramos" }] }, seen);
-    const { items } = await queryCallsForExport(db, "tenant-1", {}, 10, 10);
+    const { items } = await queryCallsPage(db, "tenant-1", {});
     expect(items.map((i) => i.customerName)).toEqual(["Ruth Ramos", null]);
     expect(seen).toContainEqual(["contacts", "eq", "tenant_id"]);
   });

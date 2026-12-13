@@ -66,8 +66,8 @@ export function Last7Skeleton() {
   return (
     <div aria-busy="true" aria-label="Loading the last 7 days" className="flex flex-col gap-3">
       <div className="h-10 w-48 animate-pulse rounded-md bg-muted" />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[4.5rem] animate-pulse rounded-lg bg-muted" />)}
+      <div className="grid grid-cols-6 gap-3 lg:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => <div key={i} className={cn("h-[4.5rem] animate-pulse rounded-lg bg-muted lg:col-span-1", i < 3 ? "col-span-2" : "col-span-3")} />)}
       </div>
     </div>
   );

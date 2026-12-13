@@ -114,10 +114,15 @@ function onlyAnswered<Q>(query: Q): Q {
 
 /** RLS-scoped list. tenantId narrows to the ACTIVE tenant among the user's memberships. */
 export async function listCalls(tenantId: string, filters: CallFilters): Promise<CallListPage> {
-  return fetchCallsPage(await createClient(), tenantId, filters, CALL_PAGE_SIZE);
+  return queryCallsPage(await createClient(), tenantId, filters);
 }
 
-async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filters: CallFilters, pageSize: number): Promise<CallListPage> {
+/** One list page with the linked customers' names (25 rows, so the id list stays short). The export never reads names. */
+export function queryCallsPage(supabase: SupabaseClient, tenantId: string, filters: CallFilters): Promise<CallListPage> {
+  return fetchCallsPage(supabase, tenantId, filters, CALL_PAGE_SIZE, true);
+}
+
+async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filters: CallFilters, pageSize: number, withNames = false): Promise<CallListPage> {
   let query = supabase
     .from("calls")
     .select(LIST_COLUMNS)
@@ -165,7 +170,7 @@ async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filter
   // The same tenant-scoped contacts read the detail view makes, once for the whole page.
   const contactIds = [...new Set(page.map((r) => r.contact_id).filter((id): id is string => Boolean(id)))];
   const names = new Map<string, string | null>();
-  if (contactIds.length > 0) {
+  if (withNames && contactIds.length > 0) {
     const { data: people, error: peopleError } = await supabase.from("contacts").select("id, name").eq("tenant_id", tenantId).in("id", contactIds);
     if (peopleError) throw new Error("calls_customer_lookup_failed");
     for (const c of people ?? []) names.set(c.id as string, (c.name as string | null) ?? null);

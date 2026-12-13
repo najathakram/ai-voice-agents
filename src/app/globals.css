@@ -161,7 +161,7 @@
   --fc-classic-event: var(--primary);
   --fc-classic-event-contrast: var(--primary-foreground);
   --fc-classic-highlight: var(--accent);
-  --fc-classic-today: transparent;
+  --fc-classic-today: var(--info-soft);
   --fc-classic-now: var(--danger);
   --fc-classic-ring-color: var(--ring);
   --fc-classic-button: var(--secondary);

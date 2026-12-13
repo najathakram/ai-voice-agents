@@ -33,7 +33,8 @@ export async function loadBillingLines(): Promise<{ quiet: boolean; lines: strin
   const env = serverEnv();
   const alerts = Boolean(env.PLATFORM_ALERT_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM);
   // Which alerts are waiting: kind and business only (never the dedupe key). RLS lets only a platform admin read them.
-  const { data: rows } = await supabase.from("billing_alerts").select("kind, tenant_id").is("delivered_at", null).order("created_at", { ascending: false }).limit(20);
+  const { data: rows, error: alertsError } = await supabase.from("billing_alerts").select("kind, tenant_id").is("delivered_at", null).order("created_at", { ascending: false }).limit(20);
+  if (alertsError) throw new Error("billing_alerts_failed");
   const waiting = (rows ?? []).map((r) => ({ kind: r.kind as string, tenantId: (r.tenant_id as string | null) ?? null }));
   return { ...billingHealthLines(health, { alerts, stripe: getStripeBilling().ok }, Date.now()), waiting };
 }

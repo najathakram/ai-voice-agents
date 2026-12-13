@@ -95,6 +95,7 @@ export default function DesktopCalendar({
               <span className="flex items-center gap-1">
                 <StatusIcon p={v.p} />
                 <span className="tabular font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
+                {moving && <span>{SCREEN.moving}…</span>}
               </span>
             ) : compact ? (
               <>
