@@ -37,7 +37,7 @@ insert into public.invitations (id, tenant_id, email, role, created_at, expires_
   ('f9000000-0000-4000-8000-0000000000c5', 'f3333333-3333-4333-8333-3333333333c3', 'gone@synthetic.test', 'owner', now() - interval '3 days', now() + interval '4 days', now());
 
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
-  select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
+  select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'iat', extract(epoch from now())::bigint, 'aal', p_aal,
     'amr', case when p_age_hours is null then null
                 else json_build_array(json_build_object('method', p_method,
                        'timestamp', extract(epoch from now() - p_age_hours * interval '1 hour')::bigint)) end))::text

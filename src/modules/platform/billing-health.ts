@@ -25,21 +25,27 @@ function jobLine(name: string, beat: z.infer<typeof Beat>, intervalMinutes: numb
     : { text: `${name} last ran ${when} and ended with problems.`, well: false };
 }
 
-/** `alertsConfigured` is whether the server has the alert address and the email key (never the address itself). */
-export function billingHealthLines(health: BillingHealth, alertsConfigured: boolean, nowMs: number): { quiet: boolean; lines: string[] } {
+/**
+ * `set.alerts` is whether the server has the alert address, the email key and the sender address (never the address itself); `set.stripe`
+ * whether Stripe is usable. Both jobs write "ok" when Stripe is missing because they skipped, so that is said apart and is never quiet.
+ */
+export function billingHealthLines(health: BillingHealth, set: { alerts: boolean; stripe: boolean }, nowMs: number): { quiet: boolean; lines: string[] } {
   const jobs = [
     jobLine("The billing job", health.billing_job, BILLING_JOB_INTERVAL_MINUTES, nowMs),
     jobLine("The Stripe reconcile job", health.reconcile_job, BILLING_RECONCILE_INTERVAL_MINUTES, nowMs),
   ];
-  if (health.undelivered === 0 && alertsConfigured && jobs.every((j) => j.well)) {
+  if (health.undelivered === 0 && set.alerts && set.stripe && jobs.every((j) => j.well)) {
     return { quiet: true, lines: ["No billing alerts are waiting, and both billing jobs ended well."] };
   }
   const lines: string[] = [];
   if (health.undelivered > 0) {
     lines.push(`${health.undelivered} billing ${health.undelivered === 1 ? "alert has" : "alerts have"} not been sent.`);
   }
-  if (!alertsConfigured) {
-    lines.push("The alert address or the email key is not set, so billing alerts cannot be emailed. Set them in hosting.");
+  if (!set.alerts) {
+    lines.push("The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.");
+  }
+  if (!set.stripe) {
+    lines.push("Stripe is not set up here, so the billing jobs skip their Stripe work even when they report ok. Set the Stripe key in hosting.");
   }
   return { quiet: false, lines: [...lines, ...jobs.map((j) => j.text)] };
 }

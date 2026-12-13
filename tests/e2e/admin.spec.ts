@@ -123,7 +123,7 @@ test("the code check refuses a wrong code and opens the console with the right o
   // The start page also says how billing stands. The e2e server has no alert address, and says so without showing one.
   const billing = page.getByTestId("admin-billing-health").filter({ visible: true });
   await expect(billing.getByRole("heading", { name: "Billing" })).toBeVisible();
-  await expect(billing).toContainText("The alert address or the email key is not set, so billing alerts cannot be emailed. Set them in hosting.");
+  await expect(billing).toContainText("The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.");
   await expect(billing).toContainText("The billing job");
   world.aal2 = (await page.context().storageState()).cookies;
   await expectNoSeriousA11yViolations(page);
@@ -288,6 +288,21 @@ test("the admin sees the address of an open first owner invitation and withdraws
   expect(await open_(right)).toBe(true);
   const { data: rows } = await db().from("audit_log").select("actor_kind, metadata").eq("tenant_id", tenant.id).eq("action", "platform.first_owner_invitation_revoked");
   expect(rows).toEqual([{ actor_kind: "platform_admin", metadata: {} }]);
+});
+
+test("a withdraw of an invitation already withdrawn elsewhere is stale, and focus goes to the invitation field", async ({ page }) => {
+  const gone = `gone-${world.suffix}@synthetic.test`;
+  const kept = `kept-${world.suffix}@synthetic.test`;
+  const tenant = await seedSettingUp([gone, kept]);
+  await open(page, "aal2", `/admin/tenants/${tenant.id}`);
+  const withdraw = page.getByRole("button", { name: `Withdraw the invitation to ${gone}` });
+  await controlReady(withdraw);
+  await withdraw.click();
+  await db().from("invitations").update({ revoked_at: new Date().toISOString() }).eq("tenant_id", tenant.id).eq("email", gone);
+  await page.getByRole("dialog").getByRole("button", { name: "Withdraw", exact: true }).click();
+  await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "Someone changed this business" })).toBeVisible();
+  await expect(page.getByText(gone)).toHaveCount(0);
+  await expect(page.getByLabel("First owner email")).toBeFocused();
 });
 
 test("an owner who joined while the page was open: the withdraw is refused and the page shows the latest", async ({ page }) => {

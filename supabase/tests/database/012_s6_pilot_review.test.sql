@@ -186,7 +186,7 @@ insert into public.audit_log (tenant_id, actor_kind, action, resource_type, reso
    '{"from": "done", "to": "needs_action"}', now());
 
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
-  select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
+  select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'iat', extract(epoch from now())::bigint, 'aal', p_aal,
     'amr', case when p_age_hours is null then null
                 else json_build_array(json_build_object('method', p_method,
                        'timestamp', extract(epoch from now() - p_age_hours * interval '1 hour')::bigint)) end))::text

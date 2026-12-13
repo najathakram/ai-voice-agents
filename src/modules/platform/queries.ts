@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { getStripeBilling } from "@/integrations/stripe/client";
 import { serverEnv } from "@/server/env";
 import { billingHealthLines, parseBillingHealth } from "./billing-health";
 import { parseTenant, parseTenantList, type PlatformTenant } from "./model";
@@ -22,7 +23,7 @@ export async function loadTenant(id: string): Promise<PlatformTenant | null> {
 
 /**
  * What to say about billing alerts and the two billing jobs' last runs. Each call is recorded by the database. Null when it cannot be read.
- * The alert address and email key are only checked for being set here on the server; the address itself never leaves it.
+ * The alert address, email key, sender address and Stripe are only checked for being set here on the server; the address itself never leaves it.
  */
 export async function loadBillingLines(): Promise<{ quiet: boolean; lines: string[] } | null> {
   const supabase = await createClient();
@@ -30,5 +31,6 @@ export async function loadBillingLines(): Promise<{ quiet: boolean; lines: strin
   const health = error ? null : parseBillingHealth(data);
   if (!health) return null;
   const env = serverEnv();
-  return billingHealthLines(health, Boolean(env.PLATFORM_ALERT_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM), Date.now());
+  const alerts = Boolean(env.PLATFORM_ALERT_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM);
+  return billingHealthLines(health, { alerts, stripe: getStripeBilling().ok }, Date.now());
 }
