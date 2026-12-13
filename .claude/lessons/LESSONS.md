@@ -18,11 +18,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
 - Guard: the brief names the worktree path and the agent type to spawn (`general-purpose`; the named types isolate), see factory/templates/BRIEF.md; the lead checks `git worktree list` and `git status --short` in it after every builder.
 
-## L-013 tooling: run the pinned pnpm through corepack
-- Symptom: `pnpm install` failed with "install the required pnpm version" (host has 9.x, the repo pins 10.34.9).
-- Lesson: every command in briefs, docs and gates is `corepack pnpm ...`; a bare `pnpm` in a brief is a defect.
-- Guard: brief template line; CI uses the packageManager pin.
-
 ## L-014 testing: an overflow check is not a layout check; open the screenshots
 - Symptom: at 768 px the Today tabs wrapped onto two lines and the Search button sat on top of the input, while the "no horizontal overflow" test passed at all six widths.
 - Root cause: `sm:` and `md:` breakpoints follow the viewport, but the sidebar takes 240 px of it, so the content column at 768 px is narrower than a phone in landscape.
@@ -228,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the list (25 rows) and the export (500 rows) share fetchCallsPage; the new lookup was sized for the list only.
 - Lesson: before adding a join or lookup to a shared reader, list every caller and its page size; keep the extra read with the caller that shows it, or batch an `in()` list to 200 ids or fewer; test the largest caller.
 - Guard: tests/integration/calls-export.test.ts "520 calls linked to 520 different customers"; queryCallsPage vs fetchCallsPage(withNames=false) in src/modules/calls/queries.ts.
+
+## L-075 domain: a time shown as when something happened must be written by the thing that happened
+- Symptom: PR 51 review: /admin showed "Paused, since Nov 13" for a sender the breaker paused that day; the page showed `text_senders.updated_at`.
+- Root cause: `private.text_breaker_check` sets state and reason but not updated_at, and no trigger maintains it; the column meant "last configured", not "paused at".
+- Lesson: before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
+- Guard: pgTAP 032 asserts the exact four-key set of platform_paused_senders (no time); the reviewer repro ran the real breaker.

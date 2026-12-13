@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-13** PRs 51 to 53: platform_paused_senders + /admin section (S4-F2); Alerts in the Settings list and skip-link component (S6-F1); billing touch-target e2e waits for its streamed buttons (Q35). L-075.
 - **2026-12-13** PRs 47 to 49: pre-push keeps remote guard + typecheck (P45); unlisted Resend errors and a thrown send retry (S4-F1); focus moves into the page after navigation, Invite in 12 presses (C01-UXFIX2).
 - **2026-12-13** C01-UXFIX (PR 45): skip link in (app)/layout.tsx; caller names in Calls (list only); job card next step first; calls page one-row search and chips; Last 7 tiles 3+2; move dialog hint; team email error under field; week cells icon+time; admin waiting alerts with business links. L-074.
 - **2026-12-13** D01 part a (PR 43): scripts/release-check.mjs + .d.mts (`judge`, `gather`, `JOB_INTERVALS`), package script release:check; docs/09 and docs/18 Gate B/C lines. apple-ux adapter .claude/apple-ux.md. L-073.
@@ -29,4 +30,3 @@
 - **2026-12-11** S6 B6: /settings/scheduling (people, visit types, opening hours, closed days) on the existing settings RPCs, Scheduling line in sections.ts, revalidate path fix in scheduling/actions.ts. Rows in settings.md.
 - **2026-12-11** S6 B2: team (invitations table, 10 RPCs, migration 20261212040200), src/modules/team, /settings/team, /join, expired-link offer, APP_BASE_URL. New area file team.md.
 - **2026-12-11** S6 B2 fix round 1: 90 s send floor, public link cap, no provider-error branching, audited expired close, self step-down dialogs (no Undo).
-- **2026-12-11** S6 B5: Calls Last 7 days strip (loadLast7, outcome "done", since=7d), calls CSV (src/lib/csv.ts, /api/exports/calls, calls_export_record, migration 20261212040500), papaparse 5.7.1. Rows in measurement.md.
