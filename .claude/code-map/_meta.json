@@ -1,5 +1,5 @@
 {
-  "mappedSha": "567d9494dcd4f35cbb5778f98f7b7b411f66681f",
+  "mappedSha": "4f1145d7f2938967298ad3d4832413ce171e0a6c",
   "updatedAt": "2026-12-12",
-  "note": "Launch rounds through PR 38 mapped; PR 37 (Q28, Q30, Q31) adds its own rows when it merges. Older notes: CHANGELOG.md."
+  "note": "Launch rounds through PR 38 mapped (all merged). Older notes: CHANGELOG.md."
 }

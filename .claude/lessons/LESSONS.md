@@ -208,7 +208,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: PR 37's lost-phone steps deleted the admin row, removed the factor and later granted the role again; a token the lost device refreshed in between became admin again (shown on a local stack).
 - Root cause: deleting a role row or a factor ends no session that already exists; only a password change through Auth signs sessions out, and a refreshed token carries a fresh aal2 and totp entry.
 - Lesson: a role check compares the token's issue time (iat) with the grant time and refuses older tokens; recovery steps end sessions through the provider's own API, never a direct table update, and grant last.
-- Guard: none yet; Q30 (PR 37) adds the iat rule to private.is_platform_admin() with pgTAP for a token from before the grant.
+- Guard: supabase/tests/database/031_launch_i_token_after_grant.test.sql (migration 20261213110000); docs/09-operations.md Lost phone steps.
 
 ## L-069 domain: a transaction that updates a row twice locks that row's parents first
 - Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
