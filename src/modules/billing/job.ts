@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeBilling } from "@/integrations/stripe/billing";
 import { createServiceClient } from "@/server/supabase-admin";
-import { OWNER_RETRY_KINDS, type BillingNotificationKind, type BillingNotifier } from "./notifier";
+import { OWNER_RETRY_KINDS, lapseAlertKey, type BillingNotificationKind, type BillingNotifier } from "./notifier";
 import type { PlatformAlertStore, PlatformEmailSummary } from "./platform-alerts";
 import { runOverage, type OverageStore, type OverageSummary } from "./overage";
 import { runRefundSteps, type RefundStore, type RefundSummary } from "./refund";
@@ -91,11 +91,6 @@ export function createLapseStore(client: SupabaseClient = createServiceClient())
   };
 }
 
-/** One alert per subscription per spell of past due: the key names the spell, because the receiver keeps a key forever. */
-export function lapseAlertKey(row: { subscriptionId: string; pastDueSince: string }): string {
-  return `lapsed:${row.subscriptionId}:${row.pastDueSince}`;
-}
-
 export interface LapseSummary {
   found: number;
   alerted: number;
@@ -128,18 +123,30 @@ export const OWNER_RETRY_LIMIT = 50;
 export interface OwnerRetrySummary {
   found: number;
   sent: number;
+  /** Rows past OWNER_RETRY_HOURS that were turned into one platform admin alert and closed. */
+  expired: number;
 }
 
 /**
  * An owner alert whose hand-off failed and that nothing raises again (a failed payment, a plan that ended) is handed over
- * again with its own dedupe key, so asking twice never tells the owner twice. A row older than OWNER_RETRY_HOURS is left
- * alone: it is not sent as news, and it stays counted as undelivered for a person to look at.
+ * again with its own dedupe key, so asking twice never tells the owner twice. A row older than OWNER_RETRY_HOURS is not
+ * sent as news: the platform admin is told once that an owner was not told (billing_attention, key built from the row's
+ * key), and only then is the row closed, so a crash between the two repeats safely and the undelivered count returns to 0.
+ * A failed admin alert leaves the row open for the next run.
  */
 export async function runOwnerAlertRetry(deps: { store: PlatformAlertStore; notifier: BillingNotifier; now: Date }): Promise<OwnerRetrySummary> {
-  const since = new Date(deps.now.getTime() - OWNER_RETRY_HOURS * 3_600_000).toISOString();
-  const rows = await deps.store.listUndelivered(OWNER_RETRY_KINDS, OWNER_RETRY_LIMIT, since);
-  const summary: OwnerRetrySummary = { found: rows.length, sent: 0 };
+  const since = deps.now.getTime() - OWNER_RETRY_HOURS * 3_600_000;
+  const rows = await deps.store.listUndelivered(OWNER_RETRY_KINDS, OWNER_RETRY_LIMIT);
+  const summary: OwnerRetrySummary = { found: 0, sent: 0, expired: 0 };
   for (const row of rows) {
+    if (Date.parse(row.createdAt) < since) {
+      const told = await deps.notifier.notify({ kind: "billing_attention", tenantId: row.tenantId, subjectId: null, dedupeKey: `owner_not_told:${row.dedupeKey}` });
+      if (told === "failed") continue;
+      await deps.store.markDelivered(row.dedupeKey);
+      summary.expired += 1;
+      continue;
+    }
+    summary.found += 1;
     const result = await deps.notifier.notify({ kind: row.kind as BillingNotificationKind, tenantId: row.tenantId, subjectId: null, dedupeKey: row.dedupeKey });
     if (result === "sent") summary.sent += 1;
   }
