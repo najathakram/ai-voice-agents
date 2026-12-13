@@ -7,13 +7,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { alertKindLabel } from "@/modules/platform/billing-health";
-import { loadBillingLines, loadTenants } from "@/modules/platform/queries";
+import { pausedSince } from "@/modules/platform/paused-senders";
+import { loadBillingLines, loadPausedSenders, loadTenants } from "@/modules/platform/queries";
 
 export const metadata = { title: "Businesses" };
 
 async function TenantsContent() {
   await requirePlatformAdmin();
-  const [tenants, billing] = await Promise.all([loadTenants(), loadBillingLines()]);
+  const [tenants, billing, paused] = await Promise.all([loadTenants(), loadBillingLines(), loadPausedSenders()]);
   return (
     <AdminFrame>
       <div className="flex flex-wrap items-center gap-4">
@@ -56,6 +57,32 @@ async function TenantsContent() {
           </ul>
         )}
       </section>
+      {(paused === null || paused.length > 0) && (
+        <section aria-labelledby="paused-senders" className="mt-6" data-testid="admin-paused-senders">
+          <h2 id="paused-senders" className="text-base font-semibold">
+            Paused text senders
+          </h2>
+          {paused === null ? (
+            <p className="mt-1 text-sm text-muted-foreground">Paused text senders could not be loaded. Reload the page to try again.</p>
+          ) : (
+            <ul className="mt-1 flex flex-col text-sm">
+              {paused.map((s, i) => (
+                <li key={i}>
+                  {s.tenantId ? (
+                    <Link href={`/admin/tenants/${s.tenantId}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                      {s.name ?? "A business"}: {s.reason}, since {pausedSince(s.since)}
+                    </Link>
+                  ) : (
+                    <span className="inline-flex min-h-11 items-center">
+                      Platform sender: {s.reason}, since {pausedSince(s.since)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       {tenants === null ? (
         <p className="mt-6 text-sm text-muted-foreground">The list could not be loaded. Reload the page to try again.</p>
       ) : tenants.length === 0 ? (
