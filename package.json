@@ -34,6 +34,7 @@
     "prepare": "git config core.hooksPath .githooks || true",
     "test:gate": "sh scripts/test-process-gate.sh",
     "audit:gate": "node scripts/audit-gate.mjs",
+    "release:check": "node scripts/release-check.mjs",
     "check:migrations": "node scripts/check-migrations-immutable.mjs",
     "check:tamper": "node scripts/test-tamper-check.mjs"
   },
