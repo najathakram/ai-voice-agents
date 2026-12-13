@@ -179,3 +179,8 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Symptom: desktop follow-up click timed out after the mobile project toggled the same call.
 - Lesson: give each project its own seeded record for any test that writes.
 - Guard: global-setup writes aCallIds per project.
+
+## L-013 tooling: run the pinned pnpm through corepack
+- Symptom: `pnpm install` failed with "install the required pnpm version" (host has 9.x, the repo pins 10.34.9).
+- Lesson: every command in briefs, docs and gates is `corepack pnpm ...`; a bare `pnpm` in a brief is a defect.
+- Guard: brief template line; CI uses the packageManager pin.
