@@ -29,7 +29,8 @@ nothing, because the scan reads the repository, not a conversation. Before switc
    reviewed, write model tests (fast-check) from them, and only then build.
 3. Brief from `factory/templates/BRIEF.md`. One builder per set of files, explicit model and effort.
 4. Builders run only affected tests (`pnpm test:changed`, `pnpm test:e2e:changed`) and never commit.
-5. Independent review on Opus. A failed review becomes a fix brief, not a patch by the lead.
+5. Independent review on Opus. A failed review becomes a fix brief, not a patch by the lead. On money, db,
+   tenancy and sign-in PRs the reviewer reproduces on a scratch stack and names commands with exit codes (P44).
 6. Lead commits by path, merges, then one full check. CI is the full check once pushing is allowed.
 7. `node scripts/record-run.mjs` with the measured numbers. The Stop hook asks for it after every merge.
 
