@@ -71,4 +71,19 @@ describe("email lookups", () => {
     await deliverNotificationsBatch({}, db, deps(new FakeEmail()));
     expect(finishes[0]).toMatchObject({ p_outcome: "rejected", p_code: "no_address" });
   });
+
+  it("a send that throws is retryable, not left to turn unknown, and the retry reuses the delivery id as key", async () => {
+    const { db, finishes } = fakeDb({});
+    const email = new FakeEmail();
+    const send = email.send.bind(email);
+    email.send = async (m) => {
+      await send(m);
+      throw new Error("boom");
+    };
+    const out = await deliverNotificationsBatch({}, db, deps(email));
+    expect(out.emailRetry).toBe(1);
+    expect(out.errors).toBe(0);
+    expect(finishes).toEqual([{ p_delivery_id: row.id, p_outcome: "retryable", p_code: "send_failed", p_message_id: null }]);
+    expect(email.calls[0]!.idempotencyKey).toBe(row.id);
+  });
 });

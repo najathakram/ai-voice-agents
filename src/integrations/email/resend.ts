@@ -8,8 +8,8 @@ import type { EmailMessage, EmailProvider, EmailResult } from "./provider";
  * `idempotencyKey` option). No tags, scheduling, topics or tracking fields are ever sent.
  *
  * The JSON error body shape is UNVERIFIED in the contracts, so the adapter keys off the documented error NAME
- * (section 8 list) and uses a status code only when the SDK returns one; otherwise a name it does not know is retryable
- * (the idempotency key makes a retry safe).
+ * (section 8 list) only; any name it does not know is retryable whatever the status (the idempotency key makes a retry
+ * safe, and the SQL attempt cap ends it).
  */
 
 const RETRYABLE_NAMES = new Set([
@@ -67,10 +67,8 @@ export function createResendEmail(options: ResendEmailOptions): EmailProvider {
         if (error) {
           if (controller.signal.aborted) return { kind: "retryable", code: "timeout" };
           const name = String(error.name ?? "unknown");
-          const status = typeof error.statusCode === "number" ? error.statusCode : null;
           if (RETRYABLE_NAMES.has(name)) return { kind: "retryable", code: name };
           if (REJECTED_NAMES.has(name)) return { kind: "rejected", code: name };
-          if (status !== null && status >= 400 && status < 500 && status !== 429) return { kind: "rejected", code: name };
           return { kind: "retryable", code: name };
         }
         if (!data?.id) return { kind: "retryable", code: "no_id_in_answer" };
