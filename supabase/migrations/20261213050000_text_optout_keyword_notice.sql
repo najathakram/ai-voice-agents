@@ -26,14 +26,11 @@ begin
   if v_type = 'STOP' or p_opt_out_match = 'keyword_app' then
     perform private.text_suppress(s.scope, s.tenant_id, v_phone, case when v_type = 'STOP' then 'stop' else 'app_keyword' end, v_sid);
     if v_type <> 'STOP' and s.scope = 'tenant' and v_sid is not null then
-      -- The opt-out above must stand even when the notice fails; only the sqlstate is logged (no text, no number).
+      -- The opt-out above must stand even when the notice fails, a deadlock included; only the sqlstate is logged (no text, no number).
       begin
         perform private.notify(s.tenant_id, 'customer_replied', 'system', null, false, 'customer_replied:' || v_sid,
           null, null, null, v_phone);
       exception when others then
-        if sqlstate in ('40001', '40P01') then
-          raise;
-        end if;
         perform private.trigger_failed('text_optout_notice', sqlstate);
       end;
     end if;

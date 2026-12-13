@@ -559,14 +559,14 @@ select is(public.text_inbound_record_service('MGplatform0001', '+15550186002', '
   'our own word match on the platform sender suppresses');
 select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'and raises no notice (no business owner)');
 -- A failing notice must not undo the opt-out: make every notice insert fail for a moment.
-create function public.t_fail_notice() returns trigger language plpgsql as $f$ begin raise exception 'boom' using errcode = '23514'; end $f$;
+create function public.t_fail_notice() returns trigger language plpgsql as $f$ begin raise exception 'boom' using errcode = '40P01'; end $f$;
 create trigger t_fail_notice before insert on public.notification_events for each row execute function public.t_fail_notice();
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184005', 'SMin00000016', null, 'keyword_app') ->> 'result', 'suppressed',
   'a notice that fails still returns suppressed');
 select is((select count(*)::int from public.text_suppressions where tenant_id = pg_temp.ta() and phone_e164 = '+15550184005' and cleared_at is null), 1,
   'and the opt-out stays');
 drop trigger t_fail_notice on public.notification_events;
-select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and metadata = '{"name": "text_optout_notice", "sqlstate": "23514"}'::jsonb), 1,
+select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and metadata = '{"name": "text_optout_notice", "sqlstate": "40P01"}'::jsonb), 1,
   'and the failure is logged with its name and sqlstate only');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000004', 'START', null) ->> 'result', 'cleared', 'START clears');
 select is(public.caller_text_promise_allowed(pg_temp.ta(), '+15550184001'), true, 'A can promise again');
@@ -657,7 +657,7 @@ select is((select count(*)::int from public.caller_texts), 3, 'tenant B reads it
 reset role;
 
 -- ------------------------------------------------------------ nothing failed quietly
-select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and metadata ->> 'name' <> 'text_optout_notice' and created_at >= now()), 0, 'no text or alert trigger failed in this test (but the one made on purpose)');
+select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and created_at >= now()), 1, 'no text or alert trigger failed in this test but the one made on purpose');
 
 select * from finish();
 rollback;
