@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-13** C01-UXFIX (PR 45): skip link in (app)/layout.tsx; caller names in Calls (list only); job card next step first; calls page one-row search and chips; Last 7 tiles 3+2; move dialog hint; team email error under field; week cells icon+time; admin waiting alerts with business links. L-074.
 - **2026-12-13** D01 part a (PR 43): scripts/release-check.mjs + .d.mts (`judge`, `gather`, `JOB_INTERVALS`), package script release:check; docs/09 and docs/18 Gate B/C lines. apple-ux adapter .claude/apple-ux.md. L-073.
 - **2026-12-13** Q33 (PR 41): the two Google sync writers write each visit once (20261213120000), so they no longer lock a customer late; concurrency tests (viii) to (x). L-072.
 - **2026-12-12** Launch rounds, PRs 28 to 38: platform admin and pilot review (platform.md, live migration names, signal-only people rule), first-owner invitation withdraw, code before a new password, owner billing notices and retry, admin alert emails (platform-alerts.ts), one notice per unpaid spell (past_due_since kept, 20261213100000), opt-out notice (20261213050000), customer locked first on confirm (20261213080000), billing health on /admin (20261213090000), no admin token from before the grant (20261213110000), reset link with no session. CI reserves the Supabase ports. L-068 to L-071.
@@ -29,4 +30,3 @@
 - **2026-12-11** S6 B2 fix round 1: 90 s send floor, public link cap, no provider-error branching, audited expired close, self step-down dialogs (no Undo).
 - **2026-12-11** S6 B5: Calls Last 7 days strip (loadLast7, outcome "done", since=7d), calls CSV (src/lib/csv.ts, /api/exports/calls, calls_export_record, migration 20261212040500), papaparse 5.7.1. Rows in measurement.md.
 - **2026-12-11** S6 B1: /settings area (sections.ts registry, Business), tenant_settings_save + voicemail_number (migration 20261212040100), tenant switcher and active_tenant cookie setter, nav by role and phone More sheet. New area file settings.md.
-- **2026-12-11** S7: new area ops.md (queue lanes and fence token, Phonic client and reconcile, recording copy and sweep, ops status and Delayed note); INDEX rows for API, calls, Phonic, UI, DB.

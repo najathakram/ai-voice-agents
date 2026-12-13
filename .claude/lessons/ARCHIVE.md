@@ -174,3 +174,8 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: undo replayed the recorded ids wherever those rows were now, with no check that they still sat on the merge target, and rows created after the merge were not in the record.
 - Lesson: an undo for a move (merge, reassign, reschedule) refuses unless the target is still in the state the move left it, moves only rows still on that target, and carries along rows that hang off a moved parent. Test the stacked case and the "something happened in between" case, not only the round trip.
 - Guard: supabase/tests/database/004_customers.test.sql (stacked merge, later history, `merge_order`).
+
+## L-006 testing: parallel Playwright projects must not share mutable rows
+- Symptom: desktop follow-up click timed out after the mobile project toggled the same call.
+- Lesson: give each project its own seeded record for any test that writes.
+- Guard: global-setup writes aCallIds per project.
