@@ -36,6 +36,8 @@ export function TenantControls({
   const [ownerEmail, setOwnerEmail] = useState("");
   const trigger = useRef<HTMLElement | null>(null);
   const emailInput = useRef<HTMLInputElement>(null);
+  // Set when a withdraw worked or was stale (the page refreshes): its button is still there when the dialog closes, but the refresh removes it.
+  const withdrawn = useRef(false);
   const other = statusChange(status);
   const changes: Change[] = [...(status === "onboarding" ? [ACTIVATE] : []), ...(other ? [other] : [])];
 
@@ -50,6 +52,7 @@ export function TenantControls({
     try {
       if ("revoke" in ask) {
         const r = await revokeFirstOwnerInvitation({ tenantId, invitationId: ask.revoke.id });
+        withdrawn.current = r.ok || r.code === "stale";
         setOpen(false);
         if (!r.ok) {
           say(platformMessage(r.code), true);
@@ -161,7 +164,8 @@ export function TenantControls({
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             // A withdrawn invitation's button is gone after the refresh: go to the invitation form instead.
-            (trigger.current?.isConnected ? trigger.current : emailInput.current)?.focus();
+            (!withdrawn.current && trigger.current?.isConnected ? trigger.current : emailInput.current)?.focus();
+            withdrawn.current = false;
           }}
         >
           <DialogHeader>

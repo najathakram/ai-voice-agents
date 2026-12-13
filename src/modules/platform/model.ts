@@ -244,13 +244,16 @@ export function explainInviteRefusal(input: { sessionActive: boolean | null; own
   return "invalid";
 }
 
-/** A business still "Setting up" can be marked Active (the database allows onboarding to active; it changes the label, not access). */
+/**
+ * A business still "Setting up" can be marked Active (the database allows onboarding to active; today it changes the label, not access).
+ * Activation will also start call routing once a real adapter is connected (src/integrations/voice-routing).
+ */
 export const ACTIVATE = { to: "active", verb: "Activate", confirm: "Marks the business as live. Its people keep the same access." } as const;
 
 /** The confirm dialog text for each status change. */
 export function statusChange(current: TenantStatus): { to: "suspended" | "active"; verb: "Suspend" | "Resume"; confirm: string } | null {
   if (current === "suspended") {
-    return { to: "active", verb: "Resume", confirm: "The business and its people get access again." };
+    return { to: "active", verb: "Resume", confirm: "The business and its people get access again. It becomes Active, even if it was still Setting up." };
   }
   return {
     to: "suspended",

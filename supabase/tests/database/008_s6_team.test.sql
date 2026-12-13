@@ -410,7 +410,7 @@ select is(pg_temp.m_state('11111111-1111-4111-8111-1111111111a1', 'a0000000-0000
 
 -- ------------------------------------------------------------ platform branch: no owner yet, owner role, not the admin's own address
 select set_config('request.jwt.claims', json_build_object('sub', 'aa000000-0000-4000-8000-0000000000aa', 'role', 'authenticated',
-  'email', 'admin@synthetic.test', 'aal', 'aal2',
+  'email', 'admin@synthetic.test', 'iat', extract(epoch from now())::bigint, 'aal', 'aal2',
   'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true);
 set local role authenticated;
 insert into answers select 'z1', public.invitation_create('44444444-4444-4444-8444-4444444444d4', 'firstowner@synthetic.test', 'owner');

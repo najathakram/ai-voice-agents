@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -26,6 +27,8 @@ export function UpdatePasswordForm({
   const router = useRouter();
   // The authenticator factor to ask a code of first: undefined while checking, null when none is needed.
   const [factorId, setFactorId] = useState<string | null | undefined>(undefined);
+  // True when the link made no session here: the reset was asked for in another browser, or the link has expired.
+  const [noSession, setNoSession] = useState(false);
 
   // Auth refuses a new password from a session below aal2 once the person has an authenticator app. The check runs in the
   // browser because a reset link's session is only made here, when the client exchanges the link's code.
@@ -34,6 +37,7 @@ export function UpdatePasswordForm({
     const supabase = createClient();
     (async () => {
       const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (data && !data.currentLevel && live) setNoSession(true);
       const needsCode = data?.currentLevel === "aal1" && data.nextLevel === "aal2";
       const id = needsCode ? ((await supabase.auth.mfa.listFactors()).data?.totp?.[0]?.id ?? null) : null;
       if (live) setFactorId(id);
@@ -66,6 +70,25 @@ export function UpdatePasswordForm({
   };
 
   if (factorId === undefined) return <Skeleton className="h-64" aria-busy="true" />;
+  if (noSession) {
+    return (
+      <div className={cn("flex flex-col gap-6", className)} {...props}>
+        <Card>
+          <CardHeader>
+            <h1 className="text-2xl leading-none font-semibold">This link cannot be used here</h1>
+            <CardDescription>
+              Open the reset link in the same browser where you asked for it. If you did, it may have expired. Ask for a new link and open it in that browser.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild className="min-h-11 w-full">
+              <Link href="/auth/forgot-password">Ask for a new link</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
   if (factorId) {
     return (
       <div className={cn("flex flex-col gap-6", className)} {...props}>

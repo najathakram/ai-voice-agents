@@ -6,13 +6,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
-import { loadTenants } from "@/modules/platform/queries";
+import { loadBillingLines, loadTenants } from "@/modules/platform/queries";
 
 export const metadata = { title: "Businesses" };
 
 async function TenantsContent() {
   await requirePlatformAdmin();
-  const tenants = await loadTenants();
+  const [tenants, billing] = await Promise.all([loadTenants(), loadBillingLines()]);
   return (
     <AdminFrame>
       <div className="flex flex-wrap items-center gap-4">
@@ -21,6 +21,22 @@ async function TenantsContent() {
           <Link href="/admin/tenants/new">New business</Link>
         </Button>
       </div>
+      <section aria-labelledby="billing-health" className="mt-6" data-testid="admin-billing-health">
+        <h2 id="billing-health" className="text-base font-semibold">
+          Billing
+        </h2>
+        {billing === null || billing.quiet ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {billing ? billing.lines[0] : "Billing status could not be loaded. Reload the page to try again."}
+          </p>
+        ) : (
+          <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-sm">
+            {billing.lines.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
+      </section>
       {tenants === null ? (
         <p className="mt-6 text-sm text-muted-foreground">The list could not be loaded. Reload the page to try again.</p>
       ) : tenants.length === 0 ? (
