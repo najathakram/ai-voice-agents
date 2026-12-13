@@ -104,7 +104,7 @@ test("the strip counts, each link opens a list with the same number, and the exp
   await signIn(page, seed(info).owner);
   await page.goto("/calls");
   await expect(page.getByRole("heading", { name: "Calls" })).toBeVisible();
-  const strip = page.getByTestId("last7-strip");
+  const strip = page.getByTestId("last7-strip").filter(visible);
   await expect(strip.getByRole("heading", { name: "Last 7 days" })).toBeVisible();
   await expect(strip).toContainText("Eastern time.");
   await expect(strip).not.toContainText("%");
@@ -136,7 +136,7 @@ test("the strip counts, each link opens a list with the same number, and the exp
     await page.goto("/calls");
     await tile(page, key).click();
     await expect(page).toHaveURL(href);
-    await expect(page.getByTestId("since-line")).toContainText("from the last 7 days");
+    await expect(page.getByTestId("since-line").filter(visible)).toContainText("from the last 7 days");
     await expect(listRows(page)).toHaveCount(expected);
   }
   // On the answered list no chip claims "All calls", and the other chips keep the window.
@@ -145,7 +145,7 @@ test("the strip counts, each link opens a list with the same number, and the exp
   await expect(chips.locator("[aria-current=page]")).toHaveCount(0);
   await expect(chips.getByRole("link", { name: "Needs you" })).toHaveAttribute("href", /outcome=needs&since=7d/);
   await expect(chips.getByRole("link", { name: "All calls" })).toHaveAttribute("href", "/calls");
-  await expect(page.getByTestId("last7-done")).toContainText("Includes calls marked as spam.");
+  await expect(page.getByTestId("last7-done").filter(visible)).toContainText("Includes calls marked as spam.");
   await page.goto("/calls?outcome=done&since=7d");
   // The done chip is on the filter row, and Show all time leaves the window.
   await expect(page.getByRole("navigation", { name: "Filter calls by outcome" }).getByRole("link", { name: "Done" })).toHaveAttribute("aria-current", "page");
@@ -176,7 +176,7 @@ test("the strip counts, each link opens a list with the same number, and the exp
 test("a manager sees the strip and the export button", async ({ page }, info) => {
   await signIn(page, seed(info).manager);
   await page.goto("/calls");
-  await expect(page.getByTestId("last7-strip")).toBeVisible();
+  await expect(page.getByTestId("last7-strip").filter(visible)).toBeVisible();
   expect(await tileCount(page, "answered")).toBe(6);
   await expect(page.getByRole("button", { name: "Export" })).toBeVisible();
 });

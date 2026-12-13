@@ -80,18 +80,18 @@ test.describe("alerts", () => {
     await page.goto("/");
     if (info.project.name === "mobile") {
       // On a phone the bell is a tab in the bottom bar that opens the Alerts page.
-      const tab = page.getByTestId("bell-mobile");
+      const tab = page.getByTestId("bell-mobile").filter({ visible: true });
       await expect(tab).toHaveAttribute("aria-label", /Alerts, \d+ unread alerts?/);
       await tab.click();
       await expect(page).toHaveURL(/\/notifications$/);
       await expect(page.getByRole("heading", { level: 1, name: "Alerts" })).toBeVisible();
       return;
     }
-    const bell = page.getByTestId("bell");
+    const bell = page.getByTestId("bell").filter({ visible: true });
     await expect(bell).toHaveAttribute("aria-label", /Alerts, \d+ unread alerts?/);
     await expect(bell.getByTestId("bell-count")).toBeVisible();
     await bell.click();
-    const pop = page.getByTestId("bell-popover");
+    const pop = page.getByTestId("bell-popover").filter({ visible: true });
     await expect(pop.getByText(LINE.payment_failed)).toBeVisible();
     await expect(pop.getByText(LINE.usage_100)).toBeVisible();
     await pop.getByRole("button", { name: "Mark all as read" }).click();
@@ -108,7 +108,7 @@ test.describe("alerts", () => {
     await seedAlert(owner.userId, "call_needs_you", { type: "call", id: callId });
     await signInAs(browser, page, owner);
     await page.goto("/notifications?filter=unread");
-    const row = page.getByTestId("alert-row").filter({ hasText: LINE.call_needs_you });
+    const row = page.getByTestId("alert-row").filter({ visible: true }).filter({ hasText: LINE.call_needs_you });
     await expect(row).toHaveCount(1);
     await row.getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`/calls/${callId}$`));
@@ -120,14 +120,14 @@ test.describe("alerts", () => {
     await seedAlert(owner.userId, "usage_80");
     await signInAs(browser, page, owner);
     await page.goto("/notifications?filter=unread");
-    await page.getByTestId("alert-row").filter({ hasText: LINE.usage_80 }).getByRole("link").first().click();
+    await page.getByTestId("alert-row").filter({ visible: true }).filter({ hasText: LINE.usage_80 }).getByRole("link").first().click();
     await expect(page).toHaveURL(/\/notifications$/);
   });
 
   test("dismiss shows an Undo that brings the alert back", async ({ browser, page }) => {
     await signInAs(browser, page, owner);
     await page.goto("/notifications");
-    const row = page.getByTestId("alert-row").filter({ hasText: LINE.payment_failed });
+    const row = page.getByTestId("alert-row").filter({ visible: true }).filter({ hasText: LINE.payment_failed });
     await expect(row).toHaveCount(1);
     await row.getByRole("button", { name: /^Dismiss/ }).click();
     await expect(row).toHaveCount(0);
@@ -146,7 +146,7 @@ test.describe("alerts", () => {
     await expect(page.getByText(LINE.payment_failed)).toHaveCount(0);
     await expect(page.getByTestId("could-not-deliver")).toHaveCount(0);
     await page.goto("/settings/notifications");
-    await expect(page.getByText("Text alerts are for owners and managers.")).toBeVisible();
+    await expect(page.getByText("Text alerts are for owners and managers.").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "Text me about urgent calls" })).toHaveCount(0);
     // Staff are only sent the jobs assigned to them, so only that kind is listed.
     await expect(page.getByRole("switch")).toHaveCount(1);
@@ -204,8 +204,8 @@ test.describe("alerts", () => {
     await signInAs(browser, page, owner);
     await page.goto("/settings/notifications");
     await expect(page.getByRole("heading", { level: 1, name: "Alert settings" })).toBeVisible();
-    await expect(page.getByTestId("email-status")).toContainText("Not connected yet");
-    await expect(page.getByText("If a text cannot reach you, we email you instead.")).toBeVisible();
+    await expect(page.getByTestId("email-status").filter({ visible: true })).toContainText("Not connected yet");
+    await expect(page.getByText("If a text cannot reach you, we email you instead.").filter({ visible: true })).toBeVisible();
     for (const jargon of [/10DLC/i, /campaign/i, /messaging service/i]) await expect(page.locator("main")).not.toContainText(jargon);
     const sw = page.getByRole("switch", { name: "A payment did not go through" });
     const before = await sw.getAttribute("aria-checked");
@@ -224,28 +224,28 @@ test.describe("alerts", () => {
     await page.goto("/settings/notifications");
     const text = page.getByRole("switch", { name: "Text me about urgent calls" });
     await expect(text).toBeDisabled();
-    await expect(page.getByTestId("sender-status")).toHaveText("Texts not set up yet");
+    await expect(page.getByTestId("sender-status").filter({ visible: true })).toHaveText("Texts not set up yet");
 
     await setPlatformSender("ready");
     try {
       await page.reload();
-      await expect(page.getByTestId("sender-status")).toHaveText("Texts on");
+      await expect(page.getByTestId("sender-status").filter({ visible: true })).toHaveText("Texts on");
       await expect(text).toBeEnabled();
       await text.click();
-      const alertIn = page.getByTestId("text-alerts").getByRole("alert");
+      const alertIn = page.getByTestId("text-alerts").filter({ visible: true }).getByRole("alert");
 
-      await page.getByLabel("Mobile number for texts").fill("12345");
+      await page.getByLabel("Mobile number for texts").filter({ visible: true }).fill("12345");
       await page.getByRole("button", { name: "Send code" }).click();
       await expect(alertIn).toContainText("That number cannot get texts. Check it, or use a mobile number.");
 
-      await page.getByLabel("Mobile number for texts").fill(PHONE);
+      await page.getByLabel("Mobile number for texts").filter({ visible: true }).fill(PHONE);
       await page.getByRole("button", { name: "Send code" }).click();
-      await expect(page.getByLabel("6 digit code")).toBeVisible();
-      await expect(page.getByText("Texts stay off until you enter the code.")).toBeVisible();
+      await expect(page.getByLabel("6 digit code").filter({ visible: true })).toBeVisible();
+      await expect(page.getByText("Texts stay off until you enter the code.").filter({ visible: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Send a new code" })).toBeDisabled();
-      await expect(page.getByTestId("resend-wait")).toContainText("You can ask for a new code in");
+      await expect(page.getByTestId("resend-wait").filter({ visible: true })).toContainText("You can ask for a new code in");
 
-      await page.getByLabel("6 digit code").fill("000000");
+      await page.getByLabel("6 digit code").filter({ visible: true }).fill("000000");
       await page.getByRole("button", { name: "Check code" }).click();
       await expect(alertIn).toContainText("That code is not right. 4 tries left.");
 
@@ -259,11 +259,11 @@ test.describe("alerts", () => {
         .limit(1)
         .maybeSingle();
       if (error || !data?.verify_code) throw new Error("no code waiting in the outbox");
-      await page.getByLabel("6 digit code").fill(data.verify_code as string);
+      await page.getByLabel("6 digit code").filter({ visible: true }).fill(data.verify_code as string);
       await page.getByRole("button", { name: "Check code" }).click();
       await expect(page.getByRole("status")).toContainText("Text alerts are on.");
       await expect(text).toBeChecked();
-      await expect(page.getByText(/Texts go to/)).toContainText("(512) 555-0143");
+      await expect(page.getByText(/Texts go to/).filter({ visible: true })).toContainText("(512) 555-0143");
       await expectNoSeriousA11yViolations(page);
 
       // Changing the number and cancelling leaves texts off: the database holds the new number as unverified.
@@ -276,9 +276,9 @@ test.describe("alerts", () => {
         .eq("tenant_id", world.alpha.tenantId);
       if (rewind.error) throw new Error("could not move the last code back");
       await page.getByRole("button", { name: "Change number" }).click();
-      await page.getByLabel("Mobile number for texts").fill("(512) 555-0144");
+      await page.getByLabel("Mobile number for texts").filter({ visible: true }).fill("(512) 555-0144");
       await page.getByRole("button", { name: "Send code" }).click();
-      await expect(page.getByLabel("6 digit code")).toBeVisible();
+      await expect(page.getByLabel("6 digit code").filter({ visible: true })).toBeVisible();
       await page.getByRole("button", { name: "Cancel" }).click();
       await expect(text).not.toBeChecked();
       await expect(page.getByText(/Texts go to/)).toHaveCount(0);
@@ -297,12 +297,12 @@ test.describe("alerts", () => {
       expect(overflow).toBeLessThanOrEqual(0);
       return;
     }
-    await page.getByTestId("bell").focus();
+    await page.getByTestId("bell").filter({ visible: true }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("bell-popover")).toBeVisible();
+    await expect(page.getByTestId("bell-popover").filter({ visible: true })).toBeVisible();
     await page.keyboard.press("Tab");
-    await expect(page.getByTestId("bell-popover").locator(":focus")).toHaveCount(1);
+    await expect(page.getByTestId("bell-popover").filter({ visible: true }).locator(":focus")).toHaveCount(1);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("bell")).toBeFocused();
+    await expect(page.getByTestId("bell").filter({ visible: true })).toBeFocused();
   });
 });

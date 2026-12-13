@@ -79,29 +79,29 @@ test.describe("owner", () => {
     await open(page, "owner", "/settings");
     await expect(page).toHaveURL(/\/settings\/business$/);
     await expect(page.getByRole("heading", { level: 1, name: "Business" })).toBeVisible();
-    const name = page.getByLabel("Business name");
+    const name = page.getByLabel("Business name").filter(vis);
     await expect(name).toHaveValue(START.name);
 
     await name.fill(`${START.name} renamed`);
-    await page.getByLabel("Voicemail number").fill("(555) 010-0142");
+    await page.getByLabel("Voicemail number").filter(vis).fill("(555) 010-0142");
     await page.getByRole("button", { name: "Save changes" }).click();
 
     await expect(page.getByText("Business settings saved.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await businessRow()).name).toBe(`${START.name} renamed`);
     expect((await businessRow()).voicemail_number).toBe("+15550100142");
-    await expect(page.getByLabel("Voicemail number")).toHaveValue("(555) 010-0142");
+    await expect(page.getByLabel("Voicemail number").filter(vis)).toHaveValue("(555) 010-0142");
 
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(page.getByText("Business settings put back.").filter(vis)).toBeVisible();
     await expect.poll(async () => (await businessRow()).name).toBe(START.name);
     expect((await businessRow()).voicemail_number).toBeNull();
     await expect(name).toHaveValue(START.name);
-    await expect(page.getByLabel("Voicemail number")).toHaveValue("");
+    await expect(page.getByLabel("Voicemail number").filter(vis)).toHaveValue("");
   });
 
   test("a voicemail value that is not a phone number is explained and nothing is saved", async ({ page }) => {
     await open(page, "owner", "/settings/business");
-    await page.getByLabel("Voicemail number").fill("call me");
+    await page.getByLabel("Voicemail number").filter(vis).fill("call me");
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Enter a phone number with area code, like (512) 555-0142.").filter(vis)).toBeVisible();
     expect((await businessRow()).voicemail_number).toBeNull();
@@ -111,36 +111,36 @@ test.describe("owner", () => {
     await open(page, "owner", "/settings/business");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
     await expect(page.getByText("Nothing to save yet.").filter(vis)).toBeVisible();
-    await page.getByLabel("Business name").fill(`${START.name} x`);
+    await page.getByLabel("Business name").filter(vis).fill(`${START.name} x`);
     await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
   });
 
   test("a save over someone else's newer change is refused with Load latest", async ({ page }) => {
     await open(page, "owner", "/settings/business");
-    await expect(page.getByLabel("Business name")).toHaveValue(START.name);
+    await expect(page.getByLabel("Business name").filter(vis)).toHaveValue(START.name);
     const { error } = await db().from("tenants").update({ name: `${START.name} by someone else` }).eq("id", world.tenantId);
     if (error) throw new Error(error.message);
 
-    await page.getByLabel("Business name").fill(`${START.name} mine`);
+    await page.getByLabel("Business name").filter(vis).fill(`${START.name} mine`);
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Someone else changed these settings. Load the latest and try again.").filter(vis)).toBeVisible();
     expect((await businessRow()).name).toBe(`${START.name} by someone else`);
 
     await page.getByRole("button", { name: "Load latest" }).click();
-    await expect(page.getByLabel("Business name")).toHaveValue(`${START.name} by someone else`);
+    await expect(page.getByLabel("Business name").filter(vis)).toHaveValue(`${START.name} by someone else`);
     await expect(page.getByText("Someone else changed these settings.")).toBeHidden();
   });
 
   test("keyboard path: name, time zone, voicemail and Save are reached with Tab and saved with Enter", async ({ page }) => {
     await open(page, "owner", "/settings/business");
-    const name = page.getByLabel("Business name");
+    const name = page.getByLabel("Business name").filter(vis);
     await name.focus();
     await page.keyboard.press("ControlOrMeta+A");
     await page.keyboard.type(`${START.name} keys`);
     await page.keyboard.press("Tab");
-    await expect(page.getByLabel("Time zone")).toBeFocused();
+    await expect(page.getByLabel("Time zone").filter(vis)).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(page.getByLabel("Voicemail number")).toBeFocused();
+    await expect(page.getByLabel("Voicemail number").filter(vis)).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Save changes" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -150,7 +150,7 @@ test.describe("owner", () => {
 
   test("no serious accessibility problems on the Business screen", async ({ page }) => {
     await open(page, "owner", "/settings/business");
-    await expect(page.getByLabel("Business name")).toBeVisible();
+    await expect(page.getByLabel("Business name").filter(vis)).toBeVisible();
     await expectNoSeriousA11yViolations(page);
   });
 
@@ -172,7 +172,7 @@ test.describe("owner", () => {
     await sheet.getByRole("link", { name: "Settings" }).click();
     await expect(page).toHaveURL(/\/settings\/business$/);
     await expect(sheet).toBeHidden();
-    await expect(page.getByLabel("Business name")).toBeVisible();
+    await expect(page.getByLabel("Business name").filter(vis)).toBeVisible();
   });
 });
 
@@ -183,7 +183,7 @@ test.describe("manager", () => {
     await open(page, "manager", "/settings");
     await expect(page).toHaveURL(/\/settings\/business$/);
     await expect(page.getByRole("heading", { level: 1, name: "Business" })).toBeVisible();
-    await expect(page.getByTestId("business-name-value")).toHaveText(START.name);
+    await expect(page.getByTestId("business-name-value").filter(vis)).toHaveText(START.name);
     await expect(page.getByText("Only an owner can change business settings.").filter(vis)).toBeVisible();
     await expect(page.getByLabel("Business name")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
