@@ -74,8 +74,8 @@
 //   npm run validate-lessons -- --root <dir>   # validate a project this
 //                                               # script isn't copied into
 //
-// It is step 2 of `npm run verify`, so the pre-push hook gates the register on
-// every push and CI re-checks it on Linux.
+// It runs as `pnpm check:docs` in the pre-commit hook (every commit) and in CI verify (every PR,
+// on Linux).
 
 import { readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
 import path from "node:path";
