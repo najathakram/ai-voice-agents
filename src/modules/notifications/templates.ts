@@ -43,7 +43,7 @@ const LINES: Record<NotificationKind, { subject: string; line: string }> = {
   billing_lapsed: { subject: "Your plan is not active", line: "Your payment is overdue or your plan has ended. Please update your payment method or contact us." },
   refund_proposed: {
     subject: "We are reviewing your setup fee refund",
-    line: "We are reviewing your setup fee refund and will let you know what we decide. Nothing has been refunded yet.",
+    line: "We are reviewing your setup fee refund. Nothing has been refunded yet. You can see the result on your Billing page.",
   },
   setup_fee_refunded: { subject: "Your setup fee was refunded", line: "We refunded your setup fee. Banks usually show refunds within 5 to 10 business days." },
 };

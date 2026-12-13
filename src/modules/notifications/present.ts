@@ -113,7 +113,7 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   },
   refund_proposed: {
     name: "We are reviewing your setup fee refund",
-    sentence: "We are reviewing your setup fee refund and will let you know. Nothing has been refunded yet.",
+    sentence: "We are reviewing your setup fee refund. Nothing has been refunded yet. You can see the result on your Billing page.",
     line: "We are reviewing your setup fee refund",
   },
   setup_fee_refunded: { name: "Your setup fee was refunded", sentence: "We refunded your setup fee.", line: "We refunded your setup fee" },

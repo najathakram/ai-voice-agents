@@ -123,6 +123,9 @@ describe("the owner's billing notices", () => {
   it("a refund that is only proposed never says it was or will be paid", () => {
     const words = [KIND_INFO.refund_proposed.name, KIND_INFO.refund_proposed.sentence, KIND_INFO.refund_proposed.line, mail("refund_proposed").subject, mail("refund_proposed").text].join(" ");
     expect(words).toContain("Nothing has been refunded yet.");
+    expect(mail("refund_proposed").text).toContain("You can see the result on your Billing page.");
+    expect(KIND_INFO.refund_proposed.sentence).toContain("You can see the result on your Billing page.");
+    expect(words).not.toMatch(/will let you know/i);
     expect(words).not.toMatch(/will be refunded|we refunded|was refunded|is on its way|coming back/i);
   });
   it("the refund paid and the plan that is not active say what happened, with no amount", () => {

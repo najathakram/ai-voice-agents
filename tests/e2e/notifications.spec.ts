@@ -184,7 +184,7 @@ test.describe("alerts", () => {
 
     await signInAs(browser, page, mine);
     await page.goto("/notifications");
-    const trouble = page.getByTestId("could-not-deliver");
+    const trouble = page.getByTestId("could-not-deliver").filter({ visible: true });
     await expect(trouble.getByText("Calls are arriving late")).toBeVisible();
     const again = trouble.getByRole("button", { name: "Try again" });
     await expect(again).toBeVisible();
@@ -194,7 +194,9 @@ test.describe("alerts", () => {
     const aged = await db.from("notifications").update({ created_at: hoursAgo(24.5) }).eq("id", note.data.id);
     if (aged.error) throw aged.error;
     await again.click();
-    await expect(trouble.getByText("Too old to send again.")).toBeVisible();
+    const line = trouble.getByText("Too old to send again.").filter({ visible: true });
+    await expect(line).toBeVisible();
+    await expect(line).toBeFocused(); // the pressed button is gone: focus moved to the line, not lost
     await expect(trouble.getByRole("button", { name: "Try again" })).toHaveCount(0);
     const after = await db.from("notification_deliveries").select("status").eq("id", delivery.data.id).single();
     expect(after.data?.status).toBe("failed");

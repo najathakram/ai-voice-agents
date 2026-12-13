@@ -1,10 +1,11 @@
 -- Launch blocker Q23 (migration 20261213070000): notify_service accepts billing_lapsed, refund_proposed and setup_fee_refunded
--- with the rules payment_failed has. Synthetic data only.
+-- with the rules payment_failed has. Payment and refund notices are the owner's only; usage notices keep owner and manager.
+-- Synthetic data only.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(24);
+select plan(29);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a7000000-0000-4000-8000-0000000000a1', 'owner@launch-g.synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -44,8 +45,12 @@ select is(public.notify_service(pg_temp.ta(), 'setup_fee_refunded', 'system', nu
 
 select is(pg_temp.nk(pg_temp.oa(), 'billing_lapsed') + pg_temp.nk(pg_temp.oa(), 'refund_proposed') + pg_temp.nk(pg_temp.oa(), 'setup_fee_refunded'), 3,
   'the owner is told of all three');
-select is(pg_temp.nk(pg_temp.ma(), 'billing_lapsed') + pg_temp.nk(pg_temp.ma(), 'refund_proposed') + pg_temp.nk(pg_temp.ma(), 'setup_fee_refunded'), 3,
-  'and so is the manager (the same people payment_failed reaches)');
+select is(pg_temp.nk(pg_temp.ma(), 'billing_lapsed') + pg_temp.nk(pg_temp.ma(), 'refund_proposed') + pg_temp.nk(pg_temp.ma(), 'setup_fee_refunded'), 0,
+  'the manager is not told: payment and refund notices are the owner''s (they cannot open Billing)');
+select is(public.notify_service(pg_temp.ta(), 'payment_failed', 'system', null, 'g-pay-1') ->> 'created', 'true', 'payment_failed is raised');
+select is(pg_temp.nk(pg_temp.oa(), 'payment_failed') * 10 + pg_temp.nk(pg_temp.ma(), 'payment_failed'), 10, 'and reaches the owner only');
+select public.notify_service(pg_temp.ta(), 'usage_100', 'system', null, 'g-usage-1');
+select is(pg_temp.nk(pg_temp.oa(), 'usage_100') * 10 + pg_temp.nk(pg_temp.ma(), 'usage_100'), 11, 'while a usage notice still reaches the owner and the manager');
 select is(pg_temp.nk(pg_temp.sa(), 'billing_lapsed') + pg_temp.nk(pg_temp.sa(), 'refund_proposed') + pg_temp.nk(pg_temp.sa(), 'setup_fee_refunded'), 0,
   'staff are not told');
 select is(pg_temp.nk(pg_temp.ob(), 'billing_lapsed') + pg_temp.nk(pg_temp.ob(), 'refund_proposed') + pg_temp.nk(pg_temp.ob(), 'setup_fee_refunded'), 0,
@@ -53,8 +58,8 @@ select is(pg_temp.nk(pg_temp.ob(), 'billing_lapsed') + pg_temp.nk(pg_temp.ob(), 
 
 select is(pg_temp.dk(pg_temp.oa(), 'billing_lapsed', 'email') + pg_temp.dk(pg_temp.oa(), 'refund_proposed', 'email') + pg_temp.dk(pg_temp.oa(), 'setup_fee_refunded', 'email'), 3,
   'each reaches the owner by email by default');
-select is(pg_temp.dk(pg_temp.ma(), 'billing_lapsed', 'email') + pg_temp.dk(pg_temp.ma(), 'refund_proposed', 'email') + pg_temp.dk(pg_temp.ma(), 'setup_fee_refunded', 'email'), 3,
-  'and the manager by email');
+select is(pg_temp.dk(pg_temp.ma(), 'billing_lapsed', 'email') + pg_temp.dk(pg_temp.ma(), 'refund_proposed', 'email') + pg_temp.dk(pg_temp.ma(), 'setup_fee_refunded', 'email'), 0,
+  'and the manager by none');
 select is(pg_temp.dk(pg_temp.oa(), 'billing_lapsed', 'sms') + pg_temp.dk(pg_temp.oa(), 'refund_proposed', 'sms') + pg_temp.dk(pg_temp.oa(), 'setup_fee_refunded', 'sms'), 0,
   'and never by text');
 
@@ -71,6 +76,11 @@ select is(public.notify_service(pg_temp.ta(), 'urgent_call', 'system', null, 'g-
 
 -- The settings screen and the switches know the three kinds.
 set local role authenticated;
+set local request.jwt.claims = '{"sub":"a7000000-0000-4000-8000-0000000000a2","role":"authenticated"}';
+select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 14, 'a manager lists 14 kinds');
+select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())
+           where kind in ('payment_failed', 'billing_lapsed', 'refund_proposed', 'setup_fee_refunded')), 0,
+  'none of them a payment or refund notice, so no switch is offered');
 set local request.jwt.claims = '{"sub":"a7000000-0000-4000-8000-0000000000a1","role":"authenticated"}';
 select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 18, 'the owner lists 18 kinds');
 select is((select string_agg(kind || ':' || email::text, ',' order by kind) from public.notification_prefs_effective(pg_temp.ta())
@@ -84,7 +94,7 @@ reset role;
 
 select public.notify_service(pg_temp.ta(), 'billing_lapsed', 'system', null, 'g-lapsed-2');
 select is(pg_temp.dk(pg_temp.oa(), 'billing_lapsed', 'email'), 1, 'after the switch is off the owner is still told in the app but gets no second email');
-select is(pg_temp.dk(pg_temp.ma(), 'billing_lapsed', 'email'), 2, 'while the manager, who did not change it, gets both emails');
+select is(pg_temp.dk(pg_temp.ma(), 'billing_lapsed', 'email'), 0, 'and the manager gets none');
 
 select ok(has_function_privilege('service_role', 'public.notify_service(uuid, text, text, uuid, text)', 'execute')
       and not has_function_privilege('authenticated', 'public.notify_service(uuid, text, text, uuid, text)', 'execute')
