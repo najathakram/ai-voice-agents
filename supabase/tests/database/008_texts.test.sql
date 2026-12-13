@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(202);
+select plan(213);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -535,6 +535,7 @@ select is(pg_temp.ct('9a000000-0000-4000-8000-000000000012'), 0,
 insert into cnt select 'consents_before', count(*)::int from public.text_consents;
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000001', 'STOP', null) ->> 'result', 'suppressed',
   'inbound STOP on tenant A''s sender is recorded');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 0, 'a Twilio STOP raises no notice to the owner');
 select is((select count(*)::int from public.text_suppressions where scope = 'tenant' and tenant_id = pg_temp.ta() and phone_e164 = '+15550184001' and cleared_at is null), 1,
   'inbound STOP on tenant A''s sender suppresses A');
 select is((select count(*)::int from public.text_suppressions where tenant_id = pg_temp.tb() or scope = 'platform'), 0, 'and not B, and not the platform list');
@@ -546,6 +547,27 @@ select is(public.caller_text_context_service(pg_temp.ta(), pg_temp.ctid(pg_temp.
   'the gate sees the opt-out at once');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184002', 'SMin00000003', null, 'keyword_app') ->> 'result', 'suppressed',
   'an app keyword (a custom stop word) suppresses too');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 1, 'and tells the owner, who may be the one meant by "please cancel"');
+select public.text_inbound_record_service('MGtenantA0001', '+15550184002', 'SMin00000003', null, 'keyword_app');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 1, 'the same message delivered again gives no second notice');
+select is(public.text_inbound_record_service('MGtenantA0001', '+15550184003', 'SMin00000013', null, 'keyword_app') ->> 'result', 'suppressed',
+  '"gracias por cancelar" (our own word match) suppresses');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'and tells the owner');
+select public.text_inbound_record_service('MGtenantA0001', '+15550184004', 'SMin00000014', 'STOP', 'keyword_app');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'a Twilio STOP the app also matched stays silent');
+select is(public.text_inbound_record_service('MGplatform0001', '+15550186002', 'SMin00000015', null, 'keyword_app') ->> 'result', 'suppressed',
+  'our own word match on the platform sender suppresses');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 2, 'and raises no notice (no business owner)');
+-- A failing notice must not undo the opt-out: make every notice insert fail for a moment.
+create function public.t_fail_notice() returns trigger language plpgsql as $f$ begin raise exception 'boom' using errcode = '40P01'; end $f$;
+create trigger t_fail_notice before insert on public.notification_events for each row execute function public.t_fail_notice();
+select is(public.text_inbound_record_service('MGtenantA0001', '+15550184005', 'SMin00000016', null, 'keyword_app') ->> 'result', 'suppressed',
+  'a notice that fails still returns suppressed');
+select is((select count(*)::int from public.text_suppressions where tenant_id = pg_temp.ta() and phone_e164 = '+15550184005' and cleared_at is null), 1,
+  'and the opt-out stays');
+drop trigger t_fail_notice on public.notification_events;
+select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and metadata = '{"name": "text_optout_notice", "sqlstate": "40P01"}'::jsonb), 1,
+  'and the failure is logged with its name and sqlstate only');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000004', 'START', null) ->> 'result', 'cleared', 'START clears');
 select is(public.caller_text_promise_allowed(pg_temp.ta(), '+15550184001'), true, 'A can promise again');
 select is((select count(*)::int from public.text_consents) - (select n from cnt where k = 'consents_before'), 0, 'START with no prior consent creates no consent');
@@ -554,9 +576,9 @@ select is(public.text_inbound_record_service('MGtenantB0001', '+15550185999', 'S
 select is((select count(*)::int from public.text_consents where phone_e164 = '+15550185999'), 0, 'and still creates no consent');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000006', 'HELP', null) ->> 'result', 'ignored', 'HELP is left to the carrier');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000007', null, null) ->> 'result', 'replied', 'any other reply is a reply');
-select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 1, 'and tells the owner');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 3, 'and tells the owner');
 select is(public.text_inbound_record_service('MGtenantA0001', '+15550184001', 'SMin00000007', null, null) ->> 'result', 'replied', 'the same message again');
-select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 1, 'tells them once');
+select is(pg_temp.nk(pg_temp.oa(), 'customer_replied'), 3, 'tells them once');
 select is(public.text_inbound_record_service('MGunknown0001', '+15550184001', 'SMin00000008', 'STOP', null) ->> 'result', 'unknown_sender',
   'an unknown Messaging Service is not trusted for any business');
 select is(public.text_inbound_record_service('MGtenantA0001', 'not a number', 'SMin00000009', 'STOP', null) ->> 'result', 'ignored', 'a bad number is ignored');
@@ -635,7 +657,7 @@ select is((select count(*)::int from public.caller_texts), 3, 'tenant B reads it
 reset role;
 
 -- ------------------------------------------------------------ nothing failed quietly
-select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and created_at >= now()), 0, 'no text or alert trigger failed in this test');
+select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and created_at >= now()), 1, 'no text or alert trigger failed in this test but the one made on purpose');
 
 select * from finish();
 rollback;
