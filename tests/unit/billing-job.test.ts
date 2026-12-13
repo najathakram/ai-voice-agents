@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { audienceFor, createBillingAlert, createRecordingNotifier, notificationForAlert } from "@/modules/billing/notifier";
+import { audienceFor, createBillingAlert, lapseAlertKey, createRecordingNotifier, notificationForAlert } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
-import { runBillingJob, lapseAlertKey, runLapseAlerts, type BillingJobDeps, type HeartbeatStore, type LapseStore } from "@/modules/billing/job";
+import { runBillingJob, runLapseAlerts, type BillingJobDeps, type HeartbeatStore, type LapseStore } from "@/modules/billing/job";
 import {
   BILLING_JOB_HEARTBEAT_SCOPE,
   BILLING_RECONCILE_INTERVAL_MINUTES,
@@ -147,19 +147,19 @@ describe("the billing job", () => {
     expect(r.errors).toBe(1);
   });
 
-  it("handing owner alerts over again is its own step: it asks for the owner kinds from the last 24 hours, and a store that fails is one error that stops nothing", async () => {
-    const asked: Array<{ kinds: readonly string[]; since: string | undefined }> = [];
+  it("handing owner alerts over again is its own step: it asks for the owner kinds, and a store that fails is one error that stops nothing", async () => {
+    const asked: Array<{ kinds: readonly string[]; limit: number }> = [];
     const { d } = deps({
       alertStore: {
-        listUndelivered: async (kinds, _limit, since) => {
-          asked.push({ kinds, since });
+        listUndelivered: async (kinds, limit) => {
+          asked.push({ kinds, limit });
           throw new Error("db down");
         },
         markDelivered: async () => undefined,
       },
     });
     const r = await runBillingJob(d);
-    expect(asked).toEqual([{ kinds: ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"], since: "2026-12-19T12:00:00.000Z" }]);
+    expect(asked).toEqual([{ kinds: ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"], limit: 50 }]);
     expect(r.ownerAlerts).toEqual({ error: true });
     expect(r.errors).toBe(1);
   });

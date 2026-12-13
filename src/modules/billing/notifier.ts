@@ -218,6 +218,11 @@ const ALERT_KIND: Record<BillingAlertKind, BillingNotificationKind> = {
   billing_job_stale: "billing_job_stale",
 };
 
+/** One alert per subscription per spell of non-payment: the key names the spell, because the receiver keeps a key forever. */
+export function lapseAlertKey(row: { subscriptionId: string; pastDueSince: string }): string {
+  return `lapsed:${row.subscriptionId}:${row.pastDueSince}`;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Turns an alert (kind plus ids) into the notification it stands for. The same alert always gives the same dedupe key. */
@@ -226,11 +231,15 @@ export function notificationForAlert(kind: BillingAlertKind, ids: Record<string,
     .sort()
     .map((k) => `${k}=${ids[k]}`)
     .join(",");
-  const subject = [ids.d4_id, ids.subscription_id].find((v): v is string => typeof v === "string" && UUID.test(v)) ?? null;
+  const subject = [ids.d4_id, ids.subscription_id, ids.subscription_row_id].find((v): v is string => typeof v === "string" && UUID.test(v)) ?? null;
   const tenant = ids.tenant_id && UUID.test(ids.tenant_id) ? ids.tenant_id : null;
   // The refund finished is told by the webhook and again by the billing job's announce step: one key (refundAlertKeys.succeeded), one owner message.
   const dedupeKey = kind === "setup_fee_refunded" && ids.d4_id && UUID.test(ids.d4_id) ? `setup_fee_refunded:${ids.d4_id}` : `alert:${kind}:${stable}`;
-  return { kind: ALERT_KIND[kind], tenantId: tenant, subjectId: subject, dedupeKey };
+  // The grace-over alert (the billing job) and the unpaid or canceled alert (the webhook) are one owner notice: one key.
+  const spellKey = kind === "billing_lapsed" && ids.subscription_row_id && UUID.test(ids.subscription_row_id) && ids.past_due_since
+    ? lapseAlertKey({ subscriptionId: ids.subscription_row_id, pastDueSince: ids.past_due_since })
+    : dedupeKey;
+  return { kind: ALERT_KIND[kind], tenantId: tenant, subjectId: subject, dedupeKey: spellKey };
 }
 
 /**

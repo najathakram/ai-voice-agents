@@ -82,6 +82,7 @@ export interface SubscriptionRef {
   id: string;
   stripe_subscription_id: string;
   status: string;
+  past_due_since?: string | null;
 }
 
 export interface ApplySubscriptionArgs {
@@ -174,7 +175,7 @@ export function createBillingEventStore(db: SupabaseClient = createServiceClient
     async listSubscriptions(tenantId) {
       const { data, error } = await db
         .from("billing_subscriptions")
-        .select("id, stripe_subscription_id, status")
+        .select("id, stripe_subscription_id, status, past_due_since")
         .eq("tenant_id", tenantId);
       if (error) throw new Error("billing_read_failed");
       return (data ?? []) as SubscriptionRef[];
@@ -408,12 +409,20 @@ export async function syncSubscription(ctx: EventContext, subscriptionId: string
     { graceDays: 0, now: ctx.now() },
   );
   // A business that still holds another live subscription has not lapsed (an admin canceled a duplicate): say nothing.
-  const holdsAnother = state === "lapsed" && (await ctx.store.listSubscriptions(tenantId)).some((s) => s.stripe_subscription_id !== sub.id && !isTerminalSubscriptionStatus(s.status));
+  const subs = state === "lapsed" ? await ctx.store.listSubscriptions(tenantId) : [];
+  const holdsAnother = subs.some((s) => s.stripe_subscription_id !== sub.id && !isTerminalSubscriptionStatus(s.status));
   if (result.applied && state === "lapsed" && !holdsAnother) {
-    // The episode is named in the key: a canceled subscription by when it ended, an unpaid one by the billing cycle that
-    // went unpaid. A subscription that pays again and later lapses again is a new alert; a repeat delivery is not.
-    const episode = sub.canceledAt !== null ? `canceled_${sub.canceledAt}` : `cycle_${sub.currentPeriodStart ?? "none"}`;
-    await ctx.alert("billing_lapsed", { tenant_id: tenantId, subscription_id: sub.id, episode });
+    // One notice per spell of non-payment: the key is the one the billing job uses (lapseAlertKey), built from the spell's
+    // start the ledger keeps. A subscription that pays again and lapses later has a new start, so a new alert; a repeat
+    // delivery is not. Canceled straight from active has no start: it is named by when it ended. No start and not canceled
+    // means a newer webhook already cleared the spell (the business paid): nothing to say.
+    const row = subs.find((s) => s.stripe_subscription_id === sub.id);
+    const spell: Record<string, string> | null = row?.past_due_since
+      ? { subscription_row_id: row.id, past_due_since: row.past_due_since }
+      : sub.status === "canceled"
+        ? { episode: `canceled_${sub.canceledAt ?? "none"}` }
+        : null;
+    if (spell) await ctx.alert("billing_lapsed", { tenant_id: tenantId, subscription_id: sub.id, ...spell });
   }
   return { tenantId, outcome: result.applied ? "applied" : (result.reason ?? "not_applied") };
 }
