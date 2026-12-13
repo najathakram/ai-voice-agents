@@ -193,3 +193,38 @@ test("keyboard: the skip link gets to Invite someone in a few presses", async ({
   await expect(invite).toBeFocused();
   expect(presses).toBeLessThanOrEqual(8); // 15 without the skip link
 });
+
+/** Presses Tab until `target` has focus and returns how many presses it took (gives up after 20). */
+async function tabTo(page: Page, target: ReturnType<Page["locator"]>) {
+  for (let n = 1; n <= 20; n++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) return n;
+  }
+  throw new Error("focus never reached the target in 20 presses");
+}
+
+test("keyboard: from Today, Invite someone is 12 presses away, and a page change moves focus into the page", async ({ page }) => {
+  test.skip(test.info().project.name === "mobile", "the sidebar path is checked on desktop");
+  await open(page, "owner", "/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const nav = page.locator("[data-slot=sidebar-container]");
+  let presses = await tabTo(page, nav.getByRole("link", { name: "Settings" }));
+  await page.keyboard.press("Enter");
+  presses++;
+  await expect(page).toHaveURL(/\/settings\//);
+  presses += await tabTo(page, page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Team" }));
+  await page.keyboard.press("Enter");
+  presses++;
+  await expect(page).toHaveURL(/\/settings\/team/);
+  await expect(page.getByRole("heading", { level: 1, name: "Team" })).toBeVisible();
+  presses += await tabTo(page, page.getByRole("button", { name: "Invite someone" }));
+  test.info().annotations.push({ type: "presses", description: String(presses) });
+  expect(presses).toBeLessThanOrEqual(12);
+
+  await open(page, "owner", "/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await tabTo(page, nav.getByRole("link", { name: "Calls" }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/calls/);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("main-content");
+});

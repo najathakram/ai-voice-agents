@@ -3,6 +3,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/s
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "@/components/app-shell/app-sidebar";
 import { OfflineBar } from "@/components/pwa/offline-bar";
+import { FocusOnNavigate } from "@/components/app-shell/focus-on-navigate";
 import { MobileNav } from "@/components/app-shell/mobile-nav";
 import { TenantSwitcher } from "@/components/app-shell/tenant-switcher";
 import { SignOutButton } from "@/components/app-shell/user-menu";
@@ -28,6 +29,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
       </a>
       <AppSidebar tenantName={tenant.name} role={role} footer={<SignOutButton />} />
       <SidebarInset id="main-content" tabIndex={-1} className="min-w-0 outline-none">
+        <FocusOnNavigate />
         <OfflineBar />
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur md:px-6">
           <SidebarTrigger className="-ml-1 size-11 md:size-8" aria-label="Show or hide navigation" />
