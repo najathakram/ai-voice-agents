@@ -1,12 +1,6 @@
 # Lessons learned (ai-receptionist)
 Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format: Symptom / Root cause / Lesson / Guard.
 
-## L-003 domain: svix@2.11 Webhook.verify returns undefined
-- Symptom: every verified webhook was rejected as `invalid_envelope`.
-- Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
-- Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
-- Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
-
 ## L-006 testing: parallel Playwright projects must not share mutable rows
 - Symptom: desktop follow-up click timed out after the mobile project toggled the same call.
 - Lesson: give each project its own seeded record for any test that writes.
@@ -227,3 +221,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: Linux gives outgoing connections ports 32768 to 60999 by default, and the Supabase stack listens on 54320 to 54329, inside that range.
 - Lesson: reserve fixed listening ports before starting services on a CI runner (net.ipv4.ip_local_reserved_ports), or choose ports below 32768.
 - Guard: the sysctl step before each "Start local Supabase" in .github/workflows/ci.yml.
+
+## L-072 domain: a lock-order fix for many rows in one transaction is its own deadlock risk
+- Symptom: Q33 (PR 41): pre-locking each waiting visit through the per-visit ordered lock deadlocked with a hold (writer held staff P, waited for the next customer); the first fix that merged two updates into one dropped the old WHERE and wrote a row twice again.
+- Root cause: the house order (customer, job, staff, visit) holds within one visit; applied visit after visit in one transaction it interleaves parents of different visits. Merging two statements silently widened which rows were written.
+- Lesson: prefer removing the second write (one UPDATE per row) over adding locks; never loop a per-row ordered lock over several rows in one transaction; when merging statements keep every old filter, and test with two rows sharing a parent, not one.
+- Guard: tests/integration/scheduling-concurrency.test.ts (viii) one visit, (ix) two visits for one person, (x) an edited-in-Google visit on a dead connection.
