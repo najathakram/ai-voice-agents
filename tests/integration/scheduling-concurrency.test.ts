@@ -134,7 +134,8 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
     // Today: lock_lead (C:222-262) keeps the old contact locked while it locks the new one, and M:639 ignores a null lock_lead.
     // Three sessions: S2 holds the NEW contact b; S1 holds the OLD contact a and moves the lead to b; the move waits for a.
     // When S1 commits the move gets a, finds the lead on b, and asks for b (held by S2). A third session must now be able
-    // to lock a within one second: a correct engine rolled its attempt back and holds nothing. Then S2 lets go.
+    // to lock a within one second when b sorts before a: a correct engine rolled its attempt back and holds nothing yet
+    // (when a sorts first the second attempt takes a, then b, and waits holding a: id order, no cycle). Then S2 lets go.
     const problems: string[] = [];
     const probe = openOwnerSession();
     try {
@@ -154,7 +155,9 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
           await s1.send("commit;");
           expect(await waitBlocked(probe, await pidOf(s2), 1, 3000)).toBe(true); // the move now waits for b
           const got = await s3.send(`begin; set local lock_timeout = '1s'; select 1 from public.contacts where id = '${a}' for update; rollback;`, 10_000);
-          if (got.error) problems.push(`round ${i}: the old contact could not be locked while the move waited for the new one (${got.error.slice(0, 80).replace(/\s+/g, " ")})`);
+          // P19: the visit's own contact (a) is locked for every status, with the job's contact (b) in id order. So a is held
+          // while the move waits for b exactly when a sorts first; when b sorts first the move waits for b with nothing held.
+          if (got.error && b < a) problems.push(`round ${i}: the old contact could not be locked while the move waited for the new one (${got.error.slice(0, 80).replace(/\s+/g, " ")})`);
           await s2.send("rollback;");
           const m = await moving;
           if (!m.ok && m.code !== "changed") problems.push(`round ${i}: the move answered ${m.code}`);
