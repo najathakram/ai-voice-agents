@@ -113,6 +113,8 @@ test("the owner sees Billing in the navigation and the page in every state, with
 });
 
 test("touch targets are at least 44 px on the page", async ({ page }) => {
+  // Own state: active shows "Manage billing", whatever the matrix test left behind.
+  await setSub({ status: "active" });
   await signInWithForm(page, owner);
   await page.goto("/billing");
   await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toBeVisible();
@@ -121,6 +123,8 @@ test("touch targets are at least 44 px on the page", async ({ page }) => {
   // a billing control, so it is not checked here.
   const pageRoot = page.getByTestId("billing-page").filter({ visible: true });
   await expect(pageRoot).toBeVisible();
+  // The heading is outside Suspense; the buttons stream in after it, so wait for one before collecting them.
+  await expect(pageRoot.getByRole("button", { name: "Manage billing" })).toBeVisible();
   const controls = await pageRoot.getByRole("button").all();
   expect(controls.length, "the page has buttons to check").toBeGreaterThan(0);
   for (const control of controls) {
