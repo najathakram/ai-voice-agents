@@ -162,3 +162,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: measured with a MutationObserver on a 4x CPU-throttled browser: after `router.refresh()` (the screen's own refresh) or a soft URL change, React deletes the old `<title>` and adds the new one in a later commit; `document.title` is empty for 1 to 120 ms. Static metadata, `htmlLimitedBots: /.*/` (blocking metadata) made no difference. Not caused by a streamed title being moved: the title is in `<head>` from the first byte.
 - Lesson: a one-shot read of the title (axe's rule) races a refresh. The helper waits until the title is non-empty and unchanged for 250 ms (failing if none ever appears), then runs the full scan with document-title still on. Never drop or replace an axe rule.
 - Guard: waitForSettledTitle in tests/e2e/helpers.ts; tests/e2e/helpers-title.spec.ts proves a page with no title still fails. The page itself still has the one-commit gap (framework behaviour, open).
+
+## L-003 domain: svix@2.11 Webhook.verify returns undefined
+- Symptom: every verified webhook was rejected as `invalid_envelope`.
+- Root cause: verify() only returns the parsed body when asked to parse; the code trusted its return value.
+- Lesson: verify the signature, then JSON.parse the same raw string yourself; test with a real signed round trip, never a mocked verifier.
+- Guard: tests/integration/phonic-ingest.test.ts signs with svix and asserts the inbox row.
