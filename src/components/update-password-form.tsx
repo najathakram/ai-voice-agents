@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import { VerifyForm } from "@/components/admin/verify-form";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,8 +12,9 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export function UpdatePasswordForm({
   className,
@@ -22,6 +24,26 @@ export function UpdatePasswordForm({
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
+  // The authenticator factor to ask a code of first: undefined while checking, null when none is needed.
+  const [factorId, setFactorId] = useState<string | null | undefined>(undefined);
+
+  // Auth refuses a new password from a session below aal2 once the person has an authenticator app. The check runs in the
+  // browser because a reset link's session is only made here, when the client exchanges the link's code.
+  useEffect(() => {
+    let live = true;
+    const supabase = createClient();
+    (async () => {
+      const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      const needsCode = data?.currentLevel === "aal1" && data.nextLevel === "aal2";
+      const id = needsCode ? ((await supabase.auth.mfa.listFactors()).data?.totp?.[0]?.id ?? null) : null;
+      if (live) setFactorId(id);
+    })().catch(() => {
+      if (live) setFactorId(null);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const handleForgotPassword = async (
     e: React.SubmitEvent<HTMLFormElement>,
@@ -42,6 +64,23 @@ export function UpdatePasswordForm({
       setIsLoading(false);
     }
   };
+
+  if (factorId === undefined) return <Skeleton className="h-64" aria-busy="true" />;
+  if (factorId) {
+    return (
+      <div className={cn("flex flex-col gap-6", className)} {...props}>
+        <Card>
+          <CardHeader>
+            <h1 className="text-2xl leading-none font-semibold">Check your code</h1>
+            <CardDescription>Your account uses an authenticator app. Enter the 6 digit code to set a new password.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <VerifyForm factorId={factorId} onVerified={() => setFactorId(null)} />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>

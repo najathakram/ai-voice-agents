@@ -7,8 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
 
-/** The code check: the 6 digit code from the authenticator app, verified by Supabase Auth, which raises the session to aal2. */
-export function VerifyForm({ factorId }: { factorId: string }) {
+/**
+ * The code check: the 6 digit code from the authenticator app, verified by Supabase Auth, which raises the session to aal2.
+ * Then it calls `onVerified` (the password reset page shows its password form) or, by default, opens the console.
+ */
+export function VerifyForm({ factorId, onVerified }: { factorId: string; onVerified?: () => void }) {
   const router = useRouter();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -33,6 +36,7 @@ export function VerifyForm({ factorId }: { factorId: string }) {
         input.current?.focus();
         return;
       }
+      if (onVerified) return onVerified();
       router.replace("/admin");
       router.refresh();
     } catch {

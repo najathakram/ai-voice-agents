@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTIVATE,
   NOT_SET_UP,
   adminAccess,
   createdLabel,
@@ -8,6 +9,7 @@ import {
   parseAccess,
   parseCreateAnswer,
   parseFirstOwnerAnswer,
+  parseRevokeAnswer,
   parseStatusAnswer,
   parseTenant,
   parseTenantList,
@@ -61,6 +63,19 @@ describe("answers of the platform functions", () => {
     expect(parseTenant({ ok: true, tenant: ROW })?.name).toBe("Alpha Roofing (synthetic)");
     expect(parseTenant({ error: "not_found" })).toBeNull();
   });
+  it("carries the open first owner invitations of one business, and none in the list", () => {
+    const inv = { id: "99999999-9999-4999-8999-999999999991", email: "first@synthetic.test" };
+    expect(parseTenant({ ok: true, tenant: { ...ROW, active_owners: 0, first_owner_invitations: [inv] } })?.firstOwnerInvitations).toEqual([inv]);
+    expect(parseTenant({ ok: true, tenant: ROW })?.firstOwnerInvitations).toEqual([]);
+    expect(parseTenantList({ ok: true, tenants: [ROW] })?.[0]?.firstOwnerInvitations).toEqual([]);
+    expect(parseTenant({ ok: true, tenant: { ...ROW, first_owner_invitations: [{ id: "x", email: "a@b.co" }] } })).toBeNull();
+  });
+  it("reads the withdraw answer: done, refused (not_found) or failed for anything else", () => {
+    expect(parseRevokeAnswer({ ok: true })).toBe("done");
+    expect(parseRevokeAnswer({ error: "not_found" })).toBe("refused");
+    expect(parseRevokeAnswer({ error: "invalid" })).toBe("failed");
+    expect(parseRevokeAnswer(null)).toBe("failed");
+  });
   it("maps create answers to a code the screen can show", () => {
     expect(parseCreateAnswer({ ok: true, tenant_id: ROW.id })).toEqual({ ok: true, tenantId: ROW.id });
     expect(parseCreateAnswer({ error: "not_found" })).toEqual({ ok: false, code: "forbidden" });
@@ -106,6 +121,9 @@ describe("form helpers", () => {
     expect(statusChange("onboarding")?.to).toBe("suspended");
     expect(statusChange("suspended")).toMatchObject({ verb: "Resume", to: "active" });
   });
+  it("offers Activate only as a move to active", () => {
+    expect(ACTIVATE).toMatchObject({ verb: "Activate", to: "active" });
+  });
   it("reads the session state from platform_access: only an answer saying it is not active means it ended", () => {
     expect(sessionActiveFrom(null, { admin_row: true, active: false })).toBe(false);
     expect(sessionActiveFrom(null, { admin_row: true, active: true })).toBe(true);
@@ -143,7 +161,7 @@ describe("form helpers", () => {
       expect(platformMessage(c).length).toBeGreaterThan(5);
       expect(platformMessage(c)).not.toMatch(/[\u2013\u2014]/);
     }
-    for (const verb of [statusChange("active"), statusChange("suspended")]) expect(verb?.confirm).not.toMatch(/[\u2013\u2014]/);
+    for (const verb of [statusChange("active"), statusChange("suspended"), ACTIVATE]) expect(verb?.confirm).not.toMatch(/[\u2013\u2014]/);
   });
 });
 

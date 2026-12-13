@@ -9,7 +9,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(63);
+select plan(65);
 
 -- ------------------------------------------------------------ fixtures
 -- Admin ee..a1 (row inserted directly, as 010 does). A: owner u1, manager u2, staff u3 and u4 (America/New_York).
@@ -172,6 +172,19 @@ insert into public.call_feedback (tenant_id, call_id, user_id, reason) values
 insert into public.usage_signals (tenant_id, user_id, signal, area, action) values
   ('ffffffff-ffff-4fff-8fff-fffffffffff6', 'ee000000-0000-4000-8000-0000000000b7', 'save_failed', 'calls', 'call.follow_up');
 
+-- Alpha: two calls were marked done last week (an hour before Monday) and set back this
+-- week, so this week has two set-backs and no call marked done. The old cell counted them against calls marked done this
+-- week and read "2 of 0".
+insert into public.audit_log (tenant_id, actor_kind, action, resource_type, resource_id, metadata, created_at) values
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'user', 'call.follow_up_status_set', 'call', 'cc000000-0000-4000-8000-0000000000c1',
+   '{"from": "needs_action", "to": "done"}', (pg_temp.cur_monday('America/New_York')::timestamp at time zone 'America/New_York') - interval '1 hour'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'user', 'call.follow_up_status_set', 'call', 'cc000000-0000-4000-8000-0000000000c2',
+   '{"from": "needs_action", "to": "done"}', (pg_temp.cur_monday('America/New_York')::timestamp at time zone 'America/New_York') - interval '1 hour'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'user', 'call.follow_up_status_set', 'call', 'cc000000-0000-4000-8000-0000000000c1',
+   '{"from": "done", "to": "needs_action"}', now()),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'user', 'call.follow_up_status_set', 'call', 'cc000000-0000-4000-8000-0000000000c2',
+   '{"from": "done", "to": "needs_action"}', now());
+
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
   select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
     'amr', case when p_age_hours is null then null
@@ -253,6 +266,11 @@ select is(pg_temp.cell('a1', 'calls_answered') ->> 'definition' <> '' and pg_tem
           and pg_temp.cell('a1', 'jobs_overdue_next_step') ->> 'window' = 'now', true, 'every cell has a definition, a shape and a window');
 select is((select count(*)::int from answers a, jsonb_array_elements(a.v -> 'metrics') e where a.k = 'a1' and coalesce(e ->> 'definition', '') = ''), 0,
   'no metric is missing its definition');
+
+-- Calls set back from done is a plain count of the week's set-backs, whichever week the call was marked done in.
+select is(pg_temp.val('a1', 'reopened_after_done') || '|' || (pg_temp.cell('a1', 'reopened_after_done') ->> 'shape'), '2 of null|count',
+  'two calls marked done last week and set back this week read "2", a plain count with no denominator');
+select is(pg_temp.val('a1', 'marked_done'), '0 of null', 'and nothing was marked done this week, so the set-backs have no calls to be counted against');
 
 -- Flags count calls, never people. Alpha: wrong_price on c1 (3 people), wrong_information on c2 (u1), other on c3 (u1).
 select is(pg_temp.val('a1', 'feedback_wrong_information') || '|' || (pg_temp.cell('a1', 'feedback_wrong_information') ->> 'suppressed'),

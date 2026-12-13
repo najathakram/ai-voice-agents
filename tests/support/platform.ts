@@ -46,18 +46,24 @@ export interface AdminPerson {
 }
 
 /**
- * A confirmed user with a VERIFIED TOTP factor and a platform admin row (granted through the service-only function, the
- * way an operator does it). The factor is made through the real Auth API (enrol, then verify one code), so this needs
- * `auth.mfa.totp.enroll_enabled` and `verify_enabled` on the local stack (docs/09-operations.md, Platform admin and MFA).
+ * A confirmed user with a VERIFIED TOTP factor and NO admin row: an ordinary person who set up an authenticator app. The factor
+ * is made through the real Auth API (enrol, then verify one code), so this needs `auth.mfa.totp.enroll_enabled` and
+ * `verify_enabled` on the local stack (docs/09-operations.md, Platform admin and MFA).
  */
-export async function createPlatformAdmin(db: SupabaseClient, email = `admin-${randomUUID().slice(0, 8)}@synthetic.test`): Promise<AdminPerson> {
+export async function createUserWithAuthenticator(db: SupabaseClient, email = `mfa-${randomUUID().slice(0, 8)}@synthetic.test`): Promise<AdminPerson> {
   const password = `Syn-${randomBytes(12).toString("base64url")}9a`;
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) throw error;
   const { secret, factorId, step } = await enrolFactor(email, password);
-  const grant = await db.rpc("platform_admin_grant_service", { p_user_id: data.user.id });
-  if (grant.error) throw grant.error;
   return { userId: data.user.id, email, password, secret, factorId, lastStep: step };
+}
+
+/** The same person with a platform admin row (granted through the service-only function, the way an operator does it). */
+export async function createPlatformAdmin(db: SupabaseClient, email = `admin-${randomUUID().slice(0, 8)}@synthetic.test`): Promise<AdminPerson> {
+  const person = await createUserWithAuthenticator(db, email);
+  const grant = await db.rpc("platform_admin_grant_service", { p_user_id: person.userId });
+  if (grant.error) throw grant.error;
+  return person;
 }
 
 /** Signs in with the password, enrols a TOTP factor and verifies it with the first code. */

@@ -13,6 +13,7 @@ import {
   normalizeOwnerEmail,
   parseCreateAnswer,
   parseFirstOwnerAnswer,
+  parseRevokeAnswer,
   parseStatusAnswer,
   sessionActiveFrom,
   type PlatformFailCode,
@@ -135,6 +136,29 @@ export async function setTenantStatus(input: { tenantId: string; to: "suspended"
     revalidatePath("/admin");
     revalidatePath(`/admin/tenants/${id.data}`);
     return r;
+  } catch {
+    return fail("failed");
+  }
+}
+
+/**
+ * Withdraw an open first owner invitation. The database answers `not_found` for every refusal, so after one the business is
+ * re-read: unreadable means the admin session ended, readable means the page was behind (an owner joined, or it was already withdrawn).
+ */
+export async function revokeFirstOwnerInvitation(input: { tenantId: string; invitationId: string }): Promise<{ ok: true } | Fail> {
+  const tenantId = Id.safeParse(input?.tenantId);
+  const invitationId = Id.safeParse(input?.invitationId);
+  if (!tenantId.success || !invitationId.success) return fail("invalid");
+  if (!(await adminOk())) return fail("forbidden");
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("platform_first_owner_invitation_revoke", { p_tenant_id: tenantId.data, p_invitation_id: invitationId.data });
+    if (error) return fail("failed");
+    const answer = parseRevokeAnswer(data);
+    revalidatePath(`/admin/tenants/${tenantId.data}`);
+    if (answer === "done") return { ok: true };
+    if (answer === "failed") return fail("failed");
+    return fail((await loadTenant(tenantId.data)) ? "stale" : "forbidden");
   } catch {
     return fail("failed");
   }
