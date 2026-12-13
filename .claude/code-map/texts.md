@@ -7,12 +7,12 @@ Ruling: factory/briefs/2026-12-11-s4/decision.md (O2 split outboxes). ADR: docs/
 - texts/send.ts: `sendText` (only caller of sms.ts `messages.create`; census test), `processCallerTexts`, `sendOwnerDelivery`, `jobOptions`
 - texts/templates.ts: `renderText`, `segmentCount`, `formatTextDate/Time`; consent-script.ts: `CONSENT_SCRIPT_VERSION` (consent-v1), `consentQuestion`
 - texts/optout-words.ts: `matchOptOut` (EN+ES; a stop word plus filler words only); inbound.ts: `ingestTwilioWebhook`, `applyTwilioInboxRow` (persist, then job); status.ts: `recordTextStatus`, `mapTwilioStatus`, `buildStatusCallbackUrl`
-- modules/notifications/deliver.ts: `deliverNotificationsBatch` (email via Resend with idempotency key, sms via send.ts); templates.ts: `renderEmail`; types.ts: `NOTIFICATION_KINDS`
+- modules/notifications/deliver.ts: `deliverNotificationsBatch` (email via Resend with idempotency key, sms via send.ts; a thrown email send finishes the row retryable `send_failed`, S4-F1); templates.ts: `renderEmail`; types.ts: `NOTIFICATION_KINDS`
 - notifications/queries.ts: `bellData`, `listNotifications`, `listCouldNotDeliver`, `effectivePrefs`, `memberPhone`, `platformSenderState`, `callTextFor`
 - notifications/bell.ts: `loadBellData` -> `BellAnswer` 200/403 (AuthorizationError)/500; read by GET /api/notifications/bell; use-bell polls with fetch (not an action), not offline, newest answer only
 - notifications/actions.ts ("use server"): mark/dismiss/restore, `retryDelivery`, `setEmailPref`, `setTextAlerts`, `startPhoneVerify`, `confirmPhone`
 - notifications/present.ts: labels and pure view helpers (`SENDER_LABEL`, `callTextLine`, `deliveryTroubleText`, `groupByDay`); `tooOldToTryAgain`, `TRY_AGAIN_MAX_AGE_HOURS` (text 6, email 24; SQL twin in 20261213070100 answers `too_old`)
-- Adapters: integrations/email/{provider,resend}.ts `createResendEmail`; integrations/twilio/sms.ts `createTwilioSms`, verify.ts `verifyTwilioRequest`
+- Adapters: integrations/email/{provider,resend}.ts `createResendEmail` (listed rejected names are permanent; any unlisted name is retryable, PR 48); integrations/twilio/sms.ts `createTwilioSms`, verify.ts `verifyTwilioRequest`
 - Routes (bearer): api/jobs/notifications, api/jobs/texts. Session: api/notifications/bell (GET, no-store). Webhooks (X-Twilio-Signature): api/webhooks/twilio/inbound, /status
 - calls/process.ts dispatches Twilio inbox rows; env.ts adds EMAIL_FROM, APP_BASE_URL, TWILIO_PLATFORM_MESSAGING_SERVICE_SID, TEXTS_LIVE
 
