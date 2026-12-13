@@ -302,10 +302,10 @@ describe("subscription events", () => {
     expect(only.alerts.map((a) => a.kind)).toEqual(["billing_lapsed"]);
   });
 
-  it("an unpaid subscription whose spell a newer webhook already cleared (the business paid) tells nobody", async () => {
+  it("an unpaid subscription whose spell a newer webhook already cleared (the business paid) tells nobody, even with a cancel at period end asked for", async () => {
     const h = harness({
       held: [{ id: "row1", stripe_subscription_id: "sub_1", status: "active", past_due_since: null }],
-      stripe: { subscriptions: { retrieve: async () => sub({ status: "unpaid" }) } },
+      stripe: { subscriptions: { retrieve: async () => sub({ status: "unpaid", canceledAt: 1_790_000_000, cancelAtPeriodEnd: true }) } },
     });
     await handleStripeInboxRow({ payload: payload({}) }, h.deps);
     expect(h.alerts).toEqual([]);
