@@ -120,6 +120,11 @@ test("the code check refuses a wrong code and opens the console with the right o
   await expect(page.getByRole("heading", { level: 1, name: "Businesses" })).toBeVisible();
   await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByTestId("admin-tenants").filter({ visible: true }).getByText(world.tenantName)).toBeVisible();
+  // The start page also says how billing stands. The e2e server has no alert address, and says so without showing one.
+  const billing = page.getByTestId("admin-billing-health").filter({ visible: true });
+  await expect(billing.getByRole("heading", { name: "Billing" })).toBeVisible();
+  await expect(billing).toContainText("The alert address or the email key is not set, so billing alerts cannot be emailed. Set them in hosting.");
+  await expect(billing).toContainText("The billing job");
   world.aal2 = (await page.context().storageState()).cookies;
   await expectNoSeriousA11yViolations(page);
   // The visit was recorded.
@@ -277,6 +282,7 @@ test("the admin sees the address of an open first owner invitation and withdraws
   await page.getByRole("dialog").getByRole("button", { name: "Withdraw", exact: true }).click();
   await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "Invitation withdrawn." })).toBeVisible();
   await expect(list.getByText(wrong)).toHaveCount(0);
+  await expect(page.getByLabel("First owner email")).toBeFocused();
   await expect(page.getByText(right)).toBeVisible();
   expect(await open_(wrong)).toBe(false);
   expect(await open_(right)).toBe(true);

@@ -886,9 +886,13 @@ describe("alert keys name their episode", () => {
           send: async (m) => (mails.push(m.subject), { kind: "sent", providerMessageId: "re_1" }),
         };
         const fake = createStrictStripeFake({ subscriptions: { list: async () => [] } });
+        const heartbeats: string[] = [];
         const sweepWith = (emailPlatformAlerts: () => Promise<PlatformEmailSummary>) =>
           runBillingReconcile({
-            store: reconcileStore({ heartbeatOf: async () => null }),
+            store: reconcileStore({
+              heartbeatOf: async () => null,
+              putState: async (scope, state) => void (scope === "billing-reconcile-job" && heartbeats.push(state.lastResult)),
+            }),
             event: { stripe: fake.stripe, store: harness({}).deps.store, alert, now: () => NOW },
             alert,
             now: () => NOW,
@@ -899,11 +903,16 @@ describe("alert keys name their episode", () => {
         expect(mails).toEqual(["oiee billing alert: billing_job_stale"]);
         expect(result.platformEmail).toEqual({ sent: 1, failed: 0, configured: true });
         expect(delivered).toHaveLength(1);
+        expect(heartbeats).toEqual(["ok"]);
         const broken = await sweepWith(async () => {
           throw new Error("mail down");
         });
         expect(broken.platformEmail).toEqual({ error: true });
         expect(broken.staleJob).toBe(true);
+        // The mail failed, so the heartbeat says partial, not ok.
+        expect(heartbeats).toEqual(["ok", "partial"]);
+        await sweepWith(async () => ({ sent: 0, failed: 1, configured: false }));
+        expect(heartbeats).toEqual(["ok", "partial", "partial"]);
       });
 
       it("a refused customer counts as failed: lastResult error, nothing recorded, the other businesses still run", async () => {
