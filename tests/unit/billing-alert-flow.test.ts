@@ -4,7 +4,7 @@ import type { EmailMessage, EmailProvider } from "@/integrations/email/provider"
 import { syncSubscription, type BillingEventStore } from "@/modules/billing/events";
 import { createStrictStripeFake } from "@/integrations/stripe/fake";
 import type { StripeSubscription } from "@/integrations/stripe/billing";
-import { runBillingJob, type BillingJobDeps } from "@/modules/billing/job";
+import { runBillingJob, runOwnerAlertRetry, type BillingJobDeps } from "@/modules/billing/job";
 import { countUndeliveredAlerts, createBillingAlert, createBillingNotifier, notificationForAlert, type BillingNotification } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
 import { createPlatformAlertStore, runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
@@ -120,7 +120,7 @@ function world() {
       notifier,
       now: () => clock.now,
     } satisfies BillingJobDeps);
-  return { clock, rows, owner, mails, notifier, mailAdmin, count, job, stripeSays, db };
+  return { clock, rows, owner, mails, notifier, store, mailAdmin, count, job, stripeSays, db };
 }
 
 const proposed: BillingNotification = { kind: "refund_proposed", tenantId: T, subjectId: D4, dedupeKey: `refund_proposed:${D4}:2026-12-19T00:00:00+00:00` };
@@ -215,6 +215,23 @@ describe("an owner alert that was raised once and failed once (a failed payment,
     expect(w.rows).toHaveLength(2);
     expect(w.mails).toHaveLength(1);
     expect(r.undelivered_alerts).toBe(0);
+  });
+
+  it("an expired row stays open when the admin alert could not be recorded: nothing is closed and nothing is counted as expired", async () => {
+    const w = world();
+    w.owner.up = false;
+    await w.notifier.notify(failedPayment);
+    overdue(w);
+    const closed: string[] = [];
+    const notified: string[] = [];
+    const r = await runOwnerAlertRetry({
+      store: { ...w.store, markDelivered: async (key: string) => void closed.push(key) } as never,
+      notifier: { notify: async (n) => (notified.push(n.kind), n.kind === "billing_attention" ? "failed" : "sent") },
+      now: w.clock.now,
+    });
+    expect(notified).toEqual(["billing_attention"]);
+    expect(closed).toEqual([]);
+    expect(r).toEqual({ found: 0, sent: 0, expired: 0 });
   });
 
   it("a usage alert is left to the usage step, which works it out again from the period", async () => {
