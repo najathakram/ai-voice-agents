@@ -35,9 +35,9 @@ describe("loadBillingLines waiting alerts", () => {
     expect(r?.waiting).toEqual([{ kind: "platform_payment_failed", tenantId: "t1" }, { kind: "x", tenantId: null }]);
     expect(JSON.stringify(r)).not.toContain("secret-key");
   });
-  it("throws when the alerts cannot be read, so a count is never shown with an empty list", async () => {
+  it("returns null when the alerts cannot be read, so a count is never shown with an empty list", async () => {
     state.rows = null;
     state.error = { message: "boom" };
-    await expect(loadBillingLines()).rejects.toThrow("billing_alerts_failed");
+    await expect(loadBillingLines()).resolves.toBeNull();
   });
 });

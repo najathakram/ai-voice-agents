@@ -34,7 +34,8 @@ export async function loadBillingLines(): Promise<{ quiet: boolean; lines: strin
   const alerts = Boolean(env.PLATFORM_ALERT_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM);
   // Which alerts are waiting: kind and business only (never the dedupe key). RLS lets only a platform admin read them.
   const { data: rows, error: alertsError } = await supabase.from("billing_alerts").select("kind, tenant_id").is("delivered_at", null).order("created_at", { ascending: false }).limit(20);
-  if (alertsError) throw new Error("billing_alerts_failed");
+  // Null shows the page's "could not be loaded" line and keeps the tenant list; never a count with an empty list.
+  if (alertsError) return null;
   const waiting = (rows ?? []).map((r) => ({ kind: r.kind as string, tenantId: (r.tenant_id as string | null) ?? null }));
   return { ...billingHealthLines(health, { alerts, stripe: getStripeBilling().ok }, Date.now()), waiting };
 }
