@@ -1,11 +1,13 @@
 -- Q33 | The two Google sync writers that move a waiting booking (pending_external) to a person, the flag job and the
--- connection-dead flagging, locked the visit first and updated it twice; the second update takes a KEY SHARE lock on the
--- visit's customer (L-069). A confirm, move or hold locks the customer first (private.lock_visit_ordered), so the two could
--- deadlock (40P01). The writer failed and was retried: no wrong data.
+-- connection-dead flagging, called the transition and then updated the visit again for its sync problem. The second
+-- update of a row this transaction wrote takes a KEY SHARE lock on the visit's customer (L-069), after the visit. A
+-- confirm, move or hold locks the customer first, so the two could deadlock (40P01). The writer failed and was retried:
+-- no wrong data.
 --
--- Forward migration. The only change in each function: before its loop, the waiting visits are taken through
--- private.lock_visit_ordered (customer, job, person, visit). The loop and everything else (grants, which create or
--- replace keeps, search_path, security mode) are as 20261211000700 left them.
+-- Forward migration. The only change in each function: the transition and the sync problem are one UPDATE (status,
+-- hold_expires_at, sync_problem), followed by what the transition did after its update (refresh_call_booking) and the
+-- audit row. No lock is taken ahead of the loop, so no writer waits on a customer while it holds people or other visits.
+-- Everything else (grants, which create or replace keeps, search_path, security mode) is as 20261211000700 left it.
 create or replace function private.flag_dead_connection_visits(p_tenant_id uuid, p_connection_id uuid)
 returns integer
 language plpgsql
@@ -15,14 +17,8 @@ declare
   r record;
   v_count integer := 0;
 begin
-  -- A waiting booking is updated twice below (the state change, then the sync problem): customer first (L-017, L-069).
-  perform private.lock_visit_ordered(x.tenant_id, x.id) from (
-    select a.tenant_id, a.id from public.appointments a
-    where a.tenant_id = p_tenant_id and a.calendar_connection_id = p_connection_id and a.status = 'pending_external'
-    order by a.id
-  ) x;
   for r in
-    select a.id, a.status from public.appointments a
+    select a.id, a.status, a.source_call_id from public.appointments a
     where a.tenant_id = p_tenant_id and a.calendar_connection_id = p_connection_id
       and (a.synced_version is distinct from a.sync_version or a.sync_problem is distinct from 'no_calendar')
       and (a.status in ('pending_external', 'reconciliation_required', 'confirmed', 'completed', 'no_show')
@@ -35,15 +31,23 @@ begin
       update public.appointments set synced_version = sync_version, sync_dirty_since = null where id = r.id and tenant_id = p_tenant_id;
       perform private.appointment_write_off();
     else
+      -- One update, not the transition and then the problem: a row this transaction already wrote takes a KEY SHARE lock on
+      -- its customer on the second write, after the visit (L-069).
+      perform private.appointment_write_on();
+      update public.appointments a
+      set status = case when a.status = 'pending_external' then 'reconciliation_required' else a.status end,
+          hold_expires_at = case when a.status = 'pending_external' then null else a.hold_expires_at end,
+          sync_problem = case when a.sync_problem is null or a.sync_problem in ('stale', 'no_calendar') then 'no_calendar' else a.sync_problem end,
+          sync_problem_at = case when a.sync_problem is null or a.sync_problem in ('stale', 'no_calendar') then now() else a.sync_problem_at end
+      where a.id = r.id and a.tenant_id = p_tenant_id;
+      perform private.appointment_write_off();
       if r.status = 'pending_external' then
-        perform private.appointment_transition(p_tenant_id, r.id, 'reconciliation_required');
+        if r.source_call_id is not null then
+          perform private.refresh_call_booking(p_tenant_id, r.source_call_id);
+        end if;
         perform private.write_audit(p_tenant_id, null, 'service', 'appointment.reconciliation_required', 'appointment', r.id,
           jsonb_build_object('from', 'pending_external', 'reason', 'no_calendar'));
       end if;
-      perform private.appointment_write_on();
-      update public.appointments set sync_problem = 'no_calendar', sync_problem_at = now()
-      where id = r.id and tenant_id = p_tenant_id and (sync_problem is null or sync_problem in ('stale', 'no_calendar'));
-      perform private.appointment_write_off();
     end if;
     v_count := v_count + 1;
   end loop;
@@ -74,22 +78,21 @@ begin
     v_dead := v_dead + private.flag_dead_connection_visits(r.tenant_id, r.calendar_connection_id);
   end loop;
 
-  -- A waiting booking is updated twice below (the state change, then the sync problem): customer first (L-017, L-069).
-  perform private.lock_visit_ordered(x.tenant_id, x.id) from (
-    select a.tenant_id, a.id from public.appointments a
-    where a.status = 'pending_external' and a.sync_dirty_since <= now() - interval '30 minutes'
-    order by a.id limit 500
-  ) x;
   for r in
-    select a.tenant_id, a.id from public.appointments a
+    select a.tenant_id, a.id, a.source_call_id from public.appointments a
     where a.status = 'pending_external' and a.sync_dirty_since <= now() - interval '30 minutes'
     order by a.id limit 500 for update skip locked
   loop
-    perform private.appointment_transition(r.tenant_id, r.id, 'reconciliation_required');
+    -- One update, not the transition and then the problem (see flag_dead_connection_visits).
     perform private.appointment_write_on();
-    update public.appointments set sync_problem = coalesce(sync_problem, 'stale'), sync_problem_at = coalesce(sync_problem_at, now())
+    update public.appointments
+    set status = 'reconciliation_required', hold_expires_at = null,
+        sync_problem = coalesce(sync_problem, 'stale'), sync_problem_at = coalesce(sync_problem_at, now())
     where id = r.id and tenant_id = r.tenant_id;
     perform private.appointment_write_off();
+    if r.source_call_id is not null then
+      perform private.refresh_call_booking(r.tenant_id, r.source_call_id);
+    end if;
     perform private.write_audit(r.tenant_id, null, 'service', 'appointment.reconciliation_required', 'appointment', r.id,
       jsonb_build_object('from', 'pending_external', 'reason', 'stale'));
     v_pending := v_pending + 1;
