@@ -51,7 +51,7 @@ insert into public.calls (tenant_id, provider_conversation_id, status, dispositi
 -- Helpers (run as the database owner, readable by the test roles).
 -- A JWT claim set: aal and one amr entry of the given method, `p_age_hours` old (null: no amr claim).
 create function pg_temp.claims(p_uid text, p_email text, p_aal text, p_method text, p_age_hours numeric) returns text language sql as $f$
-  select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'aal', p_aal,
+  select json_strip_nulls(json_build_object('sub', p_uid, 'role', 'authenticated', 'email', p_email, 'iat', extract(epoch from now())::bigint, 'aal', p_aal,
     'amr', case when p_age_hours is null then null
                 else json_build_array(json_build_object('method', p_method,
                        'timestamp', extract(epoch from now() - p_age_hours * interval '1 hour')::bigint)) end))::text
@@ -145,14 +145,14 @@ select is(pg_temp.tcount(array['11111111-1111-4111-8111-1111111111a1', '22222222
 select set_config('request.jwt.claims', pg_temp.claims('aa000000-0000-4000-8000-0000000000a1', 'admin1@synthetic.test', 'aal2', 'totp', null), true);
 select is(pg_temp.tcount(array['11111111-1111-4111-8111-1111111111a1', '22222222-2222-4222-8222-2222222222b2', '33333333-3333-4333-8333-3333333333c3']::uuid[]), 0,
   'aal2 with no amr claim sees none');
-select set_config('request.jwt.claims', '{"sub":"aa000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal2","amr":[{"method":"totp","timestamp":' ||
+select set_config('request.jwt.claims', '{"sub":"aa000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal2","iat":' || extract(epoch from now())::bigint || ',"amr":[{"method":"totp","timestamp":' ||
   (extract(epoch from now())::bigint * 1000)::text || '}]}', true);
 select is(pg_temp.tcount(array['11111111-1111-4111-8111-1111111111a1', '22222222-2222-4222-8222-2222222222b2', '33333333-3333-4333-8333-3333333333c3']::uuid[]), 0,
   'a millisecond timestamp is never accepted');
-select set_config('request.jwt.claims', '{"sub":"aa000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal2","amr":"totp"}', true);
+select set_config('request.jwt.claims', '{"sub":"aa000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal2","iat":' || extract(epoch from now())::bigint || ',"amr":"totp"}', true);
 select is(pg_temp.tcount(array['11111111-1111-4111-8111-1111111111a1', '22222222-2222-4222-8222-2222222222b2', '33333333-3333-4333-8333-3333333333c3']::uuid[]), 0,
   'an amr that is not an array fails closed and does not raise');
-select set_config('request.jwt.claims', '{"sub":"aa000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal2","amr":[{"method":"totp","timestamp":"soon"},"totp",null]}', true);
+select set_config('request.jwt.claims', '{"sub":"aa000000-0000-4000-8000-0000000000a1","role":"authenticated","aal":"aal2","iat":' || extract(epoch from now())::bigint || ',"amr":[{"method":"totp","timestamp":"soon"},"totp",null]}', true);
 select is(pg_temp.tcount(array['11111111-1111-4111-8111-1111111111a1', '22222222-2222-4222-8222-2222222222b2', '33333333-3333-4333-8333-3333333333c3']::uuid[]), 0,
   'junk amr entries fail closed and do not raise');
 select set_config('request.jwt.claims', pg_temp.claims('aa000000-0000-4000-8000-0000000000a1', 'admin1@synthetic.test', 'aal2', 'totp', -1), true);

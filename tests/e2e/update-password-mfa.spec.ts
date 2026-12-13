@@ -81,3 +81,14 @@ test("a person with no authenticator app sees the password form at once", async 
   await expect(page).not.toHaveURL(/\/auth\/update-password/, { timeout: 15_000 });
   expect(await canSignIn(person.email, newPassword)).toBe(true);
 });
+
+test("a reset link opened with no session says where to open it, and offers a new link", async ({ page }) => {
+  // The browser that opens the link is not the one that asked for it, so the link made no session here.
+  await page.goto("/auth/update-password");
+  await expect(page.getByRole("heading", { level: 1, name: "This link cannot be used here" })).toBeVisible();
+  await expect(page.getByText("Open the reset link in the same browser where you asked for it.")).toBeVisible();
+  await expect(page.getByLabel("New password")).toHaveCount(0);
+  await expectNoSeriousA11yViolations(page);
+  await page.getByRole("link", { name: "Ask for a new link" }).click();
+  await expect(page).toHaveURL(/\/auth\/forgot-password$/);
+});
