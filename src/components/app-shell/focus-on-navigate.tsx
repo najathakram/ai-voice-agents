@@ -20,7 +20,8 @@ export function FocusOnNavigate() {
     const active = document.activeElement;
     if (active instanceof HTMLElement && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
     const within = inSettings(from) && inSettings(pathname);
-    document.getElementById(within ? "settings-content" : "main-content")?.focus({ preventScroll: true });
+    const target = (within && document.getElementById("settings-content")) || document.getElementById("main-content");
+    target?.focus({ preventScroll: true });
   }, [pathname]);
   return null;
 }

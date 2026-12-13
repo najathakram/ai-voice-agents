@@ -211,3 +211,24 @@ test.describe("staff", () => {
     }
   });
 });
+
+test("an owner sees Alerts in the Settings list, opens it, and goes back to a section with focus in the page", async ({ page }) => {
+  await open(page, "owner", "/settings/business");
+  const list = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(list.getByRole("link").last()).toHaveText("Alerts");
+  await list.getByRole("link", { name: "Alerts" }).click();
+  await expect(page).toHaveURL(/\/settings\/notifications$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Alert settings" })).toBeVisible();
+  await expect(list.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+  await expect(list.getByRole("link", { name: "Business" })).not.toHaveAttribute("aria-current", "page");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("settings-content");
+  await list.getByRole("link", { name: "Business" }).click();
+  await expect(page).toHaveURL(/\/settings\/business$/);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("settings-content");
+});
+
+test("staff still reach Alerts, with no Settings list", async ({ page }) => {
+  await open(page, "staff", "/settings/notifications");
+  await expect(page.getByRole("heading", { level: 1, name: "Alert settings" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Settings sections" })).toHaveCount(0);
+});

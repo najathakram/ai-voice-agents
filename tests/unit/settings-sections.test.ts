@@ -4,6 +4,7 @@ import {
   canOpenSection,
   canOpenSettings,
   firstSectionFor,
+  settingsNavFor,
   sectionsFor,
   type SettingsSection,
 } from "@/app/(app)/settings/sections";
@@ -43,6 +44,17 @@ describe("settings sections registry", () => {
     expect(sectionsFor("owner", more).map((s) => s.id)).toEqual([...base, "calendars-test"]);
     expect(sectionsFor("manager", more).map((s) => s.id)).toEqual(base);
     expect(firstSectionFor("staff", more)).toBeNull();
+  });
+});
+
+describe("settings section list", () => {
+  it("owners and managers see Alerts after the sections; staff see no list", () => {
+    for (const role of ["owner", "manager"] as const) {
+      const items = settingsNavFor(role);
+      expect(items.map((i) => i.href)).toEqual([...sectionsFor(role).map((s) => s.href), "/settings/notifications"]);
+      expect(items.at(-1)?.label).toBe("Alerts");
+    }
+    expect(settingsNavFor("staff")).toEqual([]);
   });
 });
 

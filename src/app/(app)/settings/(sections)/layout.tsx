@@ -1,7 +1,7 @@
 import { SettingsNav } from "@/components/settings/settings-nav";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { requireMembership } from "@/modules/tenancy/context";
-import { sectionsFor } from "../sections";
+import { sectionsFor, settingsNavFor } from "../sections";
 
 export const metadata = { title: "Settings" };
 
@@ -18,7 +18,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   if (sections.length === 0) return <SettingsPermissionState />;
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8">
-      <SettingsNav items={sections.map((s) => ({ href: s.href, label: s.label }))} />
+      <SettingsNav items={settingsNavFor(active.role)} />
       <div id="settings-content" tabIndex={-1} className="min-w-0 flex-1 outline-none">{children}</div>
     </div>
   );

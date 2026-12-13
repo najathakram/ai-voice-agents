@@ -22,6 +22,12 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   // /settings/notifications.
 ];
 
+/** The Settings list a person sees: their sections, then Alerts (a page outside the gated group, so it is not a section). Staff have no list. */
+export function settingsNavFor(role: MemberRole): { href: string; label: string }[] {
+  const items = sectionsFor(role).map((s) => ({ href: s.href, label: s.label }));
+  return items.length ? [...items, { href: "/settings/notifications", label: "Alerts" }] : [];
+}
+
 export function sectionsFor(role: MemberRole, all: readonly SettingsSection[] = SETTINGS_SECTIONS): SettingsSection[] {
   return all.filter((s) => s.roles.includes(role));
 }
