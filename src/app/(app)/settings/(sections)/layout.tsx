@@ -19,7 +19,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
   return (
     <div className="flex flex-col gap-6 md:flex-row md:items-start md:gap-8">
       <SettingsNav items={sections.map((s) => ({ href: s.href, label: s.label }))} />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div id="settings-content" tabIndex={-1} className="min-w-0 flex-1 outline-none">{children}</div>
     </div>
   );
 }
