@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { serverEnv } from "@/server/env";
 import { billingHealthLines, parseBillingHealth, type WaitingAlert } from "./billing-health";
+import { parsePausedSenders, type PausedSender } from "./paused-senders";
 import { parseTenant, parseTenantList, type PlatformTenant } from "./model";
 
 /** Every business, counts only. Each call is recorded by the database. Null when it cannot be read (including a session below aal2). */
@@ -38,4 +39,11 @@ export async function loadBillingLines(): Promise<{ quiet: boolean; lines: strin
   if (alertsError) return null;
   const waiting = (rows ?? []).map((r) => ({ kind: r.kind as string, tenantId: (r.tenant_id as string | null) ?? null }));
   return { ...billingHealthLines(health, { alerts, stripe: getStripeBilling().ok }, Date.now()), waiting };
+}
+
+/** Text senders the breaker has paused. Each call is recorded by the database. Null when it cannot be read (never an empty list). */
+export async function loadPausedSenders(): Promise<PausedSender[] | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_paused_senders");
+  return error ? null : parsePausedSenders(data);
 }
