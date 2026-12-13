@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { cn } from "@/lib/utils";
 import { assignLead, completeNextStep, createJob, saveJobDetails, setNextStep, setStage, undoCreateJob } from "@/modules/customers/actions";
 import { dueLabel } from "@/modules/customers/present";
@@ -385,6 +386,7 @@ function NextStepForm({ job }: { job: JobVM }) {
   const savedText = job.nextStep ?? "";
   const savedDue = job.nextStepDue ?? "";
   const [seen, setSeen] = useState({ text: savedText, due: savedDue });
+  useUnsavedGuard((text !== "" && text !== savedText) || (date !== "" && date !== savedDue));
   if (seen.text !== savedText || seen.due !== savedDue) {
     setSeen({ text: savedText, due: savedDue });
     const followText = text === seen.text;

@@ -157,9 +157,9 @@ test.describe("owner", () => {
   test("Settings is in the sidebar on a desktop", async ({ page }) => {
     test.skip(isMobile(), "the sidebar is a phone sheet; the phone path is the More test");
     await open(page, "owner", "/");
-    await page.getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/business$/);
-    await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute("aria-current", "page");
   });
 
   test("on a phone, Settings is in the More sheet, which also has Sign out", async ({ page }) => {
@@ -169,7 +169,7 @@ test.describe("owner", () => {
     const sheet = page.getByRole("dialog", { name: "More" });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByRole("button", { name: "Sign out" })).toBeVisible();
-    await sheet.getByRole("link", { name: "Settings" }).click();
+    await sheet.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/business$/);
     await expect(sheet).toBeHidden();
     await expect(page.getByLabel("Business name").filter(vis)).toBeVisible();
@@ -202,12 +202,12 @@ test.describe("staff", () => {
     await expectNoSeriousA11yViolations(page);
     await page.getByRole("link", { name: "Go to Today" }).click();
     await expect(page).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);
-    await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
     if (isMobile()) {
       await page.getByRole("button", { name: "More" }).click();
       const sheet = page.getByRole("dialog", { name: "More" });
       await expect(sheet.getByRole("button", { name: "Sign out" })).toBeVisible();
-      await expect(sheet.getByRole("link", { name: "Settings" })).toHaveCount(0);
+      await expect(sheet.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
     }
   });
 });
@@ -215,11 +215,11 @@ test.describe("staff", () => {
 test("an owner sees Alerts in the Settings list, opens it, and goes back to a section with focus in the page", async ({ page }) => {
   await open(page, "owner", "/settings/business");
   const list = page.getByRole("navigation", { name: "Settings sections" });
-  await expect(list.getByRole("link").last()).toHaveText("Alerts");
-  await list.getByRole("link", { name: "Alerts" }).click();
+  await expect(list.getByRole("link").last()).toHaveText("Alert settings");
+  await list.getByRole("link", { name: "Alert settings" }).click();
   await expect(page).toHaveURL(/\/settings\/notifications$/);
   await expect(page.getByRole("heading", { level: 1, name: "Alert settings" })).toBeVisible();
-  await expect(list.getByRole("link", { name: "Alerts" })).toHaveAttribute("aria-current", "page");
+  await expect(list.getByRole("link", { name: "Alert settings" })).toHaveAttribute("aria-current", "page");
   await expect(list.getByRole("link", { name: "Business" })).not.toHaveAttribute("aria-current", "page");
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("settings-content");
   await list.getByRole("link", { name: "Business" }).click();

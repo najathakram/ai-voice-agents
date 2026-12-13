@@ -208,7 +208,7 @@ test("keyboard: from Today, Invite someone is 12 presses away, and a page change
   await open(page, "owner", "/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const nav = page.locator("[data-slot=sidebar-container]");
-  let presses = await tabTo(page, nav.getByRole("link", { name: "Settings" }));
+  let presses = await tabTo(page, nav.getByRole("link", { name: "Settings", exact: true }));
   await page.keyboard.press("Enter");
   presses++;
   await expect(page).toHaveURL(/\/settings\//);

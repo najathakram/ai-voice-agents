@@ -195,12 +195,12 @@ test("Billing is in the phone More sheet for the owner only", async ({ page }, i
   await signInWithForm(page, owner);
   await openMore();
   await expect(page.getByRole("link", { name: "Billing" }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Settings" }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings", exact: true }).filter({ visible: true })).toBeVisible();
   // Manager: Settings, no Billing. Absence checks are never filtered by visible (L-034).
   await page.context().clearCookies();
   await signInWithForm(page, manager);
   await openMore();
-  await expect(page.getByRole("link", { name: "Settings" }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings", exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
   // Staff: neither Settings nor Billing.
   await page.context().clearCookies();
@@ -208,7 +208,7 @@ test("Billing is in the phone More sheet for the owner only", async ({ page }, i
   await openMore();
   await expect(page.getByRole("link", { name: "Appointments" }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
 });
 
 test("people who are signed out are sent to sign in", async ({ page }) => {
