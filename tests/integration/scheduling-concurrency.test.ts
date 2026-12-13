@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { confirmVisit, holdVisit, moveVisit, type Deps } from "@/modules/scheduling/book";
 import { ageHold, iso, lockStaff, newCall, newContact, newLead, pidOf, recording, sink, waitBlocked, waitLockWaiters } from "../support/concurrency";
-import { openOwnerSession } from "../support/owner-sql";
+import { openOwnerSession, ownerSqlFast } from "../support/owner-sql";
 import { db, defineWorld, hold, ok } from "../support/scheduling-world";
 
 
@@ -157,7 +157,7 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
           const got = await s3.send(`begin; set local lock_timeout = '1s'; select 1 from public.contacts where id = '${a}' for update; rollback;`, 10_000);
           // P19: the visit's own contact (a) is locked for every status, with the job's contact (b) in id order. So a is held
           // while the move waits for b exactly when a sorts first; when b sorts first the move waits for b with nothing held.
-          if (got.error && b < a) problems.push(`round ${i}: the old contact could not be locked while the move waited for the new one (${got.error.slice(0, 80).replace(/\s+/g, " ")})`);
+          if ((got.error !== null) !== (a < b)) problems.push(`round ${i}: the old contact was ${got.error ? "held" : "free"} while the move waited for the new one, a ${a < b ? "<" : ">"} b (${got.error?.slice(0, 80).replace(/\s+/g, " ") ?? "no error"})`);
           await s2.send("rollback;");
           const m = await moving;
           if (!m.ok && m.code !== "changed") problems.push(`round ${i}: the move answered ${m.code}`);
@@ -219,4 +219,44 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
     }
     expect(problems).toEqual([]);
   }, LONG);
+});
+
+describe("(viii) the Google sync writers lock the customer before the visit (Q33)", () => {
+  // A visit waiting on Google (pending_external) is updated twice by each writer: the state change, then the sync problem.
+  // The second update of a row this transaction already wrote takes a KEY SHARE lock on the customer (L-069). A confirm, move
+  // or hold takes the customer first and the visit second; a writer that held the visit first deadlocked with it (40P01).
+  // A stands in for the confirm: it holds the customer, the writer queues behind it, then A asks for the visit.
+  for (const writer of ["flag job", "disconnect"] as const) {
+    it(`the ${writer} and a session holding the customer finish with no 40P01`, async () => {
+      const s = await env.newStaff(true);
+      const contactId = await newContact(w);
+      const v = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), contactId }));
+      env.fake.failAlways("create", "unknown_before_apply");
+      await confirmVisit(deps, w.tenantId, v.id); // the calendar does not answer: the visit waits as pending_external
+      env.fake.clearFaults();
+      expect((await w.row(v.id)).status).toBe("pending_external");
+      await ownerSqlFast(`select set_config('app.appointment_write', 'on', true);
+        update public.appointments set sync_dirty_since = now() - interval '40 minutes' where id = '${v.id}';`);
+      const a = openOwnerSession();
+      const probe = openOwnerSession();
+      try {
+        await a.send(`begin; select 1 from public.contacts where id = '${contactId}' for update;`);
+        const running = Promise.resolve(
+          writer === "flag job"
+            ? env.service.rpc("appointments_flag_stale_service")
+            : env.service.rpc("calendar_connection_set_status_service", { p_tenant_id: w.tenantId, p_connection_id: env.connIds.get(s)!, p_status: "revoked", p_error_code: null }),
+        );
+        expect(await waitBlocked(probe, await pidOf(a), 1, 3000)).toBe(true); // the writer queues behind the customer
+        const got = await a.send(`select 1 from public.appointments where id = '${v.id}' for update;`, 15_000);
+        expect(got.error).toBeNull(); // a writer that already holds the visit makes this a deadlock (or a hang)
+        await a.send("rollback;");
+        expect((await running).error).toBeNull();
+      } finally {
+        a.close();
+        probe.close();
+      }
+      expect(sink).toEqual([]);
+      expect((await w.row(v.id)).status).toBe("reconciliation_required");
+    }, 60_000);
+  }
 });
