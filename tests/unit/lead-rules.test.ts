@@ -39,6 +39,8 @@ describe("mergeTarget and checkMerge", () => {
     ["gh pr merge https://github.com/o/r/pull/24 --merge", "https://github.com/o/r/pull/24"],
     ["gh pr merge -R owner/repo 24", "24"],
     ["gh pr merge --repo owner/repo 24", "24"],
+    ["GH_REPO=o/r gh pr merge 24", "24"],
+    ["A=1 B=2 gh pr merge 24 --merge", "24"],
     ["cd x && gh pr merge --match-head-commit " + SHA + " 24", "24"],
   ])("finds the PR in %s", (cmd, pr) => {
     expect(mergeTarget(cmd)).toMatchObject({ pr });

@@ -20,7 +20,7 @@ export function checkAgent(input = {}) {
 // Matches `gh pr merge` only at a command start (not inside a commit message), flags in any order.
 const VALUE_FLAGS = new Set(["-R", "--repo", "-b", "--body", "-t", "--subject", "-F", "--body-file", "-A", "--author-email", "--match-head-commit"]);
 export function mergeTarget(command = "") {
-  const m = /(?:^|[;&|(\n])\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
+  const m = /(?:^|[;&|(\n])\s*(?:[A-Za-z_]\w*=\S*\s+)*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
   if (!m) return null;
   const sha = /--match-head-commit[\s=]+([0-9a-f]{40})\b/.exec(m[1]);
   const words = m[1].trim().split(/\s+/);
