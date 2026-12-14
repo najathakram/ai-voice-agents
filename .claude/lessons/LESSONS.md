@@ -18,12 +18,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: create one worktree per feature branch (`git worktree add -b <branch> .claude/worktrees/<slug> HEAD`), install and copy `.env.local` there once, and spawn sequential builders without worktree isolation, pointed at that path. Never override the guard.
 - Guard: the brief names the worktree path and the agent type to spawn (`general-purpose`; the named types isolate), see factory/templates/BRIEF.md; the lead checks `git worktree list` and `git status --short` in it after every builder.
 
-## L-014 testing: an overflow check is not a layout check; open the screenshots
-- Symptom: at 768 px the Today tabs wrapped onto two lines and the Search button sat on top of the input, while the "no horizontal overflow" test passed at all six widths.
-- Root cause: `sm:` and `md:` breakpoints follow the viewport, but the sidebar takes 240 px of it, so the content column at 768 px is narrower than a phone in landscape.
-- Lesson: choose breakpoints from the content width that is left after the shell; the lead opens the evidence screenshots at every width before sign-off; any layout defect found by eye gets its own geometric assertion.
-- Guard: tests/e2e/screenshots.spec.ts asserts tab height and input/button edges at 768 px.
-
 ## L-015 testing: a live region must exist before its text does
 - Symptom: review found the toast's `role="status"` on an element that mounted already holding its text, so screen readers could miss "Marked done." and the failed-save message.
 - Lesson: one always-mounted `role="status"` wrapper per screen; messages are rendered into it. Never put the role on the element that appears and disappears.
@@ -229,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: `private.text_breaker_check` sets state and reason but not updated_at, and no trigger maintains it; the column meant "last configured", not "paused at".
 - Lesson: before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
 - Guard: pgTAP 032 asserts the exact four-key set of platform_paused_senders (no time); the reviewer repro ran the real breaker.
+
+## L-076 testing: a reader of another process's stream must not assume one write arrives as one chunk
+- Symptom: PR 58 CI: the Q33 deadlock test (viii) failed with error 'ERR \n1\n\n' although the lock was taken and the row returned (no 40P01, no timeout).
+- Root cause: tests/support/owner-sql.ts prefixed every stderr chunk with 'ERR '; psql's \warn writes the text and its newline separately, and under CPU load docker delivered the newline as its own chunk, which the next send read as an error.
+- Lesson: when parsing a child process's output, frame on content (markers), never on chunk boundaries; send each marker in one write (\warn -n), and reproduce stream bugs under CPU load, because idle runs hide them.
+- Guard: owner-sql send() writes `\warn -n`; investigator probe under load: 205 of 2000 false errors before, 0 of 2000 after.
