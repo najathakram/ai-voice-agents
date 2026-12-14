@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { memberClient, resetCustomers, signIn } from "./helpers";
 import { bugs1Project, customerFacts, loadWorld, type Project } from "./world";
 
@@ -320,21 +321,26 @@ test("A4: text a person edited says who, never the caller", async ({ page }, inf
   await page.screenshot({ path: `factory/evidence/screenshots/BUGS-1/A4-edited-by-${projectOf(info)}.png`, fullPage: false });
 });
 
-test("A4: a job opened from a call, untouched, says the caller said it", async ({ page }, info) => {
+test("A4: a job opened from a call, untouched, says the caller said it", async ({ page, mine }, info) => {
   const c = ids(info);
   const staff = await memberClient(world.staffA);
   const { leadId } = await jobOf(c.calm);
-  // Mark the job as coming from a call the way the database does (service role only), by reading a real call of this business.
+  // Mark the job as coming from a call the way the database does (service role only), using a call this worker owns.
   const { serviceClient } = await import("./world");
   const db = serviceClient();
-  const call = await db.from("calls").select("id").eq("tenant_id", world.alpha.tenantId).limit(1).single();
-  expect(call.error).toBeNull();
-  const set = await db.from("leads").update({ source_call_id: call.data!.id }).eq("id", leadId);
+  const callId = await mine.call();
+  const set = await db.from("leads").update({ source_call_id: callId }).eq("id", leadId);
   expect(set.error).toBeNull();
   void staff;
-  await signIn(page, world.ownerA);
-  await openCustomer(page, c.calm);
-  await expect(details(page).getByText(/^Written as the caller said it\. Started /)).toBeVisible();
+  try {
+    await signIn(page, world.ownerA);
+    await openCustomer(page, c.calm);
+    await expect(details(page).getByText(/^Written as the caller said it\. Started /)).toBeVisible();
+  } finally {
+    // The worker cleanup deletes its calls, and leads.source_call_id has no ON DELETE: unlink first.
+    const unset = await db.from("leads").update({ source_call_id: null }).eq("id", leadId);
+    expect(unset.error).toBeNull();
+  }
 });
 
 test("A5: a search keeps the apostrophe and the heading says what was searched", async ({ page }, info) => {

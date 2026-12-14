@@ -4,6 +4,7 @@ import {
   NEW_TYPE_DRAFT,
   STANDARD_LABEL,
   closedDayProblem,
+  closedDaysNow,
   clockLabel,
   dayInZone,
   dayLabel,
@@ -189,6 +190,13 @@ describe("closed days", () => {
     expect(closedDayProblem("2026-12-25", "", ["2026-12-25"], today)).toBe("That day is already closed.");
     expect(closedDayProblem("2026-12-25", "x".repeat(121), [], today)).toContain("120");
     expect(closedDayProblem("2026-12-11", "Day off", [], today)).toBeNull();
+  });
+
+  it("a day removed on this screen no longer counts as closed, a true duplicate still does", () => {
+    const shown = closedDaysNow(["2026-12-25", "2026-12-26"], new Set(["2026-12-25"]));
+    expect(shown).toEqual(["2026-12-26"]);
+    expect(closedDayProblem("2026-12-25", "", shown, "2026-12-11")).toBeNull();
+    expect(closedDayProblem("2026-12-26", "", shown, "2026-12-11")).toBe("That day is already closed.");
   });
 });
 
