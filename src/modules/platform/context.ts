@@ -13,7 +13,7 @@ export interface AdminState {
 /**
  * Where the signed-in person stands for /admin. The database decides (`platform_access()` reads
  * `private.is_platform_admin()`: admin row, aal2, a totp sign-in under 8 hours old); this only adds the Auth factor list so
- * the right page can be shown. Runs on the person's OWN client: there is no service client anywhere under /admin.
+ * the right page can be shown. Runs on the person's OWN client: the one service-client path under /admin is `getConfig()` (the stored provider values: billing health, /admin/keys tests).
  */
 export const loadAdminState = cache(async (): Promise<AdminState> => {
   const supabase = await createClient();

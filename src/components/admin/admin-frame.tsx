@@ -18,6 +18,9 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
             <Link href="/admin" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
               Businesses
             </Link>
+            <Link href="/admin/keys" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
+              Provider keys
+            </Link>
             <Link href="/account/security" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
               Security
             </Link>
