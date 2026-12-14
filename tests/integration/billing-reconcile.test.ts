@@ -125,7 +125,7 @@ describe("billing reconcile", () => {
     // No webhook ever arrived: no subscription row, no payment, no D4 row.
     expect(await db.from("setup_fee_refunds").select("id").eq("tenant_id", tenant.tenantId).then((r) => r.data)).toHaveLength(0);
 
-    const result = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
+    const result = await runBillingReconcile({ event: await createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
     expect(result.failed).toBe(0);
     expect(result.firstPaymentsRecorded).toBe(1);
     const { data: d4 } = await db.from("setup_fee_refunds").select("*").eq("tenant_id", tenant.tenantId);
@@ -136,7 +136,7 @@ describe("billing reconcile", () => {
     expect(Date.parse((d4?.[0] as { window_ends_at: string }).window_ends_at)).toBeGreaterThan(paidAt);
 
     // A second run changes nothing and writes this tenant's state and the route's own heartbeat.
-    const again = await runBillingReconcile({ event: createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
+    const again = await runBillingReconcile({ event: await createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
     expect(again.firstPaymentsRecorded).toBe(0);
     expect(await db.from("billing_payments").select("id").eq("tenant_id", tenant.tenantId).then((r) => r.data)).toHaveLength(1);
     const { data: cursor } = await db.from("provider_sync_state").select("last_result").eq("provider", "stripe").eq("scope", tenant.tenantId).single();
@@ -153,7 +153,7 @@ describe("billing reconcile", () => {
       last_result: "ok",
     });
     alerts.length = 0;
-    const result = await runBillingReconcile({ event: createEventContext({ stripe: createStrictStripeFake({ subscriptions: { list: async () => [], retrieve: async () => { throw new Error("unused"); } } }).stripe, alert }), alert });
+    const result = await runBillingReconcile({ event: await createEventContext({ stripe: createStrictStripeFake({ subscriptions: { list: async () => [], retrieve: async () => { throw new Error("unused"); } } }).stripe, alert }), alert });
     expect(result.staleJob).toBe(true);
     expect(alerts.filter((a) => a.kind === "billing_job_stale")).toHaveLength(1);
   });
@@ -166,7 +166,7 @@ describe("billing reconcile", () => {
       last_result: "ok",
     });
     alerts.length = 0;
-    const result = await runBillingReconcile({ event: createEventContext({ stripe: createStrictStripeFake({ subscriptions: { list: async () => [], retrieve: async () => { throw new Error("unused"); } } }).stripe, alert }), alert });
+    const result = await runBillingReconcile({ event: await createEventContext({ stripe: createStrictStripeFake({ subscriptions: { list: async () => [], retrieve: async () => { throw new Error("unused"); } } }).stripe, alert }), alert });
     expect(result.staleJob).toBe(false);
     expect(alerts.filter((a) => a.kind === "billing_job_stale")).toHaveLength(0);
   });
@@ -187,7 +187,7 @@ describe("billing reconcile", () => {
       .single();
     expect(error).toBeNull();
     alerts.length = 0;
-    await runBillingReconcile({ event: createEventContext({ stripe: createStrictStripeFake({ subscriptions: { list: async () => [], retrieve: async () => { throw new Error("unused"); } } }).stripe, alert }), alert });
+    await runBillingReconcile({ event: await createEventContext({ stripe: createStrictStripeFake({ subscriptions: { list: async () => [], retrieve: async () => { throw new Error("unused"); } } }).stripe, alert }), alert });
     expect(alerts.filter((a) => a.kind === "stripe_inbox_dead" && a.ids.inbox_id === String(data?.id))).toHaveLength(1);
     await db.from("webhook_inbox").delete().eq("id", (data as { id: number }).id);
   });

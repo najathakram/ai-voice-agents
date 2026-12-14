@@ -3,9 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createResendEmail } from "@/integrations/email/resend";
 import type { EmailProvider, EmailResult } from "@/integrations/email/provider";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
-import { ClaimedTextRowSchema, defaultSendDeps, jobOptions, sendOwnerDelivery, type SendDeps } from "@/modules/texts/send";
+import { ClaimedTextRowSchema, defaultSendDeps, defaultSmsProvider, jobOptions, sendOwnerDelivery, type SendDeps } from "@/modules/texts/send";
 import { renderEmail } from "./templates";
 import { isNotificationKind } from "./types";
 
@@ -139,12 +139,12 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
   }
 }
 
-export function defaultDeliverDeps(db: SupabaseClient): DeliverDeps {
-  const env = serverEnv();
+export async function defaultDeliverDeps(db: SupabaseClient): Promise<DeliverDeps> {
+  const env = await getConfig();
   return {
     email: createResendEmail({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }),
     appBaseUrl: env.APP_BASE_URL ?? null,
-    send: defaultSendDeps(db),
+    send: defaultSendDeps(db, await defaultSmsProvider()),
   };
 }
 
@@ -152,15 +152,16 @@ export function defaultDeliverDeps(db: SupabaseClient): DeliverDeps {
 export async function deliverNotificationsBatch(
   options: { limit?: number } = {},
   db: SupabaseClient = createServiceClient(),
-  deps: DeliverDeps = defaultDeliverDeps(db),
+  deps?: DeliverDeps,
 ): Promise<DeliveryBatchResult> {
+  deps ??= await defaultDeliverDeps(db);
   const { data, error } = await db.rpc("notification_deliveries_claim_service", { p_limit: options.limit ?? 20 });
   if (error) throw new Error("delivery_claim_failed");
   const parsed = z.array(DeliveryRow.passthrough()).safeParse(data ?? []);
   if (!parsed.success) throw new Error("delivery_claim_shape");
 
   const out: DeliveryBatchResult = { claimed: parsed.data.length, emailSent: 0, emailRetry: 0, emailFailed: 0, emailWaiting: 0, texts: 0, errors: 0 };
-  const opts = jobOptions();
+  const opts = await jobOptions();
   for (const row of parsed.data) {
     try {
       if (row.channel === "sms") {

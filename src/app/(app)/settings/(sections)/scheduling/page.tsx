@@ -10,7 +10,7 @@ import { googleRedirectUri } from "@/modules/scheduling/connect";
 import { isGoogleOutcome, type GoogleOutcome } from "@/modules/scheduling/google-words";
 import { listCalendarLeftovers, loadSetup } from "@/modules/scheduling/queries";
 import type { CalendarLeftover, SchedulingSetup } from "@/modules/scheduling/types";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { loadRoster } from "@/modules/team/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 import { canOpenSection } from "../../sections";
@@ -45,9 +45,9 @@ async function readLeftovers(tenantId: string): Promise<CalendarLeftover[]> {
 }
 
 /** Google sign-in is set up when the keys and a usable APP_BASE_URL are all there (the same test as the routes). */
-function googleConfigured(): boolean {
+async function googleConfigured(): Promise<boolean> {
   try {
-    const env = serverEnv();
+    const env = await getConfig();
     return googleConfigFrom(env) !== null && googleRedirectUri(env.APP_BASE_URL) !== null;
   } catch {
     return false;
@@ -79,7 +79,7 @@ async function SchedulingContent({ googleResult }: { googleResult: GoogleOutcome
       timezoneLabel={timeZoneLabel(active.tenant.timezone)}
       googleResult={googleResult}
       google={{
-        configured: googleConfigured(),
+        configured: await googleConfigured(),
         isOwner: active.role === "owner",
         connections: setup.connections,
         leftovers,

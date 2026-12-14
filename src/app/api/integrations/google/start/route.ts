@@ -4,7 +4,8 @@ import { buildAuthorizationUrl } from "@/integrations/google/oauth";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { beginConnect, googleRedirectUri, googleResultHref, newNonce, personGoneHtml, startRequestGate, STATE_COOKIE, stateCookieOptions, type GoogleOutcome } from "@/modules/scheduling/connect";
 import { requireRole } from "@/modules/tenancy/context";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
+import type { ServerEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 
 /**
@@ -31,9 +32,9 @@ function personGone(): NextResponse {
 export async function POST(request: NextRequest) {
   try {
     // A malformed APP_BASE_URL fails the environment check (the error names the variable only): that is "not set up", not a Google failure.
-    let env: ReturnType<typeof serverEnv>;
+    let env: ServerEnv;
     try {
-      env = serverEnv();
+      env = await getConfig();
     } catch (e) {
       if (e instanceof Error && e.message.includes("APP_BASE_URL")) return result("not_set_up");
       throw e;

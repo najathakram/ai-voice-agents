@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUsableStripeKey } from "@/integrations/stripe/client";
 import { createClient } from "@/lib/supabase/server";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { periodFigures } from "./money";
 import { getActivePlan } from "./plan";
 import { currentSubscription, deriveBillingState } from "./state";
@@ -82,7 +82,7 @@ function planView(plan: BillingPlan): PlanView {
  * True only when the adapter would accept the key in this environment (a live key outside production is refused there, so
  * the page must not offer a button that can only answer "not configured") and the monthly Price is set.
  */
-export function isBillingConnected(plan: BillingPlan, env: { STRIPE_SECRET_KEY?: string; APP_ENV: string } = serverEnv()): boolean {
+export function isBillingConnected(plan: BillingPlan, env: { STRIPE_SECRET_KEY?: string; APP_ENV: string }): boolean {
   return Boolean(env.STRIPE_SECRET_KEY) && isUsableStripeKey(env.STRIPE_SECRET_KEY as string, env.APP_ENV) && plan.monthlyPriceId !== null;
 }
 
@@ -185,7 +185,7 @@ export async function loadBillingPage(
   }
 
   return {
-    connected: isBillingConnected(plan),
+    connected: isBillingConnected(plan, await getConfig()),
     state,
     canSubscribe: canSubscribeNow(state, sub?.status ?? null),
     hasCustomer: Boolean(customer),

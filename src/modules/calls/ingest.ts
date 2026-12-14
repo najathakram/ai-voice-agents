@@ -2,7 +2,7 @@ import "server-only";
 import { verifyPhonicWebhook } from "@/integrations/phonic/verify";
 import { PHONIC_EVENT_TYPES, PhonicEnvelope, type PhonicEventType } from "@/integrations/phonic/webhook-schema";
 import { createServiceClient } from "@/server/supabase-admin";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 
 export interface IngestResult {
   status: 200 | 400 | 401 | 413 | 500 | 503;
@@ -34,7 +34,7 @@ export function precheckPhonicWebhook(headers: Headers): IngestResult | null {
  * Never logs or returns payload content.
  */
 export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Promise<IngestResult> {
-  const secret = serverEnv().PHONIC_WEBHOOK_SECRET;
+  const secret = (await getConfig()).PHONIC_WEBHOOK_SECRET;
   if (!secret) return { status: 503, body: { received: false, error: "not_configured" } };
   if (rawBody.length > MAX_WEBHOOK_BYTES) return { status: 413, body: { received: false, error: "too_large" } };
 

@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { createServiceClient } from "@/server/supabase-admin";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { answerCard, cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, resolveVisit } from "./book";
 import { googleResolver } from "./resolver";
 import { type SettingsActionResult, settingsResult, type VisitActionResult } from "./result";
@@ -68,7 +68,7 @@ async function tenantFor(roles: readonly MemberRole[]): Promise<{ tenantId: stri
 
 async function deps(): Promise<Deps> {
   const service = createServiceClient();
-  return { user: await createClient(), service, resolve: googleResolver(service, googleConfigFrom(serverEnv())) };
+  return { user: await createClient(), service, resolve: googleResolver(service, googleConfigFrom(await getConfig())) };
 }
 
 /** A deadlock or a visit that someone else is settling answers `busy`: try once more, then say so. */

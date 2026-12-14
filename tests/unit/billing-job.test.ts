@@ -318,6 +318,7 @@ describe("/api/jobs/billing", () => {
     vi.doMock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
     vi.doMock("@/integrations/stripe/client", () => ({ getStripeBilling: () => ({ ok: false, reason: "not_configured" }) }));
     vi.doMock("@/modules/billing/plan", () => ({ getActivePlan: async () => plan() }));
+    vi.doMock("@/server/config", () => ({ getConfig: async () => ({}) })); // no stored values
     vi.doMock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
     return import("@/app/api/jobs/billing/route");
   }

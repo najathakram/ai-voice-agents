@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { freeSlots } from "@/modules/scheduling/queries";
 import { googleResolver } from "@/modules/scheduling/resolver";
 import { requireMembership } from "@/modules/tenancy/context";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 
 /**
@@ -35,7 +35,7 @@ export async function freeTimes(input: {
   try {
     const { from, to } = rangeFor("day", parsed.data.day, ctx.active.tenant.timezone);
     const service = createServiceClient();
-    const report = await freeSlots(await createClient(), googleResolver(service, googleConfigFrom(serverEnv())), ctx.active.tenantId, {
+    const report = await freeSlots(await createClient(), googleResolver(service, googleConfigFrom(await getConfig())), ctx.active.tenantId, {
       appointmentTypeId: parsed.data.appointmentTypeId,
       staffId: parsed.data.staffId,
       from,

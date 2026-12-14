@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverNotificationsBatch } from "@/modules/notifications/deliver";
-import { resetServerEnvForTests } from "@/server/env";
+import { resetServerEnvForTests, serverEnv } from "@/server/env";
+
+// The stored-value table is empty here: getConfig is the environment (its own tests cover the override).
+vi.mock("@/server/config", () => ({ getConfig: async () => serverEnv() }));
 import { FakeEmail } from "../support/fake-email";
 import { FakeSms } from "../support/fake-sms";
 

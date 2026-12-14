@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createTwilioSms } from "@/integrations/twilio/sms";
+import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 import { decideText } from "./gate";
@@ -111,12 +112,12 @@ export async function sendText(job: TextJob, deps: SendDeps): Promise<SendOutcom
 // ---------------------------------------------------------------- production wiring
 
 /** The Twilio adapter from server configuration. */
-export function defaultSmsProvider(): SmsProvider {
-  const env = serverEnv();
+export async function defaultSmsProvider(): Promise<SmsProvider> {
+  const env = await getConfig();
   return createTwilioSms({ accountSid: env.TWILIO_ACCOUNT_SID, authToken: env.TWILIO_AUTH_TOKEN, live: env.TEXTS_LIVE === "on" });
 }
 
-export function defaultSendDeps(db: SupabaseClient, sms: SmsProvider = defaultSmsProvider()): SendDeps {
+export function defaultSendDeps(db: SupabaseClient, sms: SmsProvider): SendDeps {
   return {
     sms,
     now: () => new Date(),
@@ -194,8 +195,8 @@ export interface JobOptions {
   platformSid: string | null;
 }
 
-export function jobOptions(): JobOptions {
-  const env = serverEnv();
+export async function jobOptions(): Promise<JobOptions> {
+  const env = await getConfig();
   return { appBaseUrl: env.APP_BASE_URL ?? null, platformSid: env.TWILIO_PLATFORM_MESSAGING_SERVICE_SID ?? null };
 }
 
@@ -262,7 +263,7 @@ export const ClaimedTextRowSchema = ClaimedRow;
 export type ClaimedTextRow = z.infer<typeof ClaimedRow>;
 
 /** Sends one claimed owner text delivery (a `sms` row from the deliveries claim). A row it cannot describe is skipped. */
-export async function sendOwnerDelivery(db: SupabaseClient, row: ClaimedTextRow, deps: SendDeps, opts: JobOptions = jobOptions()): Promise<SendOutcome> {
+export async function sendOwnerDelivery(db: SupabaseClient, row: ClaimedTextRow, deps: SendDeps, opts: JobOptions): Promise<SendOutcome> {
   const { data, error } = await db.rpc("owner_text_context_service", { p_tenant_id: row.tenant_id, p_delivery_id: row.id });
   if (error) throw new Error("owner_context_failed");
   const job = ownerJobFrom(row, data, opts);
@@ -293,8 +294,9 @@ export function emptyBatch(claimed: number): TextsBatchResult {
 export async function processCallerTexts(
   options: { limit?: number } = {},
   db: SupabaseClient = createServiceClient(),
-  deps: SendDeps = defaultSendDeps(db),
+  deps?: SendDeps,
 ): Promise<TextsBatchResult> {
+  deps ??= defaultSendDeps(db, await defaultSmsProvider());
   const { data, error } = await db.rpc("caller_texts_claim_service", { p_limit: options.limit ?? 10 });
   if (error) throw new Error("caller_texts_claim_failed");
   const rows = z.array(ClaimedRow.passthrough()).safeParse(data ?? []);

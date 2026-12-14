@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { GoogleActionResult } from "@/components/settings/scheduling/google-model";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { checkNowCore, disconnectCore, googleHttp } from "./connect";
 
@@ -31,7 +31,7 @@ export async function disconnectGoogle(input: { staffId: string }): Promise<Goog
   const t = await tenantFor(["owner"]);
   if ("code" in t) return { ok: false, code: t.code };
   try {
-    const result = await disconnectCore(createServiceClient(), googleConfigFrom(serverEnv()), t.tenantId, parsed.data.staffId, googleHttp());
+    const result = await disconnectCore(createServiceClient(), googleConfigFrom(await getConfig()), t.tenantId, parsed.data.staffId, googleHttp());
     revalidatePath("/settings/scheduling");
     return result === "ok" ? { ok: true } : { ok: false, code: result };
   } catch {
