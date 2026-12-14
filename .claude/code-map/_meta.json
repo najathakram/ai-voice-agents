@@ -1,5 +1,5 @@
 {
   "mappedSha": "fbac2bf7d1f19c7e7bab402d8d45aa093411319f",
   "updatedAt": "2026-12-14",
-  "note": "Launch rounds through PR 80 mapped (PRs 61 to 80) (all merged). Older notes: CHANGELOG.md."
+  "note": "Q45 review fixes (ToolDef.enabled, BookRequest.callbackE164, lead first, hold links call) mapped. Q45 voice booking mapped on feat/q45-voice-booking (voice.ts, two routes, booking gate; scheduling.md and receptionist.md). Launch rounds through PR 80 mapped. Older notes: CHANGELOG.md."
 }

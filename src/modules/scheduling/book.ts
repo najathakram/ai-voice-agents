@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
 import type { CalendarResolver } from "./provider";
 import { deleteOldGeneration, eventIdFor, syncVisit } from "./sync";
 import { type AppointmentStatus, APPOINTMENT_STATUSES, type CalendarState, isScheduleError, type ScheduleError } from "./types";
@@ -150,6 +151,38 @@ export async function holdVisit(deps: Pick<Deps, "user">, input: HoldInput): Pro
   );
 }
 
+export interface VoiceHoldInput {
+  tenantId: string;
+  conversationId: string;
+  staffId: string;
+  appointmentTypeId: string;
+  startsAt: string;
+  leadId?: string | null;
+  siteAddress?: string | null;
+  notes?: string | null;
+  idempotencyKey: string;
+}
+
+/** A voice hold also refuses with `already_booked` (one live visit per call), which is not a screen error code. */
+export type VoiceHoldResult = VisitResult | { ok: false; code: "already_booked" };
+
+/** The receptionist's hold (service role; lead time enforced; the visit is tied to its conversation). Nothing is written to any outside calendar. */
+export async function holdVoiceVisit(deps: Pick<Deps, "service">, input: VoiceHoldInput): Promise<VoiceHoldResult> {
+  const answer = await deps.service.rpc(SERVICE_RPC.appointmentHoldVoice, {
+    p_tenant_id: input.tenantId,
+    p_conversation_id: input.conversationId,
+    p_staff_id: input.staffId,
+    p_appointment_type_id: input.appointmentTypeId,
+    p_starts_at: input.startsAt,
+    p_lead_id: input.leadId ?? null,
+    p_site_address: input.siteAddress ?? null,
+    p_notes: input.notes ?? null,
+    p_idempotency_key: input.idempotencyKey,
+  });
+  if ((answer.data as Json | null)?.error === "already_booked") return { ok: false, code: "already_booked" };
+  return toVisitResult(answer);
+}
+
 /** The event id of a visit's generation (the planner's single definition, kept exported here for the tests). */
 export { eventIdFor };
 
@@ -195,17 +228,36 @@ async function thenSync(deps: Deps, tenantId: string, id: string, result: VisitR
 
 // ---------------------------------------------------------------- confirm (new visit)
 
+/** What follows a confirm the database accepted: with a calendar the visit waits, the engine writes the event once, and the answer is the visit's real state. */
+async function thenWriteEvent(
+  deps: Pick<Deps, "service" | "resolve">,
+  tenantId: string,
+  id: string,
+  first: { data: unknown; error: { code?: string | null } | null },
+): Promise<VisitResult> {
+  const data = first.data as Json | null;
+  if (first.error || !data || data.needs_external !== true) return toVisitResult(first);
+  await syncVisit(deps, tenantId, id, { inline: true }).catch(() => undefined);
+  return visitState(deps, tenantId, id);
+}
+
 /**
  * Confirms a held visit. With no calendar connected it is confirmed at once. With one, the visit waits (`pending_external`)
  * while the event is written; it becomes `confirmed` only when the database records the event (the one function that
  * does so). The answer is a success only then; otherwise it says the booking is waiting.
  */
 export async function confirmVisit(deps: Deps, tenantId: string, id: string): Promise<VisitResult> {
-  const first = await deps.user.rpc("appointment_confirm", { p_tenant_id: tenantId, p_id: id });
-  const data = first.data as Json | null;
-  if (first.error || !data || data.needs_external !== true) return toVisitResult(first);
-  await syncVisit(deps, tenantId, id, { inline: true }).catch(() => undefined);
-  return visitState(deps, tenantId, id);
+  return thenWriteEvent(deps, tenantId, id, await deps.user.rpc("appointment_confirm", { p_tenant_id: tenantId, p_id: id }));
+}
+
+/** The same for the receptionist: no member's session; only a visit this conversation made (anything else is `not_found`). */
+export async function confirmVoiceVisit(deps: Pick<Deps, "service" | "resolve">, tenantId: string, conversationId: string, id: string): Promise<VisitResult> {
+  return thenWriteEvent(
+    deps,
+    tenantId,
+    id,
+    await deps.service.rpc(SERVICE_RPC.appointmentConfirmVoice, { p_tenant_id: tenantId, p_conversation_id: conversationId, p_id: id }),
+  );
 }
 
 // ---------------------------------------------------------------- move, cancel, resolve, card, finish

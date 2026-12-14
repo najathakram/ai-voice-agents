@@ -3,6 +3,7 @@ import {
   DAY_NAMES,
   FIXED_LINES,
   MONEY,
+  MONTH_NAMES,
   PROMPT_SAFETY,
   PROMPT_SWITCH,
   SPANISH_REVIEW,
@@ -31,7 +32,7 @@ describe("fixed lines", () => {
   });
 
   it("no en or em dash in any fixed line, prompt instruction or word table", () => {
-    const all = JSON.stringify([FIXED_LINES, UNIT_PHRASE, MONEY, DAY_NAMES, TIME_SUFFIX, PROMPT_SWITCH, PROMPT_SAFETY]);
+    const all = JSON.stringify([FIXED_LINES, UNIT_PHRASE, MONEY, DAY_NAMES, MONTH_NAMES, TIME_SUFFIX, PROMPT_SWITCH, PROMPT_SAFETY]);
     expect(all).not.toMatch(/[\u2013\u2014]/);
   });
 
@@ -48,5 +49,21 @@ describe("fixed lines", () => {
     const snap = fixedLinesSnapshot();
     expect(snap.lines.safety_gas.en).toBe(FIXED_LINES.safety_gas.en);
     expect(snap.review).toBe(SPANISH_REVIEW);
+  });
+
+  it("Q45: the booking lines exist in en and es, and the Spanish review covers them and the month names", () => {
+    for (const key of ["slots_offer", "slot_time", "or", "which_visit", "no_slots", "confirm_first", "need_name", "booked", "booking_pending", "slot_gone", "already_booked"] as const) {
+      expect(FIXED_LINES[key].en.length, key).toBeGreaterThan(0);
+      expect(FIXED_LINES[key].es.length, key).toBeGreaterThan(0);
+      expect(spanishCanonical(), key).toContain(FIXED_LINES[key].es);
+    }
+    expect(MONTH_NAMES.en).toHaveLength(12);
+    for (const m of MONTH_NAMES.es) expect(spanishCanonical()).toContain(m);
+  });
+
+  it("Q45: only booked says booked; the pending line never does", () => {
+    expect(FIXED_LINES.booked.en).toContain("booked");
+    for (const key of ["booking_pending", "confirm_first", "slot_gone", "no_slots"] as const) expect(FIXED_LINES[key].en, key).not.toMatch(/booked|confirmed\./i);
+    expect(FIXED_LINES.booking_pending.en).toMatch(/isn't confirmed yet/);
   });
 });

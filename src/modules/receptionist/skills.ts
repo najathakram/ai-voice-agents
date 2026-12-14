@@ -31,6 +31,31 @@ export const SKILL_BOOKING = [
   "Never tell a caller that an appointment exists, is pending or is held.",
 ].join("\n");
 
+/**
+ * Q45 booking skill (docs/agent/receptionist-prompt.v2.draft.md, PENDING OWNER APPROVAL). The text is the draft's, byte for
+ * byte (tests/unit/booking-prompt-doc.test.ts). Compile uses it only while `bookingApproved()` is true; until the owner's
+ * approval is recorded in BOOKING_REVIEW the booking skill above stays.
+ */
+export const SKILL_BOOKING_V2 = [
+  "Booking: when the caller wants a visit, first learn what it is for and where. Then call check_availability and offer the times it gives, exactly as it says them. Never offer, guess or change a time yourself.",
+  "If the caller cannot do those times, ask which day suits them and call check_availability again with that day.",
+  'Before booking, read back the day and time, the caller\'s name, and the address if the visit is at their place, and ask "Shall I book that?" Only after a clear yes, call book_visit with the start copied exactly from check_availability and caller_confirmed true.',
+  "Say the book_visit answer exactly. Only that answer can tell the caller a visit is booked. If it says the request is not confirmed yet, do not say booked, held or confirmed.",
+  "If a booking tool says a time is gone, offer to check again. If it cannot help, offer a callback with the callback tool.",
+  "Never book without a clear yes. Never book two visits on one call. Never cancel or move a visit; take a callback instead. Never promise a text message.",
+].join("\n");
+
+/**
+ * The owner's approval of the booking skill, the two booking tool definitions and the booking lines: a name, a date and the
+ * sha256 (lowercase hex) of `bookingCanonical()` (compile.ts). Null until approved: booking stays off. Filled in only by the
+ * lead after the owner's "approved" on the PR (the same way SPANISH_REVIEW is).
+ */
+export const BOOKING_REVIEW: { approvedBy: string | null; approvedAt: string | null; sha256: string | null } = {
+  approvedBy: null,
+  approvedAt: null,
+  sha256: null,
+};
+
 export const SKILL_HANDOFF = [
   "Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.",
   "If the caller asks about an existing project, you cannot see project details. Take a message and ask for a callback.",

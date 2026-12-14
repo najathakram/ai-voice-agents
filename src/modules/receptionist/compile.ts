@@ -4,9 +4,9 @@
  * Spanish stays off unless the gate (review hash, core coverage, eval) passes.
  */
 import type { Phonic } from "phonic";
-import { FIXED_LINES, PROMPT_SAFETY, PROMPT_SWITCH, fixedLinesSnapshot, spanishLinesReviewed } from "./fixed-lines";
+import { DAY_NAMES, FIXED_LINES, MONTH_NAMES, PROMPT_SAFETY, PROMPT_SWITCH, fixedLinesSnapshot, spanishLinesReviewed } from "./fixed-lines";
 import { pickSpanish, sha256Hex } from "./i18n";
-import { SKILLS } from "./skills";
+import { BOOKING_REVIEW, SKILLS, SKILL_BOOKING_V2 } from "./skills";
 import { compileTransfer, type TransferCompiled, type TransferInput } from "./transfer";
 import {
   EMERGENCY_KINDS,
@@ -32,7 +32,7 @@ export interface CompileInput {
 
 export interface ToolParameter {
   name: string;
-  type: "string" | "number" | "enum";
+  type: "string" | "number" | "boolean" | "enum";
   description: string;
   is_required: boolean;
   location: "request_body";
@@ -115,11 +115,18 @@ const choice = (name: string, description: string, values: readonly string[], re
   location: "request_body",
   enum_values: [...values],
 });
+const flag = (name: string, description: string, required = false): ToolParameter => ({
+  name,
+  type: "boolean",
+  description,
+  is_required: required,
+  location: "request_body",
+});
 const LANG = choice("lang", "The language the caller is speaking now: en or es.", ["en", "es"], true);
 
-function toolDefinitions(baseUrl: string): ToolDefinition[] {
-  const base = baseUrl.replace(/\/+$/, "");
-  const def = (name: ToolName, description: string, parameters: ToolParameter[]): ToolDefinition => ({
+const toolDef =
+  (base: string) =>
+  (name: ToolName, description: string, parameters: ToolParameter[]): ToolDefinition => ({
     name,
     description,
     type: "custom_webhook",
@@ -130,6 +137,59 @@ function toolDefinitions(baseUrl: string): ToolDefinition[] {
     endpoint_timeout_ms: TOOL_TIMEOUT_MS,
     parameters: [...parameters, LANG],
   });
+
+/** Q45: the two booking tools, exactly as docs/agent/tools.v1.draft.json (a unit test deep-equals them). Emitted only while `bookingApproved()`. */
+export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
+  const def = toolDef(baseUrl.replace(/\/+$/, ""));
+  return [
+    def("check_availability", "Find open visit times. Say the answer exactly. Never offer a time this tool did not give you.", [
+      str("visit_type", "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said."),
+      str("date_from", "The first day the caller can do, as YYYY-MM-DD. Leave empty for the soonest times."),
+    ]),
+    def("book_visit", "Book a time from check_availability, only after you read it back and the caller clearly said yes. Say the answer exactly. Only this answer can say a visit is booked.", [
+      str("start", "The start of the chosen time, copied exactly from the check_availability answer.", true),
+      str("caller_name", "The caller's name.", true),
+      str("callback_number", "A number to reach the caller, as they said it. Leave empty to use the number they are calling from."),
+      str("site_address", "Where the visit is, if it is at the caller's place."),
+      str("notes", "What the visit is for, in a few words."),
+      flag("caller_confirmed", "True only after you read back the day, time and name and the caller clearly said yes.", true),
+    ]),
+  ];
+}
+
+const BOOKING_LINE_KEYS = ["slots_offer", "slot_time", "or", "which_visit", "no_slots", "confirm_first", "need_name", "booked", "booking_pending", "slot_gone", "already_booked"] as const;
+
+/**
+ * The text the owner approves for booking (BOOKING_REVIEW.sha256 is its sha256): the v2 skill, the two tool definitions
+ * (without a host) and the English booking lines with the day and month names they use. The Spanish drafts are covered by
+ * the Spanish review, not here.
+ */
+export function bookingCanonical(): string {
+  return JSON.stringify({
+    skill: SKILL_BOOKING_V2,
+    tools: bookingToolDefinitions(""),
+    lines: Object.fromEntries(BOOKING_LINE_KEYS.map((k) => [k, FIXED_LINES[k].en])),
+    days: DAY_NAMES.en,
+    months: MONTH_NAMES.en,
+  });
+}
+
+/**
+ * THE booking gate (L-051): the owner's named approval and a hash that matches the booking text as it is now. Compile and
+ * both booking routes check this; false means the old booking skill, no booking tools, and both routes answer `unavailable`.
+ * `review` and `canonical` default to the live ones; pass others to check a snapshot.
+ */
+export function bookingApproved(
+  review: { approvedBy: string | null; sha256: string | null } = BOOKING_REVIEW,
+  canonical: string = bookingCanonical(),
+): boolean {
+  if (!review.approvedBy || !review.sha256) return false;
+  return sha256Hex(canonical) === review.sha256;
+}
+
+function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
+  const base = baseUrl.replace(/\/+$/, "");
+  const def = toolDef(base);
   return [
     def("knowledge", "Look up an approved company fact. Say the answer exactly.", [
       choice("topic", "What the caller asks about.", KNOWLEDGE_TOPICS, true),
@@ -156,6 +216,7 @@ function toolDefinitions(baseUrl: string): ToolDefinition[] {
     def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.", [
       choice("kind", "The kind of emergency.", EMERGENCY_KINDS, true),
     ]),
+    ...(booking ? bookingToolDefinitions(base) : []),
   ];
 }
 
@@ -196,7 +257,7 @@ function factsSummary(k: KnowledgeContent, companyName: string): string {
   return lines.join("\n");
 }
 
-function systemPrompt(input: CompileInput, spanish: boolean): string {
+function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean): string {
   const k = input.knowledge;
   const never = k.neverSay.length > 0 ? ["Never say:", ...k.neverSay.map((n) => `- ${n}`)].join("\n") : "";
   const emergencyLines = [
@@ -223,7 +284,7 @@ function systemPrompt(input: CompileInput, spanish: boolean): string {
   const parts = [
     `You are the virtual receptionist for ${input.tenant.name}. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.`,
     "Approved facts:\n" + factsSummary(k, input.tenant.name),
-    "Skills:\n" + [SKILLS.discovery, SKILLS.priceShopping, SKILLS.constructionIntake, SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n"),
+    "Skills:\n" + [SKILLS.discovery, SKILLS.priceShopping, SKILLS.constructionIntake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n"),
     ...(spanish ? [PROMPT_SWITCH, SPANISH_FACTS_RULE] : [ENGLISH_ONLY]),
     PROMPT_SAFETY,
     emergencyLines.join("\n"),
@@ -238,13 +299,14 @@ export function currentFixedLinesSha256(): string {
 
 export function compileAgent(input: CompileInput): CompileResult {
   const k = input.knowledge;
-  const tools = toolDefinitions(input.tools.baseUrl);
+  const booking = bookingApproved();
+  const tools = toolDefinitions(input.tools.baseUrl, booking);
   const gate = spanishGate(k, input.translations, input.publishedAt, input.spanishEvalPassed);
   const welcome = k.recordingNotice ? `${k.greeting} ${k.recordingNotice}` : k.greeting;
   const agent: AgentBody = {
     generate_welcome_message: false,
     welcome_message: welcome,
-    system_prompt: systemPrompt(input, gate.additional.includes("es")),
+    system_prompt: systemPrompt(input, gate.additional.includes("es"), booking),
     timezone: input.tenant.timezone,
     default_language: "en",
     additional_languages: gate.additional,

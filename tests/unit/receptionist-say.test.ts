@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DAY_NAMES, FIXED_LINES, MONEY, PROMPT_SAFETY, PROMPT_SWITCH, TIME_SUFFIX, UNIT_PHRASE, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
-import { hoursSentence, line, moneyText, priceSentence, spanishAllowed, timeText } from "@/modules/receptionist/say";
+import { fillLine, hoursSentence, line, listText, moneyText, priceSentence, slotSay, spanishAllowed, timeText } from "@/modules/receptionist/say";
 import { LANGS, PRICE_UNITS } from "@/modules/receptionist/types";
 
 describe("moneyText", () => {
@@ -141,5 +141,36 @@ describe("Spanish fixed text is spoken only after review", () => {
     expect(spanishAllowed()).toBe(true);
     expect(line("fallback", "es")).toBe(FIXED_LINES.fallback.es);
     expect(line("fallback", "en")).toBe(FIXED_LINES.fallback.en);
+  });
+});
+
+describe("slotSay (Q45)", () => {
+  it("speaks the visit in the business's own time", () => {
+    expect(slotSay("2026-12-16T14:00:00Z", "America/New_York", "en")).toBe("Wednesday, December 16 at 9 am");
+    expect(slotSay("2026-12-16T21:30:00Z", "America/Los_Angeles", "en")).toBe("Wednesday, December 16 at 1:30 pm");
+  });
+  it("a day boundary follows the zone, not UTC", () => {
+    expect(slotSay("2026-12-17T03:00:00Z", "America/New_York", "en")).toBe("Wednesday, December 16 at 10 pm");
+  });
+  it("the hour after the clocks go back is spoken as the local time (2026-11-01, 1:30 local)", () => {
+    // 05:30Z is 1:30 EDT and 06:30Z is 1:30 EST: both read 1:30 am, on the same local day.
+    expect(slotSay("2026-11-01T05:30:00Z", "America/New_York", "en")).toBe("Sunday, November 1 at 1:30 am");
+    expect(slotSay("2026-11-01T06:30:00Z", "America/New_York", "en")).toBe("Sunday, November 1 at 1:30 am");
+  });
+  it("Spanish names only after the review; before it the English line is spoken", () => {
+    expect(slotSay("2026-12-16T14:00:00Z", "America/New_York", "es")).toBe("Wednesday, December 16 at 9 am");
+  });
+});
+
+describe("listText and fillLine (Q45)", () => {
+  it("joins one, two and three items", () => {
+    expect(listText(["a"], "en")).toBe("a");
+    expect(listText(["a", "b"], "en")).toBe("a or b");
+    expect(listText(["a", "b", "c"], "en")).toBe("a, b or c");
+    expect(listText([], "en")).toBe("");
+  });
+  it("fills a line's holes", () => {
+    expect(fillLine("booked", "en", { slot: "Wednesday, December 16 at 9 am" })).toBe("You're booked for Wednesday, December 16 at 9 am.");
+    expect(fillLine("slots_offer", "en", { list: listText(["a", "b"], "en") })).toBe("I can offer a or b. Which works best for you?");
   });
 });

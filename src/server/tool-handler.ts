@@ -3,6 +3,7 @@ import { after, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 import { toE164 } from "@/integrations/phonic/normalize";
+import type { FixedLineKey } from "@/modules/receptionist/fixed-lines";
 import { line } from "@/modules/receptionist/say";
 import { resolveLang, sha256Hex } from "@/modules/receptionist/i18n";
 import {
@@ -62,6 +63,10 @@ export interface ToolDef<S extends z.ZodType> {
    * for a bad `lang` or when the idempotency record cannot be written.
    */
   safetyAnswer?: (body: Record<string, unknown>) => string;
+  /** What to say, instead of the generic error line, when the budget cuts the answer or a retry finds the call unfinished (Q45: booking_pending). */
+  pendingLine?: FixedLineKey;
+  /** A tool that is switched off answers `unavailable` with the fallback line before anything is read or recorded (Q45: the booking gate). */
+  enabled?: () => boolean;
   run: (ctx: ToolCtx, params: z.output<S>) => Promise<ToolOutcome>;
 }
 
@@ -69,7 +74,7 @@ function respond(body: ToolEnvelope): NextResponse {
   return NextResponse.json(body, { status: 200, headers: noStore });
 }
 
-function plain(status: ToolStatus, lang: Lang, key: "error" | "fallback" = "error"): ToolEnvelope {
+function plain(status: ToolStatus, lang: Lang, key: FixedLineKey = "error"): ToolEnvelope {
   return { status, say: line(key, lang), data: null };
 }
 
@@ -149,7 +154,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
     // What the budget timer answers with: filled in as the request is understood.
     const seen: { lang: Lang; body: Record<string, unknown> } = { lang: "en", body: {} };
     const safeEnvelope = (): ToolEnvelope => ({ status: "ok", say: safe!(seen.body), data: null });
-    const failure = (status: ToolStatus = "error", key: "error" | "fallback" = "error"): ToolEnvelope =>
+    const failure = (status: ToolStatus = "error", key: FixedLineKey = "error"): ToolEnvelope =>
       safe ? safeEnvelope() : plain(status, seen.lang, key);
 
     // The body is read first, before authentication, so a safety fallback always knows the kind.
@@ -173,6 +178,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       seen.lang = choice.lang;
       const callInfo = CallInfoSchema.safeParse(body.call_info);
       if (!callInfo.success) return respond(failure()); // nothing is written without a conversation
+      if (def.enabled && !def.enabled()) return respond(plain("unavailable", seen.lang, "fallback"));
 
       const db = createServiceClient();
       const conversationId = callInfo.data.conversation_id;
@@ -222,9 +228,9 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
           recordId = row.id;
           if (!safe) {
             if (row.existing_result !== null && row.existing_result !== undefined) {
-              return respond(isEnvelope(row.existing_result) ? row.existing_result : plain("pending", lang));
+              return respond(isEnvelope(row.existing_result) ? row.existing_result : plain("pending", lang, def.pendingLine));
             }
-            if (row.created === false || row.is_new === false) return respond(plain("pending", lang));
+            if (row.created === false || row.is_new === false) return respond(plain("pending", lang, def.pendingLine));
           }
         }
       }
@@ -274,7 +280,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
     // The whole request is under one budget: auth, the sticky read, the idempotency record and the work.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Response>((resolve) => {
-      timer = setTimeout(() => resolve(respond(safe ? safeEnvelope() : plain("pending", seen.lang))), TOOL_BUDGET_MS);
+      timer = setTimeout(() => resolve(respond(safe ? safeEnvelope() : plain("pending", seen.lang, def.pendingLine))), TOOL_BUDGET_MS);
     });
     try {
       return await Promise.race([pipeline(), late]);
