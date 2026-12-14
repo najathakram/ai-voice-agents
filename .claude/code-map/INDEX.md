@@ -18,13 +18,13 @@
 | Platform admin | src/app/admin/, src/modules/platform/ | Businesses, code check, pilot review, sign-in codes. Detail: platform.md |
 | Pause | src/modules/pause/, src/integrations/voice-routing/, settings/pause | Manual and scheduled pause, routing tick (provider seam: not connected until S3/S8), Today banner. Detail: pause.md |
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix), client (get/list), reconciled (ops.md) |
-| Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer, tool-auth, tool-handler |
+| Server-only | src/server/ | config (`getConfig`, platform.md), env (Zod, sk_live_ guard), supabase-admin (service role), bearer, tool-auth, tool-handler |
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |
 | Appointments UI | src/app/(app)/appointments/, src/components/appointments/ | P2 calendar: FullCalendar v7 desktop, phone agenda, drawer, moves. Detail: .claude/code-map/appointments-ui.md |
 | Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, money (cents), redact-addresses, html-escape |
 | UI | src/components/ | app-shell, today (queue, `motion.ts` only GSAP), ops (ops.md), calls (badges, detail, actions, call-feedback, notice-host), customers (screen, detail, dialogs), ui (shadcn) |
 | DB | supabase/migrations/ | 0100-0700 core (scheduling.md, measurement.md); 2026121201 receptionist.md; 02 texts.md; 03 ops.md; 05 billing.md; 07 db_followups (pause.md, texts.md) |
-| Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP) |
+| Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP), fixtures/contracts (official provider examples, core.md) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight, audit-gate, check-migrations-immutable, test-tamper-check, render-icons |
 | CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: per Playwright project; guards: audit, migrations, tamper |
 
