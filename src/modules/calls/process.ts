@@ -155,6 +155,9 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (artifactError) throw new Error("artifacts_link_failed");
+  // Visits the receptionist booked on this call point at the call row now, so it reads booked (Q45). Idempotent; a failure retries the row.
+  const { error: visitLinkError } = await db.rpc(SERVICE_RPC.appointmentLinkConversation, { p_tenant_id: tenantId, p_call_id: linkedCallId });
+  if (visitLinkError) throw new Error("visit_link_failed");
   const { error: linkError } = await db.rpc("link_call_contact", { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (linkError) throw new Error("link_failed");
   // Transfer follow-up and loop alert (S3 L7). Idempotent, so a retry of the inbox row is safe.

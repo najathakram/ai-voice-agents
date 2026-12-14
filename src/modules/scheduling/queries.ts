@@ -203,7 +203,7 @@ export interface SlotQuery {
   ignoreAppointmentId?: string;
 }
 
-async function tenantZone(db: SupabaseClient, tenantId: string): Promise<string> {
+export async function tenantZone(db: SupabaseClient, tenantId: string): Promise<string> {
   const { data, error } = await db.from("tenants").select("timezone").eq("id", tenantId).maybeSingle();
   if (error || !data) throw new Error("tenant read failed");
   return String((data as Json).timezone);

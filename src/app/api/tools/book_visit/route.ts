@@ -1,0 +1,61 @@
+import { z } from "zod";
+import { bookingApproved } from "@/modules/receptionist/compile";
+import { fillLine, line, slotSay } from "@/modules/receptionist/say";
+import { voiceDepsFor } from "@/modules/scheduling/voice-deps";
+import { bookOffered } from "@/modules/scheduling/voice";
+import { spokenToE164, toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
+
+const text = (max: number) => z.string().trim().max(max).optional();
+
+const Params = z.object({
+  start: text(40),
+  caller_name: text(120),
+  callback_number: text(40),
+  site_address: text(240),
+  notes: text(300),
+  // The model's claim that the caller said yes. Only JSON true counts: a string, a number or a missing value is not a yes (ADR U6).
+  caller_confirmed: z.unknown().optional(), // zod 4: a bare z.unknown() makes a missing key an error
+});
+
+async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
+  // Not approved by the owner yet: nothing is written (L-051, one gate).
+  if (!bookingApproved()) return { status: "unavailable", say: line("fallback", ctx.lang) };
+  if (p.caller_confirmed !== true) return { status: "needs_info", reason: "confirm_first", say: line("confirm_first", ctx.lang) };
+  if (!p.caller_name) return { status: "needs_info", reason: "need_name", say: line("need_name", ctx.lang) };
+  const number = spokenToE164(p.callback_number) ?? ctx.callerE164; // a number the caller gives beats caller id
+  if (!number) return { status: "needs_info", reason: "need_number", say: line("need_number", ctx.lang) };
+
+  const booking = await bookOffered(await voiceDepsFor(ctx.db), {
+    tenantId: ctx.tenantId,
+    conversationId: ctx.conversationId,
+    start: p.start ?? "",
+    callerName: p.caller_name,
+    callerE164: number,
+    siteAddress: p.site_address || null,
+    notes: p.notes || null,
+  });
+  switch (booking.kind) {
+    // "booked" is said only here, and only when the database says the visit is confirmed.
+    case "booked":
+      return { status: "ok", say: fillLine("booked", ctx.lang, { slot: slotSay(booking.start, booking.timeZone, ctx.lang) }) };
+    case "pending":
+      return { status: "pending", say: line("booking_pending", ctx.lang) };
+    case "refused":
+      switch (booking.reason) {
+        case "not_offered":
+          return { status: "needs_info", reason: "not_offered", say: line("confirm_first", ctx.lang) };
+        case "slot_taken":
+          return { status: "unavailable", reason: "slot_taken", say: line("slot_gone", ctx.lang) };
+        case "already_booked":
+          return { status: "unavailable", reason: "already_booked", say: line("already_booked", ctx.lang) };
+        case "calendar_unavailable":
+          return { status: "unavailable", reason: "calendar_unavailable", say: line("fallback", ctx.lang) };
+        default:
+          return { status: "unavailable", say: line("fallback", ctx.lang) };
+      }
+    default:
+      return { status: "error", say: line("error", ctx.lang) };
+  }
+}
+
+export const POST = toolRoute({ tool: "book_visit", schema: Params, pendingLine: "booking_pending", run });

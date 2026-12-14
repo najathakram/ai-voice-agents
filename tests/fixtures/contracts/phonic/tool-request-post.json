@@ -1,0 +1,25 @@
+{
+  "_source": {
+    "urls": [
+      "https://docs.phonic.ai/docs/build/tools/webhook_tools",
+      "docs/contracts/provider-contracts.md section 1.6 (POST tool request fixture)"
+    ],
+    "version": "seen 2026-12-14",
+    "notes": "The page describes the POST body (tool parameters at the root, call context in a nested call_info) and gives no full example body; the shape is the contracts 1.6 fixture. Parameter names and values are ours (the book_visit tool); numbers are synthetic 555-01xx. twilio_call_sid inside call_info is UNVERIFIED (ADR-q45 U5) and absent here.",
+    "retrieved": "2026-12-14"
+  },
+  "payload": {
+    "start": "2026-12-16T14:00:00.000Z",
+    "caller_name": "Pat Example",
+    "callback_number": "555 010 0101",
+    "site_address": "12 Example Street",
+    "notes": "Leaking tap",
+    "caller_confirmed": true,
+    "lang": "en",
+    "call_info": {
+      "conversation_id": "conv_00000000-0000-4000-8000-000000000045",
+      "from_phone_number": "+15550100101",
+      "to_phone_number": "+15550100102"
+    }
+  }
+}
