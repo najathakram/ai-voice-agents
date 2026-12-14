@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { addClosedDate, removeClosedDate } from "@/modules/scheduling/actions";
 import type { ClosedDateRow } from "@/modules/scheduling/types";
 import { Field, describedBy } from "./fields";
-import { CLOSED_REASON_MAX, SETTINGS_SAVED, closedDayProblem, dayLabel, settingsMessage } from "./model";
+import { CLOSED_REASON_MAX, SETTINGS_SAVED, closedDayProblem, closedDaysNow, dayLabel, settingsMessage } from "./model";
 import type { ToastHost } from "./toast-host";
 
 /** Days the business is closed (holidays, a week off). The receptionist offers no time on these days. */
@@ -17,6 +17,11 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
   const [problem, setProblem] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  // Days removed or undone here, until the refreshed list stops containing them: a re-add must not see the stale row.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const mark = (d: string, on: boolean) => setGone((g) => { const n = new Set(g); if (on) n.add(d); else n.delete(d); return n; });
+  const live = [...gone].filter((d) => closedDates.some((c) => c.day === d));
+  if (live.length !== gone.size) setGone(new Set(live));
 
   const upcoming = closedDates.filter((c) => c.day >= today);
   const pastCount = closedDates.length - upcoming.length;
@@ -24,7 +29,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
   async function add(e: React.FormEvent) {
     e.preventDefault();
     if (adding) return;
-    const found = closedDayProblem(day, reason, closedDates.map((c) => c.day), today);
+    const found = closedDayProblem(day, reason, closedDaysNow(closedDates.map((c) => c.day), gone), today);
     if (found) {
       setProblem(found);
       document.getElementById(`${ids}-day`)?.focus();
@@ -41,11 +46,14 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
         setProblem(settingsMessage(r.code));
         return;
       }
+      mark(added, false);
       setDay("");
       setReason("");
       show(SETTINGS_SAVED.closedAdded(label), {
         undo: async () => {
+          mark(added, true);
           const back = await removeClosedDate({ day: added });
+          if (!back.ok) mark(added, false);
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code), { failure: !back.ok });
         },
       });
@@ -67,10 +75,13 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
         return;
       }
       // The database hands the reason back so Undo can put the day back exactly as it was.
+      mark(c.day, true);
       const kept = typeof r.data.reason === "string" ? r.data.reason : null;
       show(SETTINGS_SAVED.closedRemoved(label), {
         undo: async () => {
+          mark(c.day, false);
           const back = await addClosedDate({ day: c.day, reason: kept });
+          if (!back.ok) mark(c.day, true);
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code), { failure: !back.ok });
         },
       });
