@@ -33,7 +33,10 @@ export interface UsageStore {
   /** Businesses with a subscription whose usage has started. */
   listTenantsToBook(): Promise<string[]>;
   bookCalls(tenantId: string, limit: number): Promise<BookResult>;
-  /** Open periods that contain `nowIso`. */
+  /**
+   * Open periods that have started by `nowIso`, including one that has ended but is not closed yet (it waits out its settle
+   * time): the job runs every 15 minutes, so the last crossing of a period is only ever seen after its end.
+   */
   listAlertCandidates(nowIso: string): Promise<AlertPeriod[]>;
   /** True the first time a threshold is marked for a period. */
   markAlert(tenantId: string, periodId: string, threshold: number): Promise<boolean>;
@@ -71,8 +74,7 @@ export function createUsageStore(client: SupabaseClient = createServiceClient())
         .from("usage_periods")
         .select("id, tenant_id, used_seconds, allowance_minutes, alert_sent")
         .is("closed_at", null)
-        .lte("period_start", nowIso)
-        .gt("period_end", nowIso);
+        .lte("period_start", nowIso);
       if (error) throw new Error("billing read failed");
       return (data ?? []).map((r) => {
         const row = r as {
