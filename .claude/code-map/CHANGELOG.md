@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-14** PRs 82 to 85: Q45 voice booking (voice.ts, voice-deps.ts, tool routes, migration 20261214010000, pgTAP 035, L-081); Q45-F1 slotInputFor reads free/busy at once; P17 task hook roots at the edited repo, hook and resume scan say STALE when behind origin (L-080). mappedSha to 60886f6.
 - **2026-12-14** PRs 78 to 80: batch-2 records (78); Q39 system-run.test.ts, 8 steps through every flow with fake providers, docs/testing/system-run.md (79); Q49 outbound-saved-keys.test.ts, every outbound client sends the dashboard-saved key (80). Rows in platform.md.
 - **2026-12-14** PRs 70 to 77: e2e fixtures cleanup throws instead of failing silently (Q40/Q41); contact_merge locks calls in id order, 20261213150000 (Q34); closedDaysNow in closed-days-section (Q37); slots mutation gap test (Q44); resolveAgent takes the tenant from the calls row when an event has no agent, `call_not_yet_known` retries, and Google email_verified accepts "true" (Q42/Q43, phonic-contract-process.test.ts, L-079); retry window docs about 21 min (Q47). H02 PR-B rows already in platform.md.
 - **2026-12-14** H02 PR-B: /admin/keys (checklist, provider cards, Test connection through a fetch seam, e2e admin-keys.spec.ts); rows in platform.md.
@@ -29,4 +30,3 @@
 - **2026-12-11** P26 fix round 1: sync.ts visitsFor fails closed (B1), trigger regen on null->connection (M1), per-visit next_sync_at and visit_only note (M2); tests/unit/scheduling-reconcile-errors.test.ts; L-048. tests/support/confirm-proof.ts: INV-2 proof snapshots the calendar when the record is answered (CI seeds 1003 and 1006 were a check race, not an engine fault).
 - **2026-12-11** P26 migration ruling: 0500 restored byte for byte; new 20261209000550_scheduling_v2.sql drops the 0500 scheduling objects and creates the branch version. scheduling.md rows.
 - **2026-12-11** P26: scheduling.md rewritten for the O2 reconciler (sync.ts planner and engine, record RPC, migration 0700); event ledger removed. provider-contracts section 15 added.
-- **2026-12-11** S5 billing: new area billing.md (Stripe adapter, billing module, migration 20261212050000); INDEX rows Billing, API, DB, Routes; calls/process.ts dispatch map.

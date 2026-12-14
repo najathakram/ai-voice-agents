@@ -36,7 +36,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |
 | Consent label | src/components/calls/consent.ts | "Not recorded" until a real yes or no |
 | Customers DB | migration 0400 | per-row `version` (stale save 55006), `contact_save_versioned`, merged numbers in `customer_list.other_phones` (partial index), open-jobs-only tiers |
-| Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart), ledger check, metrics rows, commit and push hooks; pre-push and test-process-gate.sh clear GIT_* first (L-037) |
+| Process gate | scripts/{resume,check-tasks,record-run}.mjs, scripts/lib/tasks.mjs, .githooks/, factory/PROCESS.md | resume scan (SessionStart; STALE line when behind origin, L-080), ledger check, metrics rows, commit and push hooks; pre-push and test-process-gate.sh clear GIT_* first (L-037) |
 | Task board | scripts/tasks-board.mjs, factory/TASKS.md | Board generated from TASKS.csv (does, estimate, eta); `--check` in pre-commit and check:docs |
 | Task triggers | .claude/hooks/tasks-trigger.mjs, .github/workflows/tasks.yml | Roots at the edited file's repo, then cwd. PostToolUse: check list, rewrite board; UserPromptSubmit: status line + STALE if behind origin; daily overdue watch |
 | Owner-rule hooks | .claude/hooks/lead-rules.mjs, scripts/lib/lead-rules.mjs | PreToolUse: agent needs model + ponytail line; gh pr merge needs head sha + green CI. UserPromptSubmit: handoff warning at 88% |
