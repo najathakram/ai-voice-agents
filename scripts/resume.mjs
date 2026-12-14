@@ -62,6 +62,9 @@ if (removable.length) out.push(`Merged worktrees, removable with the owner's go-
 if (!pushed(integ)) out.push(`${integ} has commits that are not on GitHub: push before ending the session or switching account.`);
 const mainBehind = Number(git(root, "rev-list", "--count", `${cfg.mainBranch}..${integ}`) || 0);
 if (mainBehind) out.push(`${cfg.mainBranch} is ${mainBehind} commits behind ${integ} (merge is an owner decision, task P08).`);
+// The list below is only as new as this checkout (L-080): say so when origin has moved on (last fetch; no network here).
+const behind = Number(git(root, "rev-list", "--count", `HEAD..origin/${integ}`) || 0);
+if (behind) out.push(`STALE: this checkout is ${behind} commits behind origin/${integ}; the tasks below may be done already. Read the list there before planning.`);
 
 try {
   const { tasks } = readTasks(root);
