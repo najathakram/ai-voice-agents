@@ -229,8 +229,10 @@ export function createTokenSource(
 }
 
 /**
- * "Disconnect": revokes the grant at Google (best effort, a refusal does not stop the disconnect) and marks the
- * connection revoked, which deletes the stored tokens. Returns whether the connection is now withdrawn.
+ * "Disconnect": marks the connection revoked (which deletes the stored tokens), and only if the database did that, revokes
+ * the grant at Google (best effort, a refusal does not stop the disconnect). The order matters: a revoke at Google kills the
+ * whole grant, including the tokens of a reconnect that replaced this connection a moment ago, so a connection the database
+ * no longer calls live must never trigger one. Returns whether the connection is now withdrawn.
  */
 export async function disconnectConnection(
   service: SupabaseClient,
@@ -239,8 +241,9 @@ export async function disconnectConnection(
   connection: ConnectionRef,
   http: OAuthHttpOptions = {},
 ): Promise<boolean> {
+  // Read before the database deletes the tokens. A failure to read only skips the remote revoke.
+  let refreshToken: string | null = null;
   if (config) {
-    // A failure to read the token only skips the remote revoke; the local disconnect below still happens.
     const stored = await service
       .from("calendar_tokens")
       .select("ciphertext, iv, auth_tag")
@@ -256,7 +259,7 @@ export async function disconnectConnection(
             aadFor(tenantId, connection.id),
           ),
         ) as Plain;
-        await revokeToken(plain.refreshToken, config, http);
+        refreshToken = plain.refreshToken;
       } catch {
         // Unreadable token: nothing to revoke remotely.
       }
@@ -268,5 +271,7 @@ export async function disconnectConnection(
     p_status: "revoked",
     p_error_code: "disconnected",
   });
-  return !error && (data as { status?: string } | null)?.status === "revoked";
+  const revoked = !error && (data as { status?: string } | null)?.status === "revoked";
+  if (revoked && config && refreshToken) await revokeToken(refreshToken, config, http);
+  return revoked;
 }
