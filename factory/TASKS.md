@@ -3,16 +3,17 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-126 tasks: 2 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 94 done.
+127 tasks: 3 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 94 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (2)
+## In progress (3)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
 | 1 | P10 | E2E test data per worker (Playwright worker fixtures) and one local database stack | Each browser-test worker gets its own data, and the two local databases become one. Ends tests breaking each other. | IN_PROGRESS | nothing | 2h | 2026-12-15 | builder on fix/flakes 2026-12-10; metrics row 79bad28 |
 | 2 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | IN_PROGRESS | C01 C02 C03 B01 | 1d | 2027-01-05 | Part a merged PR 43 bb4eb8f: scripts/release-check.mjs (billing_plan undelivered_alerts billing_jobs; Opus review PASS reproduced every gate; fix round 5810f95 for an empty register). Part b needs H01: release:check exit 0 on staging, first live call, Phoni... |
+| 3 | Q38 | Owner-session SQL helper reports a false error under CPU load (psql warn mark split across stderr chunks) | send() emits its end mark in one write (\warn -n); concurrency tests keep their 40P01 assertions; repro shows 0 false errors under load. | IN_PROGRESS | Q33 | 0.5h | 2026-12-20 | PR 58 CI 2026-12-14: (viii) disconnect test got error ERR+newline with the row returned (no 40P01, no timeout); Opus investigator reproduced 164 of 2000 sends under load, 0 of 2000 with warn -n |
 
 ## Waiting on the owner (21)
 
