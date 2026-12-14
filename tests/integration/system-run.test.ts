@@ -421,7 +421,7 @@ describe("7. an inbound text: signed with the saved Twilio auth token, stored on
     expect(await inboxCount(`inbound:${sid}`)).toBe(0);
   });
 
-  it("a text signed with the saved token is queued, processed, and raises a reply notice for the tenant that owns the sender; its body is kept nowhere", async () => {
+  it("a text signed with the saved token is queued, processed, and raises a reply notice for the tenant that owns the sender; its body is not kept in the inbox payload", async () => {
     ownerSql(`insert into public.text_senders (scope, tenant_id, messaging_service_sid, state, spanish_keywords_set) values ('tenant', '${tenant.tenantId}', '${tenantSid}', 'ready', true)`);
     const sid = `SM${hex(16)}`;
     const params = form(sid);

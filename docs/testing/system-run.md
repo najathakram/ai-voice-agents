@@ -11,7 +11,7 @@ corepack pnpm env:local            # once, against a running local stack
 corepack pnpm exec vitest run --project integration tests/integration/system-run.test.ts
 ```
 
-It runs in the normal integration suite (CI) as well. It restores what it touches: stored keys, the billing plan's Price ids, the platform text sender and the environment.
+It runs in the normal integration suite (CI) as well. It restores the billing plan's Price ids, the platform text sender and the environment. It DELETES every stored key (`platform_secrets`) at start and end, so never run it against a stack whose /admin/keys values you want to keep; it also leaves one platform-level `text_consents` row (append-only) on a local stack.
 
 ## What it covers
 
@@ -23,7 +23,7 @@ It runs in the normal integration suite (CI) as well. It restores what it touche
 | 4 | Owner alert: in-app alert, email once; urgent call: text not sent while TEXTS_LIVE is off, owner emailed instead | `deliverNotificationsBatch`, `sendText` gate | `FakeEmail`, `FakeSms` |
 | 5 | Booking (dashboard path): free slots, hold, confirm only after the calendar write; a failed write leaves it not confirmed, no event | `freeSlots`, `holdVisit`, `confirmVisit` | `FakeCalendar` through `defineWorld` |
 | 6 | Billing: checkout, signed Stripe webhooks, subscription active, first payment, usage booked for the call minutes | `createCheckoutSession`, `ingestStripeWebhook`, `loadBillingPage`, `usage_book_calls` | strict Stripe fake (the real factory must accept the saved key) |
-| 7 | Inbound text signed with the saved Twilio token is stored on the right tenant; its body is kept nowhere | `ingestTwilioWebhook`, inbox processing | signature made with the saved token |
+| 7 | Inbound text signed with the saved Twilio token is stored on the right tenant; its body is not kept in the inbox payload | `ingestTwilioWebhook`, inbox processing | signature made with the saved token |
 | 8 | A second business reads none of the first's rows and cannot save keys | RLS | none |
 
 ## Not covered (by design)
