@@ -45,7 +45,8 @@ old=$(git rev-parse "refs/remotes/origin/$INTEG"); git update-ref "refs/remotes/
 trig UserPromptSubmit | grep -q "STALE: this checkout is 1 commits behind origin/$INTEG" && ok "trigger: a checkout behind its remote says so" || bad "trigger: a checkout behind its remote says so"
 git update-ref "refs/remotes/origin/$INTEG" "$old"
 git worktree add -q "$T/wt" -b gate-wt HEAD 2>/dev/null; echo 'Z04,P,wt,,lead,NOT_STARTED,,,d,1h,2031-01-01' >> "$T/wt/factory/TASKS.csv"
-echo "{\"hook_event_name\":\"PostToolUse\",\"cwd\":\"$PWD\",\"tool_input\":{\"file_path\":\"$T/wt/factory/TASKS.csv\"}}" | CLAUDE_PROJECT_DIR="$PWD" node .claude/hooks/tasks-trigger.mjs 2>.err
+np() { (cd "$1" && { pwd -W 2>/dev/null || pwd; }); } # node on Windows cannot read a /tmp path from Git Bash
+echo "{\"hook_event_name\":\"PostToolUse\",\"cwd\":\"$(np .)\",\"tool_input\":{\"file_path\":\"$(np "$T/wt")/factory/TASKS.csv\"}}" | CLAUDE_PROJECT_DIR="$(np .)" node .claude/hooks/tasks-trigger.mjs 2>.err
 expect "trigger: an edit in a worktree rewrites that worktree's board" "$(grep -c '| Z04 |' "$T/wt/factory/TASKS.md")$(grep -c '| Z04 |' factory/TASKS.md)" 10
 git worktree remove --force "$T/wt"; git branch -q -D gate-wt
 row 'Z03,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; git add factory/TASKS.csv; commit t5a >/dev/null; expect "commit: the board follows a staged list by itself" "$(git show HEAD:factory/TASKS.md | grep -c '| Z03 |')" 1
