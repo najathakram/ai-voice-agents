@@ -3,17 +3,16 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-127 tasks: 3 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 94 done.
+127 tasks: 2 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 95 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (3)
+## In progress (2)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
 | 1 | P10 | E2E test data per worker (Playwright worker fixtures) and one local database stack | Each browser-test worker gets its own data, and the two local databases become one. Ends tests breaking each other. | IN_PROGRESS | nothing | 2h | 2026-12-15 | builder on fix/flakes 2026-12-10; metrics row 79bad28 |
 | 2 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | IN_PROGRESS | C01 C02 C03 B01 | 1d | 2027-01-05 | Part a merged PR 43 bb4eb8f: scripts/release-check.mjs (billing_plan undelivered_alerts billing_jobs; Opus review PASS reproduced every gate; fix round 5810f95 for an empty register). Part b needs H01: release:check exit 0 on staging, first live call, Phoni... |
-| 3 | Q38 | Owner-session SQL helper reports a false error under CPU load (psql warn mark split across stderr chunks) | send() emits its end mark in one write (\warn -n); concurrency tests keep their 40P01 assertions; repro shows 0 false errors under load. | IN_PROGRESS | Q33 | 0.5h | 2026-12-20 | PR 58 CI 2026-12-14: (viii) disconnect test got error ERR+newline with the row returned (no 40P01, no timeout); Opus investigator reproduced 164 of 2000 sends under load, 0 of 2000 with warn -n |
 
 ## Waiting on the owner (21)
 
@@ -55,7 +54,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 8 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
 | 9 | Q37 | Closed days: Undo then an immediate re-add of the same day can show a false 'That day is already closed.' | If it recurs: base the duplicate check on a list that already drops days removed on this screen, keeping the message for a true duplicate. | NOT_STARTED | Q36 | 0.5h | 2027-01-31 | PR 57 review: closedDayProblem checks the closedDates prop, which updates only after the refresh; sub-second window, nothing written, retry works. Lead ruling: low priority, not built (removing the check also drops the true-duplicate message) |
 
-## Done (94)
+## Done (95)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -153,3 +152,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 92 | C01-UXFIX3 | A reload with an unsaved invite email or next step warns first | Verify first; if real, a beforeunload guard only while a field holds unsaved text, with one e2e. | DONE | C01-UXFIX2 | 1h | 2027-01-05 | PR 55 merged 601f713: both reload losses reproduced (red 4 of 4 on main); guard on only while unsaved trimmed text (Opus review PASS; one trailing-space fix round, delta CLOSED); 2026-12-13 quick re-walk: walkers saw a reload drop a typed invite email and a... |
 | 93 | C01-UXFIX4 | Two different places are both called Alerts (Settings link and phone bar) | Rename the Settings link to 'Alert settings' (the page title) unless the panel prefers otherwise; check the 12-press test. | DONE | S6-F1 | 0.5h | 2027-01-05 | PR 55 merged 601f713: Settings link reads 'Alert settings'; 'Settings' link selectors made exact; PR 52 review nit: Settings 'Alerts' opens alert settings, the phone bar 'Alerts' opens the alerts list |
 | 94 | Q36 | Scheduling closed-days e2e is flaky on main (toast covers Remove, or the toast never shows) | Find the cause (toast overlap or a missing status), fix the test or the screen, and prove 20 repeats green. | DONE | nothing | 1h | 2027-01-05 | PR 57 merged 48b694a: test race; after Undo the DB empties before the screen drops the row, so the re-add was refused from the stale list; test now waits for the row to leave the screen (red 11 of 20 on main, green 40 of 40; Opus review PASS); PR 55 review ... |
+| 95 | Q38 | Owner-session SQL helper reports a false error under CPU load (psql warn mark split across stderr chunks) | send() emits its end mark in one write (\warn -n); concurrency tests keep their 40P01 assertions; repro shows 0 false errors under load. | DONE | Q33 | 0.5h | 2026-12-20 | PR 59 merged 7c8094a (Opus review PASS: under load 205 of 2000 false errors before, 0 of 2000 after; builder could not load the container enough to reproduce); L-076; PR 58 CI 2026-12-14: (viii) disconnect test got error ERR+newline with the row returned (n... |
