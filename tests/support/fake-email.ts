@@ -37,7 +37,8 @@ export class FakeEmail implements EmailProvider {
     const prior = this.byKey.get(message.idempotencyKey);
     if (prior) return { kind: "sent", providerMessageId: prior };
     // Unique across instances: provider ids carry a unique index, and every test file shares one database.
-    const id = `em_${randomUUID()}`;
+    // Resend answers a bare UUID (docs example), so the fake does too.
+    const id = randomUUID();
     this.byKey.set(message.idempotencyKey, id);
     this.delivered.push(message);
     return { kind: "sent", providerMessageId: id };

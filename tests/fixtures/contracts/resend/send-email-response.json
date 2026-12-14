@@ -1,0 +1,14 @@
+{
+  "_source": {
+    "urls": [
+      "https://resend.com/docs/api-reference/emails/send-email",
+      "https://resend.com/docs/api-reference/errors"
+    ],
+    "version": "pages carry no version stamp; resend@6.43.1 types",
+    "notes": "Response body of POST /emails, verbatim from the page example.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "_source": {
+    "urls": [
+      "https://github.com/stripe/openapi/blob/master/openapi/fixtures3.json",
+      "https://github.com/stripe/openapi/blob/master/openapi/spec3.json"
+    ],
+    "version": "stripe/openapi master @ 7d19ec6c85c678e9f812b7188cea3fc5fe79970e, spec3.json info.version 2026-09-30.endive (adapter pins 2026-11-18.endive via stripe@23.3.0)",
+    "notes": "fixtures3.json resources.billing_portal.session, verbatim.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "configuration": "bpc_1Pgc7HB7WZ01zgkWxH2EPWRX",
+    "created": 1234567890,
+    "customer": "cus_QXg1o8vcGmoR32",
+    "flow": {
+      "after_completion": {
+        "hosted_confirmation": {
+          "custom_message": null
+        },
+        "redirect": {
+          "return_url": "return_url"
+        },
+        "type": "hosted_confirmation"
+      },
+      "subscription_cancel": {
+        "retention": {
+          "coupon_offer": {
+            "coupon": "coupon"
+          },
+          "type": "coupon_offer"
+        },
+        "subscription": "subscription"
+      },
+      "subscription_update": {
+        "subscription": "subscription"
+      },
+      "subscription_update_confirm": {
+        "discounts": null,
+        "items": [
+          {
+            "id": null,
+            "price": null
+          }
+        ],
+        "subscription": "subscription"
+      },
+      "type": "subscription_update",
+      "customer_update": {},
+      "subscription_pause": {
+        "subscription": "subscription"
+      }
+    },
+    "id": "bps_1Pgc7HB7WZ01zgkWNs8s9Auh",
+    "livemode": true,
+    "locale": null,
+    "object": "billing_portal.session",
+    "on_behalf_of": null,
+    "return_url": "https://example.com/account",
+    "url": "https://sangeekp-15t6ai--customer_portal-mydev.dev.stripe.me/session/{SESSION_SECRET}",
+    "customer_account": null
+  }
+}

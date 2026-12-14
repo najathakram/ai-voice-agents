@@ -1,0 +1,16 @@
+{
+  "_source": {
+    "urls": [
+      "https://github.com/stripe/openapi/blob/master/openapi/fixtures3.json",
+      "https://github.com/stripe/openapi/blob/master/openapi/spec3.json"
+    ],
+    "version": "stripe/openapi master @ 7d19ec6c85c678e9f812b7188cea3fc5fe79970e, spec3.json info.version 2026-09-30.endive (adapter pins 2026-11-18.endive via stripe@23.3.0)",
+    "notes": "fixtures3.json resources.deleted_customer, verbatim.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "deleted": true,
+    "id": "cus_QXg1o8vcGmoR32",
+    "object": "customer"
+  }
+}

@@ -17,8 +17,9 @@ import type { SmsProvider, SmsResult, SmsSendInput } from "@/modules/texts/types
 
 /** Error codes the Twilio error directory pairs with a refusal of one recipient or sender (UNVERIFIED beyond 21610 and 30034, contracts 14). */
 const OPTED_OUT = new Set([21610]);
-const BAD_NUMBER = new Set([21211, 21214, 21217, 21401, 21614]);
-const SENDER_PROBLEM = new Set([30034, 21606]);
+// 21401 is "the sender you provided is not valid" (the From side), not a bad recipient: its error page says so.
+const BAD_NUMBER = new Set([21211, 21214, 21217, 21614]);
+const SENDER_PROBLEM = new Set([30034, 21606, 21401]);
 
 export interface TwilioMessagesClient {
   messages: {

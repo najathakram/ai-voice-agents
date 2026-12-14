@@ -1,0 +1,24 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.twilio.com/docs/messaging/guides/webhook-request",
+      "https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out"
+    ],
+    "version": "pages carry no version stamp",
+    "notes": "Form fields in the 'Request parameters' table (MessageSid, SmsSid, SmsMessageSid, AccountSid, MessagingServiceSid, From, To, Body, NumMedia, NumSegments) and OptOutType from the Advanced Opt-Out page. Values are the pages' placeholders or synthetic.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "MessageSid": "SMXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "SmsSid": "SMXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "SmsMessageSid": "SMXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "AccountSid": "ACXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "MessagingServiceSid": "MGXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "From": "+14017122661",
+    "To": "+15558675310",
+    "Body": "STOP",
+    "NumMedia": "0",
+    "NumSegments": "1",
+    "OptOutType": "STOP"
+  }
+}

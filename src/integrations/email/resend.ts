@@ -31,11 +31,13 @@ const REJECTED_NAMES = new Set([
   "invalid_from_address",
   "invalid_parameter",
   "missing_required_field",
+  "missing_required_parameter", // on the errors page (422), not yet in the SDK type
   "invalid_attachment",
   "invalid_access",
   "invalid_permission",
   "suspended_api_key",
   "not_found",
+  "method_not_allowed",
 ]);
 
 /** The SDK has no timeout of its own. The same 15 seconds the Twilio adapter allows. */

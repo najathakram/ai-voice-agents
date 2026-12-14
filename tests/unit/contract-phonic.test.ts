@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { createPhonicClient } from "@/integrations/phonic/client";
+import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
+import { buildReconciledPayload } from "@/integrations/phonic/reconciled";
+import { PhonicEnvelope, PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
+import { contractFixture } from "../support/contract-fixture";
+
+/** The adapter against Phonic's own published shapes (tests/fixtures/contracts/phonic). No network. */
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+describe("Phonic webhooks (official doc examples)", () => {
+  it("conversation.ended: envelope, schema and normalized call", () => {
+    const wire = contractFixture<{ event_type: string }>("phonic", "webhook-conversation-ended");
+    expect(PhonicEnvelope.parse(wire).data.conversation.id).toBe("conv_894dcb66-c3dd-4160-8606-30387e8ab9b5");
+    const e = normalizePhonicEvent(PhonicWebhookPayload.parse(wire));
+    expect(e).toMatchObject({
+      eventType: "conversation.ended",
+      eventAt: "2025-07-14T11:36:33.768Z",
+      providerAgentId: "agent_123",
+      providerProjectId: "proj_8e5bdac5-868d-46fa-b397-439e777f7bfd",
+      callerE164: "+17124583766",
+      dialedE164: "+19189397081",
+      startedAt: "2025-07-14T11:35:40.617Z",
+      endedAt: "2025-07-14T11:36:27.154Z",
+      durationSeconds: 47,
+      endedBy: "user",
+      status: "completed",
+      full: true,
+    });
+    // The example's audio_url is the placeholder "...": a non-empty value means audio exists.
+    expect(e.recordingAvailableAtProvider).toBe(true);
+    // The one item has only a live transcript; its duration_ms (26.71) is not a whole number.
+    expect(e.turns).toEqual([{ seq: 0, speaker: "assistant", startedAt: "2025-07-14T11:35:41.717Z", durationMs: 27, text: "Hey, how can I help?" }]);
+  });
+
+  it("conversation.analysis and conversation.transferred parse and normalize", () => {
+    const analysis = normalizePhonicEvent(PhonicWebhookPayload.parse(contractFixture("phonic", "webhook-conversation-analysis")));
+    expect(analysis).toMatchObject({ eventType: "conversation.analysis", full: false, callerE164: "+17124583766", dialedE164: "+19189397081" });
+    const transferred = normalizePhonicEvent(PhonicWebhookPayload.parse(contractFixture("phonic", "webhook-conversation-transferred")));
+    expect(transferred).toMatchObject({ eventType: "conversation.transferred", full: false, transferredToE164: "+15551234567" });
+    // KNOWN GAP (docs examples): both events name only the conversation, no agent and no project. process.ts resolveAgent
+    // refuses an event without an agent id ("event_without_agent"), so a real analysis or transferred event would go dead.
+    expect([analysis.providerAgentId, analysis.providerProjectId, transferred.providerAgentId, transferred.providerProjectId]).toEqual([null, null, null, null]);
+  });
+});
+
+describe("Phonic REST (OpenAPI shapes)", () => {
+  it("getConversation reads the Conversation object and keeps what normalization needs", async () => {
+    const seen: string[] = [];
+    const client = createPhonicClient({
+      apiKey: "synthetic",
+      fetch: (async (url: string) => {
+        seen.push(url);
+        return json(contractFixture("phonic", "rest-conversation-get"));
+      }) as unknown as typeof fetch,
+    });
+    const r = await client.getConversation("conv_894dcb66-c3dd-4160-8606-30387e8ab9b5", { audioContainer: "wav" });
+    expect(seen[0]).toBe("https://api.phonic.ai/v1/conversations/conv_894dcb66-c3dd-4160-8606-30387e8ab9b5?audio_container=wav");
+    expect(r.ok && r.data).toMatchObject({ id: "conv_894dcb66-c3dd-4160-8606-30387e8ab9b5", agent: { id: "agent_123" }, summary: "SYNTHETIC summary text." });
+    if (!r.ok) throw new Error("expected ok");
+    const normalized = normalizePhonicEvent({ ...buildReconciledPayload(r.data), event_type: "conversation.ended" });
+    expect(normalized).toMatchObject({ callerE164: "+17124583766", dialedE164: "+19189397081", summary: "SYNTHETIC summary text.", status: "completed" });
+    // The second item has all three transcripts: the redacted one wins.
+    expect(normalized.turns.map((t) => [t.speaker, t.text])).toEqual([
+      ["assistant", "Hey, how can I help?"],
+      ["caller", "redacted words"],
+    ]);
+  });
+
+  it("listConversations reads conversations and pagination.next_cursor, and sends the documented query names", async () => {
+    const seen: URL[] = [];
+    const client = createPhonicClient({
+      apiKey: "synthetic",
+      fetch: (async (url: string) => {
+        seen.push(new URL(url));
+        return json(contractFixture("phonic", "rest-conversations-list"));
+      }) as unknown as typeof fetch,
+    });
+    const r = await client.listConversations({ project: "main", startedAtMin: new Date("2025-07-14T00:00:00Z"), startedAtMax: new Date("2025-07-15T00:00:00Z"), after: "conv_x", limit: 2 });
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.data.conversations.map((c) => c.id)).toEqual(["conv_894dcb66-c3dd-4160-8606-30387e8ab9b5", "conv_00000000-0000-4000-8000-000000000002"]);
+    expect(r.data.nextCursor).toBe("conv_00000000-0000-4000-8000-000000000002");
+    // Query parameter names from the OpenAPI /conversations parameters list.
+    expect([...seen[0]!.searchParams.keys()].sort()).toEqual(["after", "limit", "project", "started_at_max", "started_at_min"]);
+    expect(seen[0]!.searchParams.get("started_at_min")).toBe("2025-07-14T00:00:00.000Z");
+  });
+});

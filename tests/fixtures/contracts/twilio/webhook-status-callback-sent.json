@@ -1,0 +1,18 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.twilio.com/docs/messaging/guides/track-outbound-message-status"
+    ],
+    "version": "page carries no version stamp",
+    "notes": "The page's own example for an SMS that changed to sent: AccountSid, From, MessageSid, MessageStatus, SmsSid, SmsStatus (no MessagingServiceSid and no To).",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "AccountSid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "From": "+15017250604",
+    "MessageSid": "SM1342fe1b2c904d1ab04f0fc7a58abca9",
+    "MessageStatus": "sent",
+    "SmsSid": "SM1342fe1b2c904d1ab04f0fc7a58abca9",
+    "SmsStatus": "sent"
+  }
+}

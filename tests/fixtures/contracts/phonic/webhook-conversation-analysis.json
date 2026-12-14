@@ -1,0 +1,29 @@
+{
+  "_source": {
+    "urls": [
+      "https://docs.phonic.ai/docs/build/with-webhooks/post-call-webhooks/conversation-analysis"
+    ],
+    "version": "docs page, no version stamp; OpenAPI 3.1.0 info.version 1.0.0; phonic@0.33.12 types",
+    "notes": "Example payload copied verbatim from the page.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "event_type": "conversation.analysis",
+    "data": {
+      "conversation": {
+        "id": "conv_550e8400-e29b-41d4-a716-446655440000",
+        "latencies_ms": [
+          3179,
+          935,
+          595
+        ],
+        "interruptions_count": 1
+      },
+      "call_info": {
+        "from_phone_number": "+17124583766",
+        "to_phone_number": "+19189397081"
+      }
+    },
+    "created_at": "2025-07-14T11:36:33.767Z"
+  }
+}

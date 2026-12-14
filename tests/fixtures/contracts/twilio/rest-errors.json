@@ -1,0 +1,33 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.twilio.com/docs/usage/twilios-response#exceptions",
+      "https://www.twilio.com/docs/api/errors/21610",
+      "https://www.twilio.com/docs/api/errors/21211",
+      "https://www.twilio.com/docs/api/errors/20429"
+    ],
+    "version": "pages carry no version stamp; twilio@6.4.0 RestException reads status, message, code, more_info",
+    "notes": "The exceptions page documents the four properties status, message, code, more_info. Codes come from the error directory; message texts here are synthetic.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": [
+    {
+      "status": 400,
+      "code": 21610,
+      "message": "Attempt to send to unsubscribed recipient",
+      "more_info": "https://www.twilio.com/docs/errors/21610"
+    },
+    {
+      "status": 400,
+      "code": 21211,
+      "message": "Invalid 'To' Phone Number",
+      "more_info": "https://www.twilio.com/docs/errors/21211"
+    },
+    {
+      "status": 429,
+      "code": 20429,
+      "message": "Too Many Requests",
+      "more_info": "https://www.twilio.com/docs/errors/20429"
+    }
+  ]
+}

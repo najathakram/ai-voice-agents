@@ -1,0 +1,53 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest"
+    ],
+    "version": "Calendar API v3, discovery revision 20261209",
+    "notes": "schemas.Events: kind, etag, summary, updated, timeZone, accessRole, nextPageToken, items[]. Second item is a cancelled event (id and status only).",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "kind": "calendar#events",
+    "etag": "\"0000000000000000\"",
+    "summary": "Synthetic",
+    "updated": "2026-12-01T10:00:01.000Z",
+    "timeZone": "America/Chicago",
+    "accessRole": "owner",
+    "nextPageToken": "synthetic-page-token",
+    "items": [
+      {
+        "kind": "calendar#event",
+        "etag": "\"0000000000000000\"",
+        "id": "evsynthetic0001",
+        "status": "confirmed",
+        "htmlLink": "https://www.google.com/calendar/event?eid=synthetic",
+        "created": "2026-12-01T10:00:00.000Z",
+        "updated": "2026-12-01T10:00:01.000Z",
+        "summary": "SYNTHETIC visit",
+        "location": "1 Synthetic Way",
+        "start": {
+          "dateTime": "2026-12-20T15:00:00-06:00",
+          "timeZone": "America/Chicago"
+        },
+        "end": {
+          "dateTime": "2026-12-20T16:00:00-06:00",
+          "timeZone": "America/Chicago"
+        },
+        "iCalUID": "evsynthetic0001@google.com",
+        "sequence": 0,
+        "extendedProperties": {
+          "private": {
+            "rcpt_tenant": "tenant_synthetic_0001",
+            "rcpt_v": "3"
+          }
+        }
+      },
+      {
+        "kind": "calendar#event",
+        "id": "evsynthetic0002",
+        "status": "cancelled"
+      }
+    ]
+  }
+}
