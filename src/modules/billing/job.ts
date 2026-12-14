@@ -21,7 +21,8 @@ import type { BillingPlan } from "./types";
  * one that throws is counted and the others still run (a stuck refund must not stop usage booking). After the steps the job
  * writes its own heartbeat and checks the Stripe reconcile job's heartbeat, alerting `billing_job_stale` when that one has
  * not run for twice its interval. pg_cron runs it every 15 minutes (migration 20261212110000_billing_job_schedules.sql, through job_invoke) once an
- * environment's Vault secrets are stored; the heartbeats are what notices a job that stopped.
+ * environment's Vault secrets are stored; the heartbeats are what notices a job that stopped. Usage alerts run before periods close and
+ * also cover a period that has ended but is not closed yet, so a crossing in its last minutes still alerts (once, by `alert_sent`).
  */
 
 // The scopes, providers and intervals are written once, next to the reconcile job (src/modules/billing/reconcile.ts).
