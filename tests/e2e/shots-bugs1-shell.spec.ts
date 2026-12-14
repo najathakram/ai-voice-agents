@@ -78,4 +78,7 @@ test("capture the shell job at desktop and phone widths", async ({ page, mine },
     await expect(page.getByRole("heading", { level: 1, name: "You no longer have access to this business" })).toBeVisible({ timeout: 15_000 });
     await shotsOut("shell-no-access", width);
   }
+  // Leave nothing behind: the uploaded recording object and the no-access user.
+  expect((await db.storage.from("recordings").remove([key])).error).toBeNull();
+  expect((await db.auth.admin.deleteUser(made.data.user.id)).error).toBeNull();
 });
