@@ -57,3 +57,37 @@ describe("slotInputFor with ignoreAppointmentId", () => {
     expect(all.busy.filter((b) => b.source === "visit")).toHaveLength(2);
   });
 });
+
+describe("slotInputFor reads every person's calendar at once (Q45-F1)", () => {
+  const ids = ["44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442", "44444444-4444-4444-8444-444444444443"];
+  const many: SchedulingSetup = { ...setup, staff: ids.map((id) => ({ ...setup.staff[0]!, id })) };
+  const q = { appointmentTypeId: TYPE, from: day(0), to: day(23), applyLeadTime: false };
+
+  it("asks all calendars before any answers, keeps people order, and one unreadable calendar only marks externalUnavailable", async () => {
+    let started = 0;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const provider = {
+      freeBusy: async (calendarId: string) => {
+        started++;
+        if (started === ids.length) release();
+        await gate; // only opens once every person's read has begun: a one-by-one loop never gets here
+        return calendarId === "cal-2" ? { kind: "unknown" } : { kind: "ok", value: { busy: [{ start: day(calendarId === "cal-1" ? 9 : 11), end: day(12) }] } };
+      },
+    };
+    const resolve = {
+      forStaff: async (_t: string, staffId: string) => ({ kind: "ready", handle: { connectionId: "c", calendarId: `cal-${ids.indexOf(staffId) + 1}`, provider } }),
+    } as unknown as CalendarResolver;
+
+    const input = await Promise.race([
+      slotInputFor(fakeDb([]), resolve, TENANT, q, many),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error("reads ran one after another")), 1000)),
+    ]);
+    expect(started).toBe(3);
+    expect(input.externalUnavailable).toBe(true);
+    expect(input.busy.map((b) => [b.staffId, b.start.slice(11, 13)])).toEqual([
+      [ids[0], "09"],
+      [ids[2], "11"],
+    ]);
+  });
+});

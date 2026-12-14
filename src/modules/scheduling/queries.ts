@@ -252,35 +252,32 @@ export async function slotInputFor(
   // Outside busy times, per person with a connection. A person whose calendar cannot be read is offered only what
   // our own records allow (the outside check then happens when the visit is written), and the answer SAYS so
   // (`externalUnavailable`): not being able to look is not the same as nothing being there.
-  let externalUnavailable = false;
-  for (const p of people) {
-    const lookup = await resolve.forStaff(tenantId, p.id).catch(() => null);
-    if (!lookup) {
-      externalUnavailable = true;
-      continue;
-    }
-    if (lookup.kind === "none") continue;
-    if (lookup.kind === "unavailable") {
-      externalUnavailable = true;
-      continue;
-    }
-    const handle = lookup.handle;
-    const out = await handle.provider.freeBusy(handle.calendarId, { from: lo, to: hi }, zone).catch(() => null);
-    if (!out || out.kind !== "ok") {
-      externalUnavailable = true;
-      continue;
-    }
-    // From all rows: the visit being moved still has its event on the calendar, and that event is not outside busy time.
-    const own = rows.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
-    for (const b of out.value.busy) {
-      const bs = Date.parse(b.start);
-      const be = Date.parse(b.end);
-      // Our own events show up as busy on that calendar: do not count a visit against itself.
-      const isOwnEvent = own.some((v) => Date.parse(s(v.starts_at)) === bs && Date.parse(s(v.ends_at)) === be);
-      if (isOwnEvent) continue;
-      busy.push({ staffId: p.id, start: new Date(bs).toISOString(), end: new Date(be).toISOString(), source: "external" });
-    }
-  }
+  // All people at once (each has their own connection, so no shared token refresh): the wait is the slowest calendar,
+  // not the sum, which keeps a voice request inside its tool cut (Q45-F1). null = could not look.
+  const outside = await Promise.all(
+    people.map(async (p): Promise<BusyBlock[] | null> => {
+      const lookup = await resolve.forStaff(tenantId, p.id).catch(() => null);
+      if (!lookup || lookup.kind === "unavailable") return null;
+      if (lookup.kind === "none") return [];
+      const handle = lookup.handle;
+      const out = await handle.provider.freeBusy(handle.calendarId, { from: lo, to: hi }, zone).catch(() => null);
+      if (!out || out.kind !== "ok") return null;
+      // From all rows: the visit being moved still has its event on the calendar, and that event is not outside busy time.
+      const own = rows.filter((v) => v.staff_id === p.id && typeof v.calendar_connection_id === "string");
+      const found: BusyBlock[] = [];
+      for (const b of out.value.busy) {
+        const bs = Date.parse(b.start);
+        const be = Date.parse(b.end);
+        // Our own events show up as busy on that calendar: do not count a visit against itself.
+        const isOwnEvent = own.some((v) => Date.parse(s(v.starts_at)) === bs && Date.parse(s(v.ends_at)) === be);
+        if (isOwnEvent) continue;
+        found.push({ staffId: p.id, start: new Date(bs).toISOString(), end: new Date(be).toISOString(), source: "external" });
+      }
+      return found;
+    }),
+  );
+  const externalUnavailable = outside.some((o) => o === null);
+  for (const o of outside) if (o) busy.push(...o);
 
   return {
     timeZone: zone,
