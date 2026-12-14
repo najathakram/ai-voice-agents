@@ -472,6 +472,24 @@ test.describe("owner", () => {
     await expect.poll(async () => closedRows()).toEqual([{ day, reason: "Team day" }]);
   });
 
+  test("closed days: Undo then re-adding the same day at once is not refused as already closed", async ({ page }) => {
+    const day = tenantDay(13);
+    await open(page, "owner");
+    await page.getByLabel("Day", { exact: true }).filter({ visible: true }).fill(day);
+    await page.getByRole("button", { name: "Add closed day" }).click();
+    await expect(page.getByTestId(`closed-${day}`).filter({ visible: true })).toBeVisible();
+    // Slow the requests so the list is still the old one when the day is added again, as on a slow connection.
+    await page.route("**/settings/scheduling", async (route) => {
+      if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 400));
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "Undo" }).click();
+    await page.getByLabel("Day", { exact: true }).filter({ visible: true }).fill(day);
+    await page.getByRole("button", { name: "Add closed day" }).click();
+    await expect(page.getByText("That day is already closed.").filter({ visible: true })).toHaveCount(0);
+    await expect.poll(async () => closedRows()).toEqual([{ day, reason: null }]);
+  });
+
   test("keyboard path: Add a person opens with Enter, focus stays inside, Escape closes, and focus returns to the button", async ({ page }) => {
     await open(page, "owner");
     const add = page.getByRole("button", { name: "Add a person" });

@@ -310,6 +310,11 @@ export function dayLabel(day: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
+/** Days still closed once the ones removed on this screen are taken out; the refreshed list lags the request. */
+export function closedDaysNow(days: readonly string[], gone: ReadonlySet<string>): string[] {
+  return days.filter((d) => !gone.has(d));
+}
+
 export function closedDayProblem(day: string, reason: string, existing: readonly string[], today: string): string | null {
   if (day.trim() === "" || !isRealDay(day)) return "Pick the day you will be closed.";
   if (day < today) return "Pick today or a later day.";
