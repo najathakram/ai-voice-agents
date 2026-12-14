@@ -120,10 +120,11 @@ describe("Google OAuth", () => {
     expect(out).toEqual({ kind: "refused", status: 400, error: "invalid_grant" });
   });
 
-  it("ID token claims: the docs example's email_verified is the STRING \"true\", which the adapter refuses (see PR note)", () => {
+  it("ID token claims: the docs example's email_verified is the STRING \"true\", which the adapter accepts (Q43)", () => {
     const claims = contractFixture<Record<string, unknown>>("google", "id-token-claims");
     const jwt = (c: unknown) => `${Buffer.from("{}").toString("base64url")}.${Buffer.from(JSON.stringify(c)).toString("base64url")}.c2ln`;
-    expect(accountEmailFromIdToken(jwt(claims), String(claims.aud))).toBeNull();
+    expect(accountEmailFromIdToken(jwt(claims), String(claims.aud))).toBe("jsmith@example.com");
     expect(accountEmailFromIdToken(jwt({ ...claims, email_verified: true }), String(claims.aud))).toBe("jsmith@example.com");
+    expect(accountEmailFromIdToken(jwt({ ...claims, email_verified: "false" }), String(claims.aud))).toBeNull();
   });
 });
