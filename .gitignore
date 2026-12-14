@@ -31,3 +31,7 @@ factory/private-evidence/
 next-env.d.ts
 *.tsbuildinfo
 .scratch/
+
+# Stryker pilot output
+reports/
+.stryker-tmp/

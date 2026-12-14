@@ -36,7 +36,8 @@
     "audit:gate": "node scripts/audit-gate.mjs",
     "release:check": "node scripts/release-check.mjs",
     "check:migrations": "node scripts/check-migrations-immutable.mjs",
-    "check:tamper": "node scripts/test-tamper-check.mjs"
+    "check:tamper": "node scripts/test-tamper-check.mjs",
+    "mutate:scheduling": "stryker run"
   },
   "dependencies": {
     "@fullcalendar/react": "7.1.5",
@@ -68,6 +69,8 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.65.2",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "24.19.4",
     "@types/papaparse": "5.5.2",
