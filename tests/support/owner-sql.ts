@@ -98,8 +98,9 @@ export function openOwnerSession(): OwnerSession {
       // \echo works inside an aborted transaction (a select would not), so the marker always shows. The marker goes out on
       // BOTH pipes (\echo on stdout, \warn on stderr): the two pipes are not ordered against each other, so an error of
       // this statement can arrive after the stdout marker. Within one pipe the order is kept, so once both markers have
-      // arrived every earlier error and result has too.
-      child.stdin.write(`${sql}\n\\echo ${mark}\n\\warn ${mark}\n`);
+      // arrived every earlier error and result has too. \warn -n: psql otherwise writes text and newline separately, and a lone
+      // newline chunk would be read as an ERR by the next send.
+      child.stdin.write(`${sql}\n\\echo ${mark}\n\\warn -n ${mark}\n`);
       const both = async (): Promise<boolean> => {
         for (let waited = 0; waited < timeoutMs; waited += 5) {
           if (buffer.split(mark).length - 1 >= 2) return true;
