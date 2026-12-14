@@ -215,3 +215,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: billing_apply_subscription cleared past_due_since as soon as the status left past_due, so later paths had nothing shared to key on.
 - Lesson: when several paths must announce the same episode once, store the episode's start until the episode really ends, and build every path's key from that stored value; check every reader before keeping a field longer.
 - Guard: supabase/tests/database/030_launch_j_past_due_spell.test.sql; tests/unit/billing-alert-flow.test.ts spell scenarios.
+
+## L-072 domain: a lock-order fix for many rows in one transaction is its own deadlock risk
+- Symptom: Q33 (PR 41): pre-locking each waiting visit through the per-visit ordered lock deadlocked with a hold (writer held staff P, waited for the next customer); the first fix that merged two updates into one dropped the old WHERE and wrote a row twice again.
+- Root cause: the house order (customer, job, staff, visit) holds within one visit; applied visit after visit in one transaction it interleaves parents of different visits. Merging two statements silently widened which rows were written.
+- Lesson: prefer removing the second write (one UPDATE per row) over adding locks; never loop a per-row ordered lock over several rows in one transaction; when merging statements keep every old filter, and test with two rows sharing a parent, not one.
+- Guard: tests/integration/scheduling-concurrency.test.ts (viii) one visit, (ix) two visits for one person, (x) an edited-in-Google visit on a dead connection.
