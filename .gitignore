@@ -33,5 +33,5 @@ next-env.d.ts
 .scratch/
 
 # Stryker pilot output
-reports/
+/reports/
 .stryker-tmp/
