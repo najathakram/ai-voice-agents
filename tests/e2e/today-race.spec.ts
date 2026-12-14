@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { resetFollowUp, signIn } from "./helpers";
-import { loadWorld } from "./world";
+import { resetFollowUp, signIn, signInWithForm } from "./helpers";
+import { createMemberSessionCreds, createTenant, loadWorld, serviceClient } from "./world";
 
 /**
  * The Today detail pane must never show a different call than the one the URL and the highlighted card name.
@@ -14,7 +15,9 @@ const visible = { visible: true } as const;
 const toast = (page: Page) => page.getByRole("status");
 const tabLink = (page: Page, name: RegExp) => page.getByRole("navigation", { name: "Show calls" }).getByRole("link", { name });
 
+// The auto-picked test signs in to a business of its own.
 test.beforeEach(async ({ page }, info) => {
+  if (info.title.startsWith("the auto-picked")) return;
   await resetFollowUp(own(info));
   await signIn(page, world.ownerA);
 });
@@ -104,10 +107,26 @@ test("done then handled then open: a late save never leaves the pane on another 
 });
 
 test("the auto-picked call is marked done: the pane moves on and the URL no longer names it", async ({ page }) => {
+  // Today picks the newest caller, so this test gets a business of its own with two callers: marking the pick done can
+  // never change a call another spec is using (P36).
+  const db = serviceClient();
+  const tenant = await createTenant(db, "alpha");
+  const call = async (phone: string, minutesAgo: number) => {
+    const { data, error } = await db
+      .from("calls")
+      .insert({ tenant_id: tenant.tenantId, provider_conversation_id: `e2e-pick-${randomUUID()}`, status: "completed", disposition: "unknown", follow_up_status: "none", caller_e164: phone, summary: "Synthetic call.", started_at: new Date(Date.now() - minutesAgo * 60_000).toISOString() })
+      .select("id")
+      .single();
+    if (error) throw error;
+    return data.id as string;
+  };
+  await call("+15550108901", 30);
+  const newest = await call("+15550108902", 5);
+  await signInWithForm(page, await createMemberSessionCreds(db, tenant.tenantId, "owner", "Pick Owner"));
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   const picked = (await snapshot(page)).selected;
-  expect(picked, "Today picked a call").not.toBeNull();
+  expect(picked, "Today picked the newest caller").toBe(newest);
   await page.locator(`[data-queue-card="${picked}"]`).filter(visible).getByRole("button", { name: /^Mark call from .* done$/ }).click();
   await expect(toast(page)).toContainText("Marked done.");
   await expect.poll(async () => page.url(), { message: "the URL must not name the finished call" }).not.toContain(picked!);
