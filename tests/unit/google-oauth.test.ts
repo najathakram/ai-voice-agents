@@ -207,7 +207,9 @@ describe("accountEmailFromIdToken (shown to people and used by P26 to tell calen
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, iss: "https://evil.example" }), cfg.clientId)).toBeNull();
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, iss: undefined }), cfg.clientId)).toBeNull();
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, email_verified: false }), cfg.clientId)).toBeNull();
-    expect(accountEmailFromIdToken(idToken({ ...goodClaims, email_verified: "true" }), cfg.clientId)).toBeNull();
+    expect(accountEmailFromIdToken(idToken({ ...goodClaims, email_verified: "true" }), cfg.clientId)).toBe("alice@example.com");
+    expect(accountEmailFromIdToken(idToken({ ...goodClaims, email_verified: "false" }), cfg.clientId)).toBeNull();
+    expect(accountEmailFromIdToken(idToken({ ...goodClaims, email_verified: "yes" }), cfg.clientId)).toBeNull();
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, email_verified: undefined }), cfg.clientId)).toBeNull();
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, email: undefined }), cfg.clientId)).toBeNull();
     expect(accountEmailFromIdToken(idToken({ ...goodClaims, email: 42 }), cfg.clientId)).toBeNull();
