@@ -209,3 +209,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: Linux gives outgoing connections ports 32768 to 60999 by default, and the Supabase stack listens on 54320 to 54329, inside that range.
 - Lesson: reserve fixed listening ports before starting services on a CI runner (net.ipv4.ip_local_reserved_ports), or choose ports below 32768.
 - Guard: the sysctl step before each "Start local Supabase" in .github/workflows/ci.yml.
+
+## L-070 domain: a key built from a period's start needs that start kept for the whole period
+- Symptom: an owner could get "Your plan is not active" several times in one unpaid spell: the job, the unpaid webhook, each new cycle and the cancel each built a different dedupe key.
+- Root cause: billing_apply_subscription cleared past_due_since as soon as the status left past_due, so later paths had nothing shared to key on.
+- Lesson: when several paths must announce the same episode once, store the episode's start until the episode really ends, and build every path's key from that stored value; check every reader before keeping a field longer.
+- Guard: supabase/tests/database/030_launch_j_past_due_spell.test.sql; tests/unit/billing-alert-flow.test.ts spell scenarios.
