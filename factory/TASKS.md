@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-139 tasks: 0 in progress; 13 waiting on the owner; 9 queued; 0 waiting for the merge; 117 done.
+139 tasks: 0 in progress; 15 waiting on the owner; 7 queued; 0 waiting for the merge; 117 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## Waiting on the owner (13)
+## Waiting on the owner (15)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -24,8 +24,10 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 11 | C03 | Voice tools construction knowledge and evaluations | Umbrella for voice tools, trade knowledge and evaluations. Delivered by S3 and the later slices. | FIXTURE_VERIFIED_LIVE_BLOCKED | A03 A04 | see those tasks | 2026-12-31 | S3 merged; Phonic publish and Gate C scripted calls need H01 |
 | 12 | D01 | Integrate and independently verify release gates | Put everything together and have the release gates checked independently. | FIXTURE_VERIFIED_LIVE_BLOCKED | C01 C02 C03 B01 | 1d | 2027-01-05 | 2026-12-14: part a done; part b waits on H01 and H02; Part a merged PR 43 bb4eb8f: scripts/release-check.mjs (billing_plan undelivered_alerts billing_jobs; Opus review PASS reproduced every gate; fix round 5810f95 for an empty register). Part b needs H01: r... |
 | 13 | Q20 | A booked call with no lead gets no customer job: booked is set only later, from the visits | First confirm with a test that it can happen; then link the job when the booking is recorded. | DEFERRED | Q14 | 1h | 2026-12-17 | 2026-12-14: no voice booking tool exists (tools: knowledge, pricing, lead, callback, emergency; SKILL_BOOKING says online booking not available). Design: the booking tool calls lead_upsert_for_conversation then holds with lead_id; link_conversation_artifact... |
+| 14 | Q46 | Dead inbox events cannot be replayed (payload scrubbed; only provider redelivery recovers; reconcile drops transferred_to) | Decide: ops replay for dead rows, or reconcile carries transferred_to; panel decides (non-money) | DEFERRED | nothing | 0.5d | 2026-12-31 | Lead ruling 2026-12-14: folded into Q19. Whether Phonic redelivers is unconfirmed (needs a test account); if it does not, reconcile carries transferred_to; decide once Phonic's behavior is known; PR 75 Opus review; late conversation.transferred after ~21 mi... |
+| 15 | Q48 | Test connection: an unknown provider id says 'could not be saved' | An unknown provider id on Test connection gets an accurate message. | DEFERRED | H02 | 30m | owner | Lead ruling 2026-12-14: not fixed. Only a hand-made POST reaches it (src/modules/platform/actions.ts:198) and it is refused correctly; rewording costs a review cycle and helps no user; From the PR 76 Opus review (low) |
 
-## Queue, in the order it will be done (9)
+## Queue, in the order it will be done (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -36,8 +38,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 6 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
 | 7 | Q45 | OWNER QUESTION - Voice booking: AI books visits during calls (not built; launch is calls-first per 2026-12-11) | Ask the owner whether to build voice booking now; it is not built and has no other board row. | NOT_STARTED | nothing | 1d | owner | Owner decides whether to build it now; Q20 and Q34 context: no voice booking tool exists |
-| 8 | Q46 | Dead inbox events cannot be replayed (payload scrubbed; only provider redelivery recovers; reconcile drops transferred_to) | Decide: ops replay for dead rows, or reconcile carries transferred_to; panel decides (non-money) | NOT_STARTED | nothing | 0.5d | 2026-12-19 | PR 75 Opus review; late conversation.transferred after ~21 min of retries loses transferred_to; before PR 75 it was always lost |
-| 9 | Q48 | Test connection: an unknown provider id says 'could not be saved' | An unknown provider id on Test connection gets an accurate message. | NOT_STARTED | H02 | 30m | 2026-12-19 | From the PR 76 Opus review (low) |
 
 ## Done (117)
 
