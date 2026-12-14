@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-125 tasks: 2 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 93 done.
+126 tasks: 2 in progress; 21 waiting on the owner; 9 queued; 0 waiting for the merge; 94 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -52,9 +52,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 6 | P15 | Recorded contract fixtures for the Google; Twilio and Stripe adapters | Record real response shapes for the Google, Twilio and Stripe adapters so the tests check against the providers' actual contracts. | NOT_STARTED | nothing | 3h | 2026-12-24 | not started |
 | 7 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 8 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
-| 9 | Q36 | Scheduling closed-days e2e is flaky on main (toast covers Remove, or the toast never shows) | Find the cause (toast overlap or a missing status), fix the test or the screen, and prove 20 repeats green. | NOT_STARTED | nothing | 1h | 2027-01-05 | PR 55 review 2026-12-13: settings-scheduling.spec.ts:439 failed 5 of 6 on main and 3 of 6 on the PR head with --repeat-each=3 locally (lines 466 to 467); CI passed it |
+| 9 | Q37 | Closed days: Undo then an immediate re-add of the same day can show a false 'That day is already closed.' | If it recurs: base the duplicate check on a list that already drops days removed on this screen, keeping the message for a true duplicate. | NOT_STARTED | Q36 | 0.5h | 2027-01-31 | PR 57 review: closedDayProblem checks the closedDates prop, which updates only after the refresh; sub-second window, nothing written, retry works. Lead ruling: low priority, not built (removing the check also drops the true-duplicate message) |
 
-## Done (93)
+## Done (94)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -151,3 +151,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 91 | Q35 | Billing touch-target e2e found no buttons once on main (desktop); passed on re-run | Find why billing-page had no buttons (state left by the serial state matrix, or a render race) and make the test wait for the right state. | DONE | nothing | 1h | 2026-12-20 | PR 53 merged 22676ac: test race, buttons stream in after the heading; test sets active and waits for Manage billing (independent Opus review PASS; never reproduced locally); 2026-12-13 main ci on 6f86c62: billing.spec.ts:125 'the page has buttons to check' ... |
 | 92 | C01-UXFIX3 | A reload with an unsaved invite email or next step warns first | Verify first; if real, a beforeunload guard only while a field holds unsaved text, with one e2e. | DONE | C01-UXFIX2 | 1h | 2027-01-05 | PR 55 merged 601f713: both reload losses reproduced (red 4 of 4 on main); guard on only while unsaved trimmed text (Opus review PASS; one trailing-space fix round, delta CLOSED); 2026-12-13 quick re-walk: walkers saw a reload drop a typed invite email and a... |
 | 93 | C01-UXFIX4 | Two different places are both called Alerts (Settings link and phone bar) | Rename the Settings link to 'Alert settings' (the page title) unless the panel prefers otherwise; check the 12-press test. | DONE | S6-F1 | 0.5h | 2027-01-05 | PR 55 merged 601f713: Settings link reads 'Alert settings'; 'Settings' link selectors made exact; PR 52 review nit: Settings 'Alerts' opens alert settings, the phone bar 'Alerts' opens the alerts list |
+| 94 | Q36 | Scheduling closed-days e2e is flaky on main (toast covers Remove, or the toast never shows) | Find the cause (toast overlap or a missing status), fix the test or the screen, and prove 20 repeats green. | DONE | nothing | 1h | 2027-01-05 | PR 57 merged 48b694a: test race; after Undo the DB empties before the screen drops the row, so the re-add was refused from the stale list; test now waits for the row to leave the screen (red 11 of 20 on main, green 40 of 40; Opus review PASS); PR 55 review ... |
