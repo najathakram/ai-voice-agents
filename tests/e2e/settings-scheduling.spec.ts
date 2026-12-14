@@ -458,6 +458,8 @@ test.describe("owner", () => {
 
     await page.getByRole("button", { name: "Undo" }).click();
     await expect.poll(async () => (await closedRows()).length).toBe(0);
+    // The row leaves the screen after the refresh; adding before then is refused from the stale list as "already closed".
+    await expect(page.getByTestId(`closed-${day}`).filter({ visible: true })).toHaveCount(0);
     await page.getByLabel("Day", { exact: true }).filter({ visible: true }).fill(day);
     await page.getByLabel("Reason (optional)").filter({ visible: true }).fill("Team day");
     await page.getByRole("button", { name: "Add closed day" }).click();
