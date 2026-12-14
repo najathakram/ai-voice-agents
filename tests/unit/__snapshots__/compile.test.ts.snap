@@ -76,9 +76,25 @@ Never say:
   },
   "fixedLines": {
     "lines": {
+      "already_booked": {
+        "en": "You already have a visit booked on this call. If you need to change it, I can ask someone to call you back.",
+        "es": "Ya tiene una visita reservada en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
+      },
+      "booked": {
+        "en": "You're booked for {slot}.",
+        "es": "Su visita queda reservada para {slot}.",
+      },
+      "booking_pending": {
+        "en": "I've sent your request, but it isn't confirmed yet. If that time can't go ahead, someone will call you.",
+        "es": "Envié su solicitud, pero aún no está confirmada. Si ese horario no puede ser, alguien le llamará.",
+      },
       "callback_saved": {
         "en": "I have asked someone to call you back.",
         "es": "Ya pedí que alguien le llame.",
+      },
+      "confirm_first": {
+        "en": "Before I book it, let me check the open times again and read back the one you want.",
+        "es": "Antes de reservarla, voy a revisar de nuevo los horarios libres y le leo el que quiere.",
       },
       "error": {
         "en": "Sorry, I can't do that right now. I can ask someone to call you back.",
@@ -100,9 +116,21 @@ Never say:
         "en": "Thanks, I have noted that.",
         "es": "Gracias, ya lo anoté.",
       },
+      "need_name": {
+        "en": "May I have your name for the booking?",
+        "es": "¿Me da su nombre para la reserva?",
+      },
       "need_number": {
         "en": "What number should we call you back on?",
         "es": "¿A qué número le podemos llamar?",
+      },
+      "no_slots": {
+        "en": "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
+        "es": "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+      },
+      "or": {
+        "en": "or",
+        "es": "o",
       },
       "price_assumes": {
         "en": "That assumes {text}.",
@@ -132,6 +160,22 @@ Never say:
         "en": "If anyone is in danger, call 911 now. I will ask someone to call you back right away.",
         "es": "Si alguien está en peligro, llame al 911 ahora. Voy a pedir que alguien le llame enseguida.",
       },
+      "slot_gone": {
+        "en": "Sorry, that time is no longer open.",
+        "es": "Lo siento, ese horario ya no está libre.",
+      },
+      "slot_time": {
+        "en": "{day}, {month} {date} at {time}",
+        "es": "el {day} {date} de {month} a las {time}",
+      },
+      "slots_offer": {
+        "en": "I can offer {list}. Which works best for you?",
+        "es": "Puedo ofrecerle {list}. ¿Cuál le conviene más?",
+      },
+      "which_visit": {
+        "en": "What kind of visit do you need: {list}?",
+        "es": "¿Qué tipo de visita necesita: {list}?",
+      },
     },
     "review": {
       "reviewedAt": null,
@@ -139,7 +183,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "d2890d2da82dddf7de7b331d6447c25f974de2a2b2b88b38ac27024fc40770e1",
+  "fixedLinesSha256": "439acdbb4b71343888bc683914db2edec89e8fdee9cf3c39294e44349abc1704",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -466,9 +510,25 @@ After the safety line, use the callback tool so someone calls the caller back ri
   },
   "fixedLines": {
     "lines": {
+      "already_booked": {
+        "en": "You already have a visit booked on this call. If you need to change it, I can ask someone to call you back.",
+        "es": "Ya tiene una visita reservada en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
+      },
+      "booked": {
+        "en": "You're booked for {slot}.",
+        "es": "Su visita queda reservada para {slot}.",
+      },
+      "booking_pending": {
+        "en": "I've sent your request, but it isn't confirmed yet. If that time can't go ahead, someone will call you.",
+        "es": "Envié su solicitud, pero aún no está confirmada. Si ese horario no puede ser, alguien le llamará.",
+      },
       "callback_saved": {
         "en": "I have asked someone to call you back.",
         "es": "Ya pedí que alguien le llame.",
+      },
+      "confirm_first": {
+        "en": "Before I book it, let me check the open times again and read back the one you want.",
+        "es": "Antes de reservarla, voy a revisar de nuevo los horarios libres y le leo el que quiere.",
       },
       "error": {
         "en": "Sorry, I can't do that right now. I can ask someone to call you back.",
@@ -490,9 +550,21 @@ After the safety line, use the callback tool so someone calls the caller back ri
         "en": "Thanks, I have noted that.",
         "es": "Gracias, ya lo anoté.",
       },
+      "need_name": {
+        "en": "May I have your name for the booking?",
+        "es": "¿Me da su nombre para la reserva?",
+      },
       "need_number": {
         "en": "What number should we call you back on?",
         "es": "¿A qué número le podemos llamar?",
+      },
+      "no_slots": {
+        "en": "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
+        "es": "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+      },
+      "or": {
+        "en": "or",
+        "es": "o",
       },
       "price_assumes": {
         "en": "That assumes {text}.",
@@ -522,6 +594,22 @@ After the safety line, use the callback tool so someone calls the caller back ri
         "en": "If anyone is in danger, call 911 now. I will ask someone to call you back right away.",
         "es": "Si alguien está en peligro, llame al 911 ahora. Voy a pedir que alguien le llame enseguida.",
       },
+      "slot_gone": {
+        "en": "Sorry, that time is no longer open.",
+        "es": "Lo siento, ese horario ya no está libre.",
+      },
+      "slot_time": {
+        "en": "{day}, {month} {date} at {time}",
+        "es": "el {day} {date} de {month} a las {time}",
+      },
+      "slots_offer": {
+        "en": "I can offer {list}. Which works best for you?",
+        "es": "Puedo ofrecerle {list}. ¿Cuál le conviene más?",
+      },
+      "which_visit": {
+        "en": "What kind of visit do you need: {list}?",
+        "es": "¿Qué tipo de visita necesita: {list}?",
+      },
     },
     "review": {
       "reviewedAt": null,
@@ -529,7 +617,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "d2890d2da82dddf7de7b331d6447c25f974de2a2b2b88b38ac27024fc40770e1",
+  "fixedLinesSha256": "439acdbb4b71343888bc683914db2edec89e8fdee9cf3c39294e44349abc1704",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,

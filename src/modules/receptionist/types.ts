@@ -124,7 +124,7 @@ export interface PriceRule {
 
 // ---------- Tools ----------
 
-export const TOOL_NAMES = ["knowledge", "pricing", "lead", "callback", "emergency"] as const;
+export const TOOL_NAMES = ["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 export const TOOL_STATUSES = ["ok", "unavailable", "needs_info", "pending", "error"] as const;
@@ -141,6 +141,16 @@ export const TOOL_REASONS = [
   "out_of_bounds",
   "discount_request",
   "needs_info",
+  // Q45 voice booking (docs/adr/ADR-q45-voice-booking.md)
+  "which_visit",
+  "need_name",
+  "need_number",
+  "no_slots",
+  "calendar_unavailable",
+  "not_offered",
+  "confirm_first",
+  "slot_taken",
+  "already_booked",
 ] as const;
 export type ToolReason = (typeof TOOL_REASONS)[number];
 
@@ -205,6 +215,9 @@ export const SERVICE_RPC = {
   agentReleaseCreate: "agent_release_create_service", // (p_tenant_id, p_agent_id, p_knowledge_version_id, p_config jsonb, p_fixed_lines_sha256 text, p_fixed_lines jsonb, p_spanish_coverage jsonb, p_additional_languages text[]) -> id
   linkConversationArtifacts: "link_conversation_artifacts_service", // (p_tenant_id, p_call_id) sets language, urgency, disposition, attaches intents and leads
   callTransferChecks: "call_transfer_checks_service", // (p_tenant_id, p_call_id) transfer follow-up and loop audit (S3-L7)
+  appointmentHoldVoice: "appointment_hold_voice_service", // (p_tenant_id, p_conversation_id, p_staff_id, p_appointment_type_id, p_starts_at, p_lead_id, p_site_address, p_notes, p_idempotency_key) -> jsonb (Q45)
+  appointmentConfirmVoice: "appointment_confirm_voice_service", // (p_tenant_id, p_conversation_id, p_id) -> jsonb; only a visit this conversation made (Q45)
+  appointmentLinkConversation: "appointment_link_conversation_service", // (p_tenant_id, p_call_id) -> boolean; ties the conversation's visits to the call row (Q45)
 } as const;
 
 /** The 4.5 s overall budget for one tool call (contracts: endpoint_timeout_ms default 5000). */

@@ -53,6 +53,30 @@ export const FIXED_LINES = {
   },
   hours_open: { en: "We are open {day} from {open} to {close}.", es: "Abrimos el {day} de {open} a {close}." },
   hours_closed: { en: "We are closed on {day}.", es: "Cerramos el {day}." },
+  // Q45 voice booking (docs/adr/ADR-q45-voice-booking.md). The Spanish is a draft like the rest and is covered by the Spanish review.
+  slots_offer: { en: "I can offer {list}. Which works best for you?", es: "Puedo ofrecerle {list}. ¿Cuál le conviene más?" },
+  slot_time: { en: "{day}, {month} {date} at {time}", es: "el {day} {date} de {month} a las {time}" },
+  or: { en: "or", es: "o" },
+  which_visit: { en: "What kind of visit do you need: {list}?", es: "¿Qué tipo de visita necesita: {list}?" },
+  no_slots: {
+    en: "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
+    es: "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+  },
+  confirm_first: {
+    en: "Before I book it, let me check the open times again and read back the one you want.",
+    es: "Antes de reservarla, voy a revisar de nuevo los horarios libres y le leo el que quiere.",
+  },
+  need_name: { en: "May I have your name for the booking?", es: "¿Me da su nombre para la reserva?" },
+  booked: { en: "You're booked for {slot}.", es: "Su visita queda reservada para {slot}." },
+  booking_pending: {
+    en: "I've sent your request, but it isn't confirmed yet. If that time can't go ahead, someone will call you.",
+    es: "Envié su solicitud, pero aún no está confirmada. Si ese horario no puede ser, alguien le llamará.",
+  },
+  slot_gone: { en: "Sorry, that time is no longer open.", es: "Lo siento, ese horario ya no está libre." },
+  already_booked: {
+    en: "You already have a visit booked on this call. If you need to change it, I can ask someone to call you back.",
+    es: "Ya tiene una visita reservada en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
+  },
 } as const satisfies Record<string, Pair>;
 
 export type FixedLineKey = keyof typeof FIXED_LINES;
@@ -75,6 +99,12 @@ export const MONEY = {
 export const DAY_NAMES: Record<Lang, readonly string[]> = {
   en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
   es: ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"],
+};
+
+/** Index 0 = January. Used by the booking lines ("Wednesday, December 16 at 9 am"). */
+export const MONTH_NAMES: Record<Lang, readonly string[]> = {
+  en: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+  es: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
 };
 
 /** Time wording: en "9:30 am" / "2 pm"; es "9:30 de la mañana" / "2 de la tarde" / "8 de la noche" (from 19:00). */
@@ -109,6 +139,7 @@ export function spanishCanonical(): string {
   for (const [k, v] of Object.entries(UNIT_PHRASE)) es[`unit.${k}`] = v.es;
   for (const [k, v] of Object.entries(MONEY)) es[`money.${k}`] = v.es;
   DAY_NAMES.es.forEach((d, i) => (es[`day.${i}`] = d));
+  MONTH_NAMES.es.forEach((m, i) => (es[`month.${i}`] = m));
   for (const [k, v] of Object.entries(TIME_SUFFIX.es)) es[`time.${k}`] = v;
   return JSON.stringify(Object.fromEntries(Object.entries(es).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
 }
