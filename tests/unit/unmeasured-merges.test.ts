@@ -1,8 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runGit, unmeasuredMerges } from "../../scripts/lib/unmeasured-merges.mjs";
 
 const METRICS = "factory/metrics.jsonl";
@@ -31,10 +31,18 @@ const mergeBranch = (name: string, file: string) => {
   git("merge", "--no-ff", "-m", `Merge ${name}`, name);
 };
 
-beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "unmeasured-merges-"));
+// Git children are slow under a parallel run: build the starting repo once and copy it for each case.
+let template = "";
+beforeAll(() => {
+  template = mkdtempSync(path.join(tmpdir(), "unmeasured-merges-template-"));
+  root = template;
   git("init", "-b", "main");
   commit(METRICS, "first row");
+}, 30_000); // the same bound as the cases below
+afterAll(() => rmSync(template, { recursive: true, force: true }));
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "unmeasured-merges-"));
+  cpSync(template, root, { recursive: true });
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
