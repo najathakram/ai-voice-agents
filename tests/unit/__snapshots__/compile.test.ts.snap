@@ -130,7 +130,7 @@ Never say:
       },
       "or": {
         "en": "or",
-        "es": "o",
+        "es": "o bien",
       },
       "price_assumes": {
         "en": "That assumes {text}.",
@@ -183,7 +183,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "439acdbb4b71343888bc683914db2edec89e8fdee9cf3c39294e44349abc1704",
+  "fixedLinesSha256": "dbe47e30cf0b5500ef07110456f3627a777cb2d40f57e50c87824afc82d4bf7e",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -564,7 +564,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       },
       "or": {
         "en": "or",
-        "es": "o",
+        "es": "o bien",
       },
       "price_assumes": {
         "en": "That assumes {text}.",
@@ -617,7 +617,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "439acdbb4b71343888bc683914db2edec89e8fdee9cf3c39294e44349abc1704",
+  "fixedLinesSha256": "dbe47e30cf0b5500ef07110456f3627a777cb2d40f57e50c87824afc82d4bf7e",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,

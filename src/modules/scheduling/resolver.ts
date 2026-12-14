@@ -17,6 +17,8 @@ interface ConnectionRow {
 /** Test seam: the provider the handle talks through. The default is the real Google adapter. */
 export interface ResolverOptions {
   provider?: (tokens: AccessTokenSource) => CalendarProvider;
+  /** The time one provider call may take; the default is CALL_BUDGET_MS. A request that is waiting on a caller uses a shorter one for reads. */
+  budgetMs?: number;
 }
 
 const COLUMNS = "id, provider_calendar_id, status, unavailable_since";
@@ -86,7 +88,7 @@ export function googleResolver(service: SupabaseClient, config: GoogleConfig | n
       handle: {
         connectionId: row.id,
         calendarId: row.provider_calendar_id,
-        provider: reporting(tenantId, row.id, row.unavailable_since !== null, withCallBudget(make(tokens), CALL_BUDGET_MS)),
+        provider: reporting(tenantId, row.id, row.unavailable_since !== null, withCallBudget(make(tokens), options.budgetMs ?? CALL_BUDGET_MS)),
       },
     };
   }

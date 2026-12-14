@@ -56,7 +56,7 @@ export const FIXED_LINES = {
   // Q45 voice booking (docs/adr/ADR-q45-voice-booking.md). The Spanish is a draft like the rest and is covered by the Spanish review.
   slots_offer: { en: "I can offer {list}. Which works best for you?", es: "Puedo ofrecerle {list}. ¿Cuál le conviene más?" },
   slot_time: { en: "{day}, {month} {date} at {time}", es: "el {day} {date} de {month} a las {time}" },
-  or: { en: "or", es: "o" },
+  or: { en: "or", es: "o bien" }, // not a bare "o": a one letter draft would match inside any English sentence
   which_visit: { en: "What kind of visit do you need: {list}?", es: "¿Qué tipo de visita necesita: {list}?" },
   no_slots: {
     en: "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",

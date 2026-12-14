@@ -1,7 +1,9 @@
+import { Temporal } from "temporal-polyfill";
 import {
   DAY_NAMES,
   FIXED_LINES,
   MONEY,
+  MONTH_NAMES,
   TIME_SUFFIX,
   UNIT_PHRASE,
   spanishLinesReviewed,
@@ -98,3 +100,28 @@ export function hoursSentence(lang: Lang, weekday: number, hours: { opens: strin
     close: timeText(hours.closes, lang),
   });
 }
+
+/** "Wednesday, December 16 at 9 am": a visit's start in the business's own time. Names follow the same Spanish gate as `line`. */
+export function slotSay(startIso: string, timeZone: string, lang: Lang): string {
+  const use: Lang = lang === "es" && spanishAllowed() ? "es" : "en";
+  const z = Temporal.Instant.from(startIso).toZonedDateTimeISO(timeZone);
+  return fill(FIXED_LINES.slot_time[use], {
+    day: dayName(z.dayOfWeek % 7, use), // Temporal: Monday 1 .. Sunday 7; ours: Sunday 0
+    month: MONTH_NAMES[use][z.month - 1] ?? "",
+    date: String(z.day),
+    time: timeText(`${z.hour}:${z.minute}`, use),
+  });
+}
+
+/** A fixed line with its values filled in ("You're booked for {slot}."). Spanish follows the same gate as `line`. */
+export function fillLine(key: FixedLineKey, lang: Lang, values: Record<string, string>): string {
+  return fill(line(key, lang), values);
+}
+
+/** "A", "A or B", "A, B or C". */
+export function listText(items: readonly string[], lang: Lang): string {
+  const last = items[items.length - 1] ?? "";
+  if (items.length < 2) return last;
+  return `${items.slice(0, -1).join(", ")} ${line("or", lang)} ${last}`;
+}
+

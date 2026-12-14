@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RESERVED_PARAMETER_NAMES, compileAgent, type CompileInput } from "@/modules/receptionist/compile";
+import { RESERVED_PARAMETER_NAMES, bookingApproved, bookingCanonical, compileAgent, type CompileInput } from "@/modules/receptionist/compile";
 import { FIXED_LINES, PROMPT_SAFETY, PROMPT_SWITCH, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
+import { BOOKING_REVIEW, SKILL_BOOKING_V2 } from "@/modules/receptionist/skills";
 import { KnowledgeContentSchema, corePathsOf, pathsOf, type KnowledgeContent, type TranslationRow } from "@/modules/receptionist/types";
 
 const PUBLISHED = "2026-12-05T12:00:00Z";
@@ -225,5 +227,65 @@ describe("compileAgent", () => {
 
   it("snapshot: minimal knowledge set", () => {
     expect(compileAgent(input({ knowledge: MINIMAL }))).toMatchSnapshot();
+  });
+});
+
+// Q45: the booking skill and the two booking tools ship only after the owner's approval is recorded (L-051: one gate).
+describe("compileAgent: booking gate (Q45)", () => {
+  const savedBooking = { ...BOOKING_REVIEW };
+  const savedBooked = FIXED_LINES.booked.en;
+  const approve = () => Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", approvedAt: "2026-12-15T00:00:00Z", sha256: sha256Hex(bookingCanonical()) });
+  const drafted = (JSON.parse(readFileSync("docs/agent/tools.v1.draft.json", "utf8")) as { tools: unknown[] }).tools;
+  afterEach(() => {
+    Object.assign(BOOKING_REVIEW, savedBooking);
+    (FIXED_LINES.booked as { en: string }).en = savedBooked;
+  });
+
+  it("not approved (the shipped state): no booking tool and the old booking skill", () => {
+    expect(BOOKING_REVIEW).toEqual({ approvedBy: null, approvedAt: null, sha256: null });
+    expect(bookingApproved()).toBe(false);
+    const out = compileAgent(input());
+    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
+    expect(out.agent.tools).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
+    expect(out.agent.system_prompt).toContain("online booking is not available yet");
+    expect(out.agent.system_prompt).not.toContain("check_availability");
+  });
+
+  it("approved with a matching hash: both tools (deep-equal to the owner's draft) and the v2 skill", () => {
+    approve();
+    expect(bookingApproved()).toBe(true);
+    const out = compileAgent(input());
+    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit"]);
+    expect(out.agent.tools).toEqual(out.tools.map((t) => t.name));
+    expect(out.tools.slice(5)).toEqual(drafted);
+    expect(out.agent.system_prompt).toContain(SKILL_BOOKING_V2);
+    expect(out.agent.system_prompt).not.toContain("online booking is not available yet");
+  });
+
+  it("a name with no hash, or a hash with no name, is not approval", () => {
+    Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", sha256: null });
+    expect(bookingApproved()).toBe(false);
+    Object.assign(BOOKING_REVIEW, { approvedBy: null, sha256: sha256Hex(bookingCanonical()) });
+    expect(bookingApproved()).toBe(false);
+  });
+
+  it("approved, then the text changes by one character: the gate is off again", () => {
+    approve();
+    (FIXED_LINES.booked as { en: string }).en = `${savedBooked}.`;
+    expect(bookingApproved()).toBe(false);
+    const out = compileAgent(input());
+    expect(out.tools.map((t) => t.name)).not.toContain("book_visit");
+    expect(out.agent.system_prompt).toContain("online booking is not available yet");
+  });
+
+  it("the booking tools pass the same shape rules: bearer header, lang, no reserved names, boolean only on caller_confirmed", () => {
+    approve();
+    for (const t of compileAgent(input()).tools.slice(5)) {
+      expect(t.endpoint_headers).toEqual({ Authorization: "Bearer {{tool_secret}}" });
+      expect(t.parameters.find((p) => p.name === "lang")?.is_required).toBe(true);
+      for (const p of t.parameters) expect((RESERVED_PARAMETER_NAMES as readonly string[]).includes(p.name), `${t.name}.${p.name}`).toBe(false);
+    }
+    const book = compileAgent(input()).tools.find((t) => t.name === "book_visit");
+    expect(book?.parameters.filter((p) => p.type === "boolean").map((p) => p.name)).toEqual(["caller_confirmed"]);
   });
 });

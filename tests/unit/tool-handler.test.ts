@@ -180,3 +180,41 @@ describe("toolRoute: recorded reason", () => {
     expect(finishArgs(calls).p_reason).toBe("lang_missing");
   });
 });
+
+describe("toolRoute: pendingLine (Q45)", () => {
+  it("a slow run with pendingLine answers pending with that line at the budget", async () => {
+    vi.useFakeTimers();
+    fakeDb({ id: "r1", existing_result: null });
+    const post = toolRoute({ tool: "book_visit", schema: Params, pendingLine: "booking_pending", run: () => new Promise<never>(() => undefined) });
+    const pending = post(request());
+    await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
+    expect(await readBody(await pending)).toMatchObject({ status: "pending", say: FIXED_LINES.booking_pending.en });
+  });
+
+  it("a begun but unfinished call says the same line, and the work does not run again", async () => {
+    fakeDb({ id: "r1", existing_result: null, created: false });
+    const run = vi.fn(async () => ({ status: "ok" as const, say: "x" }));
+    const body = await readBody(await toolRoute({ tool: "book_visit", schema: Params, pendingLine: "booking_pending", run })(request()));
+    expect(body).toMatchObject({ status: "pending", say: FIXED_LINES.booking_pending.en });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("a stored answer that is not an envelope also gets the pending line", async () => {
+    fakeDb({ id: "r1", existing_result: { not: "an envelope" } });
+    const body = await readBody(await toolRoute({ tool: "book_visit", schema: Params, pendingLine: "booking_pending", run: async () => ({ status: "ok", say: "x" }) })(request()));
+    expect(body.say).toBe(FIXED_LINES.booking_pending.en);
+  });
+
+  it("without pendingLine nothing changes: the generic error line", async () => {
+    vi.useFakeTimers();
+    fakeDb({ id: "r1", existing_result: null });
+    const post = toolRoute({ tool: "lead", schema: Params, run: () => new Promise<never>(() => undefined) });
+    const pending = post(request());
+    await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
+    expect(await readBody(await pending)).toMatchObject({ status: "pending", say: FIXED_LINES.error.en });
+    vi.useRealTimers();
+    fakeDb({ id: "r1", existing_result: null, created: false });
+    expect((await readBody(await toolRoute({ tool: "lead", schema: Params, run: async () => ({ status: "ok", say: "x" }) })(request()))).say).toBe(FIXED_LINES.error.en);
+  });
+});
+
