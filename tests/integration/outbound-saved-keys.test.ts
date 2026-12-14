@@ -4,7 +4,8 @@
  * production entry point (getStripeBilling, defaultSmsProvider, defaultDeliverDeps, createPhonicClient, googleConfigFrom +
  * the OAuth functions). Only the HTTP layer is replaced: one global fetch stub records the request and answers it; the
  * Stripe and Twilio SDKs (which would otherwise open sockets) are handed that same stub as their transport. Any request to
- * a host that is not answered here, and any non-local request left over, fails the test. Synthetic values only.
+ * a host that is not answered here, and any non-local fetch or https.request left over, fails the test (https.get and raw
+ * net/tls sockets are not caught; no client under test uses them). It deletes stored platform keys: local stacks only.
  */
 import { randomBytes } from "node:crypto";
 import http from "node:http";
