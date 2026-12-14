@@ -1,0 +1,108 @@
+{
+  "_source": {
+    "urls": [
+      "https://resend.com/docs/api-reference/emails/send-email",
+      "https://resend.com/docs/api-reference/errors"
+    ],
+    "version": "pages carry no version stamp; resend@6.43.1 types",
+    "notes": "Error names and HTTP statuses from the errors page that a send can meet (pages' rows for domains, forge, search, inboxes and contacts left out). The SDK shape of an error is { name, message, statusCode } (ErrorResponse in resend@6.43.1).",
+    "retrieved": "2026-12-13"
+  },
+  "payload": [
+    {
+      "name": "invalid_idempotency_key",
+      "statusCode": 400,
+      "message": "synthetic"
+    },
+    {
+      "name": "validation_error",
+      "statusCode": 400,
+      "message": "synthetic"
+    },
+    {
+      "name": "missing_api_key",
+      "statusCode": 401,
+      "message": "synthetic"
+    },
+    {
+      "name": "restricted_api_key",
+      "statusCode": 401,
+      "message": "synthetic"
+    },
+    {
+      "name": "invalid_permission",
+      "statusCode": 403,
+      "message": "synthetic"
+    },
+    {
+      "name": "suspended_api_key",
+      "statusCode": 403,
+      "message": "synthetic"
+    },
+    {
+      "name": "not_found",
+      "statusCode": 404,
+      "message": "synthetic"
+    },
+    {
+      "name": "method_not_allowed",
+      "statusCode": 405,
+      "message": "synthetic"
+    },
+    {
+      "name": "concurrent_idempotent_requests",
+      "statusCode": 409,
+      "message": "synthetic"
+    },
+    {
+      "name": "invalid_idempotent_request",
+      "statusCode": 409,
+      "message": "synthetic"
+    },
+    {
+      "name": "invalid_attachment",
+      "statusCode": 422,
+      "message": "synthetic"
+    },
+    {
+      "name": "invalid_parameter",
+      "statusCode": 422,
+      "message": "synthetic"
+    },
+    {
+      "name": "missing_required_field",
+      "statusCode": 422,
+      "message": "synthetic"
+    },
+    {
+      "name": "missing_required_parameter",
+      "statusCode": 422,
+      "message": "synthetic"
+    },
+    {
+      "name": "daily_quota_exceeded",
+      "statusCode": 429,
+      "message": "synthetic"
+    },
+    {
+      "name": "monthly_quota_exceeded",
+      "statusCode": 429,
+      "message": "synthetic"
+    },
+    {
+      "name": "rate_limit_exceeded",
+      "statusCode": 429,
+      "message": "synthetic"
+    },
+    {
+      "name": "application_error",
+      "statusCode": 500,
+      "message": "synthetic"
+    },
+    {
+      "name": "service_unavailable",
+      "statusCode": 503,
+      "message": "synthetic"
+    }
+  ]
+}

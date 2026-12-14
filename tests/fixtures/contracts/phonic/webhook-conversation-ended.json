@@ -1,0 +1,77 @@
+{
+  "_source": {
+    "urls": [
+      "https://docs.phonic.ai/docs/build/with-webhooks/post-call-webhooks/conversation-ended"
+    ],
+    "version": "docs page, no version stamp; OpenAPI 3.1.0 info.version 1.0.0; phonic@0.33.12 types",
+    "notes": "Example payload copied verbatim from the page.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "event_type": "conversation.ended",
+    "data": {
+      "conversation": {
+        "id": "conv_894dcb66-c3dd-4160-8606-30387e8ab9b5",
+        "agent": {
+          "id": "agent_123",
+          "name": "Customer Support",
+          "is_deleted": false
+        },
+        "workspace": "phonic",
+        "project": {
+          "id": "proj_8e5bdac5-868d-46fa-b397-439e777f7bfd",
+          "name": "main"
+        },
+        "external_id": null,
+        "model": "phonic-1",
+        "welcome_message": "Hey, how can I help?",
+        "template_variables": {},
+        "input_format": "pcm_44100",
+        "output_format": "pcm_44100",
+        "live_transcript": "Hey, how can I help?",
+        "post_call_transcript": null,
+        "duration_ms": 46537,
+        "background_noise_level": 0.1,
+        "background_noise": null,
+        "boosted_keywords": null,
+        "pronunciation_dictionary": [
+          {
+            "word": "Phuket",
+            "pronunciation": "Poo-ket"
+          }
+        ],
+        "min_words_to_interrupt": 1,
+        "default_language": "en",
+        "additional_languages": [],
+        "multilingual_mode": "request",
+        "push_to_talk": false,
+        "no_input_poke_sec": null,
+        "no_input_poke_text": null,
+        "no_input_end_conversation_sec": null,
+        "audio_url": "...",
+        "started_at": "2025-07-14T11:35:40.617Z",
+        "ended_at": "2025-07-14T11:36:27.154Z",
+        "ended_by": "user",
+        "task_results": {},
+        "items": [
+          {
+            "item_idx": 0,
+            "role": "assistant",
+            "live_transcript": "Hey, how can I help?",
+            "voice_id": "grant",
+            "system_prompt": "Help the user to book a dentist appointment.",
+            "audio_speed": 1,
+            "duration_ms": 26.71,
+            "started_at": "2025-07-14T11:35:41.717Z",
+            "tool_calls": []
+          }
+        ]
+      },
+      "call_info": {
+        "from_phone_number": "+17124583766",
+        "to_phone_number": "+19189397081"
+      }
+    },
+    "created_at": "2025-07-14T11:36:33.768Z"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "_source": {
+    "urls": [
+      "https://github.com/twilio/twilio-oai/blob/main/spec/json/twilio_api_v2010.json"
+    ],
+    "version": "twilio-oai main @ 67eef840d6932e4cb5f6f43db59cda2bbfcd82bf, twilio_api_v2010.json info.version 1.0.0; twilio@6.4.0",
+    "notes": "POST /2010-04-01/Accounts/{AccountSid}/Messages.json 201 example 'createWithMessagingService', verbatim.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "account_sid": "ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "api_version": "2010-04-01",
+    "body": "Hello! 👍",
+    "date_created": "Thu, 30 Jul 2015 20:12:31 +0000",
+    "date_sent": "Thu, 30 Jul 2015 20:12:33 +0000",
+    "date_updated": "Thu, 30 Jul 2015 20:12:33 +0000",
+    "direction": "outbound-api",
+    "error_code": null,
+    "error_message": null,
+    "from": null,
+    "messaging_service_sid": "MGaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "num_media": "0",
+    "num_segments": "1",
+    "price": null,
+    "price_unit": null,
+    "sid": "SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "status": "queued",
+    "subresource_uris": {
+      "media": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Media.json"
+    },
+    "to": "+14155552345",
+    "uri": "/2010-04-01/Accounts/ACaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/Messages/SMaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json"
+  }
+}

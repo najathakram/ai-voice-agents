@@ -1,0 +1,46 @@
+{
+  "_source": {
+    "urls": [
+      "https://github.com/stripe/openapi/blob/master/openapi/fixtures3.json",
+      "https://github.com/stripe/openapi/blob/master/openapi/spec3.json"
+    ],
+    "version": "stripe/openapi master @ 7d19ec6c85c678e9f812b7188cea3fc5fe79970e, spec3.json info.version 2026-09-30.endive (adapter pins 2026-11-18.endive via stripe@23.3.0)",
+    "notes": "fixtures3.json resources.invoiceitem, verbatim.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "amount": 1000,
+    "currency": "usd",
+    "customer": "cus_QXg1o8vcGmoR32",
+    "date": 1234567890,
+    "description": "My First Invoice Item (created for API docs)",
+    "discountable": true,
+    "discounts": [],
+    "id": "ii_1Pgc6sB7WZ01zgkWrG16hkdl",
+    "invoice": null,
+    "livemode": false,
+    "metadata": {},
+    "object": "invoiceitem",
+    "period": {
+      "end": 1721954054,
+      "start": 1721954054
+    },
+    "proration": false,
+    "quantity": 1,
+    "tax_rates": [],
+    "test_clock": null,
+    "parent": {
+      "subscription_details": {
+        "subscription": "subscription"
+      },
+      "type": "subscription_details"
+    },
+    "pricing": {
+      "type": "price_details",
+      "unit_amount_decimal": null
+    },
+    "net_amount": 708769478,
+    "customer_account": null,
+    "quantity_decimal": "174352450"
+  }
+}

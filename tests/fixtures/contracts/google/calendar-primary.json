@@ -1,0 +1,17 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest"
+    ],
+    "version": "Calendar API v3, discovery revision 20261209",
+    "notes": "schemas.Calendar returned by calendars.get; id is the calendar id the adapter stores.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "kind": "calendar#calendar",
+    "etag": "\"0000000000000000\"",
+    "id": "owner@synthetic.test",
+    "summary": "owner@synthetic.test",
+    "timeZone": "America/Chicago"
+  }
+}

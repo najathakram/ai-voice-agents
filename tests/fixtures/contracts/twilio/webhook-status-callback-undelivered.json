@@ -1,0 +1,20 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.twilio.com/docs/messaging/api/message-resource#twilios-request-to-the-statuscallback-url",
+      "https://www.twilio.com/docs/messaging/guides/track-outbound-message-status"
+    ],
+    "version": "page carries no version stamp",
+    "notes": "Same fields as the sent example plus ErrorCode, which the Message resource page says is present when MessageStatus is failed or undelivered. Code 30003 and the SIDs are illustrative.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "AccountSid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "From": "+15017250604",
+    "MessageSid": "SM1342fe1b2c904d1ab04f0fc7a58abca9",
+    "MessageStatus": "undelivered",
+    "SmsSid": "SM1342fe1b2c904d1ab04f0fc7a58abca9",
+    "SmsStatus": "undelivered",
+    "ErrorCode": "30003"
+  }
+}

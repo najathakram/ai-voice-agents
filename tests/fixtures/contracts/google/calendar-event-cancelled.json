@@ -1,0 +1,16 @@
+{
+  "_source": {
+    "urls": [
+      "https://www.googleapis.com/discovery/v1/apis/calendar/v3/rest",
+      "https://developers.google.com/workspace/calendar/api/v3/reference/events/get"
+    ],
+    "version": "Calendar API v3, discovery revision 20261209",
+    "notes": "A deleted event comes back with status cancelled (Events.get/list reference). Only kind, id and status shown.",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "kind": "calendar#event",
+    "id": "evsynthetic0002",
+    "status": "cancelled"
+  }
+}

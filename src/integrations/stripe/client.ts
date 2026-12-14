@@ -206,8 +206,9 @@ async function call<T>(run: () => Promise<T>): Promise<T> {
 
 const LIST_LIMIT = 100;
 
-export function createStripeBilling(secretKey: string): StripeBilling {
-  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2, timeout: 20_000 });
+/** `httpClient` is a test seam: the contract tests answer every call with the official fixtures instead of the network. */
+export function createStripeBilling(secretKey: string, httpClient?: NonNullable<ConstructorParameters<typeof Stripe>[1]>["httpClient"]): StripeBilling {
+  const stripe = new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, maxNetworkRetries: 2, timeout: 20_000, ...(httpClient ? { httpClient } : {}) });
   return {
     customers: {
       create: (params, key) =>

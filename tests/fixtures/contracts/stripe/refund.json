@@ -1,0 +1,37 @@
+{
+  "_source": {
+    "urls": [
+      "https://github.com/stripe/openapi/blob/master/openapi/fixtures3.json",
+      "https://github.com/stripe/openapi/blob/master/openapi/spec3.json"
+    ],
+    "version": "stripe/openapi master @ 7d19ec6c85c678e9f812b7188cea3fc5fe79970e, spec3.json info.version 2026-09-30.endive (adapter pins 2026-11-18.endive via stripe@23.3.0)",
+    "notes": "fixtures3.json resources.refund; payment_intent set (null in the fixture, expandable id in spec3.json).",
+    "retrieved": "2026-12-13"
+  },
+  "payload": {
+    "amount": 100,
+    "balance_transaction": null,
+    "charge": "ch_1PgafuB7WZ01zgkWXYmPNZs8",
+    "created": 1234567890,
+    "currency": "usd",
+    "destination_details": {
+      "card": {
+        "type": "reversal"
+      },
+      "type": "card"
+    },
+    "id": "re_1Pgc72B7WZ01zgkWqPvrRrPE",
+    "metadata": {},
+    "object": "refund",
+    "payment_intent": "pi_1PgafyB7WZ01zgkWSjxsAJo3",
+    "reason": null,
+    "receipt_number": null,
+    "source_transfer_reversal": null,
+    "status": "succeeded",
+    "transfer_reversal": null,
+    "customer": null,
+    "customer_account": null,
+    "payment_method": null,
+    "application": null
+  }
+}
