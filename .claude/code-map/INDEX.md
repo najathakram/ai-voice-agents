@@ -15,7 +15,7 @@
 | Tenancy | src/modules/tenancy/ | model (choose/pickSwitchTarget), context (requireRole, setActiveTenant), actions (switchTenant) |
 | Settings | src/app/(app)/settings/, src/modules/settings/ | /settings area, Business and Scheduling sections, shell nav by role. Detail: settings.md |
 | Team | src/modules/team/, src/app/join/, settings/team | Invitations, roster, roles, /join, expired-link offer. Detail: team.md |
-| Platform admin | src/app/admin/, src/modules/platform/ | Businesses, code check, pilot review, sign-in codes. Detail: platform.md |
+| Platform admin | src/app/admin/, src/modules/platform/ | Businesses, code check, pilot review, provider keys (/admin/keys), sign-in codes. Detail: platform.md |
 | Pause | src/modules/pause/, src/integrations/voice-routing/, settings/pause | Manual and scheduled pause, routing tick (provider seam: not connected until S3/S8), Today banner. Detail: pause.md |
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix), client (get/list), reconciled (ops.md) |
 | Server-only | src/server/ | config (`getConfig`, platform.md), env (Zod, sk_live_ guard), supabase-admin (service role), bearer, tool-auth, tool-handler |

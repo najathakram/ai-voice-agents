@@ -7,7 +7,13 @@ import { createClient } from "@/lib/supabase/server";
 import { RESEND_GAP_SECONDS } from "@/modules/team/model";
 import { sendInvitationEmail } from "@/modules/team/send";
 import { loadAdminState } from "./context";
+import { getConfig } from "@/server/config";
+import { serverEnv } from "@/server/env";
+import { keyRootValid } from "./keys";
+import { PROVIDERS, saveMessage, type ProviderId } from "./keys-model";
 import { loadTenant } from "./queries";
+import { runProviderTest } from "./secret-tests";
+import { saveSecret } from "./secrets";
 import {
   explainInviteRefusal,
   normalizeOwnerEmail,
@@ -161,5 +167,45 @@ export async function revokeFirstOwnerInvitation(input: { tenantId: string; invi
     return fail((await loadTenant(tenantId.data)) ? "stale" : "forbidden");
   } catch {
     return fail("failed");
+  }
+}
+
+export type SaveKeyResult = { ok: true; last4: string } | { ok: false; message: string };
+
+/** Saves one provider value on the admin's OWN client (the database refuses anyone else). The answer never carries the value. */
+export async function saveProviderKey(input: { name: string; value: string }): Promise<SaveKeyResult> {
+  const name = z.string().max(100).safeParse(input?.name);
+  const value = z.string().max(8000).safeParse(input?.value);
+  if (!name.success || !value.success) return { ok: false, message: saveMessage("failed") };
+  if (!(await adminOk())) return { ok: false, message: saveMessage("forbidden") };
+  try {
+    const r = await saveSecret(await createClient(), name.data, value.data);
+    if (!r.ok) return { ok: false, message: saveMessage(r.reason) };
+    revalidatePath("/admin/keys");
+    return { ok: true, last4: r.last4 };
+  } catch {
+    return { ok: false, message: saveMessage("failed") };
+  }
+}
+
+export type TestKeyResult = { ok: boolean; message: string };
+
+/**
+ * Test connection: one read-only call with the values the app really uses (stored over hosting), then the result is recorded
+ * (`platform_secret_tested`, provider and ok only). A provider that could not be reached records nothing.
+ */
+export async function testProviderKeys(provider: ProviderId): Promise<TestKeyResult> {
+  if (!PROVIDERS.some((p) => p.id === provider)) return { ok: false, message: saveMessage("failed") };
+  if (!(await adminOk())) return { ok: false, message: saveMessage("forbidden") };
+  try {
+    const creds = { ...(await getConfig()), keyRootValid: keyRootValid(serverEnv().TOKEN_ENCRYPTION_KEY) };
+    const r = await runProviderTest(provider, creds);
+    if (!r.conclusive) return { ok: false, message: r.message };
+    const { data, error } = await (await createClient()).rpc("platform_secret_tested", { p_provider: provider, p_ok: r.ok });
+    revalidatePath("/admin/keys");
+    if ((data as { error?: string } | null)?.error === "not_found") return { ok: false, message: saveMessage("forbidden") };
+    return { ok: r.ok, message: error || !(data as { ok?: boolean } | null)?.ok ? `${r.message} The result could not be recorded.` : r.message };
+  } catch {
+    return { ok: false, message: "The test could not run. Check that hosting has TOKEN_ENCRYPTION_KEY and the database migrations are applied, then try again." };
   }
 }
