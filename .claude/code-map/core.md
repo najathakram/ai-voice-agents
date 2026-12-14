@@ -18,7 +18,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env (env:local), preflight, release-check (`pnpm release:check`: billing_plan, undelivered_alerts, billing_jobs; read-only; exit 0/1/2; L-073) |
 | CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
 | E2E helpers | tests/e2e/helpers.ts | `waitForSettledTitle(page, timeout)` (title non-empty and stable 250 ms; fails if none), `expectNoSeriousA11yViolations(page, {titleTimeout})` (axe, all rules on); helpers-title.spec.ts proves a title-less page fails |
-| E2E worker data | tests/e2e/fixtures.ts | `test` (Playwright) with worker-scoped `mine`: slot, phone(n), call(over), customer(name, phone), group(); rows removed at worker end; used by shell-bugs1.spec.ts (others still on world.ts project keys) |
+| E2E worker data | tests/e2e/fixtures.ts | `test` (Playwright) with worker-scoped `mine`: slot, phone(n), call(over), customer(name, phone), group(); rows removed at worker end (a failed delete throws `cleanup failed, rows left behind`, never silent; PR 70/Q41: lead source_call_id uses the worker's own call); used by shell-bugs1.spec.ts (others still on world.ts project keys) |
 
 ## Added 2026-12-09 (audit bug batch 1; see git log for detail)
 | Area | Path | What |

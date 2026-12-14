@@ -182,12 +182,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: when several paths must announce the same episode once, store the episode's start until the episode really ends, and build every path's key from that stored value; check every reader before keeping a field longer.
 - Guard: supabase/tests/database/030_launch_j_past_due_spell.test.sql; tests/unit/billing-alert-flow.test.ts spell scenarios.
 
-## L-071 tooling: CI service ports must sit outside the outgoing-connection range
-- Symptom: PR 36's first desktop run failed in "Start local Supabase": port 54324 was already in use, before any test ran.
-- Root cause: Linux gives outgoing connections ports 32768 to 60999 by default, and the Supabase stack listens on 54320 to 54329, inside that range.
-- Lesson: reserve fixed listening ports before starting services on a CI runner (net.ipv4.ip_local_reserved_ports), or choose ports below 32768.
-- Guard: the sysctl step before each "Start local Supabase" in .github/workflows/ci.yml.
-
 ## L-072 domain: a lock-order fix for many rows in one transaction is its own deadlock risk
 - Symptom: Q33 (PR 41): pre-locking each waiting visit through the per-visit ordered lock deadlocked with a hold (writer held staff P, waited for the next customer); the first fix that merged two updates into one dropped the old WHERE and wrote a row twice again.
 - Root cause: the house order (customer, job, staff, visit) holds within one visit; applied visit after visit in one transaction it interleaves parents of different visits. Merging two statements silently widened which rows were written.
@@ -229,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the fakes encoded our assumptions, so they could never disagree with them.
 - Lesson: keep the provider's official examples as fixtures (each with its source url and version), run every adapter and parser against them, and record each mismatch as a board row before go-live.
 - Guard: tests/support/contract-fixture.ts (refuses a fixture with no source); tests/unit/contract-<provider>.test.ts.
+
+## L-079 integrations: a follow-up event that carries only the conversation id gets its tenant from our own stored row
+- Symptom: Phonic analysis and transferred webhooks carry no agent id, so the processor dead-lettered them as event_without_agent (PR 75).
+- Root cause: the tenant was read from the event, and the official examples show it is not always there.
+- Lesson: resolve the tenant from your own row keyed by a globally unique provider id (provider plus conversation id); when that row is not there yet, treat it as transient and retry, never guess a tenant or dead-letter.
+- Guard: tests/integration/phonic-contract-process.test.ts (red 3/3 on the old code, green after).

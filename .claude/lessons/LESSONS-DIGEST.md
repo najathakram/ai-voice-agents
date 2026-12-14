@@ -34,7 +34,6 @@
 - L-068 · security · a role check compares the token's issue time (iat) with the grant time and refuses older tokens; recovery steps end sessions through the provider's own API, never a direct table update, and grant last.
 - L-069 · domain · count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
 - L-070 · domain · when several paths must announce the same episode once, store the episode's start until the episode really ends, and build every path's key from that stored value; check every reader before keeping a field longer.
-- L-071 · tooling · reserve fixed listening ports before starting services on a CI runner (net.ipv4.ip_local_reserved_ports), or choose ports below 32768.
 - L-072 · domain · prefer removing the second write (one UPDATE per row) over adding locks; never loop a per-row ordered lock over several rows in one transaction; when merging statements keep every old filter, and test with two rows sharing a parent, not one.
 - L-073 · domain · a pass-on-zero gate first checks the input it counted is present and non-empty (and fails closed when it is not); test the empty input, not only the bad one.
 - L-074 · domain · before adding a join or lookup to a shared reader, list every caller and its page size; keep the extra read with the caller that shows it, or batch an `in()` list to 200 ids or fewer; test the largest caller.
@@ -42,3 +41,4 @@
 - L-076 · testing · when parsing a child process's output, frame on content (markers), never on chunk boundaries; send each marker in one write (\warn -n), and reproduce stream bugs under CPU load, because idle runs hide them.
 - L-077 · integrations · take the connection out in the database first, revoke at the provider only if that succeeded, then re-read for a newer connected row and test it once (invalid_grant means mark it revoked now; a transient failure leaves it connected). Test both orders with a fake that ends every token issued before the revoke.
 - L-078 · integrations · keep the provider's official examples as fixtures (each with its source url and version), run every adapter and parser against them, and record each mismatch as a board row before go-live.
+- L-079 · integrations · resolve the tenant from your own row keyed by a globally unique provider id (provider plus conversation id); when that row is not there yet, treat it as transient and retry, never guess a tenant or dead-letter.
