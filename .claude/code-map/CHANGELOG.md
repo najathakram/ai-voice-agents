@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-14** PRs 61 to 69: S5-F3 usage alerts cover a period's last minutes; S6-F5 disconnect revokes at Google only after the database, then re-checks a newer connection; S6-F6 `is_platform_admin_user` (20261213140000) and Q05 inbox claim index (20261213140100); H02 PR-A `platform_secrets` (20261214000000), src/server/config.ts `getConfig`, platform/secrets.ts (apply the migration before deploy); P15 contract fixtures; P12 Stryker pilot (`mutate:scheduling`); P42/P34/P35/P10/P36 tooling and e2e data.
 - **2026-12-14** PRs 57 and 59: closed-days e2e waits for the row to leave the screen (Q36); owner-sql send() writes its stderr mark with \warn -n (Q38, L-076).
 - **2026-12-13** PR 55: Settings link renamed 'Alert settings'; use-unsaved-guard warns on reload while an invite email or next step is unsaved (C01-UXFIX3, C01-UXFIX4).
 - **2026-12-13** PRs 51 to 53: platform_paused_senders + /admin section (S4-F2); Alerts in the Settings list and skip-link component (S6-F1); billing touch-target e2e waits for its streamed buttons (Q35). L-075.
@@ -29,4 +30,3 @@
 - **2026-12-11** flakes: tests/e2e/fixtures.ts (worker-scoped `mine` data); shell-bugs1.spec.ts moved onto it. Row in core.md. scripts/validate-lessons.mjs --digest reads this project's "## L-NNN category:" and "- Lesson:" shapes (it wrote an empty digest).
 - **2026-12-11** S8 installable app: app/manifest.ts (oiee), public/sw.js (static-only cache, /offline fallback), components/pwa (install store, install item, offline bar in (app) layout), /sw.js and /offline public, scripts/render-icons.mjs. Area file pwa.md.
 - **2026-12-11** S6 B3: pause (receptionist_pauses, receptionist_routing, 7 public + 2 service RPCs, migration 20261212040300), src/modules/pause, voice-routing seam, /api/jobs/routing, /settings/pause, Today banner. New area file pause.md.
-- **2026-12-11** S6 B6: /settings/scheduling (people, visit types, opening hours, closed days) on the existing settings RPCs, Scheduling line in sections.ts, revalidate path fix in scheduling/actions.ts. Rows in settings.md.

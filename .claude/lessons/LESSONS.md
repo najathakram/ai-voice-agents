@@ -92,12 +92,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert.
 - Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail.
 
-## L-041 testing: a feature that adds a page-wide element or a service worker changes every browser test, not only its own
-- Symptom (S8 CI): 83 E2E failures in customers and Today specs that S8 never touched: `getByRole('status')` matched two elements, and skeleton tests that delay responses with `context.route` saw no delay.
-- Root cause: the offline bar mounted an empty `role="status"` region on every app page, and the registered service worker (fetch handler) hid requests from Playwright routing.
-- Lesson: anything mounted in a shared layout must not reuse a role that existing specs query by role (use `aria-live` without the role); a service worker is blocked for all specs (`serviceWorkers: "block"`) and allowed only in the spec that tests it.
-- Guard: playwright.config.ts `serviceWorkers: "block"`; tests/e2e/pwa.spec.ts `test.use({ serviceWorkers: "allow" })`; src/components/pwa/offline-bar.tsx has no role.
-
 ## L-042 testing: data a spec changes belongs to the Playwright worker, not to the project name
 - Symptom: with `--repeat-each=10` on mobile, 14 of 100 runs of tests/e2e/shell-bugs1.spec.ts failed (duplicate phone number 23505 in the name-search test, the pane showing "Not sorted yet" instead of the older call's reason, an unexpected `?pane=` in the URL). In CI the same shapes appear as rare one-off reds.
 - Root cause: rows were keyed by project ("desktop" or "mobile") and by fixed phone numbers. Two workers running the same test, or two specs sharing the Today group rows, changed each other's data, so a pass alone proved nothing (L-026 was applied per spec, not per worker).
@@ -127,12 +121,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
 - Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
 - Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
-
-## L-057 testing: a toast outside an open Radix modal is hidden from assistive tech and unreachable
-- Symptom (P2 review 1): after "Move here" the drawer (Radix Sheet, modal) stayed open; the toast host had role=status but no aria-live, so Radix hideOthers set aria-hidden on it and the focus trap kept Tab from its Undo button. The E2E getByRole("button", {name: "Undo"}) could never resolve.
-- Root cause: Radix modal content marks every element outside it aria-hidden, sparing only [aria-live] and [data-radix-aria-hidden-exclude], and traps focus inside; feedback rendered in a page-level host while a modal is open is invisible to screen readers and out of keyboard reach.
-- Lesson: feedback that follows an action taken inside a modal either closes the modal first (then focuses the feedback control) or renders inside it; a page-level toast host carries aria-live so it is never hidden. Test the keyboard path to the toast control, not only its text.
-- Guard: aria-live on src/components/appointments/toast-host.tsx; keyboard Undo test in tests/e2e/appointments.spec.ts.
 
 ## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
@@ -229,3 +217,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: tests/support/owner-sql.ts prefixed every stderr chunk with 'ERR '; psql's \warn writes the text and its newline separately, and under CPU load docker delivered the newline as its own chunk, which the next send read as an error.
 - Lesson: when parsing a child process's output, frame on content (markers), never on chunk boundaries; send each marker in one write (\warn -n), and reproduce stream bugs under CPU load, because idle runs hide them.
 - Guard: owner-sql send() writes `\warn -n`; investigator probe under load: 205 of 2000 false errors before, 0 of 2000 after.
+
+## L-077 integrations: a revoke that kills a whole provider grant must re-check for a newer connection afterwards
+- Symptom: a reconnect and a disconnect at the same moment left the new connection holding tokens Google had already killed; it showed connected and failed on first use (PR 63).
+- Root cause: revoking a refresh token at Google ends the whole grant, including tokens a concurrent reconnect had just received; the database state said live.
+- Lesson: take the connection out in the database first, revoke at the provider only if that succeeded, then re-read for a newer connected row and test it once (invalid_grant means mark it revoked now; a transient failure leaves it connected). Test both orders with a fake that ends every token issued before the revoke.
+- Guard: tests/integration/connect-disconnect-race.test.ts; google.md (disconnectConnection).
+
+## L-078 integrations: check each adapter against the provider's published examples before live keys exist
+- Symptom: with no live keys, mocks written from memory passed while the adapters would have failed at go-live: Phonic webhooks with no agent id were dead-lettered, a Google email_verified string was refused, Twilio 21401 was read as a bad number, Resend refusals were mishandled (PR 68).
+- Root cause: the fakes encoded our assumptions, so they could never disagree with them.
+- Lesson: keep the provider's official examples as fixtures (each with its source url and version), run every adapter and parser against them, and record each mismatch as a board row before go-live.
+- Guard: tests/support/contract-fixture.ts (refuses a fixture with no source); tests/unit/contract-<provider>.test.ts.

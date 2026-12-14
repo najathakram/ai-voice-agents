@@ -5,6 +5,7 @@ Decision: factory/briefs/2026-12-11-s7/decision.md. ADR: docs/adr/ADR-005-durabl
 ## Queue (supabase/migrations/20261212030100_inbox_lanes.sql)
 - `webhook_inbox.lane` event | reconcile | job; `claim_token uuid`. `provider_sync_state` + slice_start, page_cursor, slice_matched, last_unmapped.
 - `inbox_claim(p_batch, p_lease_seconds, p_lane, p_event_type?)`; the 2-arg form = lane event only. `inbox_complete(p_id, p_tenant_id, p_claim_token)` returns boolean; `inbox_fail(p_id, p_error, p_permanent, p_claim_token, p_tenant_id?)`: stale token = no-op. `inbox_enqueue(..., p_lane)` never changes lane on requeue. `inbox_enqueue_if_absent(..., p_lane, p_delay_seconds?)` never revives dead rows. `reconcile_repair_candidates_service`.
+- 20261213140100 Q05: partial index `webhook_inbox_lane_processing_idx (lane, locked_until)` for the claim scan (EXPLAIN seq to BitmapOr); pgTAP 034_q05_inbox_claim_index
 - `src/modules/calls/process.ts` `processInboxBatch`: claims lane event, then fills from reconcile; passes the token; writes tenant on fail; enqueues `recording.copy:<conv>` (lane job, ids only) after a full snapshot with audio.
 
 ## Reconcile
