@@ -18,9 +18,21 @@ const topOf = (d) => {
   try { return execFileSync("git", ["-C", d, "rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; }
 };
 const here = input.cwd || process.cwd();
-const root = [process.env.CLAUDE_PROJECT_DIR, topOf(here), here].find((d) => d && existsSync(path.join(d, "factory", "TASKS.csv")));
+// The repository the edit happened in comes first: a worktree's list is its own, not the main checkout's (P17).
+const file = input.tool_input?.file_path;
+const edited = file ? topOf(path.dirname(path.resolve(here, file))) : "";
+const root = [edited, topOf(here), process.env.CLAUDE_PROJECT_DIR, here].find((d) => d && existsSync(path.join(d, "factory", "TASKS.csv")));
 if (!root) process.exit(0);
 const lib = (f) => import(pathToFileURL(path.join(root, "scripts", f)).href);
+
+// A checkout behind its remote shows an old list as if it were current (P17: 359 commits behind, a stale queue offered to the owner).
+function behindNote() {
+  try {
+    const branch = JSON.parse(readFileSync(path.join(root, "factory", "process.json"), "utf8")).integrationBranch || "main";
+    const n = Number(execFileSync("git", ["-C", root, "rev-list", "--count", `HEAD..origin/${branch}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+    return n > 0 ? ` STALE: this checkout is ${n} commits behind origin/${branch}; read the list there before planning.` : "";
+  } catch { return ""; }
+}
 
 try {
   if (input.hook_event_name === "UserPromptSubmit") {
@@ -31,7 +43,8 @@ try {
     const late = tasks.filter((t) => !t.status.startsWith("DONE") && /^\d{4}-/.test(t.eta) && t.eta < today).map((t) => t.id);
     console.log(
       `Task list (factory/TASKS.csv): ${n((t) => t.status.startsWith("IN_PROGRESS"))} in progress, ${n((t) => t.status === "NOT_STARTED")} queued` +
-        `${late.length ? `, OVERDUE: ${late.join(" ")}` : ", none overdue"}. Work that is not a row yet becomes a row before it starts.`,
+        `${late.length ? `, OVERDUE: ${late.join(" ")}` : ", none overdue"}. Work that is not a row yet becomes a row before it starts.` +
+        behindNote(),
     );
   } else {
     const { syncBoard } = await lib("tasks-board.mjs");

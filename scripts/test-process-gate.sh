@@ -41,6 +41,13 @@ trig() { echo "{\"hook_event_name\":\"$1\"}" | node .claude/hooks/tasks-trigger.
 row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null; expect "trigger: a changed list rewrites the board" "$(grep -c '| Z02 |' factory/TASKS.md)" 1
 row 'Z02,P,auto,,lead,HALF_DONE,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null; expect "trigger: a broken list is reported at once" "$?" 2
 row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2020-01-01'; trig UserPromptSubmit | grep -q "OVERDUE.*Z02.*becomes a row" && ok "trigger: every request sees the list" || bad "trigger: every request sees the list"
+old=$(git rev-parse "refs/remotes/origin/$INTEG"); git update-ref "refs/remotes/origin/$INTEG" "$(git commit-tree "HEAD^{tree}" -p HEAD -m ahead)"
+trig UserPromptSubmit | grep -q "STALE: this checkout is 1 commits behind origin/$INTEG" && ok "trigger: a checkout behind its remote says so" || bad "trigger: a checkout behind its remote says so"
+git update-ref "refs/remotes/origin/$INTEG" "$old"
+git worktree add -q "$T/wt" -b gate-wt HEAD 2>/dev/null; echo 'Z04,P,wt,,lead,NOT_STARTED,,,d,1h,2031-01-01' >> "$T/wt/factory/TASKS.csv"
+echo "{\"hook_event_name\":\"PostToolUse\",\"cwd\":\"$PWD\",\"tool_input\":{\"file_path\":\"$T/wt/factory/TASKS.csv\"}}" | CLAUDE_PROJECT_DIR="$PWD" node .claude/hooks/tasks-trigger.mjs 2>.err
+expect "trigger: an edit in a worktree rewrites that worktree's board" "$(grep -c '| Z04 |' "$T/wt/factory/TASKS.md")$(grep -c '| Z04 |' factory/TASKS.md)" 10
+git worktree remove --force "$T/wt"; git branch -q -D gate-wt
 row 'Z03,P,auto,,lead,NOT_STARTED,,,d,1h,2031-01-01'; git add factory/TASKS.csv; commit t5a >/dev/null; expect "commit: the board follows a staged list by itself" "$(git show HEAD:factory/TASKS.md | grep -c '| Z03 |')" 1
 row 'Z01,P,t,,lead,IN_PROGRESS,,,d,1h,2026-12-31'
 git add factory/TASKS.csv; expect "bad ledger blocks the commit" "$(commit t5)" 1
