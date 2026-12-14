@@ -3,7 +3,9 @@
  * connection row until both callers are queued behind it, so the order they get the row in is fixed (no clock decides).
  * The database already serializes the two on that row; what must hold is that oiee's grant is revoked at Google (which
  * kills the whole grant, including the reconnect's new tokens) only AFTER the database has taken the connection out.
- * Synthetic tenant, fake Google (fetch), nothing leaves the machine.
+ * When the reconnect saves after the disconnect's database step, its tokens may be ones Google killed with the revoke
+ * (issued before it); the disconnect then finds the newer row and marks it error/auth_revoked. Tokens issued after the
+ * revoke stay connected. The fake Google ends every refresh token issued before a revoke. Synthetic tenant, nothing leaves the machine.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -47,13 +49,27 @@ async function connect(staffId: string, refreshToken: string): Promise<string> {
 }
 
 /** Runs the reconnect and the disconnect of one person with `first` queued first behind a held row; returns what each saw. */
-async function overlap(first: "reconnect" | "disconnect") {
+async function overlap(first: "reconnect" | "disconnect", newIssuedBeforeRevoke = true) {
   const { staffId, connectionId } = await person();
   const statusAtRevoke: string[] = [];
-  const fetchImpl = (async () => {
-    const row = await db.from("calendar_connections").select("status").eq("id", connectionId).single();
-    statusAtRevoke.push(String(row.data?.status));
-    return new Response(null, { status: 200 });
+  const dead = new Set<string>();
+  const fetchImpl = (async (u: RequestInfo | URL, init?: RequestInit) => {
+    const url = u instanceof Request ? u.url : String(u);
+    if (url.includes("/revoke")) {
+      const row = await db.from("calendar_connections").select("status").eq("id", connectionId).single();
+      statusAtRevoke.push(String(row.data?.status));
+      // The reconnect's save lands while the revoke is in flight (after the database step, before the lookup that follows it).
+      for (let i = 0; i < 200; i += 1) {
+        const newer = await db.from("calendar_connections").select("id").eq("staff_id", staffId).eq("status", "connected").neq("id", connectionId);
+        if ((newer.data ?? []).length > 0) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      if (newIssuedBeforeRevoke) dead.add("SYNTHETIC-refresh-new");
+      return new Response(null, { status: 200 });
+    }
+    const body = init?.body !== undefined ? String(init.body) : u instanceof Request ? await u.clone().text() : "";
+    if ([...dead].some((t) => body.includes(t))) return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ access_token: "SYNTHETIC-access-2", expires_in: 3600, scope: "s", token_type: "Bearer" }), { status: 200, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
   const hold = openOwnerSession();
   const probe = openOwnerSession();
@@ -72,7 +88,7 @@ async function overlap(first: "reconnect" | "disconnect") {
     await hold.send("rollback;");
     const [ra, rb] = await Promise.all([a, b]);
     const disconnected = first === "disconnect" ? (ra as boolean) : (rb as boolean);
-    const rows = await db.from("calendar_connections").select("id, status").eq("tenant_id", tenant.tenantId).eq("staff_id", staffId);
+    const rows = await db.from("calendar_connections").select("id, status, last_error_code").eq("tenant_id", tenant.tenantId).eq("staff_id", staffId);
     const tokens = await db.from("calendar_tokens").select("connection_id").eq("tenant_id", tenant.tenantId);
     const tokenOf = (id: string) => (tokens.data ?? []).some((t) => t.connection_id === id);
     return { connectionId, disconnected, statusAtRevoke, rows: rows.data ?? [], tokenOf };
@@ -95,14 +111,24 @@ describe("a reconnect and a disconnect of one person at the same moment", () => 
     expect(o.tokenOf(o.connectionId)).toBe(false);
   });
 
-  it("disconnect first: Google is asked to revoke only after the database says revoked; the reconnect then connects", async () => {
-    const o = await overlap("disconnect");
+  it("disconnect first, the reconnect's tokens issued before the revoke: Google killed them, so the new row is marked error (auth_revoked), not connected", async () => {
+    const o = await overlap("disconnect", true);
     expect(o.disconnected).toBe(true);
-    expect(o.statusAtRevoke).toEqual(["revoked"]);
+    expect(o.statusAtRevoke).toEqual(["revoked"]); // Google is asked only after the database says revoked
     expect(o.rows.find((r) => r.id === o.connectionId)?.status).toBe("revoked");
     expect(o.tokenOf(o.connectionId)).toBe(false);
-    const live = o.rows.filter((r) => r.status === "connected");
-    expect(live).toHaveLength(1);
-    expect(o.tokenOf(live[0]!.id as string)).toBe(true);
+    const newer = o.rows.filter((r) => r.id !== o.connectionId);
+    expect(newer).toHaveLength(1);
+    expect(newer[0]).toMatchObject({ status: "error", last_error_code: "auth_revoked" });
+  });
+
+  it("disconnect first, the reconnect's tokens issued after the revoke: the grant is live, the new row stays connected", async () => {
+    const o = await overlap("disconnect", false);
+    expect(o.disconnected).toBe(true);
+    expect(o.statusAtRevoke).toEqual(["revoked"]);
+    const newer = o.rows.filter((r) => r.id !== o.connectionId);
+    expect(newer).toHaveLength(1);
+    expect(newer[0]).toMatchObject({ status: "connected" });
+    expect(o.tokenOf(newer[0]!.id as string)).toBe(true);
   });
 });

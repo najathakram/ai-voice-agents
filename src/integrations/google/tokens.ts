@@ -228,11 +228,70 @@ export function createTokenSource(
   };
 }
 
+/** The stored refresh token of a connection, or null when it is missing or unreadable. Never throws. */
+async function readRefreshToken(service: SupabaseClient, config: GoogleConfig, tenantId: string, connectionId: string): Promise<string | null> {
+  try {
+    const stored = await service
+      .from("calendar_tokens")
+      .select("ciphertext, iv, auth_tag")
+      .eq("connection_id", connectionId)
+      .eq("tenant_id", tenantId)
+      .maybeSingle();
+    if (!stored.data) return null;
+    const plain = JSON.parse(
+      decryptToken(
+        { ciphertext: stored.data.ciphertext as string, iv: stored.data.iv as string, authTag: stored.data.auth_tag as string },
+        config.encryptionKey,
+        aadFor(tenantId, connectionId),
+      ),
+    ) as Plain;
+    return plain.refreshToken;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A reconnect that saved while the disconnect was still running holds tokens Google may just have killed with the revoke
+ * (a revoke ends the whole grant). Tries one refresh of the person's newer connection; if Google refuses it as
+ * `invalid_grant` the connection is marked error at once, so the page asks for a reconnect instead of the person's
+ * calendar going dark for several refresh failures. A live answer is left alone. Never throws.
+ */
+async function settleNewerConnection(service: SupabaseClient, config: GoogleConfig, tenantId: string, oldId: string, http: OAuthHttpOptions): Promise<void> {
+  try {
+    const old = await service.from("calendar_connections").select("staff_id").eq("id", oldId).eq("tenant_id", tenantId).maybeSingle();
+    if (!old.data) return;
+    const newer = await service
+      .from("calendar_connections")
+      .select("id")
+      .eq("tenant_id", tenantId)
+      .eq("staff_id", old.data.staff_id as string)
+      .eq("status", "connected")
+      .neq("id", oldId)
+      .maybeSingle();
+    if (!newer.data) return;
+    const refreshToken = await readRefreshToken(service, config, tenantId, newer.data.id as string);
+    if (!refreshToken) return;
+    const answer = await refreshAccessToken(config, refreshToken, http);
+    if (answer.kind === "refused" && answer.error === "invalid_grant") {
+      await service.rpc("calendar_connection_set_status_service", {
+        p_tenant_id: tenantId,
+        p_connection_id: newer.data.id as string,
+        p_status: "error",
+        p_error_code: "auth_revoked",
+      });
+    }
+  } catch {
+    // Best effort: the normal refresh path finds a dead grant too, only later.
+  }
+}
+
 /**
  * "Disconnect": marks the connection revoked (which deletes the stored tokens), and only if the database did that, revokes
  * the grant at Google (best effort, a refusal does not stop the disconnect). The order matters: a revoke at Google kills the
  * whole grant, including the tokens of a reconnect that replaced this connection a moment ago, so a connection the database
- * no longer calls live must never trigger one. Returns whether the connection is now withdrawn.
+ * no longer calls live must never trigger one. A reconnect that saved after the database step is checked afterwards
+ * (`settleNewerConnection`). Returns whether the connection is now withdrawn.
  */
 export async function disconnectConnection(
   service: SupabaseClient,
@@ -242,29 +301,7 @@ export async function disconnectConnection(
   http: OAuthHttpOptions = {},
 ): Promise<boolean> {
   // Read before the database deletes the tokens. A failure to read only skips the remote revoke.
-  let refreshToken: string | null = null;
-  if (config) {
-    const stored = await service
-      .from("calendar_tokens")
-      .select("ciphertext, iv, auth_tag")
-      .eq("connection_id", connection.id)
-      .eq("tenant_id", tenantId)
-      .maybeSingle();
-    if (stored.data) {
-      try {
-        const plain = JSON.parse(
-          decryptToken(
-            { ciphertext: stored.data.ciphertext as string, iv: stored.data.iv as string, authTag: stored.data.auth_tag as string },
-            config.encryptionKey,
-            aadFor(tenantId, connection.id),
-          ),
-        ) as Plain;
-        refreshToken = plain.refreshToken;
-      } catch {
-        // Unreadable token: nothing to revoke remotely.
-      }
-    }
-  }
+  const refreshToken = config ? await readRefreshToken(service, config, tenantId, connection.id) : null;
   const { data, error } = await service.rpc("calendar_connection_set_status_service", {
     p_tenant_id: tenantId,
     p_connection_id: connection.id,
@@ -272,6 +309,9 @@ export async function disconnectConnection(
     p_error_code: "disconnected",
   });
   const revoked = !error && (data as { status?: string } | null)?.status === "revoked";
-  if (revoked && config && refreshToken) await revokeToken(refreshToken, config, http);
+  if (revoked && config && refreshToken) {
+    const remote = await revokeToken(refreshToken, config, http);
+    if (remote.kind === "ok") await settleNewerConnection(service, config, tenantId, connection.id, http);
+  }
   return revoked;
 }
