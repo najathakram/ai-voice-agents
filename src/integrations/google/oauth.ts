@@ -133,7 +133,8 @@ export function accountEmailFromIdToken(idToken: string | null, clientId: string
   const c = claims as { aud?: unknown; iss?: unknown; email?: unknown; email_verified?: unknown };
   if (c.aud !== clientId) return null;
   if (c.iss !== "accounts.google.com" && c.iss !== "https://accounts.google.com") return null;
-  if (c.email_verified !== true) return null;
+  // Google documents the flag as the string "true" in the id-token example and sends a boolean in practice: accept both.
+  if (c.email_verified !== true && c.email_verified !== "true") return null;
   if (typeof c.email !== "string" || c.email.length === 0 || c.email.length > 254) return null;
   return c.email;
 }
