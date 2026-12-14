@@ -36,9 +36,23 @@ const RECORDING_COPY_PREFIX = "recording.copy:";
 
 class PermanentError extends Error {}
 
-/** Resolves the tenant from the verified provider agent mapping (never from caller data). */
+/**
+ * Resolves the tenant from the verified provider agent mapping (never from caller data). The official analysis and
+ * transferred payloads name no agent: they belong to the tenant of the call row the ended event wrote. A conversation
+ * with no row yet is a transient error (retried with backoff, dead after the attempt cap), never a guessed tenant.
+ */
 async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
-  if (!ev.providerAgentId) throw new PermanentError("event_without_agent");
+  if (!ev.providerAgentId) {
+    const { data, error } = await db
+      .from("calls")
+      .select("agent_id, tenant_id")
+      .eq("provider", "phonic")
+      .eq("provider_conversation_id", ev.providerConversationId)
+      .maybeSingle();
+    if (error) throw new Error("call_lookup_failed");
+    if (!data) throw new Error("call_not_yet_known");
+    return { agentId: data.agent_id as string | null, tenantId: data.tenant_id as string };
+  }
   const { data, error } = await db
     .from("agents")
     .select("id, tenant_id, provider_project_id")
