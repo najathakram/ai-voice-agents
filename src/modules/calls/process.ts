@@ -89,7 +89,7 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
     const parsed = ConversationReconciledPayload.safeParse(row.payload);
     if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
     const ev = normalizePhonicEvent({ ...parsed.data, event_type: "conversation.ended" });
-    // Full also needs the project to be named, so resolveAgent's project check ran.
+    // Full also needs the project named; with no agent, resolveAgent takes the tenant from the existing calls row instead.
     const full = isFullReconciledSnapshot(parsed.data) && Boolean(parsed.data.data.conversation.project?.id);
     return { ...ev, eventType: RECONCILED_EVENT_TYPE, full };
   }

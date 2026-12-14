@@ -237,7 +237,9 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         const h1 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), sourceCallId: c1 }));
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
-        if ((h1.id < h2.id) !== (c1 < c2)) flipped += 1;
+        // The deadlock needs the merge's scan order (physical, by ctid) to differ from the sweep's lock order (lowest id first).
+        const physical = (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
+        if (physical !== (c1 < c2 ? c1 : c2)) flipped += 1;
         const blocker = openOwnerSession();
         const merger = openOwnerSession();
         try {
@@ -260,7 +262,7 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
-      // The test is only able to fail if the visits' order differs from the calls' order in some rounds.
+      // The test is only able to fail if the calls' physical order differs from their id order in some rounds.
       expect(flipped).toBeGreaterThan(0);
     } finally {
       probe.close();
