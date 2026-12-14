@@ -20,7 +20,7 @@ const topOf = (d) => {
 const here = input.cwd || process.cwd();
 // The repository the edit happened in comes first: a worktree's list is its own, not the main checkout's (P17).
 const file = input.tool_input?.file_path;
-const edited = file ? topOf(path.dirname(path.resolve(here, file))) : "";
+const edited = typeof file === "string" ? topOf(path.dirname(path.resolve(here, file))) : "";
 const root = [edited, topOf(here), process.env.CLAUDE_PROJECT_DIR, here].find((d) => d && existsSync(path.join(d, "factory", "TASKS.csv")));
 if (!root) process.exit(0);
 const lib = (f) => import(pathToFileURL(path.join(root, "scripts", f)).href);

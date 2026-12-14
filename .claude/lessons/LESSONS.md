@@ -222,7 +222,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
 - Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose.
-- Guard: .claude/hooks/tasks-trigger.mjs (edited repo first, STALE note); scripts/test-process-gate.sh cases "a checkout behind its remote says so" and "an edit in a worktree rewrites that worktree's board".
+- Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board".
 
 ## L-081 security: what a caller says never replaces what the carrier proves, and a switched-off tool writes nothing
 - Symptom: PR 82 review: book_visit filed a job and visit under another customer when the caller spoke that customer's number as the callback; with booking switched off the routes still wrote tool_calls rows; the AI said "someone will call you" before anything was saved.

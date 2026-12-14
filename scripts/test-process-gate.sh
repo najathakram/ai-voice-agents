@@ -1,7 +1,7 @@
 #!/bin/sh
 # Proves the process gate (git hooks, task-ledger check, task triggers, Stop hook, resume scan, run recorder) in a throwaway clone.
 # Run after any change to .githooks/, .claude/hooks/ or scripts/{resume,check-tasks,tasks-board,record-run}.mjs: pnpm test:gate
-# Local only (needs full history). Exit 1 if any case fails.
+# Local only (needs full history), and from a branch: a detached HEAD fails the metrics-row case. Exit 1 if any case fails.
 ROOT=$(git rev-parse --show-toplevel) || exit 1
 # A hook runs with GIT_DIR and friends set; tests and scripts that create throwaway repositories must not inherit them (L-037).
 for v in $(env | sed -n "s/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p"); do unset "$v"; done
@@ -43,6 +43,7 @@ row 'Z02,P,auto,,lead,HALF_DONE,,,d,1h,2031-01-01'; trig PostToolUse >/dev/null;
 row 'Z02,P,auto,,lead,NOT_STARTED,,,d,1h,2020-01-01'; trig UserPromptSubmit | grep -q "OVERDUE.*Z02.*becomes a row" && ok "trigger: every request sees the list" || bad "trigger: every request sees the list"
 old=$(git rev-parse "refs/remotes/origin/$INTEG"); git update-ref "refs/remotes/origin/$INTEG" "$(git commit-tree "HEAD^{tree}" -p HEAD -m ahead)"
 trig UserPromptSubmit | grep -q "STALE: this checkout is 1 commits behind origin/$INTEG" && ok "trigger: a checkout behind its remote says so" || bad "trigger: a checkout behind its remote says so"
+node scripts/resume.mjs | grep -q "STALE: this checkout is 1 commits behind" && ok "resume: a checkout behind its remote says so" || bad "resume: a checkout behind its remote says so"
 git update-ref "refs/remotes/origin/$INTEG" "$old"
 git worktree add -q "$T/wt" -b gate-wt HEAD 2>/dev/null; echo 'Z04,P,wt,,lead,NOT_STARTED,,,d,1h,2031-01-01' >> "$T/wt/factory/TASKS.csv"
 np() { (cd "$1" && { pwd -W 2>/dev/null || pwd; }); } # node on Windows cannot read a /tmp path from Git Bash
