@@ -88,12 +88,15 @@ async function createMine(slot: number): Promise<{ mine: Mine; cleanup: () => Pr
 
   const cleanup = async () => {
     // Calls first: they may point at customers.
-    if (callIds.length) await db.from("calls").delete().in("id", callIds);
+    const failed: string[] = [];
+    const check = (what: string, r: { error: { message: string } | null }) => r.error && failed.push(`${what}: ${r.error.message}`);
+    if (callIds.length) check("calls", await db.from("calls").delete().in("id", callIds));
     if (contactIds.length) {
-      await db.from("contact_events").delete().eq("tenant_id", tenantId).in("contact_id", contactIds);
-      await db.from("leads").delete().eq("tenant_id", tenantId).in("contact_id", contactIds);
-      await db.from("contacts").delete().eq("tenant_id", tenantId).in("id", contactIds);
+      check("contact_events", await db.from("contact_events").delete().eq("tenant_id", tenantId).in("contact_id", contactIds));
+      check("leads", await db.from("leads").delete().eq("tenant_id", tenantId).in("contact_id", contactIds));
+      check("contacts", await db.from("contacts").delete().eq("tenant_id", tenantId).in("id", contactIds));
     }
+    if (failed.length) throw new Error(`worker data: cleanup failed, rows left behind: ${failed.join("; ")}`);
   };
   return { mine, cleanup };
 }
