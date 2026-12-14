@@ -145,6 +145,7 @@ describe("auth (1) and the gate (2)", () => {
     }
     expect(await visitsOf(c)).toEqual([]);
     expect((await db.from("leads").select("id").eq("tenant_id", w.tenantId)).data ?? []).toEqual([]);
+    expect(await toolRows(c)).toEqual([]); // the gate sits before the idempotency record, not inside the run
     expect(staff).toBeTruthy();
   }, T);
 });
@@ -352,6 +353,54 @@ describe("what may be booked (11 to 17)", () => {
     const r = await post(book, c, bookParams(starts[0]!), { from: null });
     expect(r.body).toMatchObject({ status: "needs_info", data: { reason: "need_number" } });
     expect(await visitsOf(c)).toEqual([]);
+  }, T);
+});
+
+describe("review fixes (caller id, lead before the recheck)", () => {
+  const OTHER_CUSTOMER = "+15550100062";
+
+  it("20: a spoken callback number that is another customer's: the job and visit stay on the caller id's contact", async () => {
+    const { day } = await scene(false);
+    const c = conv();
+    const { starts } = await offered(c, day);
+    const y = await db.from("contacts").insert({ tenant_id: w.tenantId, name: "Other Customer", phone_e164: OTHER_CUSTOMER }).select("id").single();
+    expect(y.error).toBeNull();
+    const r = await post(book, c, bookParams(starts[0]!, { callback_number: OTHER_CUSTOMER }));
+    expect(r.body?.status).toBe("ok");
+    const [v] = await visitsOf(c);
+    const job = await db.from("leads").select("contact_id").eq("id", v!.lead_id).single();
+    const mine = await db.from("contacts").select("phone_e164").eq("id", job.data?.contact_id).single();
+    expect(mine.data?.phone_e164).toBe(CALLER);
+    expect(job.data?.contact_id).not.toBe(y.data?.id);
+    expect((await db.from("leads").select("id").eq("tenant_id", w.tenantId).eq("contact_id", y.data!.id)).data ?? []).toEqual([]);
+    expect((await db.from("appointments").select("id").eq("tenant_id", w.tenantId).eq("contact_id", y.data!.id)).data ?? []).toEqual([]);
+    expect((await db.from("contacts").select("name").eq("id", y.data!.id).single()).data?.name).toBe("Other Customer");
+  }, T);
+
+  it("21: caller id withheld, the spoken number given: the visit is filed under the spoken number", async () => {
+    const { day } = await scene(false);
+    const c = conv();
+    const { starts } = await offered(c, day);
+    const r = await post(book, c, bookParams(starts[0]!, { callback_number: "+15550100063" }), { from: null });
+    expect(r.body?.status).toBe("ok");
+    const [v] = await visitsOf(c);
+    const job = await db.from("leads").select("contact_id").eq("id", v!.lead_id).single();
+    expect((await db.from("contacts").select("phone_e164").eq("id", job.data?.contact_id).single()).data?.phone_e164).toBe("+15550100063");
+  }, T);
+
+  it("22: a free/busy slower than the budget that then refuses: the caller hears pending, and a job exists for the call", async () => {
+    const { env, staff, day } = await scene(true, 9000);
+    const c = conv();
+    const { starts } = await offered(c, day);
+    // The recheck finds the time busy, but only after the request budget has already answered pending.
+    env.fake.busy.set(env.calOf(staff), [{ start: starts[0]!, end: new Date(Date.parse(starts[0]!) + 3600_000).toISOString() }]);
+    env.fake.slowNext("freeBusy", 5200);
+    const r = await post(book, c, bookParams(starts[0]!));
+    expect(r.body).toMatchObject({ status: "pending", say: FIXED_LINES.booking_pending.en });
+    await settled(c);
+    expect(await visitsOf(c)).toEqual([]);
+    const lead = await db.from("leads").select("id").eq("tenant_id", w.tenantId).eq("source_conversation_id", c);
+    expect(lead.data ?? []).toHaveLength(1);
   }, T);
 });
 

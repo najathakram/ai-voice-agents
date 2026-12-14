@@ -83,8 +83,10 @@ export interface BookRequest {
   /** The start the model passed back. It must equal an offered one. */
   start: string;
   callerName: string;
-  /** Caller id, or the number the caller gave: already E.164. */
-  callerE164: string;
+  /** Caller id as E.164; null when withheld. It alone decides which customer the job belongs to. */
+  callerE164: string | null;
+  /** The number the caller said, E.164: stored as the callback only; it fills in when the caller id is withheld. */
+  callbackE164: string | null;
   siteAddress: string | null;
   notes: string | null;
 }
@@ -130,6 +132,14 @@ export async function bookOffered(deps: VoiceDeps, req: BookRequest): Promise<Bo
   if (offered === "error") return { kind: "error" };
   if (offered === null) return { kind: "refused", reason: "not_offered" };
   const startIso = new Date(Date.parse(req.start)).toISOString();
+  // The job comes first, before any wait on a calendar: whatever happens next, the call has a customer and a callback path.
+  const lead = await deps.service.rpc(SERVICE_RPC.leadUpsertForConversation, {
+    p_tenant_id: req.tenantId,
+    p_conversation_id: req.conversationId,
+    p_caller_e164: req.callerE164,
+    p_fields: { name: req.callerName, ...(req.callbackE164 ? { callback_e164: req.callbackE164 } : {}), ...(req.siteAddress ? { site_address: req.siteAddress } : {}) },
+  });
+  if (lead.error || typeof lead.data !== "string") return { kind: "error" };
   const key = holdKey(req, offered.visitTypeId, startIso);
   const zone = await tenantZone(deps.service, req.tenantId).catch(() => null);
   if (!zone) return { kind: "error" };
@@ -157,14 +167,6 @@ export async function bookOffered(deps: VoiceDeps, req: BookRequest): Promise<Bo
       return { kind: "refused", reason: "unavailable" };
     }
     if (!staffId) return { kind: "refused", reason: "slot_taken" };
-
-    const lead = await deps.service.rpc(SERVICE_RPC.leadUpsertForConversation, {
-      p_tenant_id: req.tenantId,
-      p_conversation_id: req.conversationId,
-      p_caller_e164: req.callerE164,
-      p_fields: { name: req.callerName, callback_e164: req.callerE164, ...(req.siteAddress ? { site_address: req.siteAddress } : {}) },
-    });
-    if (lead.error || typeof lead.data !== "string") return { kind: "error" };
 
     const held = await holdVoiceVisit(deps, {
       tenantId: req.tenantId,

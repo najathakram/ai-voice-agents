@@ -218,3 +218,14 @@ describe("toolRoute: pendingLine (Q45)", () => {
   });
 });
 
+describe("toolRoute: enabled gate (Q45)", () => {
+  it("a switched-off tool answers unavailable with the fallback line before any database call; on, it runs", async () => {
+    const calls = fakeDb({ id: "r1", existing_result: null });
+    const run = vi.fn(async () => ({ status: "ok" as const, say: "x" }));
+    const body = await readBody(await toolRoute({ tool: "book_visit", schema: Params, enabled: () => false, run })(request()));
+    expect(body).toMatchObject({ status: "unavailable", say: FIXED_LINES.fallback.en });
+    expect(run).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect((await readBody(await toolRoute({ tool: "book_visit", schema: Params, enabled: () => true, run })(request()))).status).toBe("ok");
+  });
+});

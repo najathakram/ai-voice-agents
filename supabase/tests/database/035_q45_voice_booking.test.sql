@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(57);
+select plan(59);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000035a1', 'owner-a-q45@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -218,6 +218,16 @@ select is((select disposition from public.calls where id = 'ca000000-0000-4000-8
 select is((select j from res where k = 'l4'), 'false'::jsonb, 'cross-tenant: another business cannot link this call');
 
 select lives_ok($$update public.appointments set source_conversation_id = repeat('x', 200) where id = (select (j ->> 'id')::uuid from res where k = 'h1')$$, 'a 200 character conversation id is the limit and is accepted');
+
+-- A call row that exists before the hold (the call-ended event was processed first): the hold links the visit to it at once.
+insert into public.calls (id, tenant_id, provider_conversation_id, status, disposition) values
+  ('ca000000-0000-4000-8000-000000003503', '11111111-1111-4111-8111-111111111135', 'conv-q45-early', 'completed', 'lead_captured');
+set local role service_role;
+insert into res select 'early', public.appointment_hold_voice_service('11111111-1111-4111-8111-111111111135', 'conv-q45-early',
+  '51000000-0000-4000-8000-000000003501', '71000000-0000-4000-8000-000000003501', pg_temp.slot(9, '10:00'), null, null, null, 'v1:q45zzzzzzzzzzzzzzzz');
+reset role;
+select is((select j ->> 'status' from res where k = 'early'), 'held', 'a hold on a conversation whose call row already exists succeeds');
+select is((select source_call_id from public.appointments where id = (select (j ->> 'id')::uuid from res where k = 'early')), 'ca000000-0000-4000-8000-000000003503'::uuid, 'the hold links the visit to its call at once');
 
 select * from finish();
 rollback;

@@ -65,6 +65,8 @@ export interface ToolDef<S extends z.ZodType> {
   safetyAnswer?: (body: Record<string, unknown>) => string;
   /** What to say, instead of the generic error line, when the budget cuts the answer or a retry finds the call unfinished (Q45: booking_pending). */
   pendingLine?: FixedLineKey;
+  /** A tool that is switched off answers `unavailable` with the fallback line before anything is read or recorded (Q45: the booking gate). */
+  enabled?: () => boolean;
   run: (ctx: ToolCtx, params: z.output<S>) => Promise<ToolOutcome>;
 }
 
@@ -176,6 +178,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       seen.lang = choice.lang;
       const callInfo = CallInfoSchema.safeParse(body.call_info);
       if (!callInfo.success) return respond(failure()); // nothing is written without a conversation
+      if (def.enabled && !def.enabled()) return respond(plain("unavailable", seen.lang, "fallback"));
 
       const db = createServiceClient();
       const conversationId = callInfo.data.conversation_id;

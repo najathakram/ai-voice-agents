@@ -18,19 +18,19 @@ const Params = z.object({
 });
 
 async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
-  // Not approved by the owner yet: nothing is written (L-051, one gate).
-  if (!bookingApproved()) return { status: "unavailable", say: line("fallback", ctx.lang) };
   if (p.caller_confirmed !== true) return { status: "needs_info", reason: "confirm_first", say: line("confirm_first", ctx.lang) };
   if (!p.caller_name) return { status: "needs_info", reason: "need_name", say: line("need_name", ctx.lang) };
-  const number = spokenToE164(p.callback_number) ?? ctx.callerE164; // a number the caller gives beats caller id
-  if (!number) return { status: "needs_info", reason: "need_number", say: line("need_number", ctx.lang) };
+  // The caller id decides whose job this is; a spoken number is only a callback (and the fallback when the caller id is withheld), as in the lead tool.
+  const callback = spokenToE164(p.callback_number);
+  if (!ctx.callerE164 && !callback) return { status: "needs_info", reason: "need_number", say: line("need_number", ctx.lang) };
 
   const booking = await bookOffered(await voiceDepsFor(ctx.db), {
     tenantId: ctx.tenantId,
     conversationId: ctx.conversationId,
     start: p.start ?? "",
     callerName: p.caller_name,
-    callerE164: number,
+    callerE164: ctx.callerE164,
+    callbackE164: callback,
     siteAddress: p.site_address || null,
     notes: p.notes || null,
   });
@@ -58,4 +58,4 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   }
 }
 
-export const POST = toolRoute({ tool: "book_visit", schema: Params, pendingLine: "booking_pending", run });
+export const POST = toolRoute({ tool: "book_visit", schema: Params, pendingLine: "booking_pending", enabled: bookingApproved, run }); // not approved by the owner yet: nothing is written (L-051, one gate)

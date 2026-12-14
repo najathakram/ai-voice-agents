@@ -12,8 +12,6 @@ const Params = z.object({
 });
 
 async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
-  // Not approved by the owner yet: nothing is offered, nothing is read (L-051, one gate).
-  if (!bookingApproved()) return { status: "unavailable", say: line("fallback", ctx.lang) };
   const offer = await offerSlots(await voiceDepsFor(ctx.db), ctx.tenantId, { visitType: p.visit_type || null, dateFrom: p.date_from || null });
   if (offer.ok) {
     const slots = offer.starts.map((start) => ({ start, say: slotSay(start, offer.timeZone, ctx.lang) }));
@@ -35,4 +33,4 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   }
 }
 
-export const POST = toolRoute({ tool: "check_availability", schema: Params, run });
+export const POST = toolRoute({ tool: "check_availability", schema: Params, enabled: bookingApproved, run }); // not approved by the owner yet: nothing is read or recorded (L-051, one gate)

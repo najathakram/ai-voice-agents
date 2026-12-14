@@ -126,7 +126,8 @@ $$;
 
 -- ---------------------------------------------------------------- the receptionist's hold
 -- Lead time is enforced (p_skip_lead false); the visit is the receptionist's (created_by_kind). The conversation id is set in the
--- same sub-block, so a second live visit on the call rolls the whole hold back and answers already_booked.
+-- same sub-block, so a second live visit on the call rolls the whole hold back and answers already_booked. An existing call row for the
+-- conversation is linked in the same hold (source_call_id); the link function below covers the other order.
 create or replace function public.appointment_hold_voice_service(
   p_tenant_id uuid, p_conversation_id text, p_staff_id uuid, p_appointment_type_id uuid, p_starts_at timestamptz,
   p_lead_id uuid, p_site_address text, p_notes text, p_idempotency_key text)
@@ -137,6 +138,7 @@ set search_path = ''
 as $$
 declare
   v_res jsonb;
+  v_call uuid;
 begin
   if p_conversation_id is null or char_length(p_conversation_id) not between 1 and 200 then
     return jsonb_build_object('error', 'invalid');
@@ -144,8 +146,11 @@ begin
   if not exists (select 1 from public.tenants t where t.id = p_tenant_id and t.status <> 'suspended') then
     return jsonb_build_object('error', 'not_found');
   end if;
+  -- The call row may already exist (the call-ended event can be processed before this hold commits): link at once, as the lead path does.
+  select c.id into v_call from public.calls c
+  where c.tenant_id = p_tenant_id and c.provider = 'phonic' and c.provider_conversation_id = p_conversation_id;
   begin
-    v_res := private.appointment_hold_core(p_tenant_id, p_staff_id, p_appointment_type_id, p_starts_at, null, p_lead_id, null,
+    v_res := private.appointment_hold_core(p_tenant_id, p_staff_id, p_appointment_type_id, p_starts_at, null, p_lead_id, v_call,
       p_site_address, p_notes, 15, p_idempotency_key, null, 'service', 'receptionist', false);
     if v_res ? 'id' then
       -- A replay already carries it; the null test keeps a replay from touching the row.
