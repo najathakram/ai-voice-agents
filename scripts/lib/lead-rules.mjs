@@ -6,7 +6,7 @@
  */
 
 // Agents that only read or fetch: no ponytail line needed.
-export const READ_ONLY_AGENTS = new Set(["Explore", "web-fetch", "claude-code-guide", "inventory-worker", "statusline-setup"]);
+const READ_ONLY_AGENTS = new Set(["Explore", "web-fetch", "claude-code-guide", "inventory-worker", "statusline-setup"]);
 
 export function checkAgent(input = {}) {
   const type = input.subagent_type || "general-purpose";
@@ -17,11 +17,19 @@ export function checkAgent(input = {}) {
   return null;
 }
 
+// Matches `gh pr merge` only at a command start (not inside a commit message), flags in any order.
+const VALUE_FLAGS = new Set(["-R", "--repo", "-b", "--body", "-t", "--subject", "-F", "--body-file", "-A", "--author-email", "--match-head-commit"]);
 export function mergeTarget(command = "") {
-  const m = /\bgh\s+pr\s+merge\s+(\d+)/.exec(command);
+  const m = /(?:^|[;&|(\n])\s*gh\s+pr\s+merge\b([^;&|\n]*)/.exec(command);
   if (!m) return null;
-  const sha = /--match-head-commit[\s=]+([0-9a-f]{40})\b/.exec(command);
-  return { pr: m[1], sha: sha ? sha[1] : null };
+  const sha = /--match-head-commit[\s=]+([0-9a-f]{40})\b/.exec(m[1]);
+  const words = m[1].trim().split(/\s+/);
+  let pr = null;
+  for (let i = 0; i < words.length && !pr; i++) {
+    if (VALUE_FLAGS.has(words[i])) i++;
+    else if (/^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(words[i])) pr = words[i];
+  }
+  return pr ? { pr, sha: sha ? sha[1] : null } : null;
 }
 
 // checks: the array from `gh pr checks <n> --json name,bucket`.

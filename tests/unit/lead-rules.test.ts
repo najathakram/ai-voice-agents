@@ -33,6 +33,23 @@ describe("mergeTarget and checkMerge", () => {
     expect(checkMerge(t, [{ name: "verify", bucket: "pass" }, { name: "e2e (desktop)", bucket: "pending" }])).toMatch(/e2e \(desktop\) \(pending\)/);
     expect(checkMerge(t, [])).toMatch(/no CI checks/);
   });
+  it.each([
+    ["gh pr merge --squash 24", "24"],
+    ["gh pr merge 24 --merge", "24"],
+    ["gh pr merge https://github.com/o/r/pull/24 --merge", "https://github.com/o/r/pull/24"],
+    ["gh pr merge -R owner/repo 24", "24"],
+    ["gh pr merge --repo owner/repo 24", "24"],
+    ["cd x && gh pr merge --match-head-commit " + SHA + " 24", "24"],
+  ])("finds the PR in %s", (cmd, pr) => {
+    expect(mergeTarget(cmd)).toMatchObject({ pr });
+  });
+  it("reads the head sha whatever the flag order", () => {
+    expect(mergeTarget(`gh pr merge --match-head-commit ${SHA} 24`)).toEqual({ pr: "24", sha: SHA });
+  });
+  it("does not match the phrase inside a commit message or other text", () => {
+    expect(mergeTarget('git commit -m "docs: gh pr merge 24 needs a sha"')).toBeNull();
+    expect(mergeTarget("echo gh pr merge 24")).toBeNull();
+  });
   it("allows a merge when every check passed or was skipped", () => {
     const t = mergeTarget(`gh pr merge 7 --match-head-commit=${SHA}`);
     expect(checkMerge(t, [{ name: "verify", bucket: "pass" }, { name: "x", bucket: "skipping" }])).toBeNull();
