@@ -2,8 +2,8 @@
  * Scheduling concurrency GUARDS (S2 step B, spec section 7; restated for P26). A guard is deterministic: a psql session HOLDS
  * a lock until `pg_blocking_pids` shows the callers queued behind it, so the order of lock requests is fixed and no wall
  * clock decides anything. Every test asserts `waitBlocked`. Tests (i) the record function, (ii) a move, (iv) a confirm
- * with and without a calendar, (vi) a lead merged between a move's read and its lock, and (vii) contact_unmerge against
- * the hold sweep. The unsynchronised races (the smoke checks) are in scheduling-concurrency-smoke.test.ts.
+ * with and without a calendar, (vi) a lead merged between a move's read and its lock, (vii) contact_unmerge against
+ * the hold sweep, and (xi) contact_merge against it. The unsynchronised races (the smoke checks) are in scheduling-concurrency-smoke.test.ts.
  *
  * Test (iii) of the ledger design (a claim does not modify `appointments`) is dropped: there is no claim any more.
  * Each guard fails on the engine of fix/s2 (8a12705) according to the spec's findings (section 7, "Breaks of R8 today").
@@ -209,6 +209,54 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
           if (swept.expiredHolds < 2) problems.push(`round ${round}: the sweep expired ${swept.expiredHolds} hold(s), the set-up needs two`);
         } finally {
           blocker.close();
+        }
+        problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
+      }
+      // The test is only able to fail if the visits' order differs from the calls' order in some rounds.
+      expect(flipped).toBeGreaterThan(0);
+    } finally {
+      probe.close();
+    }
+    expect(problems).toEqual([]);
+  }, LONG);
+});
+
+describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with two calls, each the source of a stale hold, against the hold sweep`, () => {
+  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", async () => {
+    // The twin of (vii) with contact_merge. Before Q34 the merge locked the calls in the order its UPDATE scanned them while
+    // the sweep locks them in id order: a cycle when the two orders differed. The merge runs as the signed-in owner (so
+    // auth.uid() and has_role pass) with index scans off: a plan that reads in id order could never show the cycle.
+    const problems: string[] = [];
+    const probe = openOwnerSession();
+    try {
+      let flipped = 0;
+      for (let round = 0; round < Math.min(ROUNDS, 10); round += 1) {
+        const [from, into] = [await newContact(w), await newContact(w)];
+        const s = await env.newStaff(false);
+        const [c1, c2] = [await newCall(w, from), await newCall(w, from)];
+        const h1 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), sourceCallId: c1 }));
+        const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
+        for (const id of [h1.id, h2.id]) await ageHold(id);
+        if ((h1.id < h2.id) !== (c1 < c2)) flipped += 1;
+        const blocker = openOwnerSession();
+        const merger = openOwnerSession();
+        try {
+          await blocker.send(`begin; select 1 from public.calls where id in ('${c1}', '${c2}') order by id for update;`);
+          const blockerPid = await pidOf(blocker);
+          await merger.send(
+            `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${w.owner.userId}","role":"authenticated"}', true); set local enable_indexscan = off; set local enable_bitmapscan = off;`,
+          );
+          merger.fire(`select public.contact_merge('${w.tenantId}', '${from}', '${into}');`);
+          expect(await waitBlocked(probe, blockerPid, 1, 3000)).toBe(true);
+          const sweeping = env.job();
+          expect(await waitLockWaiters(probe, ["contact_merge", "appointments_expire_holds_service"], 2, 5000)).toBe(true);
+          await blocker.send("rollback;");
+          const [merged, swept] = await Promise.all([merger.send("commit;", 30_000), sweeping]);
+          if (merged.error || !/\bt\b/.test(merged.text)) problems.push(`round ${round}: contact_merge failed: ${merged.error?.slice(0, 120).replace(/\s+/g, " ") ?? merged.text}`);
+          if (swept.expiredHolds < 2) problems.push(`round ${round}: the sweep expired ${swept.expiredHolds} hold(s), the set-up needs two`);
+        } finally {
+          blocker.close();
+          merger.close();
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
