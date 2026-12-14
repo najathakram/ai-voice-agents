@@ -92,6 +92,10 @@ function deps(over: Partial<RefundDeps> = {}) {
 }
 
 afterAll(async () => {
+  // deleteTenant cannot succeed once audit_log has rows (append-only), so the tenant stays. Its refund rows must not: stepSubmit
+  // sweeps every approved row, and a leftover one (the dry_run case) would be submitted first on the next run against this database.
+  const { error } = await db.from("setup_fee_refunds").delete().in("tenant_id", tenants.map((t) => t.tenantId));
+  expect(error).toBeNull();
   for (const t of tenants) await deleteTenant(db, t.tenantId);
 });
 
