@@ -8,6 +8,7 @@ import { createPlatformAlertEmailer, createPlatformAlertStore } from "@/modules/
 import { createRefundStore } from "@/modules/billing/refund";
 import { createUsageStore } from "@/modules/billing/usage";
 import { hasBearer } from "@/server/bearer";
+import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 
@@ -21,8 +22,8 @@ async function run(request: NextRequest, secret: string | undefined) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const service = createServiceClient();
-  const env = serverEnv();
-  const stripe = getStripeBilling();
+  const env = await getConfig();
+  const stripe = await getStripeBilling();
   const result = await runBillingJob({
     usage: createUsageStore(service),
     overage: createOverageStore(service),

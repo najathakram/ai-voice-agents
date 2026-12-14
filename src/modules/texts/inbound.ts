@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { parseFormBody, verifyTwilioRequest } from "@/integrations/twilio/verify";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { matchOptOut } from "./optout-words";
 import { mapTwilioStatus, parseSenderParam, parseStatusParam, recordTextStatus } from "./status";
@@ -152,7 +152,7 @@ export async function ingestTwilioWebhook(input: {
   search: string;
   db?: SupabaseClient;
 }): Promise<TwilioIngestResult> {
-  const env = serverEnv();
+  const env = await getConfig();
   if (!env.TWILIO_AUTH_TOKEN || !env.APP_BASE_URL) return { status: 503, error: "not_configured" };
   if (input.rawBody.length > MAX_TWILIO_WEBHOOK_BYTES) return { status: 413, error: "too_large" };
 

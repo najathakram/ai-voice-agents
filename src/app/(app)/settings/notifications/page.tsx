@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 import { createClient } from "@/lib/supabase/server";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import { effectivePrefs, memberPhone, platformSenderState } from "@/modules/notifications/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 
@@ -13,7 +13,7 @@ async function SettingsContent() {
   const ctx = await requireMembership();
   const supabase = await createClient();
   const isLead = ctx.active.role === "owner" || ctx.active.role === "manager";
-  const env = serverEnv();
+  const env = await getConfig();
   const [prefs, senderState, phone, claims] = await Promise.all([
     effectivePrefs(supabase, ctx.active.tenantId),
     platformSenderState(supabase),

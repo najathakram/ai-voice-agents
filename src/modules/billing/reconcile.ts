@@ -246,7 +246,7 @@ export async function runBillingReconcile(
   const alert = safeAlert(partial.alert ?? getBillingAlert());
   const store = partial.store ?? createReconcileStore();
   let event: EventContext | null = partial.event ?? null;
-  if (!partial.event && getStripeBilling().ok) event = createEventContext({ now, alert });
+  if (!partial.event && (await getStripeBilling()).ok) event = await createEventContext({ now, alert });
   const deps: ReconcileDeps = { store, event, alert, now };
 
   const startedAt = now();

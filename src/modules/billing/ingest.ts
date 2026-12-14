@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { verifyStripeWebhook } from "@/integrations/stripe/verify";
 import { createServiceClient } from "@/server/supabase-admin";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 
 /**
  * Stripe webhook intake, the Phonic shape: precheck, raw body, signature, persist to the durable inbox, then 200.
@@ -135,7 +135,7 @@ export async function ingestStripeWebhook(
   headers: Headers,
   options: StripeIngestOptions = {},
 ): Promise<StripeIngestResult> {
-  const secret = options.webhookSecret === undefined ? serverEnv().STRIPE_WEBHOOK_SECRET : options.webhookSecret;
+  const secret = options.webhookSecret === undefined ? (await getConfig()).STRIPE_WEBHOOK_SECRET : options.webhookSecret;
   if (!secret) return { status: 503, body: { received: false, error: "not_configured" } };
   if (rawBody.length > MAX_STRIPE_WEBHOOK_BYTES) return { status: 413, body: { received: false, error: "too_large" } };
 

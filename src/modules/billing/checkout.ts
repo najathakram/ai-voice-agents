@@ -106,7 +106,7 @@ async function resolveDeps(partial?: Partial<CheckoutDeps>): Promise<
 > {
   let stripe = partial?.stripe;
   if (!stripe) {
-    const available = getStripeBilling();
+    const available = await getStripeBilling();
     if (!available.ok) return { ok: false, reason: "not_configured" };
     stripe = available.stripe;
   }

@@ -3,6 +3,7 @@ import { googleConfigFrom } from "@/integrations/google/tokens";
 import { googleResolver } from "@/modules/scheduling/resolver";
 import { runSchedulingJobs } from "@/modules/scheduling/reconcile";
 import { hasBearer } from "@/server/bearer";
+import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 
@@ -16,7 +17,7 @@ async function run(request: NextRequest, secret: string | undefined) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const service = createServiceClient();
-  const result = await runSchedulingJobs({ service, resolve: googleResolver(service, googleConfigFrom(serverEnv())) });
+  const result = await runSchedulingJobs({ service, resolve: googleResolver(service, googleConfigFrom(await getConfig())) });
   return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
 }
 

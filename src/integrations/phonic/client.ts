@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 
 /**
  * Read-only Phonic REST client: get one conversation, list conversations. Plain fetch against
@@ -100,12 +100,13 @@ function failureFor(status: number): PhonicFailure {
 }
 
 export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient {
-  const apiKey = options.apiKey ?? serverEnv().PHONIC_API_KEY;
   const baseUrl = options.baseUrl ?? BASE_URL;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? fetch;
 
   async function request(path: string, params: URLSearchParams): Promise<PhonicResult<unknown>> {
+    // Read per request, so a key saved on the dashboard takes effect without a restart.
+    const apiKey = options.apiKey ?? (await getConfig()).PHONIC_API_KEY;
     if (!apiKey) return { ok: false, reason: "not_configured" };
     const query = params.toString();
     try {

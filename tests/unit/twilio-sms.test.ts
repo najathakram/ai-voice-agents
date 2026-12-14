@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTwilioSms, type TwilioMessagesClient } from "@/integrations/twilio/sms";
 import { defaultSmsProvider } from "@/modules/texts/send";
-import { resetServerEnvForTests } from "@/server/env";
+import { resetServerEnvForTests, serverEnv } from "@/server/env";
+
+// The stored-value table is empty here: getConfig is the environment (its own tests cover the override).
+vi.mock("@/server/config", () => ({ getConfig: async () => serverEnv() }));
 
 const input = { messagingServiceSid: "MG00000000000000000000000000000001", to: "+15125550142", body: "synthetic", statusCallback: "https://app.example.test/api/webhooks/twilio/status?d=c1" };
 
@@ -70,18 +73,18 @@ describe("defaultSmsProvider and TEXTS_LIVE", () => {
     resetServerEnvForTests();
   });
 
-  it("only exactly on transports", () => {
+  it("only exactly on transports", async () => {
     for (const [value, expected] of [[undefined, false], ["", false], ["off", false], ["true", false], ["1", false], ["ON", false], ["on", true]] as const) {
       vi.stubEnv("TEXTS_LIVE", value);
       resetServerEnvForTests();
-      expect(defaultSmsProvider().transports("MG00000000000000000000000000000001")).toBe(expected);
+      expect((await defaultSmsProvider()).transports("MG00000000000000000000000000000001")).toBe(expected);
     }
   });
 
-  it("without keys it never transports, even when on", () => {
+  it("without keys it never transports, even when on", async () => {
     vi.stubEnv("TEXTS_LIVE", "on");
     vi.stubEnv("TWILIO_AUTH_TOKEN", undefined);
     resetServerEnvForTests();
-    expect(defaultSmsProvider().transports("MG00000000000000000000000000000001")).toBe(false);
+    expect((await defaultSmsProvider()).transports("MG00000000000000000000000000000001")).toBe(false);
   });
 });

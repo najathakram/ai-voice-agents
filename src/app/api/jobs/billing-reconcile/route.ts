@@ -4,6 +4,7 @@ import { createPlatformAlertEmailer } from "@/modules/billing/platform-alerts";
 import { runBillingReconcile } from "@/modules/billing/reconcile";
 import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { hasBearer } from "@/server/bearer";
+import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 
@@ -20,7 +21,7 @@ async function run(request: NextRequest, secret: string | undefined) {
   ensureBillingAlertWired();
   try {
     // The platform admin mail goes out inside the run, after the sweep has raised its alerts and before they are counted.
-    const result = await runBillingReconcile({ emailPlatformAlerts: createPlatformAlertEmailer(createServiceClient(), serverEnv()) });
+    const result = await runBillingReconcile({ emailPlatformAlerts: createPlatformAlertEmailer(createServiceClient(), await getConfig()) });
     const undelivered_alerts = await countUndeliveredAlerts().catch(() => -1);
     return NextResponse.json({ ...result, undelivered_alerts }, { headers: noStore });
   } catch {

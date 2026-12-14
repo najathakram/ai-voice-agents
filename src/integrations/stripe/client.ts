@@ -1,6 +1,6 @@
 import "server-only";
 import Stripe from "stripe";
-import { serverEnv } from "@/server/env";
+import { getConfig } from "@/server/config";
 import {
   StripeApiError,
   type CheckoutSessionParams,
@@ -342,8 +342,8 @@ export function isUsableStripeKey(key: string, appEnv: string): boolean {
 }
 
 /** The adapter, or "not configured" when STRIPE_SECRET_KEY is unset or not allowed in this environment. */
-export function getStripeBilling(): StripeAvailability {
-  const env = serverEnv();
+export async function getStripeBilling(): Promise<StripeAvailability> {
+  const env = await getConfig();
   const key = env.STRIPE_SECRET_KEY;
   if (!key || !isUsableStripeKey(key, env.APP_ENV)) return { ok: false, reason: "not_configured" };
   return { ok: true, stripe: createStripeBilling(key) };

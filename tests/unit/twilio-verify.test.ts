@@ -3,7 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getExpectedTwilioSignature } from "twilio/lib/webhooks/webhooks";
 import { parseFormBody, verifyTwilioRequest } from "@/integrations/twilio/verify";
 import { ingestTwilioWebhook, precheckTwilioWebhook } from "@/modules/texts/inbound";
-import { resetServerEnvForTests } from "@/server/env";
+import { resetServerEnvForTests, serverEnv } from "@/server/env";
+
+// The stored-value table is empty here: getConfig is the environment (its own tests cover the override).
+const stored = vi.hoisted(() => ({}) as Record<string, string>);
+vi.mock("@/server/config", () => ({ getConfig: async () => ({ ...serverEnv(), ...stored }) }));
 
 const TOKEN = "synthetic-twilio-auth-token";
 const BASE = "https://app.example.test";
@@ -60,6 +64,21 @@ describe("ingestTwilioWebhook (verify, then persist)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     resetServerEnvForTests();
+    for (const k of Object.keys(stored)) delete stored[k];
+  });
+
+  it("verifies against the stored auth token when one is saved, not the environment's", async () => {
+    stored.TWILIO_AUTH_TOKEN = "stored-synthetic-token";
+    const { db, rpc } = fakeDb();
+    const params = { MessageSid: SID, MessagingServiceSid: MG, From: "+15125550142", Body: "STOP" };
+    const path = "/api/webhooks/twilio/inbound";
+    const rawBody = new URLSearchParams(params).toString();
+    const sign = (token: string) => new Headers({ "x-twilio-signature": getExpectedTwilioSignature(token, `${BASE}${path}`, params) });
+    const input = { kind: "inbound" as const, rawBody, pathname: path, search: "", db };
+    expect((await ingestTwilioWebhook({ ...input, headers: sign(TOKEN) })).status).toBe(401);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await ingestTwilioWebhook({ ...input, headers: sign("stored-synthetic-token") })).toEqual({ status: 200 });
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it("stores an inbound reply under inbound:<sid> without the body, then acknowledges", async () => {

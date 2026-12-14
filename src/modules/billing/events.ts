@@ -322,10 +322,10 @@ export interface HandlerResult {
 }
 
 /** Fills the defaults: the real adapter, our database, the configured alert (wrapped so it never throws), the clock. */
-export function createEventContext(partial: Partial<EventDeps> = {}): EventContext {
+export async function createEventContext(partial: Partial<EventDeps> = {}): Promise<EventContext> {
   let stripe = partial.stripe;
   if (!stripe) {
-    const available = getStripeBilling();
+    const available = await getStripeBilling();
     // Transient on purpose: with keys set later the retry succeeds.
     if (!available.ok) throw new Error("stripe_not_configured");
     stripe = available.stripe;
@@ -661,7 +661,7 @@ export async function handleStripeInboxRow(
   const parsed = StripeInboxPayload.safeParse(row.payload);
   if (!parsed.success) throw new BillingPermanentError("payload_schema_mismatch");
   const p = parsed.data;
-  const ctx = createEventContext(deps);
+  const ctx = await createEventContext(deps);
 
   let result: HandlerResult;
   switch (p.event_type) {
