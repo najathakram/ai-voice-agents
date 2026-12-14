@@ -39,6 +39,12 @@ describe("slots: weekday bounds and back-to-back visits", () => {
     expect(slots).toContain("2026-12-10T16:30:00.000Z"); // 11:30 local
     expect(explainConflict(base, { staffId: "a", start: "2026-12-10T16:30:00.000Z" }).conflicts).toEqual([]);
   });
+  it("a visit that ends the moment busy time starts is offered and is not a conflict", () => {
+    const flush = { ...base, type: { ...base.type, bufferBeforeMinutes: 0, bufferAfterMinutes: 0 } };
+    const slots = computeSlots({ ...flush, from: "2026-12-10T00:00:00Z", to: "2026-12-11T00:00:00Z" }).a!;
+    expect(slots).toContain("2026-12-10T14:00:00.000Z"); // 09:00 local, ends 10:00 as busy starts
+    expect(explainConflict(flush, { staffId: "a", start: "2026-12-10T14:00:00.000Z" }).conflicts).toEqual([]);
+  });
 });
 
 describe("status: a booked visit whose calendar is catching up", () => {
