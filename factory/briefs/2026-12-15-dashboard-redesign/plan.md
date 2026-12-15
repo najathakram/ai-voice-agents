@@ -41,3 +41,54 @@ R01 now. Then R13 (free of conflicts). R02, R03 and R04 follow as soon as Q76 an
 2. Phone tab bar: Calendar in the bar and alerts on the bell in the top bar (recommended), or keep Alerts in the bar.
 3. Order of work: as ranked (recommended), or name another screen first.
 4. Dark theme: after the redesign ships (recommended), or now.
+
+## Update 2026-12-15 (late): persona audit result and owner rules
+
+### Persona audit (five people, twelve screens)
+Evidence: `C:/Users/nakram/apple-ux-evidence/oiee/2026-12-15-redesign/` (`report.md`, `director.json`, `bar.json`, `shots/`).
+
+- Score: 238.5 of 288 (83 percent) on six of the seven Apple measures. "Feel" was not measured because the machine was at full load. Team, Billing and Alerts were not walked. The nine walked screens score 173.5 of 216 (80 percent).
+- People find things and finish most jobs (right place, right moment, one next step, forgiving: mostly 4 of 4). "Calm" and "Crafted" score 2 of 4 on nine of twelve screens. That is the "it looks bad" the owner felt.
+- Lowest screen: Calendar, 16.5 of 24.
+- Four jobs ended in "I would give up": a staff member could not show only their own visits, a keyboard user needed about 17 Tab presses to reach a search result, a phone user could not find what callers hear, and on a phone the Save button for a next step hid under the tab bar.
+- First screen use at 1440 px is low: 20 to 36 percent of the first screen holds content on ten of twelve screens. The shared page header takes most of the space.
+- At 390 px, Calls scrolls sideways to 3.4 screen widths and Admin home to 2.5. Check both.
+
+Top ten after the design director's ruling: names first on Today and Call detail (first change), remove the yellow "Why it is here" bar, one caption line on Calls, tighter card titles, "Something was wrong" as a clear link, admin business list first, a "Mine" chip on the calendar, focus moves to search results, "What callers hear" at the top of Receptionist, Save stays above the tab bar.
+
+Remove (the director's "say no"): the "Updated 2:43 PM" line unless data is stale, the settings list above every settings page on a phone, and search on Today.
+
+Keep: Alerts, the single Settings form with its honest disabled Save, the phone Today list with the tab bar, the Calls table, the calendar now-line and day strip.
+
+### Owner rules for onboarding and Today (approved by the owner, sent by the lead)
+1. **First win fast. Top priority.** The win is the owner hearing their own receptionist answer. Onboarding asks for business name, trade and hours, then publishes. The next screen says "Call it now" and shows the call and its transcript in Calls within seconds. Forwarding, Google Calendar and team invites come after the win. Target: under 10 minutes. Measure today's time and field count first.
+2. **Remove friction.** Defaults from the trade (services, hours, greeting), so the owner edits instead of typing. One sign-in link, no password. Forwarding steps per phone carrier. Calendar can be skipped. One ask per screen. Every step can be undone.
+3. **Personalize lightly**, by trade and role only, from data already stored. A roofer gets roofer defaults. Today shows what each role acts on: the owner sees missed calls, bookings and billing, staff see their visits. Greet the owner by name. No guessed personalization.
+4. **Before and after with real numbers only**, from the business's own data. Example: "This week oiee answered 23 calls. 9 came after hours and would have gone to voicemail." A demo call on the website is labelled as a demo.
+5. **Feelings: relief and trust only.** No fear, countdowns or guilt. A dollar figure comes only from the owner's own average job value and is labelled an estimate. The receptionist never invents a price.
+6. **No social proof yet.** One paying customer, and nothing made up is shown as real. Use a demo number people can call, and proof from their own numbers. Real quotes come later, with written consent.
+
+Website text, customer emails and any dollar figure need the owner's approval, as decision boxes.
+
+### New and changed work items
+| # | Screen | Change | Why |
+| --- | --- | --- | --- |
+| R00 | Onboarding | First win in under 10 minutes: name, trade, hours, publish, "Call it now", the call appears in Calls. Trade defaults. Everything else after the win. Step one is to measure today's time and field count. | Owner rules 1 and 2 |
+| R14 | Every app page | One page header pattern: title, one caption line, actions. No "Updated" line unless stale. | Audit: lifts "Calm" on nine screens at once |
+| R02, R03 | Today, Call detail | Add: yellow reason bar removed, tighter titles, "Something was wrong" as a link, Today by role, a greeting by name, one line of real numbers for the week. | Audit top ten. Owner rules 3 and 4 |
+| R05 | Calendar | Add: a "Mine" chip for staff. The week view needs a rethink, not a patch. | Audit: lowest screen, one give-up |
+| R09 | Receptionist | Rebuild around "What callers hear", shown first. | Audit: one give-up |
+| R13 | Several | Add: focus moves to search results on Customers, Save stays above the tab bar, sideways scroll on Calls and Admin home at 390 px. | Audit |
+| R12 | Platform admin | No change. The audit confirms build step A1 (business list first, what is left before going live, current page marked). | Audit |
+
+### New order
+1. R01 foundation, with the approved colours, device font and logo.
+2. R00 onboarding first win. The measuring step starts at once. The build follows R01.
+3. R14 page header, with the three removals.
+4. R02 and R03, names first.
+5. Platform admin A1 (its own branch, in parallel).
+6. R05 Calendar. 7. R09 Receptionist. Then the rest in the old order.
+
+### Open questions from R00
+- Before call forwarding is set up, which number does the owner call to hear their receptionist? A number per business costs money, so the owner decides.
+- Publishing a receptionist at the end of a three-question onboarding touches the voice provider. The architect panel checks that path before it is built.
