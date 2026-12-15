@@ -201,6 +201,34 @@ test("desktop: drag a visit to a new time, then Undo", async ({ page }, info) =>
   expect((await visitRow(w.visits.move.id)).starts_at).toBe(w.visits.move.startsAt);
 });
 
+test("desktop: while the page waits for fresh data, a second drag moves nothing", async ({ page }, info) => {
+  test.skip(projectOf(info) !== "desktop", "drag is for pointers at 1024px and up"); // tamper-ok: phones and keyboards use the dialog
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=week&date={day}");
+  await hydrated(page, visitButton(page, "Mo Mover"));
+  const drag = async (customer: string) => {
+    const box = (await visitButton(page, customer).boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + Math.min(box.height / 2, 12);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 20, { steps: 5 });
+    await page.mouse.move(x, y + 100, { steps: 10 });
+    await page.mouse.up();
+  };
+  // Hold the page refresh back: after the first move the screen still shows the old data.
+  await page.route(/_rsc=/, async (route) => {
+    await new Promise((r) => setTimeout(r, 6000));
+    await route.continue();
+  });
+  await drag("Mo Mover");
+  await expect.poll(async () => (await visitRow(w.visits.move.id)).starts_at).not.toBe(w.visits.move.startsAt);
+  await drag("Sol Synced");
+  await page.waitForTimeout(1500);
+  expect((await visitRow(w.visits.move.id)).starts_at).not.toBe(w.visits.move.startsAt);
+  expect((await visitRow(w.visits.synced.id)).starts_at).toBe(w.visits.synced.startsAt);
+});
+
 test("desktop: a visit that needs a person is not draggable", async ({ page }, info) => {
   test.skip(projectOf(info) !== "desktop", "drag is for pointers at 1024px and up"); // tamper-ok: phones have no drag
   const w = await worldFor(info);

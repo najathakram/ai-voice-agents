@@ -38,7 +38,7 @@ export default function DesktopCalendar({
   date: string;
   timeZone: string;
   busy: ReadonlySet<string>;
-  /** The screen is waiting for fresh data: no drag, or it would send the old start time. */
+  /** The screen is waiting for fresh data: no drag, or it would send the old start time. Applied per event (startEditable). */
   frozen: boolean;
   onOpen: (v: VisitVM, openerId: string) => void;
   onDrop: (v: VisitVM, startsAt: string) => Promise<boolean>;
@@ -52,10 +52,11 @@ export default function DesktopCalendar({
         title: v.name,
         start: v.row.startsAt,
         end: v.row.endsAt,
-        startEditable: v.p.movable,
+        // Per event: an event's own flag overrides the calendar-wide `editable`. No drag while the screen waits for fresh data, and only in Day and Week.
+        startEditable: v.p.movable && !frozen && (view === "day" || view === "week"),
         durationEditable: false,
       })),
-    [visits],
+    [visits, frozen, view],
   );
 
   // A drag ends with a click on the button under the pointer: ignore that one.
