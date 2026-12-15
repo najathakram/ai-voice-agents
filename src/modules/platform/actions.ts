@@ -12,7 +12,7 @@ import { serverEnv } from "@/server/env";
 import { keyRootValid } from "./keys";
 import { connectAgent as runConnect } from "@/modules/receptionist/connect";
 import { CONNECT_MESSAGES, connectMessage, type ConnectActionResult } from "@/modules/receptionist/connect-model";
-import { connectDeps, loadConnectState } from "@/modules/receptionist/connect-server";
+import { connectDeps } from "@/modules/receptionist/connect-server";
 import { PROVIDERS, saveMessage, type ProviderId } from "./keys-model";
 import { loadTenant } from "./queries";
 import { runProviderTest } from "./secret-tests";
@@ -228,15 +228,8 @@ async function runConnectAction(tenantId: string, number: string | null): Promis
     const { data: claims } = await (await createClient()).auth.getClaims();
     const deps = await connectDeps(id.data, typeof claims?.claims?.sub === "string" ? claims.claims.sub : null);
     if (!deps) return { ok: false, message: CONNECT_MESSAGES.failed };
-    // A repair uses the number the agent already has.
-    let target = n.data?.trim() ?? null;
-    if (target === null) {
-      const current = await loadConnectState(id.data);
-      if (current?.agent?.status !== "active") return { ok: false, message: connectMessage("no_agent", false) };
-      if (current.number === null) return { ok: false, message: connectMessage("no_number", false) };
-      target = current.number;
-    }
-    const r = await runConnect(deps, id.data, target, { repair: n.data === null });
+    // A repair (no number) takes the agent's number inside runConnect, after it holds the lease.
+    const r = await runConnect(deps, id.data, n.data?.trim() ?? null, { repair: n.data === null });
     revalidatePath(`/admin/tenants/${id.data}`);
     return r.ok ? { ok: true, state: r.value.state } : { ok: false, message: connectMessage(r.reason, r.changed, r.numberOnly) };
   } catch {

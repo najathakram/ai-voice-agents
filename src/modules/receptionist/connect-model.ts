@@ -8,6 +8,7 @@ export type ConnectReason =
   | "no_base_url"
   | "key_refused"
   | "in_progress"
+  | "timed_out"
   | "not_connectable"
   | "no_agent"
   | "no_number"
@@ -29,6 +30,7 @@ export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
   no_base_url: "The address this app is served from is not set (APP_BASE_URL), so the tools cannot be written.",
   key_refused: "Phonic refused the saved key. Check it on Provider keys, then try again.",
   in_progress: "Someone else is connecting this business right now. Wait a minute and reload.",
+  timed_out: "This took too long and stopped. Try again.",
   not_connectable: "This business's agent is switched off.",
   no_agent: "This business has no connected agent to repair.",
   no_number: "No number is linked yet. Link one first (type it in the field), then repair.",
@@ -48,7 +50,7 @@ export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
 export function connectMessage(reason: ConnectReason, changed: boolean, numberOnly = false): string {
   if (reason === "forbidden" || reason === "invalid_number") return CONNECT_MESSAGES[reason];
   // A failed number change leaves the tools and the credential as they were: publishing is not affected.
-  const state = !changed ? "Nothing was changed." : numberOnly ? "The number may have been changed at Phonic but is not saved here. Try again. Publishing is not affected." : "The connection did not finish and publishing stays off. Try again.";
+  const state = !changed ? "Nothing was changed." : numberOnly ? "The connection was not saved here and may be partly written at Phonic. Try again. Publishing is not affected." : "The connection did not finish and publishing stays off. Try again.";
   return `${CONNECT_MESSAGES[reason]} ${state}`;
 }
 

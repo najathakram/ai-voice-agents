@@ -30,6 +30,8 @@ export interface AgentRow {
   providerAgentId: string;
   /** `agents.provider_project_id`: Phonic's project id, the value conversations and webhooks carry. */
   providerProject: string;
+  /** The number linked to this agent (`phone_numbers.forwarding_did`), or null. A repair writes this one. */
+  number: string | null;
 }
 
 export interface ConnectDeps {
@@ -88,19 +90,20 @@ const dbReason = (message: string): ConnectReason => DB_REASONS[Object.keys(DB_R
 
 const customNumber = (number: string) => ({ phone_number: "custom", custom_phone_numbers: [number] });
 
-export async function connectAgent(deps: ConnectDeps, tenantId: string, number: string, options: { repair?: boolean } = {}): Promise<ConnectResult> {
-  if (!E164.test(number)) return { ok: false, reason: "invalid_number", changed: false };
+/** `typed` is null for a repair: it takes the agent's own number from the row read after the lease. */
+export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: string | null, options: { repair?: boolean } = {}): Promise<ConnectResult> {
+  if (typed !== null && !E164.test(typed)) return { ok: false, reason: "invalid_number", changed: false };
   if (!(await deps.hasKey())) return { ok: false, reason: "no_key", changed: false };
   if (!deps.toolsBaseUrl) return { ok: false, reason: "no_base_url", changed: false };
   const name = `agent-connect:${tenantId}`;
+  const startedAt = Date.now(); // before the lease call: waiting for it counts against the write window
   const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: name, p_seconds: LEASE_SECONDS });
   if (lease.error || typeof lease.data !== "string") return { ok: false, reason: "in_progress", changed: false };
   const token = lease.data;
-  const startedAt = Date.now();
   let changed = false;
   let late = false;
   let numberOnly = false;
-  const fail = (reason: ConnectReason): ConnectResult => ({ ok: false, reason: late ? "in_progress" : reason, changed, ...(numberOnly ? { numberOnly } : {}) });
+  const fail = (reason: ConnectReason): ConnectResult => ({ ok: false, reason: late ? "timed_out" : reason, changed, ...(numberOnly ? { numberOnly } : {}) });
   /**
    * Every write to Phonic goes through here. A success or an unclear failure means something may have changed. A write that
    * would start after the lease may have expired is not made: another admin may hold the lease by then, and a late write
@@ -120,15 +123,19 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, number: 
     const row = await deps.loadAgent(tenantId);
     if (row?.status === "disabled") return fail("not_connectable");
     if (options.repair && row?.status !== "active") return fail("no_agent");
+    const number = options.repair ? (row?.number ?? null) : typed;
+    if (number === null) return fail("no_number");
+    if (!E164.test(number)) return fail("invalid_number");
     if (await deps.numberHeld(tenantId, row?.id ?? null, number)) return fail("number_unavailable");
 
     if (row?.status === "active") {
-      numberOnly = !options.repair;
+      numberOnly = true;
       // The agent is never replaced, and its prompt, greeting and tool list are never touched. The number is written first on a
       // change and on a repair: a 404 says the agent is gone, and a number change that timed out after Phonic applied it is put right.
       const patched = await write(() => deps.phonic.updateAgent(row.providerAgentId, customNumber(number)));
       if (!patched.ok) return fail(phonicReason(patched.reason));
-      if (numberOnly) return await save(deps, tenantId, row.id, row.providerProject, row.providerAgentId, number, null, token, fail);
+      if (!options.repair) return await save(deps, tenantId, row.id, row.providerProject, row.providerAgentId, number, null, token, fail);
+      numberOnly = false; // the number is written: a failure from here on leaves the connection unfinished
     }
 
     const agentId = row?.id ?? agentIdOf(tenantId);

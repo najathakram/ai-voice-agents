@@ -111,7 +111,7 @@ const ops = (w: World) => w.calls.map((c) => c.op);
 const fns = (w: World) => w.rpcs.map((r) => r.fn);
 const connectArgs = (w: World) => w.rpcs.find((r) => r.fn === SERVICE_RPC.agentConnect)!.args;
 const argOf = <T>(w: World, op: string, n = 0) => w.calls.filter((c) => c.op === op)[n]!.arg as T;
-const ACTIVE: AgentRow = { id: ROW_ID, status: "active", providerAgentId: "agent_phonic_live", providerProject: PROJECT_ID };
+const ACTIVE: AgentRow = { id: ROW_ID, status: "active", providerAgentId: "agent_phonic_live", providerProject: PROJECT_ID, number: NUMBER };
 
 describe("connectAgent", () => {
   it("fresh: lease, look by slug (none), create the holding agent, read the project id, revoke nothing, write all seven tools with the bearer, one database call with only the hash", async () => {
@@ -161,7 +161,7 @@ describe("connectAgent", () => {
   });
 
   it("a draft row keeps its id: the revoke, the bearer, the tool names and the database call all use it", async () => {
-    const w = world({ row: { id: ROW_ID, status: "draft", providerAgentId: "agent_demo_placeholder", providerProject: "proj_demo_placeholder" } });
+    const w = world({ row: { id: ROW_ID, status: "draft", providerAgentId: "agent_demo_placeholder", providerProject: "proj_demo_placeholder", number: null } });
     expect(await connectAgent(w.deps, TENANT, NUMBER)).toMatchObject({ ok: true, value: { agentId: ROW_ID } });
     expect(fns(w)).toEqual([SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnectRevoke, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]);
     expect(w.rpcs[1]!.args).toEqual({ p_tenant_id: TENANT, p_agent_id: ROW_ID, p_lease: LEASE, p_actor: "00000000-0000-4000-8000-0000000000dd" });
@@ -172,7 +172,7 @@ describe("connectAgent", () => {
   });
 
   it("the old credential is revoked BEFORE any tool is written, and the new hash is stored only after every tool", async () => {
-    const w = world({ row: { id: ROW_ID, status: "draft", providerAgentId: "x", providerProject: "y" } });
+    const w = world({ row: { id: ROW_ID, status: "draft", providerAgentId: "x", providerProject: "y", number: null } });
     const order: string[] = [];
     const rpc = w.deps.service.rpc.bind(w.deps.service);
     w.deps.service.rpc = async (fn, args) => (order.push(fn), rpc(fn, args));
@@ -288,12 +288,53 @@ describe("connectAgent", () => {
     expect(w.calls.filter((c) => c.op === "createTool")).toHaveLength(TOOLS.length);
     expect(connectArgs(w)).toMatchObject({ p_agent_id: ROW_ID, p_secret_hash: secretHash(SECRET), p_provider_agent_id: "agent_phonic_live" });
     // A repair of an agent that does not exist or is a draft is refused.
-    expect(await connectAgent(world({ row: null }).deps, TENANT, NUMBER, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
+    expect(await connectAgent(world({ row: null }).deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
+    expect(await connectAgent(world({ row: { ...ACTIVE, status: "draft" } }).deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
+  });
+
+  it("repair takes the number from the row read AFTER the lease: none is no_number, one another admin just set is the one written", async () => {
+    const none = world({ row: { ...ACTIVE, number: null } });
+    expect(await connectAgent(none.deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_number", changed: false });
+    expect(none.calls).toEqual([]);
+    const NEWER = "+15125550999";
+    const w = world({ row: { ...ACTIVE, number: NEWER } });
+    expect((await connectAgent(w.deps, TENANT, null, { repair: true })).ok).toBe(true);
+    expect(argOf<{ body: unknown }>(w, "updateAgent").body).toEqual({ phone_number: "custom", custom_phone_numbers: [NEWER] });
+    expect(connectArgs(w).p_number).toBe(NEWER);
+    // A typed number on a normal connect is untouched by all this.
+    const typed = world({ row: ACTIVE });
+    await connectAgent(typed.deps, TENANT, "+15125550123");
+    expect(connectArgs(typed).p_number).toBe("+15125550123");
+  });
+
+  it("a repair that fails at the number write leaves the tools and credential as they were (numberOnly); a later tool failure does not", async () => {
+    const w = world({ row: ACTIVE, update: { ok: false, reason: "unavailable" } });
+    expect(await connectAgent(w.deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "phonic_unavailable", changed: true, numberOnly: true });
+    expect(fns(w)).not.toContain(SERVICE_RPC.agentConnectRevoke);
+  });
+
+  it("time spent waiting for the lease counts against the write window: no Phonic write is made", async () => {
+    const real = Date.now();
+    let skew = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => real + skew);
+    try {
+      const w = world({ row: ACTIVE });
+      const rpc = w.deps.service.rpc.bind(w.deps.service);
+      w.deps.service.rpc = async (fn, args) => {
+        const r = await rpc(fn, args);
+        if (fn === SERVICE_RPC.jobLeaseAcquire) skew = 100_000; // the lease call took 100 s
+        return r;
+      };
+      expect(await connectAgent(w.deps, TENANT, NUMBER)).toMatchObject({ ok: false, reason: "timed_out", changed: false });
+      expect(w.calls).toEqual([]);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("repair of an agent that Phonic no longer has says so, and writes no tool and revokes nothing", async () => {
     const w = world({ row: ACTIVE, update: { ok: false, reason: "not_found" } });
-    expect(await connectAgent(w.deps, TENANT, NUMBER, { repair: true })).toEqual({ ok: false, reason: "agent_gone", changed: false });
+    expect(await connectAgent(w.deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "agent_gone", changed: false, numberOnly: true });
     expect(ops(w)).toEqual(["updateAgent"]);
     expect(fns(w)).not.toContain(SERVICE_RPC.agentConnectRevoke);
   });
@@ -306,7 +347,7 @@ describe("connectAgent", () => {
       // A stalls after its third tool: 100 s pass, so the lease (120 s) could have been taken over by a second repair.
       const a = world({ row: ACTIVE, afterTool: (n) => { if (n === 3) skew = 100_000; } });
       const out = await connectAgent(a.deps, TENANT, NUMBER, { repair: true });
-      expect(out).toEqual({ ok: false, reason: "in_progress", changed: true });
+      expect(out).toEqual({ ok: false, reason: "timed_out", changed: true });
       expect(a.calls.filter((c) => c.op === "createTool" || c.op === "updateTool")).toHaveLength(3);
       expect(fns(a)).not.toContain(SERVICE_RPC.agentConnect); // and no hash is stored: publishing stays off
       expect(fns(a).at(-1)).toBe(SERVICE_RPC.jobLeaseRelease);
@@ -326,7 +367,7 @@ describe("connectAgent", () => {
   });
 
   it("a disabled row is refused; a database that cannot be read fails closed", async () => {
-    expect(await connectAgent(world({ row: { id: ROW_ID, status: "disabled", providerAgentId: "a", providerProject: "p" } }).deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "not_connectable", changed: false });
+    expect(await connectAgent(world({ row: { id: ROW_ID, status: "disabled", providerAgentId: "a", providerProject: "p", number: null } }).deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "not_connectable", changed: false });
     const w = world();
     w.deps.loadAgent = async () => {
       throw new Error("db down");

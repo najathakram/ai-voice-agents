@@ -61,25 +61,25 @@ describe("the connect and repair actions", () => {
     expect(clean.ok === false && clean.message).toContain("Nothing was changed.");
   });
 
-  it("repair uses the agent's current number and the repair path; with no number it says there is nothing to repair", async () => {
+  it("repair passes no number (the number is read after the lease, inside connect) and never reads the state itself", async () => {
     h.runConnect.mockResolvedValue({ ok: true, value: { state: "repaired", agentId: "a" } });
     expect(await repairConnection(TENANT)).toEqual({ ok: true, state: "repaired" });
-    expect(h.runConnect).toHaveBeenCalledWith({ deps: true }, TENANT, "+15125550177", { repair: true });
-    h.loadConnectState.mockResolvedValue({ key: true, agent: null, number: null });
-    h.runConnect.mockClear();
-    expect(await repairConnection(TENANT)).toEqual({ ok: false, message: connectMessage("no_agent", false) });
-    expect(h.runConnect).not.toHaveBeenCalled();
-    // An active agent with no linked number: the sentence says so (the screen offers Repair only with a number, and the field links one).
-    h.loadConnectState.mockResolvedValue({ key: true, agent: { status: "active", published: false, credential: true }, number: null });
+    expect(h.runConnect).toHaveBeenCalledWith({ deps: true }, TENANT, null, { repair: true });
+    expect(h.loadConnectState).not.toHaveBeenCalled();
+    h.runConnect.mockResolvedValue({ ok: false, reason: "no_number", changed: false });
     expect(await repairConnection(TENANT)).toEqual({ ok: false, message: connectMessage("no_number", false) });
-    expect(h.runConnect).not.toHaveBeenCalled();
   });
 
-  it("a failed number change does not say publishing stays off; a failed connect or repair does", () => {
+  it("wording: a failed number write says publishing is not affected, a later failure says it stays off, a late attempt is not 'someone else'", () => {
     expect(connectMessage("phonic_unavailable", true, true)).not.toMatch(/publishing stays off/);
     expect(connectMessage("phonic_unavailable", true, true)).toContain("Publishing is not affected.");
     expect(connectMessage("phonic_unavailable", true)).toContain("publishing stays off");
     expect(connectMessage("phonic_unavailable", false, true)).toContain("Nothing was changed.");
+    expect(connectMessage("timed_out", true)).toContain("took too long");
+    expect(connectMessage("timed_out", true)).not.toMatch(/Someone else/);
+    expect(connectMessage("in_progress", false)).toContain("Someone else is connecting");
+    // invalid_number keeps its fixed example; every other sentence repeats no number or id.
+    for (const reason of (Object.keys(CONNECT_MESSAGES) as (keyof typeof CONNECT_MESSAGES)[]).filter((r) => r !== "invalid_number")) expect(connectMessage(reason, true, true)).not.toMatch(/\+\d|[0-9a-f]{8}-/);
   });
 
   it("anything thrown becomes one plain sentence", async () => {

@@ -14,7 +14,8 @@ import type { ConnectState } from "./connect-model";
 export const PHONIC_PROJECT = "main";
 
 export async function loadAgentRow(tenantId: string): Promise<AgentRow | null> {
-  const { data, error } = await createServiceClient()
+  const db = createServiceClient();
+  const { data, error } = await db
     .from("agents")
     .select("id, status, provider_agent_id, provider_project_id")
     .eq("tenant_id", tenantId)
@@ -23,7 +24,10 @@ export async function loadAgentRow(tenantId: string): Promise<AgentRow | null> {
     .limit(1)
     .maybeSingle();
   if (error) throw new Error("agent_lookup_failed");
-  return data ? { id: data.id as string, status: data.status as string, providerAgentId: data.provider_agent_id as string, providerProject: data.provider_project_id as string } : null;
+  if (!data) return null;
+  const linked = await db.from("phone_numbers").select("forwarding_did").eq("tenant_id", tenantId).eq("agent_id", data.id).maybeSingle();
+  if (linked.error) throw new Error("agent_lookup_failed");
+  return { id: data.id as string, status: data.status as string, providerAgentId: data.provider_agent_id as string, providerProject: data.provider_project_id as string, number: (linked.data?.forwarding_did as string | undefined) ?? null };
 }
 
 export async function connectDeps(tenantId: string, actor: string | null): Promise<ConnectDeps | null> {

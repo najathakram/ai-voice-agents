@@ -312,7 +312,26 @@ describe("no number connected, paused states (Q75)", () => {
     const up = pauseView(state({ paused: false, kind: null, since: null, pauseId: null, next }), null, NOW, false);
     expect(up.key).toBe("upcoming");
     expect(up.detail).toBe(NO_NUMBER_DETAIL);
-    // The blocked state keeps its voicemail hint.
-    expect(pauseView(state({ voicemailNumber: null }), routing(), NOW, false).detail).toContain("Add a voicemail number");
+    // The blocked state keeps its voicemail hint while a number is connected; with none it says that instead of "still answers".
+    expect(pauseView(state({ voicemailNumber: null }), routing(), NOW, true).detail).toContain("Add a voicemail number");
+    const blocked = pauseView(state({ voicemailNumber: null }), routing(), NOW, false);
+    expect(blocked.detail).toBe(NO_NUMBER_DETAIL);
+    expect(blocked.title).toBe("Could not pause");
+  });
+});
+
+describe("nothing published yet", () => {
+  const idle = state({ paused: false, kind: null, since: null, pauseId: null });
+  it("a connected number with nothing published is not 'answering calls'", () => {
+    const v = pauseView(idle, null, NOW, true, false);
+    expect(v.title).toBe("Your receptionist is not live yet");
+    expect(v.detail).toBe("Your number is connected, but nothing is published yet. Publish from Settings, Receptionist.");
+    expect(v.key).toBe("answering");
+    expect(pauseView(idle, null, NOW, true, true).title).toBe("Your receptionist is answering calls");
+    expect(pauseView(idle, null, NOW).title).toBe("Your receptionist is answering calls");
+  });
+  it("no number wins over not published; a pause is unchanged", () => {
+    expect(pauseView(idle, null, NOW, false, false).title).toBe("Your receptionist is not connected yet");
+    expect(pauseView(state(), routing(), NOW, true, false).key).toBe("paused");
   });
 });
