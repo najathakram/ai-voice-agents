@@ -62,7 +62,7 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   call_needs_you: {
     name: "A caller wants a call back",
     sentence: "A call came in that needs you to follow up.",
-    line: "A caller wants a call back",
+    line: "A call needs you",
   },
   new_job: { name: "A new job", sentence: "A caller left the details of a new job.", line: "A new job came in" },
   visit_booked: { name: "A visit is booked", sentence: "A visit was added to your calendar.", line: "A visit was booked" },
@@ -123,9 +123,39 @@ export function kindName(kind: NotificationKind): string {
   return KIND_INFO[kind].name;
 }
 
-/** The one-line words for a row. An urgent call names its fixed reason label. */
-export function notificationLine(kind: NotificationKind, reason: UrgentReasonCode | null, occurrences = 1): string {
-  const base = kind === "urgent_call" && reason ? `Urgent call: ${URGENT_REASON_TEXT[reason]}` : KIND_INFO[kind].line;
+/** Why a "call needs you" alert was raised: the same rule as the database trigger (`private.call_needs_person`). */
+export type CallAlertReason = "failed" | "callback" | "lead" | "booking_pending" | "transfer_check";
+
+export const CALL_ALERT_LINE: Readonly<Record<CallAlertReason, string>> = {
+  failed: "A call failed before it finished",
+  callback: "A caller wants a call back",
+  lead: "A caller left the details of a new job",
+  booking_pending: "A caller asked for a visit that is not confirmed yet",
+  transfer_check: "A transferred call needs a check",
+};
+
+/** The reason from the call's own columns; null when the call no longer says one (the old words are the fallback). */
+export function callAlertReason(call: { status: string; disposition: string; followUpStatus: string }): CallAlertReason | null {
+  if (call.status === "failed") return "failed";
+  if (call.status !== "completed") return null;
+  switch (call.disposition) {
+    case "callback_requested":
+      return "callback";
+    case "lead_captured":
+      return "lead";
+    case "booking_pending":
+      return "booking_pending";
+    case "transferred":
+      return call.followUpStatus === "needs_action" ? "transfer_check" : null;
+    default:
+      return null;
+  }
+}
+
+/** The one-line words for a row. An urgent call names its fixed reason label; a call alert names why it was raised. */
+export function notificationLine(kind: NotificationKind, reason: UrgentReasonCode | null, occurrences = 1, callReason: CallAlertReason | null = null): string {
+  const base =
+    kind === "urgent_call" && reason ? `Urgent call: ${URGENT_REASON_TEXT[reason]}` : kind === "call_needs_you" && callReason ? CALL_ALERT_LINE[callReason] : KIND_INFO[kind].line;
   return occurrences > 1 ? `${base} (${occurrences} times)` : base;
 }
 

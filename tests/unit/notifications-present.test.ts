@@ -10,6 +10,8 @@ import {
   TRY_AGAIN_SMS_WARNING,
   bellAnnouncement,
   bellCountLabel,
+  callAlertReason,
+  CALL_ALERT_LINE,
   callTextLine,
   canTryAgain,
   tooOldToTryAgain,
@@ -176,7 +178,7 @@ describe("rows", () => {
   it("names the fixed urgent reason and the number of times", () => {
     expect(notificationLine("urgent_call", "gas_smell")).toBe("Urgent call: gas smell reported");
     expect(notificationLine("urgent_call", null)).toBe("Urgent call");
-    expect(notificationLine("call_needs_you", null, 3)).toBe("A caller wants a call back (3 times)");
+    expect(notificationLine("call_needs_you", null, 3)).toBe("A call needs you (3 times)");
   });
   it("has a name, a sentence and a line for every kind", () => {
     for (const k of NOTIFICATION_KINDS) {
@@ -245,5 +247,46 @@ describe("phone proof", () => {
   });
   it("keeps the honest email status", () => {
     expect(emailStatusLine(false)).toBe("Not connected yet");
+  });
+});
+
+describe("why a call alert was raised", () => {
+  const call = (status: string, disposition: string, followUpStatus = "none") => ({ status, disposition, followUpStatus });
+  it("reads the reason the database trigger used", () => {
+    expect(callAlertReason(call("failed", "unknown"))).toBe("failed");
+    expect(callAlertReason(call("completed", "callback_requested"))).toBe("callback");
+    expect(callAlertReason(call("completed", "lead_captured"))).toBe("lead");
+    expect(callAlertReason(call("completed", "booking_pending"))).toBe("booking_pending");
+    expect(callAlertReason(call("completed", "transferred", "needs_action"))).toBe("transfer_check");
+  });
+  it("gives no reason when the call no longer says one", () => {
+    expect(callAlertReason(call("completed", "booked"))).toBeNull();
+    expect(callAlertReason(call("completed", "transferred", "none"))).toBeNull();
+    expect(callAlertReason(call("in_progress", "callback_requested"))).toBeNull();
+  });
+  it("the row says the real reason, and the old words stay as the fallback", () => {
+    expect(notificationLine("call_needs_you", null, 1, "failed")).toBe("A call failed before it finished");
+    expect(notificationLine("call_needs_you", null, 2, "lead")).toBe(`${CALL_ALERT_LINE.lead} (2 times)`);
+    expect(notificationLine("call_needs_you", null, 1, null)).toBe("A call needs you");
+    expect(notificationLine("call_needs_you", null)).toBe("A call needs you");
+    expect(notificationLine("new_job", null, 1, "failed")).toBe("A new job came in");
+  });
+  it("every reason has its own line, and only the callback reason says call back", () => {
+    const lines = Object.values(CALL_ALERT_LINE);
+    expect(new Set(lines).size).toBe(lines.length);
+    expect(Object.entries(CALL_ALERT_LINE).filter(([, l]) => /call back/i.test(l)).map(([k]) => k)).toEqual(["callback"]);
+  });
+  it("the email subject and body say the reason, carry no caller details, and fall back", () => {
+    const ctx = { businessName: "Northside Plumbing", link: "https://app.example.test/calls/c1", firstName: "Pat", callbackE164: "+15125550142" };
+    for (const r of Object.keys(CALL_ALERT_LINE) as (keyof typeof CALL_ALERT_LINE)[]) {
+      const m = renderEmail("call_needs_you", { ...ctx, callReason: r });
+      expect(m.subject).toBe(CALL_ALERT_LINE[r]);
+      expect(m.text).toContain(CALL_ALERT_LINE[r]);
+      expect(m.text).not.toContain("555");
+    }
+    const fallback = renderEmail("call_needs_you", ctx);
+    expect(fallback.subject).toBe("A call needs you");
+    expect(renderEmail("call_needs_you", { ...ctx, callReason: null })).toEqual(fallback);
+    expect(renderEmail("new_job", { ...ctx, callReason: "failed" }).subject).toBe("A new job came in from a call");
   });
 });
