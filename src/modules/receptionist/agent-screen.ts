@@ -153,10 +153,15 @@ export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: P
 /** Same rule as the database function; the other refusals (our own numbers) come back from it. */
 export const isTransferNumber = (v: string): boolean => E164_RE.test(v.trim());
 
-/** US or Canada (+1, ten digits), not a premium-rate line (area 900, exchange 976) and not a service code (area N11). */
+/** +1 area codes that are not the US or Canada (Caribbean and Atlantic countries) or not a place at all (900 premium, 5xx and 6xx/7xx personal and government): a transfer there is international or goes nowhere. US territories (787 939 340 671 670 684) stay allowed. */
+const NOT_US_CANADA = new Set(
+  "242 246 264 268 284 345 441 473 649 658 664 721 758 767 784 809 829 849 868 869 876 456 500 521 522 523 524 525 526 527 528 529 532 533 544 566 577 588 600 622 700 710 900".split(" "),
+);
+
+/** US or Canada (+1, ten digits), not a premium-rate line (area 900, exchange 976), not a service code (area N11) and not a code in NOT_US_CANADA. */
 export function isUsCanadaPlainNumber(e164: string): boolean {
   const m = /^\+1(\d{3})(\d{3})\d{4}$/.exec(e164);
-  return !!m && m[1] !== "900" && m[2] !== "976" && !/^[2-9]11$/.test(m[1] ?? "");
+  return !!m && !NOT_US_CANADA.has(m[1]!) && m[2] !== "976" && !/^[2-9]11$/.test(m[1] ?? "");
 }
 
 /** The transfer form: the same phone reading as Business settings ("(512) 555-0190" becomes +15125550190). */

@@ -33,14 +33,20 @@ async function hasNumber(tenantId: string): Promise<boolean> {
   return error ? true : forwardingNumber(data ?? []) !== null;
 }
 
+/** Whether the agent has a published version; a failed read says yes, so nothing false is claimed. */
+async function isPublished(tenantId: string): Promise<boolean> {
+  const { data, error } = await (await createClient()).from("agents").select("published_version").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
+  return error ? true : data?.published_version != null;
+}
+
 /** The state, the routing row and the one view of them. Null when the state cannot be read. */
 export async function loadPauseView(
   tenantId: string,
   now: Date = new Date(),
 ): Promise<{ state: PauseState; routing: RoutingRow | null; view: PauseView } | null> {
-  const [state, routing, connected] = await Promise.all([loadPauseState(tenantId), loadRouting(tenantId), hasNumber(tenantId)]);
+  const [state, routing, connected, published] = await Promise.all([loadPauseState(tenantId), loadRouting(tenantId), hasNumber(tenantId), isPublished(tenantId)]);
   if (!state) return null;
-  return { state, routing, view: pauseView(state, routing, now, connected) };
+  return { state, routing, view: pauseView(state, routing, now, connected, published) };
 }
 
 /** Scheduled pauses that are running or still to come (owners and managers only: RLS). Oldest first. */
