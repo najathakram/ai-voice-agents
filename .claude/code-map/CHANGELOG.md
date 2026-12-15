@@ -1,6 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
-- **2026-12-15** P55 delete on request (UC20): owner-only `contact_delete_records` (20261215010000, pgTAP 036) + `deleteCustomerRecords` action (recording files removed after) + customer detail DeleteDialog; calls that billing or a text opt-in record points at are kept blank; Google Calendar events are never touched (count returned). rows in core.md.
+- **2026-12-15** P55 delete on request (UC20): owner-only `contact_delete_records` (20261215010000, pgTAP 036) + `deleteCustomerRecords` (files removed after, one storage call) + customer detail DeleteDialog. Takes the customer's calls and visits and customer-less ones their job or call reaches; never another customer's visit or job (link cleared only); calls that billing, consent or surviving rows point at stay blank (handled, complete). Calendar events never touched. Review fixes M1, M2, m1-m7.
 - **2026-12-15** P54 + P56: MetricsPanel mounted on /admin; /api/exports/customers + customers_export_record (20261215000000) + Export button on Customers (ExportDialog `kind`).
 - **2026-12-15** P48: requireMembership routes a platform admin with no business to /admin (tests/integration/admin-landing.test.ts, L-082); ops doc grant via linked CLI.
 - **2026-12-14** PRs 82 to 85: Q45 voice booking (voice.ts, voice-deps.ts, tool routes, migration 20261214010000, pgTAP 035, L-081); Q45-F1 slotInputFor reads free/busy at once; P17 task hook roots at the edited repo, hook and resume scan say STALE when behind origin (L-080). mappedSha to 60886f6.

@@ -5,7 +5,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { formatPhone, normalizePhone } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { supabaseCopyStore } from "@/modules/calls/recording-copy";
 import { createServiceClient } from "@/server/supabase-admin";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
@@ -332,7 +331,7 @@ export interface DeletedRecords {
 
 /**
  * Delete on request (UC20): owner only, checked here and again inside the audited function. The function removes the
- * rows and returns the recording keys; the files are removed from private storage afterwards. Visits already on Google
+ * rows and returns the recording keys; the files are removed from private storage afterwards, in one call. Visits already on Google
  * Calendar are not touched: `calendarEventsLeft` says how many the owner must remove there themselves.
  */
 export async function deleteCustomerRecords(input: {
@@ -349,13 +348,14 @@ export async function deleteCustomerRecords(input: {
   if (!r.ok) return r;
   const n = (k: string) => Number(r.answer[k]) || 0;
   const keys = Array.isArray(r.answer.recording_keys) ? r.answer.recording_keys.filter((k): k is string => typeof k === "string") : [];
+  // The rows are gone: whatever goes wrong with the files is counted and told, never turned into a failure.
   let recordingsNotRemoved = 0;
-  const store = supabaseCopyStore(createServiceClient());
-  for (const key of keys) {
+  if (keys.length > 0) {
     try {
-      await store.remove(key);
+      const { error } = await createServiceClient().storage.from("recordings").remove(keys);
+      if (error) recordingsNotRemoved = keys.length;
     } catch {
-      recordingsNotRemoved += 1;
+      recordingsNotRemoved = keys.length;
     }
   }
   return {

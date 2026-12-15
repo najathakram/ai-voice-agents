@@ -26,6 +26,8 @@ test("an owner confirms what goes, cancels once, then deletes; the customer is g
   await expect(dialog).toContainText("their calls, transcripts and recordings, text messages, jobs, visits and notes");
   await expect(dialog).toContainText("It cannot be undone.");
   await expect(dialog).toContainText("Google Calendar");
+  await expect(dialog).toContainText("Calls tied to billing records stay as blank entries");
+  await expect(dialog).toContainText("Copies held by the phone and voice provider are not deleted here.");
   await expectNoSeriousA11yViolations(page);
 
   // Cancel changes nothing and puts focus back on the button that opened it.
@@ -37,7 +39,7 @@ test("an owner confirms what goes, cancels once, then deletes; the customer is g
 
   await open.click();
   await dialog.getByRole("button", { name: "Delete records" }).click();
-  await expect(page.getByRole("status").filter({ hasText: `Deleted the records of ${name}.` })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `Deleted the records of ${name}.` })).toContainText("Copies held by the phone and voice provider are not deleted here.");
   await expect(page).toHaveURL(/\/customers(\?|$)/);
   expect((await db.from("contacts").select("id").eq("id", contactId)).data).toHaveLength(0);
   expect((await db.from("calls").select("id").eq("contact_id", contactId)).data).toHaveLength(0);

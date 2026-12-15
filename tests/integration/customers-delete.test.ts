@@ -28,6 +28,21 @@ vi.mock("@/modules/tenancy/context", async () => {
   };
 });
 
+// A switch for the file removal: "ok" is the real storage; the others stand in for storage failing after the rows are gone.
+const storage: { mode: "ok" | "error" | "throw" } = { mode: "ok" };
+vi.mock("@/server/supabase-admin", async () => {
+  const actual = await vi.importActual<typeof import("@/server/supabase-admin")>("@/server/supabase-admin");
+  return {
+    ...actual,
+    createServiceClient: () => {
+      if (storage.mode === "throw") throw new Error("no service client");
+      const real = actual.createServiceClient();
+      if (storage.mode === "ok") return real;
+      return { storage: { from: () => ({ remove: async () => ({ data: null, error: { message: "storage down" } }) }) } };
+    },
+  };
+});
+
 const { deleteCustomerRecords } = await import("@/modules/customers/actions");
 
 const db = serviceClient();
@@ -196,5 +211,55 @@ describe("deleteCustomerRecords", () => {
     expect(await deleteCustomerRecords({ contactId: target.contactId })).toEqual({ ok: false, code: "not_found" });
     const { data: again } = await db.from("audit_log").select("id").eq("tenant_id", tenantA.tenantId).eq("action", "contact.records_deleted");
     expect(again).toHaveLength(1);
+  });
+
+  it("removes the file of a copy that was still pending (fixed key), in one call", async () => {
+    const target = await seed(tenantA, "Pending Pru", "+15550170006");
+    const callId = randomUUID();
+    const key = `${tenantA.tenantId}/${callId}/audio.wav`;
+    must(await db.from("calls").insert({
+      id: callId, tenant_id: tenantA.tenantId, agent_id: tenantA.agentId, provider_conversation_id: `del-${callId}`, status: "completed",
+      contact_id: target.contactId, recording_state: "pending",
+    }), "pending call");
+    must(await db.storage.from("recordings").upload(key, new Uint8Array([1]), { contentType: "audio/wav", upsert: true }), "upload");
+    state.caller = ownerA;
+    state.tenantId = tenantA.tenantId;
+    const r = await deleteCustomerRecords({ contactId: target.contactId });
+    expect(r).toMatchObject({ ok: true, deleted: { calls: 2 }, recordingsNotRemoved: 0 });
+    expect(await stored(key)).toBe(false);
+    expect(await stored(target.key)).toBe(false);
+  });
+
+  it.each(["error", "throw"] as const)("a file removal that fails (%s) after the rows are gone still answers ok and counts the files left", async (mode) => {
+    const target = await seed(tenantA, `Stuck Stu ${mode}`, mode === "error" ? "+15550170007" : "+15550170008");
+    state.caller = ownerA;
+    state.tenantId = tenantA.tenantId;
+    storage.mode = mode;
+    try {
+      const r = await deleteCustomerRecords({ contactId: target.contactId });
+      expect(r).toMatchObject({ ok: true, deleted: { customers: 1, calls: 1 }, recordingsNotRemoved: 1 });
+    } finally {
+      storage.mode = "ok";
+    }
+    expect(await count("contacts", "id", target.contactId)).toBe(0);
+    expect(await stored(target.key)).toBe(true);
+    await db.storage.from("recordings").remove([target.key]);
+  });
+
+  it("a call with no customer, reached through the customer's job, goes too (withheld number, callback given)", async () => {
+    const target = await seed(tenantA, "Withheld Wen", "+15550170009");
+    const callId = randomUUID();
+    const conv = `del-${callId}`;
+    must(await db.from("calls").insert({
+      id: callId, tenant_id: tenantA.tenantId, agent_id: tenantA.agentId, provider_conversation_id: conv, status: "completed", caller_withheld: true,
+      summary: "Wen call", contact_id: null,
+    }), "withheld call");
+    must(await db.from("leads").update({ source_call_id: callId, source_conversation_id: conv }).eq("id", target.leadId), "job");
+    must(await db.from("tool_calls").insert({ tenant_id: tenantA.tenantId, provider_conversation_id: conv, tool: "callback", request_key: `rk-${callId}`, lang: "en", result: { callback: "+15550170009" } }), "tool call");
+    state.caller = ownerA;
+    state.tenantId = tenantA.tenantId;
+    expect(await deleteCustomerRecords({ contactId: target.contactId })).toMatchObject({ ok: true, deleted: { calls: 2, callsKeptBlank: 0 } });
+    expect(await count("calls", "id", callId)).toBe(0);
+    expect(await count("tool_calls", "provider_conversation_id", conv)).toBe(0);
   });
 });

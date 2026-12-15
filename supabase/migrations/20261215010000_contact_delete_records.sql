@@ -4,9 +4,13 @@
 -- caller is not an owner of the business. Recording files are removed by the server action afterwards, from the keys
 -- this function returns; visits already on Google Calendar are not touched here.
 --
--- Kept, because other records point at the call and must stay whole: a call that billing usage, a setup-fee refund or a
--- text opt-in/opt-out record refers to stays as an empty entry (no number, summary, recording or customer link; its
--- transcript is gone). The opt-in/opt-out record itself and the usage entries stay (consent evidence, billing ledger).
+-- Taken: the customer's own calls and visits, plus a call or visit with no customer that their job or call reaches (a
+-- withheld number that gave a callback). Another customer's visit or job is never taken; a visit that names a deleted job
+-- loses only that link.
+-- Kept, because other records point at the call and must stay whole: a call that billing usage, a setup-fee refund, a
+-- text opt-in/opt-out record, or another customer's job, visit or text refers to stays as an empty entry (no number,
+-- summary, recording or customer link; transcript gone; handled, and marked complete so the repair pass leaves it). The
+-- opt-in/opt-out record itself and the usage entries stay (consent evidence, billing ledger).
 
 create or replace function public.contact_delete_records(p_tenant_id uuid, p_contact_id uuid)
 returns jsonb
@@ -20,6 +24,8 @@ declare
   v_again uuid[];
   v_leads uuid[];
   v_calls uuid[];
+  v_calls_more uuid[];
+  v_lead_calls uuid[];
   v_kept uuid[];
   v_convs text[];
   v_appts uuid[];
@@ -62,38 +68,70 @@ begin
     raise exception 'changed while deleting' using errcode = '40001';
   end if;
 
-  select coalesce(array_agg(id order by id), '{}') into v_leads
+  -- Their jobs, then the calls and conversations that are theirs: the calls linked to them, and calls with no customer
+  -- yet (a withheld number that gave a callback) reached through their jobs.
+  select coalesce(array_agg(id order by id), '{}'), coalesce(array_agg(source_call_id) filter (where source_call_id is not null), '{}'),
+         coalesce(array_agg(source_conversation_id) filter (where source_conversation_id is not null), '{}')
+    into v_leads, v_lead_calls, v_convs
     from public.leads where tenant_id = p_tenant_id and contact_id = any (v_contacts);
   perform 1 from public.leads where tenant_id = p_tenant_id and id = any (v_leads) order by id for update;
-  select coalesce(array_agg(id order by id), '{}'), coalesce(array_agg(provider_conversation_id), '{}'),
-         coalesce(array_agg(audio_object_key) filter (where audio_object_key is not null), '{}')
-    into v_calls, v_convs, v_keys
-    from public.calls where tenant_id = p_tenant_id and contact_id = any (v_contacts);
+  select coalesce(array_agg(id order by id), '{}') into v_calls
+    from public.calls
+    where tenant_id = p_tenant_id
+      and (contact_id = any (v_contacts)
+           or (contact_id is null and (id = any (v_lead_calls) or provider_conversation_id = any (v_convs))));
+  -- Their visits: the customer's own, or a visit with no customer that their job or call made. Another customer's visit
+  -- is never taken, even when it points at one of these calls (a merge, a booking, then an unmerge).
   select coalesce(array_agg(id order by id), '{}') into v_appts
     from public.appointments
     where tenant_id = p_tenant_id
-      and (contact_id = any (v_contacts) or lead_id = any (v_leads) or source_call_id = any (v_calls));
+      and (contact_id = any (v_contacts)
+           or (contact_id is null and (lead_id = any (v_leads) or source_call_id = any (v_calls)
+                                       or source_conversation_id = any (v_convs))));
+  -- Calls and conversations that only a taken visit points at (no customer on the call).
+  select coalesce(array_agg(distinct c.id), '{}') into v_calls_more
+    from public.calls c join public.appointments a on a.tenant_id = c.tenant_id and a.id = any (v_appts)
+    where c.tenant_id = p_tenant_id and c.contact_id is null and not (c.id = any (v_calls))
+      and (c.id = a.source_call_id or c.provider_conversation_id = a.source_conversation_id);
+  v_calls := v_calls || v_calls_more;
+  -- The calls first (a recording being copied), then the visits; then everything a call or visit names.
+  perform 1 from public.calls where tenant_id = p_tenant_id and id = any (v_calls) order by id for update;
   perform 1 from public.appointments where tenant_id = p_tenant_id and id = any (v_appts) order by id for update;
+  select v_convs || coalesce(array_agg(provider_conversation_id), '{}') into v_convs
+    from public.calls where tenant_id = p_tenant_id and id = any (v_calls);
+  select v_convs || coalesce(array_agg(source_conversation_id) filter (where source_conversation_id is not null), '{}') into v_convs
+    from public.appointments where tenant_id = p_tenant_id and id = any (v_appts);
+  -- Files to remove: the stored one, or the fixed key of a copy still pending or failed (it may land later).
+  select coalesce(array_agg(k order by k), '{}') into v_keys from (
+    select coalesce(audio_object_key, case when recording_state in ('pending', 'failed')
+                                           then tenant_id::text || '/' || id::text || '/audio.wav' end) as k
+    from public.calls where tenant_id = p_tenant_id and id = any (v_calls)) q
+    where k is not null;
 
   select count(*) into v_cal from public.appointments
     where tenant_id = p_tenant_id and id = any (v_appts) and synced_version is not null;
   select count(*) into v_turns from public.transcript_turns where tenant_id = p_tenant_id and call_id = any (v_calls);
 
-  delete from public.caller_texts
-    where tenant_id = p_tenant_id and (call_id = any (v_calls) or appointment_id = any (v_appts));
+  delete from public.caller_texts where tenant_id = p_tenant_id and appointment_id = any (v_appts);
   get diagnostics v_texts = row_count;
   delete from public.call_feedback where tenant_id = p_tenant_id and call_id = any (v_calls);
   delete from public.conversation_intents where tenant_id = p_tenant_id and provider_conversation_id = any (v_convs);
   delete from public.tool_calls where tenant_id = p_tenant_id and provider_conversation_id = any (v_convs);
-  -- The bell entries about these calls, jobs and visits (their notifications and deliveries go with them).
+  -- The bell entries about these calls, jobs and visits (their notifications and deliveries go with them), and the
+  -- "customer replied" ones, which are known only by the number.
   delete from public.notification_events
     where tenant_id = p_tenant_id
       and (provider_conversation_id = any (v_convs)
            or (subject_type = 'call' and subject_id = any (v_calls))
            or (subject_type = 'lead' and subject_id = any (v_leads))
-           or (subject_type = 'appointment' and subject_id = any (v_appts)));
+           or (subject_type = 'appointment' and subject_id = any (v_appts))
+           or (kind = 'customer_replied' and phone_e164 in (
+                 select c.phone_e164 from public.contacts c where c.tenant_id = p_tenant_id and c.id = any (v_contacts))));
   delete from public.contact_events where tenant_id = p_tenant_id and contact_id = any (v_contacts);
   get diagnostics v_notes = row_count;
+  -- Another customer's visit that names one of these jobs keeps its place and loses only that link.
+  update public.appointments set lead_id = null
+    where tenant_id = p_tenant_id and lead_id = any (v_leads) and not (id = any (v_appts));
   delete from public.appointments where tenant_id = p_tenant_id and id = any (v_appts);
   get diagnostics v_visits = row_count;
   delete from public.leads where tenant_id = p_tenant_id and id = any (v_leads);
@@ -101,13 +139,19 @@ begin
 
   delete from public.transcript_turns where tenant_id = p_tenant_id and call_id = any (v_calls);
   delete from public.call_recording_outcomes where tenant_id = p_tenant_id and call_id = any (v_calls);
+  -- A call that something else still points at stays as an empty entry: billing usage, a setup-fee refund, a text
+  -- opt-in record, or a job, visit or text of another customer.
   select coalesce(array_agg(c), '{}') into v_kept from unnest(v_calls) c
     where exists (select 1 from public.usage_entries u where u.tenant_id = p_tenant_id and u.call_id = c)
        or exists (select 1 from public.setup_fee_refunds r where r.tenant_id = p_tenant_id and r.first_real_call_id = c)
-       or exists (select 1 from public.text_consents t where t.tenant_id = p_tenant_id and t.call_id = c);
+       or exists (select 1 from public.text_consents t where t.tenant_id = p_tenant_id and t.call_id = c)
+       or exists (select 1 from public.leads l where l.tenant_id = p_tenant_id and l.source_call_id = c)
+       or exists (select 1 from public.appointments a where a.tenant_id = p_tenant_id and a.source_call_id = c)
+       or exists (select 1 from public.caller_texts x where x.tenant_id = p_tenant_id and x.call_id = c);
+  -- Out of the needs-you queue and past the repair pass that would fill it again from the phone service.
   update public.calls
   set caller_e164 = null, summary = null, transferred_to_e164 = null, audio_object_key = null, recording_state = 'deleted',
-      contact_id = null
+      contact_id = null, follow_up_status = 'done', follow_up_need = null, has_full_snapshot = true
   where tenant_id = p_tenant_id and id = any (v_kept);
   v_calls_blank := coalesce(array_length(v_kept, 1), 0);
   delete from public.calls where tenant_id = p_tenant_id and id = any (v_calls) and not (id = any (v_kept));
