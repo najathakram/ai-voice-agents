@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { serviceClient, tenantDay } from "./world";
 import { at, blockSlot, createApptWorld, resetVisits, visitRow, type ApptWorld, type Creds, type Project } from "./appointments-world";
 import { expectNoSeriousA11yViolations, hydrated, signIn } from "./helpers";
 
@@ -382,3 +383,71 @@ test("screenshots at the six widths, no sideways scroll", async ({ page }, info)
   }
 });
 
+
+// ---------------------------------------------------------------- P53: cancel, mark done, new visit
+
+const newVisit = (page: Page) => page.getByTestId("new-visit-dialog").filter(visible);
+
+test("cancel a visit: a confirm step first, Keep it changes nothing, Yes cancels and says so", async ({ page }, info) => {
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=day&date={day}");
+  await visitButton(page, "Hana Held").click();
+  await drawer(page).getByRole("button", { name: "Cancel this visit" }).click();
+  await expect(drawer(page).getByText(/Cancel this visit for Hana Held\?/)).toBeVisible();
+  await expect(drawer(page).getByRole("button", { name: "Keep it" })).toBeFocused();
+  await drawer(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(drawer(page).getByRole("button", { name: "Cancel this visit" })).toBeFocused();
+  expect((await visitRow(w.visits.held.id)).status).toBe("held");
+  await drawer(page).getByRole("button", { name: "Cancel this visit" }).click();
+  await drawer(page).getByRole("button", { name: "Yes, cancel the visit" }).click();
+  await expect(toast(page)).toContainText("Visit cancelled.");
+  expect((await visitRow(w.visits.held.id)).status).toBe("cancelled");
+});
+
+test("mark done: only a confirmed visit whose time has passed offers it", async ({ page }, info) => {
+  const w = await worldFor(info);
+  const past = tenantDay(-2);
+  const db = serviceClient();
+  const c = await db.from("contacts").insert({ tenant_id: w.tenantId, name: "Pat Past", phone_e164: "+15550109901" }).select("id").single();
+  if (c.error) throw new Error(c.error.message);
+  const done = await db
+    .from("appointments")
+    .insert({ tenant_id: w.tenantId, staff_id: w.people.alice.id, appointment_type_id: w.typeId, contact_id: c.data.id, starts_at: at(past, "10:00"), ends_at: at(past, "11:00"), block_start: at(past, "10:00"), block_end: at(past, "11:00"), status: "confirmed", created_by_kind: "user" })
+    .select("id")
+    .single();
+  if (done.error) throw new Error(done.error.message);
+  await open(page, w.owner, w, `view=day&date=${past}`);
+  await visitButton(page, "Pat Past").click();
+  await drawer(page).getByRole("button", { name: "Mark done" }).click();
+  await expect(toast(page)).toContainText("Marked done.");
+  expect((await visitRow(done.data.id as string)).status).toBe("completed");
+  // A visit still ahead has no Mark done.
+  await page.goto(`/appointments?view=day&date=${w.day}`);
+  await visitButton(page, "Sol Synced").click();
+  await expect(drawer(page)).toBeVisible();
+  await expect(drawer(page).getByRole("button", { name: "Mark done" })).toHaveCount(0);
+});
+
+test("new visit: pick a customer and a free time; it reads Booked only after the booking is confirmed", async ({ page }, info) => {
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=day&date={day}");
+  await page.getByRole("button", { name: "New visit" }).click();
+  const d = newVisit(page);
+  await expect(d).toBeVisible();
+  const book = d.getByRole("button", { name: "Book visit" });
+  await expect(book).toBeDisabled();
+  await d.getByLabel("Customer").selectOption({ label: "Hana Held" });
+  await d.getByLabel("Visit type").selectOption({ label: w.typeName });
+  await d.getByLabel("With").selectOption({ label: w.people.alice.name });
+  await d.getByLabel("Pick a date").fill(w.day);
+  const first = d.getByRole("radio").first();
+  await expect(first).toBeVisible();
+  await first.check();
+  await book.click();
+  await expect(toast(page)).toContainText(/^Booked for /);
+  const db = serviceClient();
+  const held = await db.from("appointments").select("contact_id").eq("id", w.visits.held.id).single();
+  const { data, error } = await db.from("appointments").select("status").eq("contact_id", held.data!.contact_id as string).neq("id", w.visits.held.id);
+  if (error) throw new Error(error.message);
+  expect(data).toEqual([{ status: "confirmed" }]);
+});

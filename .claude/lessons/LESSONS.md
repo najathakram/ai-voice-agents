@@ -194,12 +194,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: when parsing a child process's output, frame on content (markers), never on chunk boundaries; send each marker in one write (\warn -n), and reproduce stream bugs under CPU load, because idle runs hide them.
 - Guard: owner-sql send() writes `\warn -n`; investigator probe under load: 205 of 2000 false errors before, 0 of 2000 after.
 
-## L-077 integrations: a revoke that kills a whole provider grant must re-check for a newer connection afterwards
-- Symptom: a reconnect and a disconnect at the same moment left the new connection holding tokens Google had already killed; it showed connected and failed on first use (PR 63).
-- Root cause: revoking a refresh token at Google ends the whole grant, including tokens a concurrent reconnect had just received; the database state said live.
-- Lesson: take the connection out in the database first, revoke at the provider only if that succeeded, then re-read for a newer connected row and test it once (invalid_grant means mark it revoked now; a transient failure leaves it connected). Test both orders with a fake that ends every token issued before the revoke.
-- Guard: tests/integration/connect-disconnect-race.test.ts; google.md (disconnectConnection).
-
 ## L-078 integrations: check each adapter against the provider's published examples before live keys exist
 - Symptom: with no live keys, mocks written from memory passed while the adapters would have failed at go-live: Phonic webhooks with no agent id were dead-lettered, a Google email_verified string was refused, Twilio 21401 was read as a bad number, Resend refusals were mishandled (PR 68).
 - Root cause: the fakes encoded our assumptions, so they could never disagree with them.
@@ -229,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the runbook was written from the local stack, where the editor role differs; requireMembership knew only members, so a platform admin with no business hit the no-membership notice.
 - Lesson: verify each operator step on the hosted provider before it goes in a runbook, and give a shared landing guard a destination for every kind of account that can sign in, not only the common one.
 - Guard: tests/integration/admin-landing.test.ts; docs/09-operations.md "Making the first platform admin" (linked CLI route).
+
+## L-083 domain: replacing the live record and retiring the old one is one database transaction, proven through its reader
+- Symptom: PR 92 review: approving an edited price left the old price approved too, so evaluatePrice found two rules and the receptionist stopped quoting; changing the transfer number took three separate calls, so a failure in the middle left no active number.
+- Root cause: the screen was built over functions that only add or approve; nothing retired the record being replaced, and the tests checked the new row, not what the reader returns.
+- Lesson: when a screen offers "change" on a record that only one may be live, the database function retires the old and activates the new in one transaction, and the test asserts the reader's answer (the quoted price, the one active number), not only the new row.
+- Guard: tests/integration/agent-screen.test.ts; supabase/tests/database/010_transfer.test.sql; migration 20261215020000_agent_screen_atomic.sql.

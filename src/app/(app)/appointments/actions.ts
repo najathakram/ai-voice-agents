@@ -3,6 +3,7 @@
 import "server-only";
 import { z } from "zod";
 import { rangeFor } from "@/components/appointments/range";
+import { formatPhone } from "@/lib/format";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { createClient } from "@/lib/supabase/server";
 import { freeSlots } from "@/modules/scheduling/queries";
@@ -17,14 +18,15 @@ import { createServiceClient } from "@/server/supabase-admin";
  */
 
 const Input = z.object({
-  visitId: z.uuid(),
+  /** Absent for a new visit: nothing of its own to ignore. */
+  visitId: z.uuid().optional(),
   staffId: z.uuid(),
   appointmentTypeId: z.uuid(),
   day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
 
 export async function freeTimes(input: {
-  visitId: string;
+  visitId?: string;
   staffId: string;
   appointmentTypeId: string;
   day: string;
@@ -41,9 +43,25 @@ export async function freeTimes(input: {
       from,
       to,
       applyLeadTime: true,
-      ignoreAppointmentId: parsed.data.visitId,
+      ...(parsed.data.visitId ? { ignoreAppointmentId: parsed.data.visitId } : {}),
     });
     return { ok: true, slots: report.slots[parsed.data.staffId] ?? [], externalUnavailable: report.externalUnavailable };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** The customers a new visit can be for (RLS read, this business only; the first 200 by name). Never a raw error. */
+export async function customerChoices(): Promise<{ ok: true; customers: Array<{ id: string; label: string }> } | { ok: false }> {
+  const ctx = await requireMembership();
+  try {
+    const r = await (await createClient()).from("contacts").select("id, name, phone_e164").eq("tenant_id", ctx.active.tenantId).is("merged_into_id", null).order("name", { nullsFirst: false }).limit(200);
+    if (r.error) return { ok: false };
+    const customers = (r.data as Array<{ id: string; name: string | null; phone_e164: string | null }>).flatMap((c) => {
+      const label = c.name ?? (c.phone_e164 ? formatPhone(c.phone_e164) : null);
+      return label ? [{ id: c.id, label }] : [];
+    });
+    return { ok: true, customers };
   } catch {
     return { ok: false };
   }

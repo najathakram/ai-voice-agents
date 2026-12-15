@@ -158,5 +158,6 @@ export function buildDetail(
     history,
     members: d.members.map((m) => ({ userId: m.userId, name: m.displayName })),
     canMerge: opts.canMerge,
+    canDelete: opts.viewerRole === "owner",
   };
 }

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CustomerActionsProvider, useCustomerActions, type CustomerActions } from "./context";
 import { EditDetailsDialog, type DetailsDraft } from "./edit-details-dialog";
-import { EDIT_DETAILS_BUTTON_ID, MERGE_BUTTON_ID } from "./focus";
+import { DELETE_BUTTON_ID, EDIT_DETAILS_BUTTON_ID, MERGE_BUTTON_ID } from "./focus";
+import { DeleteDialog } from "./delete-dialog";
 import { History } from "./history";
 import { JobCard } from "./job-card";
 import { MergeDialog } from "./merge-dialog";
@@ -31,6 +32,7 @@ export function CustomerDetail({ d }: { d: DetailVM }) {
 
 function DetailBody({ d }: { d: DetailVM }) {
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [merge, setMerge] = useState<{ q: string } | null>(null);
   // What was typed in the edit dialog when the person went on to merge: kept here, so cancelling the merge
   // brings the edit dialog back with it. Cleared when the merge goes through or the edit starts fresh.
@@ -93,6 +95,11 @@ function DetailBody({ d }: { d: DetailVM }) {
                 Merge with another customer
               </Button>
             )}
+            {d.canDelete && (
+              <Button id={DELETE_BUTTON_ID} type="button" variant="outline" className="min-h-11 text-danger" onClick={() => setDeleting(true)}>
+                Delete this customer&apos;s records
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -132,6 +139,7 @@ function DetailBody({ d }: { d: DetailVM }) {
           setMerge({ q });
         }}
       />
+      {d.canDelete && <DeleteDialog open={deleting} onOpenChange={setDeleting} contactId={d.id} title={d.title} />}
       {d.canMerge && (
         <MergeDialog
           open={merge !== null}

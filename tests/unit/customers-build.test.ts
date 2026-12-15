@@ -182,3 +182,9 @@ describe("a merge can be undone later from the history (A6)", () => {
     ]);
   });
 });
+
+describe("delete on request is offered to owners only (P55)", () => {
+  it.each([["owner", true], ["manager", false], ["staff", false]] as const)("%s: canDelete %s", (role, expected) => {
+    expect(buildDetail(detail([]), { ...opts, viewerRole: role }).canDelete).toBe(expected);
+  });
+});
