@@ -158,3 +158,41 @@ describe("GET /api/exports/customers", () => {
     expect(bad.data).toEqual({ error: "invalid" });
   });
 });
+
+describe("a long export (Q55)", () => {
+  it("[X] holds all 1,001 customers once each, in one file, with the true count in the audit row and no truncation flag", async () => {
+    // The API answers at most 1,000 rows a request: a single 5,001-row read stopped there without saying so.
+    const c = await createTenant(db, "cexport-c");
+    const bulk = await createMemberSession(db, c.tenantId, "owner");
+    userIds.push(bulk.userId);
+    const N = 1001;
+    const same = "2026-12-01T10:00:00.000Z"; // most share one time, so only the id can keep the pages apart
+    const rows = Array.from({ length: N }, (_, i) => ({
+      tenant_id: c.tenantId,
+      name: `Bulk ${String(i).padStart(4, "0")}`,
+      phone_e164: `+1555019${String(5000 + i).padStart(4, "0")}`,
+      last_activity_at: i % 50 === 0 ? `2026-12-0${(i / 50) % 9 + 1}T09:00:00.000Z` : same,
+    }));
+    for (let i = 0; i < rows.length; i += 250) {
+      const { error } = await db.from("contacts").insert(rows.slice(i, i + 250));
+      if (error) throw error;
+    }
+    try {
+      state.caller = { client: bulk.client, userId: bulk.userId, role: "owner" };
+      state.tenantId = c.tenantId;
+      const res = await GET(request("?filter=all"));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-export-truncated")).toBeNull();
+      const lines = (await res.text()).split("\r\n").filter((l) => l !== "");
+      const names = lines.slice(1).map((l) => l.split(",")[0] ?? "");
+      expect(names).toHaveLength(N);
+      expect(new Set(names).size).toBe(N);
+      expect(names.every((n) => /^Bulk \d{4}$/.test(n))).toBe(true);
+      const audit = (await auditRows(c.tenantId)).at(-1);
+      expect(audit?.metadata).toEqual({ view: "all", count: N });
+    } finally {
+      await db.from("contacts").delete().eq("tenant_id", c.tenantId);
+      await deleteTenant(db, c.tenantId);
+    }
+  }, 120_000);
+});

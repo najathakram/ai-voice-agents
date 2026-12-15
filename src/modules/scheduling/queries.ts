@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readPagesById } from "@/lib/read-pages";
 import type { CalendarResolver } from "./provider";
 import { type BusyBlock, computeSlotsReport, explainConflict, type SlotInput, type SlotsReport } from "./slots";
 import { isOpenItem, OPEN_ITEM_STATUSES } from "./status";
@@ -27,6 +28,7 @@ const s = (v: unknown): string => String(v);
 const sn = (v: unknown): string | null => (typeof v === "string" ? v : null);
 
 export const VISIT_LIMIT = 500;
+const BUSY_CAP = 2000;
 
 export async function loadSetup(db: SupabaseClient, tenantId: string): Promise<SchedulingSetup> {
   const [staff, types, links, hours, closed, conns] = await Promise.all([
@@ -230,16 +232,25 @@ export async function slotInputFor(
   const margin = 24 * 60 * 60_000;
   const lo = new Date(Date.parse(q.from) - margin).toISOString();
   const hi = new Date(Date.parse(q.to) + margin).toISOString();
-  const { data, error } = await db
-    .from("appointments")
-    .select("id, staff_id, block_start, block_end, starts_at, ends_at, calendar_connection_id")
-    .eq("tenant_id", tenantId)
-    .in("status", ["held", "pending_external", "confirmed", "reconciliation_required"])
-    .lt("block_start", hi)
-    .gt("block_end", lo)
-    .limit(2000);
-  if (error) throw new Error("busy read failed");
-  const rows = (data ?? []) as Json[];
+  // Every visit in the window, page after page (the API answers at most 1,000 rows a request). Offering a time against a
+  // partial list could double-book, so a window with more than the cap fails the read like any other error.
+  const read = await readPagesById<Json & { id: string }>(
+    (after, size) => {
+      const query = db
+        .from("appointments")
+        .select("id, staff_id, block_start, block_end, starts_at, ends_at, calendar_connection_id")
+        .eq("tenant_id", tenantId)
+        .in("status", ["held", "pending_external", "confirmed", "reconciliation_required"])
+        .lt("block_start", hi)
+        .gt("block_end", lo)
+        .order("id")
+        .limit(size);
+      return after ? query.gt("id", after) : query;
+    },
+    BUSY_CAP,
+  );
+  if (!read || read.capped) throw new Error("busy read failed");
+  const rows = read.rows;
   const visits = rows.filter((v) => v.id !== q.ignoreAppointmentId);
   const busy: BusyBlock[] = visits.map((v) => ({
     staffId: s(v.staff_id),

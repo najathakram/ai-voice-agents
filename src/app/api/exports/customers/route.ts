@@ -8,7 +8,7 @@ import { listCustomers } from "@/modules/customers/queries";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 
 /**
- * The customers CSV: the list the person is looking at (filter, search), newest activity first, up to 5,000 rows.
+ * The customers CSV: the list the person is looking at (filter, search), newest activity first, up to 5,000 rows, read page after page.
  * Owner and manager only. Read through the member's own session (RLS), recorded through the audited RPC, and only then
  * sent. Only the fields the Customers screen shows. Same shape as /api/exports/calls.
  */

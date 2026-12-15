@@ -79,4 +79,27 @@ describe("ops status from a dead event", () => {
     const cross = await b.client.rpc("ops_tenant_status", { p_tenant_id: alpha.tenantId });
     expect(cross.error).not.toBeNull();
   });
+
+  it("[X] a dead event no business could be found for raises one platform alert, with ids and a code only (Q59)", async () => {
+    const conv = conversationId();
+    // An agent nobody mapped: the worker cannot learn a business, so the row dies with no tenant.
+    const body = JSON.stringify(endedPayload({ conversationId: conv, agentId: `agent_unmapped_${conv.slice(-8)}`, projectId: alpha.providerProjectId }));
+    expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
+    await drain();
+    const { data: rows } = await db.from("webhook_inbox").select("id, state, tenant_id, last_error").eq("provider", "phonic").like("dedupe_key", `%${conv}%`);
+    expect(rows).toHaveLength(1);
+    expect(rows![0]).toMatchObject({ state: "dead", tenant_id: null, last_error: "unmapped_agent" });
+    const id = rows![0]!.id as number;
+    // A dead Stripe row has its own alert (stripe_inbox_dead), so this one is not raised twice for it.
+    const stripeKey = `evt_q59_${conv.slice(-8)}`;
+    const { data: stripe } = await db.from("webhook_inbox").insert({ provider: "stripe", dedupe_key: stripeKey, delivery_id: stripeKey, event_type: "invoice.paid", payload: { scrubbed: true }, state: "dead" }).select("id").single();
+
+    for (let i = 0; i < 3; i += 1) expect((await db.rpc("ops_status_refresh_service")).error).toBeNull();
+
+    const keys = [`inbox_dead:phonic:${id}`, `inbox_dead:stripe:${stripe!.id}`];
+    const { data: alerts } = await db.from("billing_alerts").select("kind, tenant_id, dedupe_key, result, delivered_at").in("dedupe_key", keys);
+    expect(alerts).toEqual([{ kind: "billing_attention", tenant_id: null, dedupe_key: keys[0], result: "unmapped_agent", delivered_at: null }]);
+    await db.from("billing_alerts").delete().in("dedupe_key", keys);
+    await db.from("webhook_inbox").delete().in("id", [id, stripe!.id as number]);
+  });
 });
