@@ -6,7 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
-import { compileForTenant, publishDeps } from "./publish-server";
+import { agentIdFor, compileForTenant, publishDeps } from "./publish-server";
 import { approveRelease, createRelease, publishRelease } from "./releases";
 import { createServiceClient } from "@/server/supabase-admin";
 import { isDeepStrictEqual } from "node:util";
@@ -17,8 +17,8 @@ import { FaqSchema, KnowledgeContentSchema } from "./types";
 /** The signed-in member's own client and business (never one the caller names). Owner-only actions pass ["owner"]. */
 async function member(roles: readonly ("owner" | "manager")[]) {
   try {
-    const { active } = await requireRole(roles);
-    return { tenantId: active.tenantId, name: active.tenant.name, timezone: active.tenant.timezone, supabase: await createClient() };
+    const { active, userId } = await requireRole(roles);
+    return { userId, tenantId: active.tenantId, name: active.tenant.name, timezone: active.tenant.timezone, supabase: await createClient() };
   } catch (e) {
     return e instanceof AuthorizationError ? ("forbidden" as const) : ("failed" as const);
   }
@@ -62,6 +62,8 @@ async function writeFaqs(
 export async function saveFaq(input: { id: string; question: string; answer: string; revision: number | null }): Promise<AgentResult> {
   const faq = FaqSchema.safeParse({ id: input.id, question: input.question, answer: input.answer });
   if (!faq.success) return { ok: false, code: "invalid" };
+  // Phonic fills "{{name}}" in a prompt as a template variable, so it is refused here, early (and again at publish).
+  if (faq.data.question.includes("{{") || faq.data.answer.includes("{{")) return { ok: false, code: "braces" };
   return writeFaqs(input.revision, (all) => (all.some((f) => f.id === faq.data.id) ? all.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...all, faq.data]));
 }
 
@@ -184,7 +186,7 @@ export async function publishReceptionist(): Promise<AgentResult> {
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const ctx = await compileForTenant(m.tenantId, { name: m.name, timezone: m.timezone });
-    if ("error" in ctx) return { ok: false, code: ctx.error };
+    if (ctx.error) return { ok: false, code: ctx.error };
     const deps = await publishDeps();
     if (!deps) return { ok: false, code: "failed" };
     // Nothing is created for an agent that is not connected yet.
@@ -210,7 +212,7 @@ export async function publishReceptionist(): Promise<AgentResult> {
       if (!approved.ok) return { ok: false, code: "forbidden" };
       releaseId = created.value.id;
     }
-    const out = await publishRelease(deps, m.tenantId, releaseId);
+    const out = await publishRelease(deps, m.tenantId, releaseId, m.userId);
     if (!out.ok) return { ok: false, code: codeFromPublishReason(out.reason) };
     revalidatePath("/settings/receptionist");
     return { ok: true };
@@ -224,10 +226,13 @@ export async function rollBackReceptionist(): Promise<AgentResult> {
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
+    const agentId = await agentIdFor(m.tenantId);
+    if (!agentId) return { ok: false, code: "not_found" };
     const { data, error } = await m.supabase
       .from("agent_releases")
       .select("id")
       .eq("tenant_id", m.tenantId)
+      .eq("agent_id", agentId)
       .eq("status", "superseded")
       .order("updated_at", { ascending: false })
       .limit(1)
@@ -236,7 +241,7 @@ export async function rollBackReceptionist(): Promise<AgentResult> {
     if (!data) return { ok: false, code: "not_found" };
     const deps = await publishDeps();
     if (!deps) return { ok: false, code: "failed" };
-    const out = await publishRelease(deps, m.tenantId, data.id as string);
+    const out = await publishRelease(deps, m.tenantId, data.id as string, m.userId);
     if (!out.ok) return { ok: false, code: codeFromPublishReason(out.reason) };
     revalidatePath("/settings/receptionist");
     return { ok: true };

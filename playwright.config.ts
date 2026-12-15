@@ -51,6 +51,8 @@ export default defineConfig({
       // P50: a SYNTHETIC Phonic key so the receptionist screen shows its connected state. No spec confirms a publish (that
       // would call Phonic), so nothing here reaches api.phonic.ai.
       PHONIC_API_KEY: "e2e-synthetic-phonic-key-not-real",
+      // Port 9 (discard) on this machine: a request that slipped through would go nowhere, never to api.phonic.ai.
+      PHONIC_BASE_URL: "http://127.0.0.1:9/v1",
     },
   },
 });

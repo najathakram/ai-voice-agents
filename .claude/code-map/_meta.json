@@ -1,5 +1,5 @@
-{
-  "mappedSha": "c71438b03a9372c1c442267e15458aaae8b13ae2",
-  "updatedAt": "2026-12-15T16:00:00.000Z",
-  "note": "P50 publish and roll back a release mapped (receptionist.md, ops.md). P55 delete on request mapped (core.md). P57 demo seed mapped (INDEX Scripts row, CHANGELOG). P53 visit actions mapped (appointments-ui.md). P49 Receptionist settings screen mapped (receptionist.md, settings.md). P52 Call forwarding page mapped (settings.md). P54 MetricsPanel on /admin and P56 customers CSV export mapped (measurement.md, ops.md). P48 admin landing mapped (core.md tenancy row). Q45 review fixes (ToolDef.enabled, BookRequest.callbackE164, lead first, hold links call) mapped. Q45 voice booking mapped on feat/q45-voice-booking (voice.ts, two routes, booking gate; scheduling.md and receptionist.md). Launch rounds through PR 80 mapped. Older notes: CHANGELOG.md."
-}
+{
+  "mappedSha": "c71438b03a9372c1c442267e15458aaae8b13ae2",
+  "updatedAt": "2026-12-15T20:00:00.000Z",
+  "note": "P50 review round 2 mapped (marker, tool conflict, knowledge route). P50 publish and roll back a release mapped (receptionist.md, ops.md). P55 delete on request mapped (core.md). P57 demo seed mapped (INDEX Scripts row, CHANGELOG). P53 visit actions mapped (appointments-ui.md). P49 Receptionist settings screen mapped (receptionist.md, settings.md). P52 Call forwarding page mapped (settings.md). P54 MetricsPanel on /admin and P56 customers CSV export mapped (measurement.md, ops.md). P48 admin landing mapped (core.md tenancy row). Q45 review fixes (ToolDef.enabled, BookRequest.callbackE164, lead first, hold links call) mapped. Q45 voice booking mapped on feat/q45-voice-booking (voice.ts, two routes, booking gate; scheduling.md and receptionist.md). Launch rounds through PR 80 mapped. Older notes: CHANGELOG.md."
+}

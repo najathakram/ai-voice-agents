@@ -4,10 +4,12 @@ import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
 import { createMemberSessionCreds, serviceClient } from "./world";
 
 /**
- * P50: the Publish section on the Receptionist screen, in its not-connected and connected states. Nothing here reaches
- * Phonic: publishing refuses before any call (the tool secret is not wired), and rolling back an old release is refused
- * on its safety wording. Each Playwright project owns its own business (L-006, L-026).
+ * P50: the Publish section on the Receptionist screen: not connected, connected, and an unfinished update. No spec confirms a
+ * publish (that would call Phonic, and the server's Phonic address goes nowhere); rolling back an old release is refused on its
+ * safety wording before any call. Each Playwright project owns its own business (L-006, L-026). The section is found by its
+ * region role: a streamed page also holds a hidden copy, which role locators skip (L-034).
  */
+const publishSection = (page: Page) => page.getByRole("region", { name: "What callers hear" });
 type Role = "owner" | "manager";
 type Cookies = Parameters<BrowserContext["addCookies"]>[0];
 const world: { tenantId: string; agentId: string; suffix: string; cookies: Record<Role, Cookies> } = { tenantId: "", agentId: "", suffix: "", cookies: { owner: [], manager: [] } };
@@ -47,7 +49,7 @@ async function open(page: Page, role: Role) {
 
 test("not connected: a plain sentence says the platform admin connects it, and there is no button", async ({ page }) => {
   await open(page, "owner");
-  const section = page.getByTestId("publish-section");
+  const section = publishSection(page);
   await expect(section.getByTestId("publish-missing")).toContainText("not connected to the phone service yet");
   await expect(section.getByTestId("publish-missing")).toContainText("platform admin");
   await expect(section.getByRole("button")).toHaveCount(0);
@@ -64,7 +66,7 @@ test("an agent without a tool credential reads as not connected, with the same s
   if (agent.error) throw new Error(agent.error.message);
   world.agentId = agent.data.id as string;
   await open(page, "owner");
-  const section = page.getByTestId("publish-section");
+  const section = publishSection(page);
   await expect(section.getByTestId("publish-missing")).toContainText("not connected to the phone service yet");
   await expect(section.getByRole("button")).toHaveCount(0);
 });
@@ -101,7 +103,7 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   if (seeded.error) throw new Error(seeded.error.message);
 
   await open(page, "owner");
-  const section = page.getByTestId("publish-section");
+  const section = publishSection(page);
   await expect(section.getByTestId("publish-state")).toHaveText("Live: version 1");
   await expect(section).toContainText("You have published changes that callers do not hear yet.");
   await expect(section).toContainText("Live transfer to a person is not on yet");
@@ -122,14 +124,34 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 
-  await section.getByRole("button", { name: "Roll back to the previous version" }).click();
-  await expect(page.getByRole("dialog", { name: "Roll back to the previous version?" })).toContainText("Your later changes stop reaching callers");
+  // Focus returns to the Roll back button when its own dialog closes (not to Publish).
+  const rollBack = section.getByRole("button", { name: "Roll back to the previous version" });
+  await rollBack.click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(rollBack).toBeFocused();
+  await rollBack.click();
+  await expect(page.getByRole("dialog", { name: "Roll back to the previous version?" })).toContainText("Changes you published since then stop reaching callers");
   await page.getByRole("dialog").getByRole("button", { name: "Roll back", exact: true }).click();
   await expect(section.getByRole("status")).toContainText("safety wording has changed");
 
   await open(page, "manager");
-  const managerSection = page.getByTestId("publish-section");
+  const managerSection = publishSection(page);
   await expect(managerSection.getByTestId("publish-state")).toHaveText("Live: version 1");
   await expect(managerSection.getByRole("button")).toHaveCount(0);
   await expect(managerSection).toContainText("Only an owner can publish or roll back.");
+});
+
+test("an update that did not finish says so, makes no claim about what is live, and keeps Publish available", async ({ page }) => {
+  const client = db();
+  const live = await client.from("agent_releases").select("id").eq("tenant_id", world.tenantId).eq("status", "published").single();
+  if (live.error) throw new Error(live.error.message);
+  const marked = await client.from("agents").update({ publishing_release_id: live.data.id }).eq("id", world.agentId);
+  if (marked.error) throw new Error(marked.error.message);
+  await open(page, "owner");
+  const section = publishSection(page);
+  await expect(section.getByTestId("publish-state")).toHaveText("Update not finished");
+  await expect(section.getByTestId("publish-summary")).toHaveText("The last update did not finish. Callers may hear either version.");
+  await expect(section.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
+  await expect(section).not.toContainText("Callers hear version");
 });

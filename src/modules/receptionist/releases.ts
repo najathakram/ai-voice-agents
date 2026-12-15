@@ -4,7 +4,7 @@
  */
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import type { PhonicWriter } from "@/integrations/phonic/client";
+import type { PhonicToolRead, PhonicWriter } from "@/integrations/phonic/client";
 import { allToolDefinitions, compileAgent, currentFixedLinesSha256, type CompileInput } from "./compile";
 import { TRANSFER_TOOL_NAME } from "./transfer";
 import { RPC, SERVICE_RPC } from "./types";
@@ -111,6 +111,7 @@ export type PublishReason =
   | "invalid_config"
   | "transfer_not_allowed"
   | "not_connected"
+  | "tool_conflict"
   | "publish_in_progress"
   | "push_failed"
   | "mismatch"
@@ -148,6 +149,8 @@ export function checkStoredConfig(config: unknown, toolsBaseUrl: string): Releas
   }
   const known = new Map(allToolDefinitions(toolsBaseUrl).map((t) => [t.name as string, t]));
   const names = tools.map((t) => t.name);
+  // A "{{" in the prompt or welcome message would be filled in as a template variable by Phonic.
+  if (agent.system_prompt.includes("{{") || agent.welcome_message.includes("{{")) return { ok: false, reason: "invalid_config" };
   if (new Set(names).size !== names.length || tools.some((t) => !isDeepStrictEqual(t, known.get(t.name as string)))) {
     return { ok: false, reason: "invalid_config" };
   }
@@ -155,16 +158,43 @@ export function checkStoredConfig(config: unknown, toolsBaseUrl: string): Releas
   return { ok: true, value: parsed.data };
 }
 
+const TOOL_FIELDS = ["description", "type", "execution_mode", "endpoint_method", "endpoint_url", "endpoint_headers", "endpoint_timeout_ms"] as const;
+const PARAM_FIELDS = ["type", "description", "is_required", "location", "enum_values"] as const;
+
+const originOf = (url: unknown): string | null => {
+  try {
+    return typeof url === "string" ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Phonic's copy of a tool and ours say the same thing (parameters matched by name: Phonic does not keep their order). */
+function sameTool(existing: Record<string, unknown>, ours: Record<string, unknown>): boolean {
+  if (!TOOL_FIELDS.every((f) => isDeepStrictEqual(existing[f], ours[f]))) return false;
+  const theirs = existing.parameters;
+  const mine = ours.parameters;
+  if (!Array.isArray(theirs) || !Array.isArray(mine) || theirs.length !== mine.length) return false;
+  const byName = new Map(theirs.map((p: Record<string, unknown>) => [p.name, p]));
+  return mine.every((p: Record<string, unknown>) => {
+    const t = byName.get(p.name);
+    return t !== undefined && PARAM_FIELDS.every((f) => isDeepStrictEqual((t as Record<string, unknown>)[f], p[f]));
+  });
+}
+
 /**
- * Publishes (or rolls back to) a stored release: approved, or superseded for a roll back. Tools first, then the agent,
- * then the agent is read back and compared (prompt, welcome message, tool names, and that the tool secret is still set); only then does the database say published. One publisher per agent at a time
- * (a lease); the mark needs the live lease. A retry after a crash between the push and the mark pushes the same bytes
- * again and converges. A failure or mismatch never marks anything published.
+ * Publishes (or rolls back to) a stored release: approved, or superseded for a roll back. In order: look at the agent
+ * (its project) and every tool first, writing nothing; refuse if a same-named tool points at another origin (another
+ * environment shares this Phonic organisation); save the durable "update started" marker; then tools, then the agent, then
+ * read the agent back and compare; only then does the database say published and clear the marker. One publisher per agent
+ * at a time (a lease); the marker and the mark need the live lease. A failed push leaves the marker set, so the screen says
+ * the update did not finish; a retry after a crash pushes the same bytes and converges.
  */
 export async function publishRelease(
   deps: PublishDeps,
   tenantId: string,
   releaseId: string,
+  actorId: string | null = null,
 ): Promise<ReleaseResult<{ version: number }>> {
   const first = await deps.load(tenantId, releaseId);
   if (!first) return { ok: false, reason: "not_found" };
@@ -175,11 +205,13 @@ export async function publishRelease(
   if (!checked.ok) return checked;
   if (!(await deps.hasToolCredential(tenantId, first.agentId))) return { ok: false, reason: "not_connected" };
 
-  const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: `agent-publish:${first.agentId}`, p_seconds: LEASE_SECONDS });
+  const leaseName = `agent-publish:${first.agentId}`;
+  const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: leaseName, p_seconds: LEASE_SECONDS });
   if (lease.error || typeof lease.data !== "string") return { ok: false, reason: "publish_in_progress" };
   const token = lease.data;
-  const fail = async (reason: PublishReason): Promise<ReleaseResult<never>> => {
-    await deps.service.rpc(SERVICE_RPC.agentReleasePublishFailed, { p_tenant_id: tenantId, p_release_id: releaseId, p_reason: reason });
+  // `audit` is what the audit row says (push_<provider reason>); `reason` is what the caller gets.
+  const fail = async (reason: PublishReason, audit: string = reason): Promise<ReleaseResult<never>> => {
+    await deps.service.rpc(SERVICE_RPC.agentReleasePublishFailed, { p_tenant_id: tenantId, p_release_id: releaseId, p_reason: audit, p_actor: actorId });
     return { ok: false, reason };
   };
   try {
@@ -187,25 +219,48 @@ export async function publishRelease(
     const rel = await deps.load(tenantId, releaseId);
     if (!rel || (rel.status !== "approved" && rel.status !== "superseded")) return { ok: false, reason: "not_publishable" };
     const { agent, tools } = checked.value;
+
+    // Reads only: the agent's project, then every tool that already exists.
+    const before = await deps.phonic.getAgent(rel.providerAgentId);
+    if (!before.ok) return fail("push_failed", `push_${before.reason}`);
+    if (!before.data.project) return fail("push_failed", "push_no_project");
+    const project = before.data.project;
+    const writes: { tool: Record<string, unknown>; existing: PhonicToolRead | null }[] = [];
     for (const tool of tools) {
-      const r = await deps.phonic.upsertTool(rel.providerProject, tool as { name: string });
-      if (!r.ok) return fail("push_failed");
+      const got = await deps.phonic.getTool(tool.name as string);
+      if (!got.ok && got.reason !== "not_found") return fail("push_failed", `push_${got.reason}`);
+      if (!got.ok) {
+        writes.push({ tool, existing: null });
+        continue;
+      }
+      const ours = originOf(tool.endpoint_url);
+      if (ours === null || originOf(got.data.fields.endpoint_url) !== ours) return fail("tool_conflict");
+      if (!sameTool(got.data.fields, tool)) writes.push({ tool, existing: got.data });
     }
-    const patched = await deps.phonic.updateAgent(rel.providerProject, rel.providerAgentId, agent);
-    if (!patched.ok) return fail("push_failed");
-    const back = await deps.phonic.getAgent(rel.providerProject, rel.providerAgentId);
-    if (!back.ok) return fail("push_failed");
+
+    const begun = await deps.service.rpc(SERVICE_RPC.agentReleasePublishBegin, { p_tenant_id: tenantId, p_release_id: releaseId, p_lease: token, p_actor: actorId });
+    if (begun.error) return fail("push_failed", "push_begin_failed");
+    for (const w of writes) {
+      const r = w.existing ? await deps.phonic.updateTool(w.existing.id, w.tool) : await deps.phonic.createTool(project, w.tool as { name: string });
+      if (!r.ok) return fail("push_failed", `push_${r.reason}`);
+    }
+    // PATCH is partial: template_variables (the tool secret) is never part of it.
+    const patched = await deps.phonic.updateAgent(rel.providerAgentId, agent);
+    if (!patched.ok) return fail("push_failed", `push_${patched.reason}`);
+    const back = await deps.phonic.getAgent(rel.providerAgentId);
+    if (!back.ok) return fail("push_failed", `push_${back.reason}`);
     const same =
       back.data.system_prompt === agent.system_prompt &&
       back.data.welcome_message === agent.welcome_message &&
       isDeepStrictEqual([...back.data.tools].sort(), [...agent.tools].sort()) &&
+      (back.data.generateWelcomeMessage ?? false) === false &&
       // Phonic returned template_variables without the tool secret (a field that is absent is not a failure).
       back.data.toolSecretSet !== false;
     if (!same) return fail("mismatch");
-    const mark = await deps.service.rpc(SERVICE_RPC.agentReleaseMarkPublished, { p_tenant_id: tenantId, p_release_id: releaseId, p_lease: token });
+    const mark = await deps.service.rpc(SERVICE_RPC.agentReleaseMarkPublished, { p_tenant_id: tenantId, p_release_id: releaseId, p_lease: token, p_actor: actorId });
     if (mark.error || typeof mark.data !== "number") return fail("mark_failed");
     return { ok: true, value: { version: mark.data } };
   } finally {
-    await deps.service.rpc(SERVICE_RPC.jobLeaseRelease, { p_name: `agent-publish:${first.agentId}`, p_token: token });
+    await deps.service.rpc(SERVICE_RPC.jobLeaseRelease, { p_name: leaseName, p_token: token });
   }
 }

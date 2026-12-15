@@ -9,6 +9,9 @@ import { requireMembership } from "@/modules/tenancy/context";
 import { canOpenSection } from "../../sections";
 
 export const metadata = { title: "Receptionist" };
+// Publish and roll back run as actions of this page: up to ~20 provider calls of 8 s each. If the platform stops one early, the
+// "update started" marker stays set and the screen says the last update did not finish; the next Publish completes it.
+export const maxDuration = 300;
 
 async function ReceptionistContent() {
   const { active } = await requireMembership();

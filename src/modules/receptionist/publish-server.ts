@@ -14,9 +14,11 @@ import { KnowledgeContentSchema } from "./types";
  */
 
 export interface PublishView {
-  /** `agent`: this business has no Phonic agent yet; `key`: the platform has no Phonic key. Both are the platform admin's job. */
+  /** `agent`: no Phonic agent for this business yet, or it has no tool credential; `key`: the platform has no Phonic key. Both are the platform admin's job. */
   missing: "agent" | "key" | null;
-  /** The release callers hear now: its version and when it went out. */
+  /** An update started and did not finish (failed, crashed or timed out): no claim is made about what callers hear. */
+  unfinished: boolean;
+  /** The release callers hear now: its version and when it went out. Null while an update is unfinished. */
   live: { version: number; publishedAt: string } | null;
   /** Published facts differ from what is live (or nothing is live yet and there are published facts). */
   hasChanges: boolean;
@@ -24,23 +26,38 @@ export interface PublishView {
   canRollBack: boolean;
 }
 
-export type Ctx = { agentId: string; knowledgeVersionId: string; compile: CompileInput } | { error: "not_connected" | "no_knowledge" | "failed" };
+interface AgentRow {
+  id: string;
+  publishedVersion: number | null;
+  publishingReleaseId: string | null;
+}
+
+export type Ctx =
+  | { error?: undefined; agentId: string; agent: AgentRow; knowledgeVersionId: string; compile: CompileInput }
+  | { error: "no_knowledge"; agent: AgentRow }
+  | { error: "not_connected" | "failed"; agent?: undefined };
 
 /** The compile input for this business from its PUBLISHED facts. Transfer is never given (BLK-02). */
 export async function compileForTenant(tenantId: string, tenant: { name: string; timezone: string }): Promise<Ctx> {
   const supabase = await createClient();
-  const [agent, knowledge] = await Promise.all([
-    supabase.from("agents").select("id").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle(),
+  const [agentQ, knowledge] = await Promise.all([
+    supabase.from("agents").select("id, published_version, publishing_release_id").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle(),
     supabase.from("knowledge_versions").select("id, content, published_at").eq("tenant_id", tenantId).eq("status", "published").maybeSingle(),
   ]);
-  if (agent.error || knowledge.error) return { error: "failed" };
-  if (!agent.data) return { error: "not_connected" };
+  if (agentQ.error || knowledge.error) return { error: "failed" };
+  if (!agentQ.data) return { error: "not_connected" };
+  const agent: AgentRow = {
+    id: agentQ.data.id as string,
+    publishedVersion: (agentQ.data.published_version as number | null) ?? null,
+    publishingReleaseId: (agentQ.data.publishing_release_id as string | null) ?? null,
+  };
   const content = knowledge.data ? KnowledgeContentSchema.safeParse(knowledge.data.content) : null;
-  if (!knowledge.data || !content?.success) return { error: "no_knowledge" };
+  if (!knowledge.data || !content?.success) return { error: "no_knowledge", agent };
   const baseUrl = (await getConfig()).APP_BASE_URL;
   if (!baseUrl) return { error: "failed" };
   return {
-    agentId: agent.data.id as string,
+    agentId: agent.id,
+    agent,
     knowledgeVersionId: knowledge.data.id as string,
     compile: {
       tenant,
@@ -57,32 +74,32 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
   try {
     const supabase = await createClient();
     const [ctx, key] = await Promise.all([compileForTenant(tenantId, tenant), getConfig().then((c) => Boolean(c.PHONIC_API_KEY))]);
-    if ("error" in ctx && ctx.error === "failed") return null;
-    const agentRow = await supabase.from("agents").select("id, published_version").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
-    if (agentRow.error) return null;
-    const connected = agentRow.data ? await hasToolCredential(tenantId, agentRow.data.id as string) : false;
-    const missing = !agentRow.data || !connected ? "agent" : !key ? "key" : null;
-    const hasKnowledge = !("error" in ctx);
-    if (!agentRow.data) return { missing, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
+    if (ctx.error === "failed") return null;
+    const hasKnowledge = !ctx.error;
+    if (!ctx.agent) return { missing: "agent", unfinished: false, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
+    const connected = await hasToolCredential(tenantId, ctx.agent.id);
+    const missing = !connected ? "agent" : !key ? "key" : null;
     const rels = await supabase
       .from("agent_releases")
       .select("status, config, updated_at")
       .eq("tenant_id", tenantId)
-      .eq("agent_id", agentRow.data.id as string)
+      .eq("agent_id", ctx.agent.id)
       .in("status", ["published", "superseded"])
       .order("updated_at", { ascending: false })
       .limit(10);
     if (rels.error) return null;
+    const unfinished = ctx.agent.publishingReleaseId !== null;
     const live = rels.data.find((r) => r.status === "published");
     const liveConfig = live?.config as { agent?: unknown; tools?: unknown } | undefined;
-    let hasChanges = false;
-    if (!("error" in ctx)) {
+    let hasChanges = unfinished;
+    if (!ctx.error && !unfinished) {
       const c = compileAgent(ctx.compile);
       hasChanges = !liveConfig || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
     }
     return {
       missing,
-      live: live ? { version: Number(agentRow.data.published_version ?? 1), publishedAt: live.updated_at as string } : null,
+      unfinished,
+      live: live && !unfinished ? { version: ctx.agent.publishedVersion ?? 1, publishedAt: live.updated_at as string } : null,
       hasChanges,
       hasKnowledge,
       canRollBack: rels.data.some((r) => r.status === "superseded"),
@@ -90,6 +107,13 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
   } catch {
     return null;
   }
+}
+
+/** This business's Phonic agent id (null when there is none). */
+export async function agentIdFor(tenantId: string): Promise<string | null> {
+  const { data, error } = await (await createClient()).from("agents").select("id").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
+  if (error) throw new Error("agent_lookup_failed");
+  return (data?.id as string | undefined) ?? null;
 }
 
 /** The release row and its agent, for one tenant. Null when it is not this tenant's. */
@@ -115,7 +139,7 @@ export async function loadStoredRelease(tenantId: string, releaseId: string): Pr
   };
 }
 
-/** True when the agent has a non-revoked tool credential row. Tenant-scoped, service role, selects no hash. */
+/** True when the agent has a non-revoked tool credential row. Tenant-scoped, service role, selects no hash. A database error throws (the caller says "could not be loaded", never "not connected"). */
 export async function hasToolCredential(tenantId: string, agentId: string): Promise<boolean> {
   const { data, error } = await createServiceClient()
     .from("tool_credentials")
@@ -124,7 +148,8 @@ export async function hasToolCredential(tenantId: string, agentId: string): Prom
     .eq("agent_id", agentId)
     .eq("revoked", false)
     .limit(1);
-  return !error && data.length > 0;
+  if (error) throw new Error("credential_lookup_failed");
+  return data.length > 0;
 }
 
 /**
@@ -136,7 +161,8 @@ export async function publishDeps(): Promise<PublishDeps | null> {
   if (!baseUrl) return null;
   return {
     service: createServiceClient(),
-    phonic: createPhonicClient(),
+    // 8 s a call keeps the worst case (about 20 calls) inside the 300 s lease.
+    phonic: createPhonicClient({ timeoutMs: 8000 }),
     load: loadStoredRelease,
     toolsBaseUrl: baseUrl.replace(/\/+$/, ""),
     hasToolCredential,
