@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { formatPhone, normalizePhone } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
+import { supabaseCopyStore } from "@/modules/calls/recording-copy";
+import { createServiceClient } from "@/server/supabase-admin";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import type { MemberRole } from "@/modules/tenancy/model";
 import { tenantToday } from "./present";
@@ -312,4 +314,63 @@ export async function findCustomers(input: { q: string; excludeId?: string | nul
   } catch {
     return { ok: false, code: "failed" };
   }
+}
+
+const OWNER_ONLY: readonly MemberRole[] = ["owner"];
+
+export interface DeletedRecords {
+  customers: number;
+  calls: number;
+  /** Calls that billing or a text opt-in record still points at: kept as empty entries. */
+  callsKeptBlank: number;
+  transcriptTurns: number;
+  texts: number;
+  jobs: number;
+  visits: number;
+  notes: number;
+}
+
+/**
+ * Delete on request (UC20): owner only, checked here and again inside the audited function. The function removes the
+ * rows and returns the recording keys; the files are removed from private storage afterwards. Visits already on Google
+ * Calendar are not touched: `calendarEventsLeft` says how many the owner must remove there themselves.
+ */
+export async function deleteCustomerRecords(input: {
+  contactId: string;
+}): Promise<ActionResult<{ deleted: DeletedRecords; calendarEventsLeft: number; recordingsNotRemoved: number }>> {
+  const r = await run(
+    ContactOnly,
+    input,
+    OWNER_ONLY,
+    (rpc, tenantId, v) => rpc("contact_delete_records", { p_tenant_id: tenantId, p_contact_id: v.contactId }),
+    // Never throws: the rows are already gone by now, so an odd answer must not read as "failed".
+    (data) => ({ answer: (data ?? {}) as Record<string, unknown> }),
+  );
+  if (!r.ok) return r;
+  const n = (k: string) => Number(r.answer[k]) || 0;
+  const keys = Array.isArray(r.answer.recording_keys) ? r.answer.recording_keys.filter((k): k is string => typeof k === "string") : [];
+  let recordingsNotRemoved = 0;
+  const store = supabaseCopyStore(createServiceClient());
+  for (const key of keys) {
+    try {
+      await store.remove(key);
+    } catch {
+      recordingsNotRemoved += 1;
+    }
+  }
+  return {
+    ok: true,
+    deleted: {
+      customers: n("customers"),
+      calls: n("calls"),
+      callsKeptBlank: n("calls_kept_blank"),
+      transcriptTurns: n("transcript_turns"),
+      texts: n("texts"),
+      jobs: n("jobs"),
+      visits: n("visits"),
+      notes: n("notes"),
+    },
+    calendarEventsLeft: n("calendar_events_left"),
+    recordingsNotRemoved,
+  };
 }
