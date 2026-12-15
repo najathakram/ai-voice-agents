@@ -4,6 +4,7 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { serviceKeyOf } from "@/modules/pricing/service-key";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
 import { FaqSchema, KnowledgeContentSchema } from "./types";
@@ -108,7 +109,7 @@ export async function savePriceRule(input: PriceForm): Promise<AgentResult & { f
       if (!data) return { ok: false, code: "not_found" };
       old = data;
     }
-    const serviceKey = (old?.service_key as string | undefined) ?? (p.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "service");
+    const serviceKey = (old?.service_key as string | undefined) ?? (serviceKeyOf(p.label) || "service");
     const rule = {
       id,
       service_key: serviceKey,

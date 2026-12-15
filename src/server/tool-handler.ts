@@ -139,7 +139,7 @@ interface BeginRow {
 }
 
 /** Runs follow-up work after the response is sent; outside a request scope (tests) it runs inline. */
-async function later(fn: () => Promise<void>): Promise<void> {
+export async function later(fn: () => Promise<void>): Promise<void> {
   try {
     after(fn);
   } catch {

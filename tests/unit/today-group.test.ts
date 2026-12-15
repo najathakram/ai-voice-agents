@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callerKey, countCallers, groupByCaller, mostUrgentReason, paneReason } from "@/modules/calls/group";
+import { callerKey, countCallers, groupByCaller, mostUrgentReason, paneReason, urgentFirst } from "@/modules/calls/group";
 import type { NeedReason } from "@/modules/calls/triage";
 
 const call = (id: string, callerE164: string | null, callerWithheld = false) => ({ id, callerE164, callerWithheld });
@@ -60,5 +60,20 @@ describe("paneReason (T1: the pane agrees with the card)", () => {
   it("works when the shown call needs nobody", () => {
     expect(paneReason(null, [{ reason: "lead", clock: "9:02 AM" }])).toEqual({ reason: "lead", from: "9:02 AM" });
     expect(paneReason(null, [])).toEqual({ reason: null, from: null });
+  });
+});
+
+describe("urgentFirst", () => {
+  const card = (id: string, reason: NeedReason | null) => ({ id, reason });
+  it("puts urgent cards first and keeps every other order", () => {
+    const got = urgentFirst([card("a", "callback"), card("b", "urgent"), card("c", "lead"), card("d", "urgent")]);
+    expect(got.map((c) => c.id)).toEqual(["b", "d", "a", "c"]);
+  });
+  it("leaves a list with no urgent card as it was", () => {
+    const list = [card("a", "lead"), card("b", null)];
+    expect(urgentFirst(list)).toEqual(list);
+  });
+  it("an urgent reason outranks every other in the caller's card", () => {
+    expect(mostUrgentReason(["callback", "urgent", "flagged"])).toBe("urgent");
   });
 });

@@ -32,15 +32,15 @@ const rows: Row[] = [
 
 describe("needReason", () => {
   it.each(rows)("(%s, %s, %s) -> %s", (status, disposition, followUpStatus, expected) => {
-    expect(needReason({ status, disposition, followUpStatus })).toBe(expected);
-    expect(needsOwner({ status, disposition, followUpStatus })).toBe(expected !== null);
+    expect(needReason({ status, disposition, followUpStatus, urgency: "normal" })).toBe(expected);
+    expect(needsOwner({ status, disposition, followUpStatus, urgency: "normal" })).toBe(expected !== null);
   });
 });
 
 describe("a call stuck in progress", () => {
   const now = Date.parse("2026-12-12T12:00:00Z");
   const at = (hoursAgo: number) => new Date(now - hoursAgo * 3600 * 1000).toISOString();
-  const c = (sortAt: string, followUpStatus: FollowUpStatus = "none") => ({ status: "in_progress" as const, disposition: "unknown" as const, followUpStatus, sortAt });
+  const c = (sortAt: string, followUpStatus: FollowUpStatus = "none") => ({ status: "in_progress" as const, disposition: "unknown" as const, followUpStatus, sortAt, urgency: "normal" as const });
   it("is left alone for 2 hours, then needs the owner as unsorted", () => {
     expect(needReason(c(at(1.9)), now)).toBeNull();
     expect(needReason(c(at(2.1)), now)).toBe("unsorted");
@@ -53,25 +53,41 @@ describe("a call stuck in progress", () => {
 
 describe("isHandled", () => {
   it("done is handled", () => {
-    expect(isHandled({ status: "completed", disposition: "unknown", followUpStatus: "done" })).toBe(true);
+    expect(isHandled({ status: "completed", disposition: "unknown", followUpStatus: "done", urgency: "normal" })).toBe(true);
   });
   it("completed booked with no follow-up is handled", () => {
-    expect(isHandled({ status: "completed", disposition: "booked", followUpStatus: "none" })).toBe(true);
+    expect(isHandled({ status: "completed", disposition: "booked", followUpStatus: "none", urgency: "normal" })).toBe(true);
   });
   it("waiting on a booking is not handled until the visit is confirmed", () => {
-    expect(isHandled({ status: "completed", disposition: "booking_pending", followUpStatus: "none" })).toBe(false);
+    expect(isHandled({ status: "completed", disposition: "booking_pending", followUpStatus: "none", urgency: "normal" })).toBe(false);
   });
   it("a transfer is not handled until a person marks it done", () => {
-    expect(isHandled({ status: "completed", disposition: "transferred", followUpStatus: "none" })).toBe(false);
-    expect(isHandled({ status: "completed", disposition: "transferred", followUpStatus: "done" })).toBe(true);
+    expect(isHandled({ status: "completed", disposition: "transferred", followUpStatus: "none", urgency: "normal" })).toBe(false);
+    expect(isHandled({ status: "completed", disposition: "transferred", followUpStatus: "done", urgency: "normal" })).toBe(true);
   });
   it("spam stays handled", () => {
-    expect(isHandled({ status: "completed", disposition: "spam", followUpStatus: "none" })).toBe(true);
+    expect(isHandled({ status: "completed", disposition: "spam", followUpStatus: "none", urgency: "normal" })).toBe(true);
   });
   it("in progress is not handled", () => {
-    expect(isHandled({ status: "in_progress", disposition: "unknown", followUpStatus: "none" })).toBe(false);
+    expect(isHandled({ status: "in_progress", disposition: "unknown", followUpStatus: "none", urgency: "normal" })).toBe(false);
   });
   it("unsorted is not handled", () => {
-    expect(isHandled({ status: "completed", disposition: "unknown", followUpStatus: "none" })).toBe(false);
+    expect(isHandled({ status: "completed", disposition: "unknown", followUpStatus: "none", urgency: "normal" })).toBe(false);
+  });
+});
+
+describe("an urgent call", () => {
+  const u = (status: CallStatus, disposition: CallDisposition, followUpStatus: FollowUpStatus) => ({ status, disposition, followUpStatus, urgency: "urgent" as const });
+  it("needs the owner whatever else it is, until someone marks it done", () => {
+    expect(needReason(u("completed", "info_only", "none"))).toBe("urgent");
+    expect(needReason(u("completed", "booked", "needs_action"))).toBe("urgent");
+    expect(needReason(u("in_progress", "unknown", "none"))).toBe("urgent");
+    expect(needReason(u("failed", "unknown", "none"))).toBe("urgent");
+    expect(needReason(u("completed", "info_only", "done"))).toBeNull();
+  });
+  it("is never handled by itself", () => {
+    expect(isHandled(u("completed", "info_only", "none"))).toBe(false);
+    expect(isHandled(u("completed", "spam", "none"))).toBe(false);
+    expect(isHandled(u("completed", "info_only", "done"))).toBe(true);
   });
 });

@@ -9,7 +9,7 @@ import { DelayedNote } from "@/components/ops/delayed-note";
 import { ScreenRefresh } from "@/components/refresh/screen-refresh";
 import { PauseBanner } from "@/components/today/pause-banner";
 import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
-import { groupByCaller, mostUrgentReason } from "@/modules/calls/group";
+import { groupByCaller, mostUrgentReason, urgentFirst } from "@/modules/calls/group";
 import { feedbackForCalls } from "@/modules/calls/feedback-queries";
 import { getCall, getToday } from "@/modules/calls/queries";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
@@ -69,9 +69,10 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
   const [data, ops] = await Promise.all([getToday(ctx.active.tenantId, { tab, q }), getTenantStatus(ctx.active.tenantId)]);
   const tz = ctx.active.tenant.timezone;
   const feedback = await feedbackForCalls(ctx.active.tenantId, data.items.map((c) => c.id));
-  const rows = data.items.map((c) => ({ ...c, reason: needReason(c) }));
+  // The needs list is fetched urgent-first so none is cut off; time order is restored before the calls are grouped by caller.
+  const rows = data.items.map((c) => ({ ...c, reason: needReason(c) })).sort((x, y) => (x.sortAt < y.sortAt ? 1 : x.sortAt > y.sortAt ? -1 : x.id < y.id ? 1 : -1));
   const groups = groupByCaller(rows);
-  const items: QueueItem[] = groups.map((g) => {
+  const items: QueueItem[] = urgentFirst(groups.map((g) => {
     const newest = g[0]!;
     const open = g.filter((c) => c.reason !== null);
     const reason = mostUrgentReason(open.map((c) => c.reason));
@@ -92,7 +93,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       detailsPending: detailsStillComing(newest, new Date().getTime()),
       feedbackReason: feedback.get(urgent.id)?.latest ?? null,
     };
-  });
+  }));
   const selectedId = explicitId ?? pinnedId ?? items[0]?.id ?? null;
   const shortQuery = q.trim() !== "" && !data.searching;
   // The caller's other open calls, listed in the pane next to the call it shows.

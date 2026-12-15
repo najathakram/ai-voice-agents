@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { evaluatePrice } from "@/modules/pricing/evaluate";
+import { evaluatePrice, localDate } from "@/modules/pricing/evaluate";
+import { serviceKeyOf } from "@/modules/pricing/service-key";
 import { line, priceSentence, spanishAllowed } from "@/modules/receptionist/say";
 import { PRICE_UNITS, type PriceRule, type ToolReason } from "@/modules/receptionist/types";
 import { toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
@@ -34,7 +35,27 @@ function toRule(r: Row): PriceRule | null {
   };
 }
 
+/** Most names listed when the service asked about is not one we have a price for. */
+const NAME_LIST_MAX = 20;
+
+/** Names (labels only, never figures) of the services with an approved price that is valid today, for the model to ask again. */
+async function quotableNames(ctx: ToolCtx, timeZone: string): Promise<string[] | null> {
+  const today = localDate(ctx.now, timeZone);
+  const { data, error } = await ctx.db
+    .from("pricing_rules")
+    .select("label")
+    .eq("tenant_id", ctx.tenantId)
+    .eq("status", "approved")
+    .lte("valid_from", today)
+    .or(`valid_to.is.null,valid_to.gte.${today}`)
+    .order("label")
+    .limit(100);
+  if (error) return null;
+  return [...new Set((data ?? []).map((r) => String(r.label)))].slice(0, NAME_LIST_MAX);
+}
+
 async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
+  const serviceKey = serviceKeyOf(p.service_key); // rules are stored under the slug of their label; the model never sees it
   if (p.ask === "discount" || p.ask === "price_match") {
     return { status: "unavailable", reason: "discount_request", say: line("price_estimator", ctx.lang) };
   }
@@ -50,19 +71,22 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
         "id, service_key, label, label_es, unit, min_cents, max_cents, min_quantity, max_quantity, assumptions, assumptions_es, valid_from, valid_to, status",
       )
       .eq("tenant_id", ctx.tenantId)
-      .eq("service_key", p.service_key)
+      .eq("service_key", serviceKey)
       .limit(100),
   ]);
   if (tenant.error || rules.error || !tenant.data) return { status: "error", say: line("error", ctx.lang) };
 
-  const result = evaluatePrice((rules.data ?? []).map(toRule).filter((r): r is PriceRule => r !== null), p.service_key, p.quantity, ctx.now, String(tenant.data.timezone), ctx.lang);
+  const result = evaluatePrice((rules.data ?? []).map(toRule).filter((r): r is PriceRule => r !== null), serviceKey, p.quantity, ctx.now, String(tenant.data.timezone), ctx.lang);
   if (!result.ok) {
     const reason: ToolReason = result.reason;
+    // Nothing is stored under that name: say which names do have a price. Never a guess and never a figure.
+    const services = reason === "no_rule" && (rules.data ?? []).length === 0 ? await quotableNames(ctx, String(tenant.data.timezone)) : null;
     // Spanish without reviewed Spanish gets the fixed Spanish fallback; every other gap is the estimator line.
     return {
       status: "unavailable",
       reason,
       say: reason === "no_translation" ? line("fallback", "es") : line("price_estimator", ctx.lang),
+      ...(services && services.length > 0 ? { data: { services } } : {}),
     };
   }
   return {

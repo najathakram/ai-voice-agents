@@ -170,6 +170,18 @@ describe("the offer (3, 4, 5)", () => {
     expect(body.say.startsWith("I can offer ")).toBe(true);
   }, T);
 
+  it("3b: the same check again on the same call, after a slot was taken: the taken time is not offered again (never replayed)", async () => {
+    const { env, staff, day } = await scene(true);
+    const c = conv();
+    const first = (await offered(c, day)).starts;
+    expect(first.length).toBeGreaterThan(1);
+    await hold(env, staff, first[0]!);
+    const again = (await offered(c, day)).starts;
+    expect(again).not.toContain(first[0]);
+    expect(again.length).toBeGreaterThan(0);
+    expect(await toolRows(c)).toHaveLength(1); // one row, opened again, not a second one
+  }, T);
+
   it("4: two active visit types and none named (or a wrong name): needs_info with both names", async () => {
     const { day } = await scene(false);
     const t = await w.owner.client.rpc("appointment_type_save", { p_tenant_id: w.tenantId, p_type_id: null, p_name: "Repair", p_duration_minutes: 30, p_buffer_before_minutes: 0, p_buffer_after_minutes: 0, p_min_lead_minutes: 0, p_horizon_days: 150 });
