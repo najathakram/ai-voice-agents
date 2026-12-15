@@ -1,0 +1,163 @@
+"use client";
+
+import { useId, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { restoreFocusTo } from "@/components/customers/focus";
+import { formatDateTime } from "@/lib/format";
+import { publishReceptionist, rollBackReceptionist } from "@/modules/receptionist/agent-actions";
+import { agentMessage } from "@/modules/receptionist/agent-screen";
+import type { PublishView } from "@/modules/receptionist/publish-server";
+
+const card = "flex flex-col gap-4 rounded-lg border bg-card p-4";
+const PUBLISH_ID = "receptionist-publish";
+const ROLLBACK_ID = "receptionist-rollback";
+
+type Ask = "publish" | "rollback";
+
+const UNFINISHED = {
+  publish: "The last update did not finish. Callers may hear either version.",
+  rollback: "The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.",
+} as const;
+
+/** What callers hear, kept in step with the receptionist: live version, unpublished changes, Publish and Roll back (owners). */
+export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; view: PublishView | null; timezone: string }) {
+  const ids = useId();
+  const router = useRouter();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  // `ask` is already null while the dialog closes, so the button to give focus back to is kept here.
+  const lastAsk = useRef<Ask>("publish");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+
+  const heading = (
+    <h2 id="publish-heading" className="text-lg font-semibold">
+      What callers hear
+    </h2>
+  );
+  if (!view) {
+    return (
+      <section aria-labelledby="publish-heading" className={card}>
+        {heading}
+        <p className="text-sm text-muted-foreground">This could not be loaded. Reload the page to try again.</p>
+      </section>
+    );
+  }
+  if (view.missing) {
+    return (
+      <section aria-labelledby="publish-heading" className={card} data-testid="publish-section">
+        {heading}
+        {view.unfinished ? (
+          <p className="text-sm" data-testid="publish-summary">
+            {UNFINISHED[view.unfinished]}
+          </p>
+        ) : null}
+        <p className="text-sm" data-testid="publish-missing">
+          {view.missing === "agent"
+            ? "Your receptionist is not connected to the phone service yet. The platform admin connects it. Nothing is needed from you."
+            : "The phone service key has not been added yet. The platform admin adds it. Nothing is needed from you."}
+        </p>
+      </section>
+    );
+  }
+
+  async function go() {
+    const which = ask;
+    setBusy(true);
+    setStatus(null);
+    try {
+      const r = await (which === "rollback" ? rollBackReceptionist() : publishReceptionist());
+      setStatus(r.ok ? { text: which === "rollback" ? "Rolled back. Callers hear the previous version." : "Published. Callers hear the new version from their next call.", error: false } : { text: agentMessage(r.code), error: true });
+      setAsk(null);
+      router.refresh();
+    } catch {
+      setStatus({ text: agentMessage("failed"), error: true });
+      setAsk(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const open = (kind: Ask) => {
+    lastAsk.current = kind;
+    setAsk(kind);
+  };
+  const canPublish = isOwner && view.hasKnowledge && (view.hasChanges || view.unfinished);
+  const why = !isOwner
+    ? "Only an owner can publish or roll back."
+    : !view.hasKnowledge
+      ? "Publish your questions and answers first. Only published facts go to callers."
+      : !view.hasChanges
+        ? "Nothing new to publish."
+        : view.unfinished === "rollback"
+          ? "Sends your latest published questions and answers to callers instead."
+          : view.unfinished
+            ? "Finishes the update that did not complete."
+            : "Sends your published questions and answers to callers.";
+  // After an unfinished publish the roll back sends the version still published in our records again.
+  const resend = view.unfinished === "publish";
+  const rollLabel = resend ? "Send the last published version again" : view.unfinished === "rollback" ? "Roll back again" : "Roll back to the previous version";
+
+  return (
+    <section aria-labelledby="publish-heading" className={card} data-testid="publish-section">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {heading}
+        <Badge variant={view.live ? "default" : "outline"} data-testid="publish-state">
+          {view.unfinished ? "Update not finished" : view.live ? `Live: version ${view.live.version}` : "Nothing live yet"}
+        </Badge>
+      </div>
+      <p className="text-sm" data-testid="publish-summary">
+        {view.unfinished
+          ? UNFINISHED[view.unfinished]
+          : `${view.live ? `Callers hear version ${view.live.version}, published ${formatDateTime(view.live.publishedAt, timezone)}.` : "Nothing has been sent to the phone service from here yet."} ${
+              !view.hasKnowledge ? "You have no published questions and answers yet." : view.live ? (view.hasChanges ? "You have published changes that callers do not hear yet." : "Callers hear everything you have published.") : ""
+            }`}
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Live transfer to a person is not on yet. Your receptionist takes a message and offers a callback instead. Approved prices and business hours apply on calls straight away.
+      </p>
+      {isOwner ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button id={PUBLISH_ID} type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-why`} onClick={() => open("publish")}>
+            Publish
+          </Button>
+          {view.canRollBack ? (
+            <Button id={ROLLBACK_ID} type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => open("rollback")}>
+              {rollLabel}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <p id={`${ids}-why`} className="text-sm text-muted-foreground">
+        {why}
+      </p>
+      <p role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
+        {status?.text ?? ""}
+      </p>
+      <Dialog open={ask !== null} onOpenChange={(o) => !busy && !o && setAsk(null)}>
+        <DialogContent onCloseAutoFocus={(e) => restoreFocusTo(lastAsk.current === "rollback" ? ROLLBACK_ID : PUBLISH_ID)(e)} data-testid="publish-dialog">
+          <DialogHeader>
+            <DialogTitle>{ask === "rollback" ? `${rollLabel}?` : "Publish to callers?"}</DialogTitle>
+            <DialogDescription>
+              {ask === "rollback"
+                ? resend
+                  ? "Callers will hear the version that was last published again, with its questions and answers. The update that did not finish is not sent. Your newer changes stay unsent until you publish."
+                  : "Callers will hear the previous version again, with its questions and answers. Changes you published since then stop reaching callers until you publish again."
+                : `Callers will hear your published greeting, questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}. Live transfer stays off.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setAsk(null)}>
+              Cancel
+            </Button>
+            <Button type="button" className="min-h-11" disabled={busy} onClick={go}>
+              {busy ? (ask === "rollback" ? "Rolling back..." : "Publishing...") : ask === "rollback" ? "Roll back" : "Publish"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}

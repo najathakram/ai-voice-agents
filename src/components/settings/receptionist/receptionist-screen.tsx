@@ -12,6 +12,8 @@ import { approvePriceRule, publishKnowledge, removeFaq, saveFaq, savePriceRule, 
 import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
+import type { PublishView } from "@/modules/receptionist/publish-server";
+import { PublishSection } from "./publish-section";
 
 export interface ReceptionistScreenProps {
   isOwner: boolean;
@@ -25,6 +27,8 @@ export interface ReceptionistScreenProps {
   prices: PriceRow[] | null;
   transfer: TransferView | null | undefined;
   today: string;
+  publish: PublishView | null;
+  timezone: string;
 }
 
 const selectClass =
@@ -72,13 +76,14 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Receptionist</h1>
         <p className="text-sm text-muted-foreground">
-          What your receptionist knows and says. Changes here do not reach live calls until your receptionist is updated.
+          What your receptionist knows and says. Changes here do not reach live calls until an owner publishes them below.
           {p.isOwner ? "" : " Managers can write drafts; an owner publishes and approves."}
         </p>
       </div>
       <Faqs {...p} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} />
+      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} />
       <section aria-labelledby="hours-heading" className={card}>
         <h2 id="hours-heading" className="text-lg font-semibold">Business hours</h2>
         <p className="text-sm text-muted-foreground">Your receptionist answers with your opening hours and books visits inside them.</p>
@@ -167,7 +172,7 @@ function Faqs(p: ReceptionistScreenProps) {
           </Button>
         </div>
         <p id={`${ids}-pub`} className="text-sm text-muted-foreground">
-          {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft what your receptionist knows."}
+          {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft your published questions and answers. Callers hear them after an owner publishes in the section below."}
         </p>
       </div>
       <Status status={status} id={`${ids}-st`} />
