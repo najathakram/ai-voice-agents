@@ -140,12 +140,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
 - Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).
 
-## L-060 security: a CSP form-action also covers the redirect after a form post
-- Symptom: B8 review round 2 (before CI): the Connect button is a plain form post whose answer is a 303 to accounts.google.com, and the page's CSP said `form-action 'self'`. Chrome and Edge refuse the hop and nothing happens on screen; Firefox lets it through, so a Firefox smoke test would have passed.
-- Root cause: Chromium checks `form-action` against every redirect of a form submission, not only the first target; the start route had been judged by its own address ('self') and never by where it sends the browser.
-- Lesson: a CSP form-action also applies to the redirect after a form post in Chromium; an OAuth start route that answers a form with a redirect needs the provider origin in form-action (exactly that origin, nothing broader). Check every directive against every hop of a new flow.
-- Guard: tests/unit/pwa-headers.test.ts asserts form-action is exactly 'self' and https://accounts.google.com; the e2e "Connect goes to Google" (tests/e2e/settings-google.spec.ts) only sees the request to accounts.google.com if the browser really navigates there.
-
 ## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
 - Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
 - Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
@@ -229,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the spoken number was passed as the caller id to the contact match; the on/off gate sat inside run(), after the shared route had begun its record; the lead was written only after a slow re-check.
 - Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
 - Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate".
+
+## L-082 process: a runbook step and a landing page are checked against the hosted target and every role that signs in
+- Symptom: first staging setup: the ops doc said the dashboard SQL editor may call platform_admin_grant_service, but hosted Supabase refused it (permission denied); the granted admin then landed on "You no longer have access" after every sign-in.
+- Root cause: the runbook was written from the local stack, where the editor role differs; requireMembership knew only members, so a platform admin with no business hit the no-membership notice.
+- Lesson: verify each operator step on the hosted provider before it goes in a runbook, and give a shared landing guard a destination for every kind of account that can sign in, not only the common one.
+- Guard: tests/integration/admin-landing.test.ts; docs/09-operations.md "Making the first platform admin" (linked CLI route).

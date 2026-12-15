@@ -221,3 +221,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: the house order (customer, job, staff, visit) holds within one visit; applied visit after visit in one transaction it interleaves parents of different visits. Merging two statements silently widened which rows were written.
 - Lesson: prefer removing the second write (one UPDATE per row) over adding locks; never loop a per-row ordered lock over several rows in one transaction; when merging statements keep every old filter, and test with two rows sharing a parent, not one.
 - Guard: tests/integration/scheduling-concurrency.test.ts (viii) one visit, (ix) two visits for one person, (x) an edited-in-Google visit on a dead connection.
+
+## L-060 security: a CSP form-action also covers the redirect after a form post
+- Symptom: B8 review round 2 (before CI): the Connect button is a plain form post whose answer is a 303 to accounts.google.com, and the page's CSP said `form-action 'self'`. Chrome and Edge refuse the hop and nothing happens on screen; Firefox lets it through, so a Firefox smoke test would have passed.
+- Root cause: Chromium checks `form-action` against every redirect of a form submission, not only the first target; the start route had been judged by its own address ('self') and never by where it sends the browser.
+- Lesson: a CSP form-action also applies to the redirect after a form post in Chromium; an OAuth start route that answers a form with a redirect needs the provider origin in form-action (exactly that origin, nothing broader). Check every directive against every hop of a new flow.
+- Guard: tests/unit/pwa-headers.test.ts asserts form-action is exactly 'self' and https://accounts.google.com; the e2e "Connect goes to Google" (tests/e2e/settings-google.spec.ts) only sees the request to accounts.google.com if the browser really navigates there.

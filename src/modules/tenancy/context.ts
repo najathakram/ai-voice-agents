@@ -3,6 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { parseAccess } from "@/modules/platform/model";
 import {
   ACTIVE_TENANT_COOKIE,
   type MemberRole,
@@ -65,7 +66,11 @@ const loadContext = cache(async (): Promise<TenantContext | null> => {
 export async function requireMembership(): Promise<TenantContext & { active: MembershipRow }> {
   const ctx = await loadContext();
   if (!ctx) redirect("/auth/login");
-  if (!ctx.active) redirect("/auth/error?reason=no_membership");
+  if (!ctx.active) {
+    // A platform admin may have no business at all: send them to the console (it checks its own MFA), not a dead end.
+    const access = await (await createClient()).rpc("platform_access");
+    redirect(!access.error && parseAccess(access.data)?.adminRow === true ? "/admin" : "/auth/error?reason=no_membership");
+  }
   return ctx as TenantContext & { active: MembershipRow };
 }
 
