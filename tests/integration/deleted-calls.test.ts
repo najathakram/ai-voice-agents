@@ -170,7 +170,7 @@ describe("a deleted call stays deleted (Q56)", () => {
     expect(row).toMatchObject({ state: "processed", last_error: null });
   });
 
-  it("[X] a tool call for the deleted conversation (job, callback, intent, alert) is refused and leaves nothing behind", async () => {
+  it("[X] a tool call for the deleted conversation (job, callback, intent, ordinary alert) is refused and leaves nothing behind", async () => {
     const c = await arrived();
     await deleteIt(c.contactId);
     const t = tenant.tenantId;
@@ -180,7 +180,7 @@ describe("a deleted call stays deleted (Q56)", () => {
     expect(begin.error?.message).toContain("conversation_deleted");
     const intent = await db.from("conversation_intents").insert({ tenant_id: t, provider_conversation_id: c.conv, kind: "text_consent", phone_e164: c.phone, granted: true });
     expect(intent.error?.message).toContain("conversation_deleted");
-    const alert = await db.from("notification_events").insert({ tenant_id: t, kind: "urgent_call", subject_type: "call", subject_id: c.callId, urgent: true, dedupe_key: `late-${c.conv}`, provider_conversation_id: c.conv, phone_e164: c.phone });
+    const alert = await db.from("notification_events").insert({ tenant_id: t, kind: "customer_replied", subject_type: "call", subject_id: c.callId, urgent: false, dedupe_key: `late-${c.conv}`, provider_conversation_id: c.conv, phone_e164: c.phone });
     expect(alert.error?.message).toContain("conversation_deleted");
     expect(await traces(c.conv, c.phone, c.callId)).toEqual(NONE);
   });
@@ -201,6 +201,71 @@ describe("a deleted call stays deleted (Q56)", () => {
     // The business sees no call here: not in its list, not by id.
     const seen = must(await owner.client.from("calls").select("id").eq("tenant_id", tenant.tenantId).eq("id", c.callId), "member read");
     expect(seen).toEqual([]);
+  });
+
+  it("[X] a gas smell raised after the owner deleted the customer (still on the phone) is told, with no number, name or words in it", async () => {
+    const c = await arrived();
+    await deleteIt(c.contactId);
+    const t = tenant.tenantId;
+    const intent = await db.rpc("urgent_intent_service", { p_tenant_id: t, p_conversation_id: c.conv, p_reason: "gas_smell" });
+    expect(intent.error).toBeNull();
+    // The tool's alert, and the ingest step that runs it again with the number: both are accepted and carry neither the number nor a call link.
+    for (let i = 0; i < 2; i += 1) {
+      const raised = await db.rpc("notify_urgent_call_service", { p_tenant_id: t, p_provider_conversation_id: c.conv, p_call_id: null, p_reason: "gas_smell", p_callback_e164: c.phone });
+      expect(raised.error).toBeNull();
+    }
+    const alerts = must(await db.from("notification_events").select("*").eq("provider_conversation_id", c.conv), "alerts");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ kind: "urgent_call", urgent: true, reason: "gas_smell", phone_e164: null, subject_id: null });
+    expect(JSON.stringify(alerts)).not.toContain(c.phone.slice(1));
+    const intents = must(await db.from("conversation_intents").select("call_id, callback_e164, phone_e164, reason").eq("provider_conversation_id", c.conv), "intents");
+    expect(intents).toEqual([{ call_id: null, callback_e164: null, phone_e164: null, reason: "gas_smell" }]);
+    // None of the caller's name, number or words came back.
+    expect(await traces(c.conv, c.phone, c.callId)).toEqual({ ...NONE, alerts: 1, intents: 1 });
+  });
+
+  it("[X] a call that exists but is not linked to its customer yet is deleted with them, and linking it later makes nothing", async () => {
+    const c = await arrived();
+    const t = tenant.tenantId;
+    const conv2 = conversationId();
+    const unlinked = must(await db.from("calls").insert({ tenant_id: t, agent_id: tenant.agentId, provider: "phonic", provider_conversation_id: conv2, caller_e164: c.phone, status: "in_progress", started_at: new Date().toISOString() }).select("id").single(), "unlinked").id as string;
+    const other = await createTenant(db, "deleted-calls-b");
+    try {
+      const theirs = must(await db.from("calls").insert({ tenant_id: other.tenantId, agent_id: other.agentId, provider: "phonic", provider_conversation_id: conversationId(), caller_e164: c.phone, status: "in_progress", started_at: new Date().toISOString() }).select("id").single(), "other").id as string;
+      await deleteIt(c.contactId);
+      expect((await traces(conv2, c.phone, unlinked)).calls).toBe(0);
+      // The step that links a call to its customer runs now: there is no call, so it makes no customer.
+      await db.rpc("link_conversation_artifacts_service", { p_tenant_id: t, p_call_id: unlinked });
+      expect((await traces(conv2, c.phone, unlinked)).contacts).toBe(0);
+      expect(must(await db.from("calls").select("id").eq("id", theirs), "theirs")).toHaveLength(1);
+    } finally {
+      await deleteTenant(db, other.tenantId);
+    }
+  });
+
+  it("[X] a finished call the billing job has not booked yet is still billed once after the delete", async () => {
+    const bill = await createTenant(db, "deleted-calls-bill");
+    const boss = await createMemberSession(db, bill.tenantId, "owner");
+    try {
+      const customer = must(await db.from("billing_customers").insert({ tenant_id: bill.tenantId, stripe_customer_id: `cus_${randomUUID().slice(0, 8)}` }).select("id").single(), "customer").id;
+      const from = new Date(Date.now() - 10 * 86_400_000).toISOString();
+      const sub = must(await db.from("billing_subscriptions").insert({ tenant_id: bill.tenantId, customer_id: customer, stripe_subscription_id: `sub_${randomUUID().slice(0, 8)}`, plan_code: "standard", status: "active", stripe_updated_at: new Date().toISOString(), usage_start_at: from, usage_cursor_at: from }).select("id").single(), "sub").id;
+      must(await db.from("usage_periods").insert({ tenant_id: bill.tenantId, subscription_id: sub, period_start: from, period_end: new Date(Date.now() + 20 * 86_400_000).toISOString(), plan_code: "standard", allowance_minutes: 100, overage_cents_per_minute: 10, rounding: "period_ceil" }).select("id"), "period");
+      n += 1;
+      const phone = `+1555018${String(1000 + n + (Date.now() % 800)).padStart(4, "0")}`;
+      const contact = must(await db.from("contacts").insert({ tenant_id: bill.tenantId, name: "Synthetic Billed", phone_e164: phone }).select("id").single(), "contact").id as string;
+      const started = new Date(Date.now() - 3 * 3_600_000).toISOString();
+      const call = must(await db.from("calls").insert({ tenant_id: bill.tenantId, agent_id: bill.agentId, provider: "phonic", provider_conversation_id: conversationId(), caller_e164: phone, contact_id: contact, summary: "Synthetic billed call", status: "completed", started_at: started, ended_at: new Date(Date.now() - 3 * 3_600_000 + 125_000).toISOString(), duration_seconds: 125 }).select("id").single(), "call").id as string;
+      const r = await boss.client.rpc("contact_delete_records", { p_tenant_id: bill.tenantId, p_contact_id: contact });
+      expect(r.error).toBeNull();
+      // Kept as a blank entry for the billing job, with nothing of the caller.
+      expect(must(await db.from("calls").select("caller_e164, summary, contact_id, duration_seconds, status").eq("id", call).single(), "blank")).toEqual({ caller_e164: null, summary: null, contact_id: null, duration_seconds: 125, status: "completed" });
+      for (let i = 0; i < 2; i += 1) expect((await db.rpc("usage_book_calls", { p_tenant_id: bill.tenantId })).error).toBeNull();
+      expect(must(await db.from("usage_entries").select("billable_seconds").eq("call_id", call), "usage")).toEqual([{ billable_seconds: 125 }]);
+    } finally {
+      await deleteTenant(db, bill.tenantId);
+      await db.auth.admin.deleteUser(boss.userId);
+    }
   });
 
   it("another customer's call, from the same webhooks, is untouched", async () => {

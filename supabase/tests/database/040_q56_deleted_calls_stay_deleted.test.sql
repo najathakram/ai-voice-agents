@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(35);
+select plan(47);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-000000000401', 'owner-q56@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -34,6 +34,23 @@ insert into public.calls (id, tenant_id, provider_conversation_id, status, calle
 insert into public.leads (id, tenant_id, contact_id, source_call_id, source_conversation_id) values
   ('1e000000-0000-4000-8000-000000000401', '44444444-4444-4444-8444-444444444444', 'c0000000-0000-4000-8000-000000000401', 'ca000000-0000-4000-8000-000000000404', 'conv_q56_shared'),
   ('1e000000-0000-4000-8000-000000000402', '44444444-4444-4444-8444-444444444444', 'c0000000-0000-4000-8000-000000000402', 'ca000000-0000-4000-8000-000000000404', null);
+
+-- Q56 item 2: a call that exists but is not linked to a customer yet, with Dana's number (and one with another number, and one
+-- of another business with her number). Item 3: two visits, one that names a conversation.
+insert into public.tenants (id, slug, name, status) values
+  ('55555555-5555-4555-8555-555555555555', 'q56-beta', 'Q56 Beta (synthetic)', 'active');
+insert into public.calls (id, tenant_id, provider_conversation_id, status, caller_e164, caller_withheld, summary, contact_id) values
+  ('ca000000-0000-4000-8000-000000000405', '44444444-4444-4444-8444-444444444444', 'conv_q56_unlinked', 'in_progress', '+15550194001', false, 'Unlinked call', null),
+  ('ca000000-0000-4000-8000-000000000406', '44444444-4444-4444-8444-444444444444', 'conv_q56_stranger', 'in_progress', '+15550194077', false, 'Someone else, unlinked', null),
+  ('ca000000-0000-4000-8000-000000000407', '55555555-5555-4555-8555-555555555555', 'conv_q56_beta', 'in_progress', '+15550194001', false, 'Beta call, same number', null);
+insert into public.staff (id, tenant_id, name) values ('5a000000-0000-4000-8000-000000000401', '44444444-4444-4444-8444-444444444444', 'Q56 Staff (synthetic)');
+insert into public.appointment_types (id, tenant_id, name, duration_minutes, min_lead_minutes, horizon_days) values
+  ('7e000000-0000-4000-8000-000000000401', '44444444-4444-4444-8444-444444444444', 'Q56 Type', 60, 120, 90);
+insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, contact_id, source_conversation_id, starts_at, ends_at, block_start, block_end, status, created_by_kind) values
+  ('a9000000-0000-4000-8000-000000000401', '44444444-4444-4444-8444-444444444444', '5a000000-0000-4000-8000-000000000401', '7e000000-0000-4000-8000-000000000401',
+   'c0000000-0000-4000-8000-000000000402', 'conv_q56_old', now() + interval '3 days', now() + interval '3 days 1 hour', now() + interval '3 days', now() + interval '3 days 1 hour', 'confirmed', 'user'),
+  ('a9000000-0000-4000-8000-000000000402', '44444444-4444-4444-8444-444444444444', '5a000000-0000-4000-8000-000000000401', '7e000000-0000-4000-8000-000000000401',
+   'c0000000-0000-4000-8000-000000000402', null, now() + interval '4 days', now() + interval '4 days 1 hour', now() + interval '4 days', now() + interval '4 days 1 hour', 'confirmed', 'user');
 
 create function pg_temp.as_user(p text) returns void language plpgsql as $f$
 begin
@@ -66,8 +83,14 @@ select is((select metadata from public.audit_log where action = 'customers.expor
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000401');
 select set_config('q56.res', public.contact_delete_records('44444444-4444-4444-8444-444444444444', 'c0000000-0000-4000-8000-000000000401')::text, false);
 reset role;
-select is((current_setting('q56.res')::jsonb - 'recording_keys') ->> 'calls', '1', 'Dana''s plain call is deleted');
+select is((current_setting('q56.res')::jsonb - 'recording_keys') ->> 'calls', '2', 'Dana''s plain call and her not yet linked call are deleted');
 select is((current_setting('q56.res')::jsonb - 'recording_keys') ->> 'calls_kept_blank', '1', 'her opt-in call is kept blank');
+
+-- item 2: the unlinked call with her number goes with her, the others stay
+select is((select count(*)::int from public.calls where id = 'ca000000-0000-4000-8000-000000000405'), 0, 'a call not yet linked to her, with her number, is deleted too');
+select is((select count(*)::int from public.deleted_conversations where tenant_id = '44444444-4444-4444-8444-444444444444' and provider_conversation_id = 'conv_q56_unlinked'), 1, 'and its conversation is marked');
+select is((select count(*)::int from public.calls where id in ('ca000000-0000-4000-8000-000000000406', 'ca000000-0000-4000-8000-000000000407')), 2,
+  'an unlinked call with another number, and another business''s call with her number, stay');
 
 -- P58 (a)
 select is((select summary from public.calls where id = 'ca000000-0000-4000-8000-000000000404'), 'Shared withheld call', 'the withheld call Omar''s job also points at is untouched');
@@ -100,10 +123,32 @@ select throws_ok($$insert into public.conversation_intents (tenant_id, provider_
   'P0005', 'conversation_deleted', 'an intent is refused');
 select throws_ok($$insert into public.leads (tenant_id, contact_id, source_conversation_id) values ('44444444-4444-4444-8444-444444444444', 'c0000000-0000-4000-8000-000000000402', 'conv_q56_blank')$$,
   'P0005', 'conversation_deleted', 'a job is refused');
-select throws_ok($$insert into public.notification_events (tenant_id, kind, subject_type, subject_id, urgent, dedupe_key, provider_conversation_id) values ('44444444-4444-4444-8444-444444444444', 'urgent_call', 'call', 'ca000000-0000-4000-8000-000000000402', true, 'late-q56', 'conv_q56_blank')$$,
-  'P0005', 'conversation_deleted', 'an alert is refused');
+select throws_ok($$insert into public.notification_events (tenant_id, kind, subject_type, subject_id, urgent, dedupe_key, provider_conversation_id) values ('44444444-4444-4444-8444-444444444444', 'customer_replied', 'call', 'ca000000-0000-4000-8000-000000000402', false, 'late-q56', 'conv_q56_blank')$$,
+  'P0005', 'conversation_deleted', 'an ordinary alert is refused');
+-- A gas smell from a caller whose customer was deleted while they were on the phone is still told to the business: the alert
+-- is queued, but without the number or the call link (the reason is a code word).
+select lives_ok($$insert into public.notification_events (tenant_id, kind, subject_type, subject_id, urgent, dedupe_key, provider_conversation_id, phone_e164, reason) values ('44444444-4444-4444-8444-444444444444', 'urgent_call', 'call', 'ca000000-0000-4000-8000-000000000402', true, 'urgent-q56', 'conv_q56_blank', '+15550194001', 'gas_smell')$$,
+  'an urgent alert is queued');
+select ok((select phone_e164 is null and subject_id is null and urgent and reason = 'gas_smell' from public.notification_events where dedupe_key = 'urgent-q56'),
+  'with no number and no call link');
+select lives_ok($$update public.notification_events set phone_e164 = '+15550194001', subject_id = 'ca000000-0000-4000-8000-000000000402' where dedupe_key = 'urgent-q56'$$,
+  'its later fill-in step is not refused');
+select ok((select phone_e164 is null and subject_id is null from public.notification_events where dedupe_key = 'urgent-q56'), 'and still carries neither');
+select lives_ok($$insert into public.conversation_intents (tenant_id, provider_conversation_id, call_id, kind, reason) values ('44444444-4444-4444-8444-444444444444', 'conv_q56_blank', 'ca000000-0000-4000-8000-000000000402', 'urgent', 'gas_smell')$$,
+  'the urgent intent of the tool is recorded');
+select is((select call_id from public.conversation_intents where provider_conversation_id = 'conv_q56_blank' and kind = 'urgent'), null, 'with no call link');
 select lives_ok($$insert into public.tool_calls (tenant_id, provider_conversation_id, tool, request_key, lang) values ('44444444-4444-4444-8444-444444444444', 'conv_q56_omar', 'callback', 'ok', 'en')$$,
   'another conversation is still written');
+
+-- item 3: a visit is refused when it is given a deleted conversation later (the hold sets it by update), and ordinary updates are not
+insert into public.deleted_conversations (tenant_id, provider_conversation_id) values ('44444444-4444-4444-8444-444444444444', 'conv_q56_old');
+select throws_ok($$update public.appointments set source_conversation_id = 'conv_q56_blank' where id = 'a9000000-0000-4000-8000-000000000402'$$,
+  'P0005', 'conversation_deleted', 'a visit given a deleted conversation by update is refused');
+select set_config('app.appointment_write', 'on', true);
+select lives_ok($$update public.appointments set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour', block_start = block_start + interval '1 hour', block_end = block_end + interval '1 hour' where id = 'a9000000-0000-4000-8000-000000000401'$$,
+  'an ordinary update of an old visit of a deleted conversation is not refused');
+select lives_ok($$update public.appointments set source_conversation_id = source_conversation_id where id = 'a9000000-0000-4000-8000-000000000401'$$,
+  'and neither is one that names the same conversation again');
 
 -- a blank call is not a call the business can see
 select pg_temp.as_user('a0000000-0000-4000-8000-000000000401');
@@ -117,23 +162,22 @@ select throws_ok($$select count(*) from public.deleted_conversations$$, '42501',
 reset role;
 
 -- ------------------------------------------------------------ Q59: a dead row with no business
+-- One alert per provider, code and day: the second dead row of the day raises nothing (codes here are unique to this test).
 insert into public.webhook_inbox (provider, dedupe_key, event_type, payload, state, tenant_id, last_error) values
-  ('phonic', 'q59-nobody', 'conversation.ended', '{"scrubbed": true}', 'dead', null, 'unmapped_agent'),
+  ('phonic', 'q59-nobody', 'conversation.ended', '{"scrubbed": true}', 'dead', null, 'q59_unmapped'),
   ('twilio', 'q59-text', 'sms.inbound', '{"scrubbed": true}', 'dead', null, 'Some free text with spaces and a +15550194001'),
-  ('stripe', 'q59-stripe', 'invoice.paid', '{"scrubbed": true}', 'dead', null, 'x'),
-  ('phonic', 'q59-tenant', 'conversation.ended', '{"scrubbed": true}', 'dead', '44444444-4444-4444-8444-444444444444', 'snapshot_rejected_23514');
+  ('stripe', 'q59-stripe', 'invoice.paid', '{"scrubbed": true}', 'dead', null, 'q59_stripe'),
+  ('phonic', 'q59-tenant', 'conversation.ended', '{"scrubbed": true}', 'dead', '44444444-4444-4444-8444-444444444444', 'q59_tenant');
 select public.ops_status_refresh_service();
+insert into public.webhook_inbox (provider, dedupe_key, event_type, payload, state, tenant_id, last_error) values
+  ('phonic', 'q59-nobody-2', 'conversation.ended', '{"scrubbed": true}', 'dead', null, 'q59_unmapped');
 select public.ops_status_refresh_service();
-select is((select count(*)::int from public.billing_alerts where dedupe_key in (
-  (select 'inbox_dead:phonic:' || id from public.webhook_inbox where dedupe_key = 'q59-nobody'),
-  (select 'inbox_dead:twilio:' || id from public.webhook_inbox where dedupe_key = 'q59-text'))), 2, 'two dead rows with no business raise one alert each, in two refreshes');
-select is((select result from public.billing_alerts where dedupe_key = (select 'inbox_dead:phonic:' || id from public.webhook_inbox where dedupe_key = 'q59-nobody')),
-  'unmapped_agent', 'the alert carries the code');
-select is((select result from public.billing_alerts where dedupe_key = (select 'inbox_dead:twilio:' || id from public.webhook_inbox where dedupe_key = 'q59-text')),
-  'dead', 'free text (a number, words) is never copied: a plain "dead"');
-select is((select count(*)::int from public.billing_alerts where dedupe_key in (
-  (select 'inbox_dead:stripe:' || id from public.webhook_inbox where dedupe_key = 'q59-stripe'),
-  (select 'inbox_dead:phonic:' || id from public.webhook_inbox where dedupe_key = 'q59-tenant'))), 0,
+select is((select count(*)::int from public.billing_alerts where dedupe_key like 'inbox_dead:phonic:q59_unmapped:%'), 1,
+  'two dead rows with no business, same provider and code, raise one alert, across two refreshes');
+select is((select result from public.billing_alerts where dedupe_key like 'inbox_dead:phonic:q59_unmapped:%'), 'q59_unmapped', 'the alert carries the code');
+select is((select count(*)::int from public.billing_alerts where kind = 'billing_attention' and (result like '%+1555%' or result like '% %')), 0,
+  'free text (a number, words) is never copied into an alert');
+select is((select count(*)::int from public.billing_alerts where dedupe_key like 'inbox_dead:%q59_stripe%' or dedupe_key like 'inbox_dead:%q59_tenant%'), 0,
   'a Stripe row (its own alert) and a row that has a business (it delays that business) raise none here');
 
 select * from finish();

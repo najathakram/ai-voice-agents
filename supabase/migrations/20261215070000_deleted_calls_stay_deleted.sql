@@ -9,7 +9,12 @@
 --     writes nothing for a remembered conversation; process.ts completes such an event without a retry.
 --   * A BEFORE INSERT backstop on calls, tool_calls, conversation_intents, leads, appointments and notification_events refuses a
 --     row naming a remembered conversation (jobs, visits, intents, alerts and tool records taken during or after the call). The
---     refusal rolls back the whole RPC that tried, so no customer or lead made a step earlier survives it.
+--     refusal rolls back the whole RPC that tried, so no customer or lead made a step earlier survives it. One exception: an
+--     urgent alert (and the urgent intent behind it) for such a conversation is still queued, so a gas smell reported while the
+--     owner deletes the customer reaches the business, but without the caller's number or a link to the call.
+--   * The delete also takes this business's calls that are not linked to a customer yet and carry one of the customer's numbers
+--     (unless another remaining customer has that number), and it keeps a blank row for a finished call the billing job has not
+--     booked yet (its duration and times are all that is left), so every call is counted exactly once.
 --   * A blank call kept for billing, consent or another record is not a call a member can see: calls_select hides
 --     recording_state = 'deleted' (service-role billing and the repair pass still read it, so usage is booked once).
 -- Not redefined here: the functions another migration owns (emergency alerts, the leads notify trigger, tool call replay).
@@ -20,7 +25,7 @@
 -- phonic payload_schema_mismatch, unmapped_agent, project_mismatch, agent_lookup_failed (all before the agent is known);
 -- call_not_yet_known and call_lookup_failed (an analysis or transfer event whose call row never came, eight tries); every
 -- twilio text row that is refused (the processor never learns its business); unsupported_provider. ops_status_refresh_service
--- counted only rows with a tenant, so these alerted nobody. It now records one billing_attention platform alert per such row.
+-- counted only rows with a tenant, so these alerted nobody. It now records one billing_attention platform alert per provider, code and day.
 
 -- ---------------------------------------------------------------- the marker
 create table public.deleted_conversations (
@@ -48,10 +53,31 @@ begin
   if v_conv is null then
     return new;
   end if;
+  if tg_op = 'UPDATE' and tg_table_name = 'appointments' then
+    if new.source_conversation_id is not distinct from old.source_conversation_id then
+      return new;
+    end if;
+  end if;
   -- The conversation's lock first (the delete holds it until it commits), then the marker: a write that was already running
   -- when the delete began waits here and then sees the marker, instead of landing after the delete.
   perform pg_advisory_xact_lock(hashtextextended('conversation:' || v_conv, 0));
   if exists (select 1 from public.deleted_conversations d where d.tenant_id = new.tenant_id and d.provider_conversation_id = v_conv) then
+    -- A safety alert is never held back: an urgent alert (and the urgent intent of the tool) is accepted, with no number and no
+    -- link to the call (the reason is a code word).
+    if tg_table_name = 'notification_events' then
+      if new.kind = 'urgent_call' then
+        new.phone_e164 := null;
+        new.subject_id := null;
+        return new;
+      end if;
+    elsif tg_table_name = 'conversation_intents' then
+      if new.kind = 'urgent' then
+        new.call_id := null;
+        new.callback_e164 := null;
+        new.phone_e164 := null;
+        return new;
+      end if;
+    end if;
     raise exception 'conversation_deleted' using errcode = 'P0005';
   end if;
   return new;
@@ -67,12 +93,17 @@ create trigger conversation_intents_refuse_deleted before insert on public.conve
   for each row execute function private.refuse_deleted_conversation();
 create trigger leads_refuse_deleted before insert on public.leads
   for each row execute function private.refuse_deleted_conversation();
-create trigger appointments_refuse_deleted before insert on public.appointments
+-- A voice visit gets its conversation by update (the hold function), so the update of that column is watched too.
+create trigger appointments_refuse_deleted before insert or update of source_conversation_id on public.appointments
   for each row execute function private.refuse_deleted_conversation();
 create trigger notification_events_refuse_deleted before insert on public.notification_events
   for each row execute function private.refuse_deleted_conversation();
+-- The later fill-in step of an urgent alert (the number, the call) is stripped the same way.
+create trigger notification_events_urgent_fill_deleted before update of phone_e164, subject_id on public.notification_events
+  for each row when (new.kind = 'urgent_call') execute function private.refuse_deleted_conversation();
 
 -- ---------------------------------------------------------------- a blank call is not a call
+-- Warning: this hides EVERY call whose recording_state is 'deleted'. A later recording purge must use another state (Q58 plans 'expired').
 drop policy calls_select on public.calls;
 create policy calls_select on public.calls for select to authenticated
   using (recording_state <> 'deleted' and (select private.is_member(tenant_id)));
@@ -160,7 +191,8 @@ $$;
 
 
 -- ---------------------------------------------------------------- contact_delete_records
--- Same body as 20261215030000 except: the conversations are remembered, and P58 (a).
+-- Same body as 20261215030000 except: the conversations are remembered, unlinked calls with the customer's numbers go too,
+-- finished calls not booked yet stay as blank rows, and P58 (a).
 create or replace function public.contact_delete_records(p_tenant_id uuid, p_contact_id uuid)
 returns jsonb
 language plpgsql
@@ -178,6 +210,7 @@ declare
   v_kept uuid[];
   v_convs text[];
   v_pre text[];
+  v_numbers text[];
   v_conv text;
   v_appts uuid[];
   v_keys text[];
@@ -209,12 +242,21 @@ begin
   if v_contacts is null then
     return null;
   end if;
+  -- Their numbers that no customer who stays has: a call that has one of them and no customer yet (the link step has not run)
+  -- is theirs too. A number of a withheld call is never matched (it has none).
+  select coalesce(array_agg(distinct c.phone_e164), '{}') into v_numbers from public.contacts c
+    where c.tenant_id = p_tenant_id and c.id = any (v_contacts) and c.phone_e164 is not null
+      and not exists (select 1 from public.contacts k
+                      where k.tenant_id = p_tenant_id and k.phone_e164 = c.phone_e164 and not (k.id = any (v_contacts)));
   -- The conversations this delete may touch, locked first (in sorted order, before any row lock, the order every writer uses:
   -- conversation, then rows). A write for one of them that is already running finishes first and is deleted below; one that
-  -- starts later waits for this commit and finds the marker.
+  -- starts later waits for this commit and finds the marker. (Not every writer takes the conversation first: lead_upsert locks
+  -- the contact first, and the link step locks contact, job and call. Two such writers can deadlock with this delete; Postgres
+  -- ends one of them, the delete tells the owner to press the button again and ingest retries.)
   select coalesce(array_agg(distinct x order by x), '{}') into v_pre from (
     select c.provider_conversation_id x from public.calls c
       where c.tenant_id = p_tenant_id and (c.contact_id = any (v_contacts)
+        or (c.contact_id is null and not c.caller_withheld and c.caller_e164 = any (v_numbers))
         or c.id in (select l.source_call_id from public.leads l where l.tenant_id = p_tenant_id and l.contact_id = any (v_contacts)))
     union select l.source_conversation_id from public.leads l where l.tenant_id = p_tenant_id and l.contact_id = any (v_contacts)
     union select a.source_conversation_id from public.appointments a
@@ -249,6 +291,7 @@ begin
     from public.calls
     where tenant_id = p_tenant_id
       and (contact_id = any (v_contacts)
+           or (contact_id is null and not caller_withheld and caller_e164 = any (v_numbers))
            or (contact_id is null and (id = any (v_lead_calls) or provider_conversation_id = any (v_convs))
                -- not one that another customer's job also points at (two customers' jobs on one withheld-number call)
                and not exists (select 1 from public.leads o
@@ -342,14 +385,20 @@ begin
   delete from public.transcript_turns where tenant_id = p_tenant_id and call_id = any (v_calls);
   delete from public.call_recording_outcomes where tenant_id = p_tenant_id and call_id = any (v_calls);
   -- A call that something else still points at stays as an empty entry: billing usage, a setup-fee refund, a text
-  -- opt-in record, or a job, visit or text of another customer.
+  -- opt-in record, a job, visit or text of another customer, or a finished call not booked yet (its duration, times and status
+  -- are kept, nothing of the caller).
   select coalesce(array_agg(c), '{}') into v_kept from unnest(v_calls) c
     where exists (select 1 from public.usage_entries u where u.tenant_id = p_tenant_id and u.call_id = c)
        or exists (select 1 from public.setup_fee_refunds r where r.tenant_id = p_tenant_id and r.first_real_call_id = c)
        or exists (select 1 from public.text_consents t where t.tenant_id = p_tenant_id and t.call_id = c)
        or exists (select 1 from public.leads l where l.tenant_id = p_tenant_id and l.source_call_id = c)
        or exists (select 1 from public.appointments a where a.tenant_id = p_tenant_id and a.source_call_id = c)
-       or exists (select 1 from public.caller_texts x where x.tenant_id = p_tenant_id and x.call_id = c);
+       or exists (select 1 from public.caller_texts x where x.tenant_id = p_tenant_id and x.call_id = c)
+       -- a finished call the billing job may not have booked yet: it still needs its duration and times
+       or exists (select 1 from public.calls f join public.billing_subscriptions s on s.tenant_id = f.tenant_id
+                  where f.id = c and f.tenant_id = p_tenant_id and f.status = 'completed' and f.duration_seconds is not null
+                    and f.started_at is not null and s.usage_start_at is not null and f.started_at >= s.usage_start_at
+                    and s.status not in ('incomplete', 'incomplete_expired'));
   -- Out of the needs-you queue and past the repair pass that would fill it again from the phone service.
   update public.calls
   set caller_e164 = null, summary = null, transferred_to_e164 = null, audio_object_key = null, recording_state = 'deleted',
@@ -410,13 +459,15 @@ begin
   where lane = 'event' and state = 'dead' and tenant_id is not null and received_at >= now() - interval '24 hours';
 
   -- A dead row that never got a business (an unmapped agent, a payload that does not parse, a conversation the call row never
-  -- followed, a text for a number nobody owns) delays no tenant, so the platform admin is told instead, once per row, through
-  -- the platform alert the billing jobs already email (kind billing_attention; the dedupe key makes a repeat a no-op). Stripe
-  -- rows have their own alert (stripe_inbox_dead). Ids and a code word only: never the payload (it is scrubbed when dead).
+  -- followed, a text for a number nobody owns) delays no tenant, so the platform admin is told instead, through
+  -- the platform alert the billing jobs already email (kind billing_attention). One alert per provider, code and day (the dedupe
+  -- key), not per row, so stray posts to the webhook cannot flood the mail and delay the real Stripe alerts. Stripe rows have
+  -- their own alert (stripe_inbox_dead). A code word only: never the payload (it is scrubbed when dead).
   insert into public.billing_alerts (kind, tenant_id, dedupe_key, result)
-  select 'billing_attention', null, 'inbox_dead:' || w.provider || ':' || w.id::text,
-         case when w.last_error ~ '^[a-z0-9_]{1,60}$' then w.last_error else 'dead' end
+  select distinct 'billing_attention', null,
+         'inbox_dead:' || w.provider || ':' || x.code || ':' || to_char(w.received_at at time zone 'UTC', 'YYYY-MM-DD'), x.code
   from public.webhook_inbox w
+  cross join lateral (select case when w.last_error ~ '^[a-z0-9_]{1,60}$' then w.last_error else 'dead' end as code) x
   where w.lane = 'event' and w.state = 'dead' and w.tenant_id is null and w.provider <> 'stripe'
     and w.received_at >= now() - interval '24 hours'
   on conflict (dedupe_key) do nothing;
