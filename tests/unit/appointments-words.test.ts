@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { present } from "@/components/appointments/present";
 import {
+  bookedToast,
   cardWords,
   EMPTY,
   eventAccessibleName,
+  failedToast,
   movedToast,
   needsALookLabel,
   reasonFor,
@@ -236,5 +238,21 @@ describe("no en or em dash anywhere under src/components/appointments", () => {
     const all = files(root);
     expect(all.length).toBeGreaterThan(0);
     for (const f of all) expect(readFileSync(f, "utf8").match(/[\u2013\u2014]/g), f).toBeNull();
+  });
+});
+
+describe("P53 visit action words", () => {
+  const base: VisitOk = { ok: true, id: "v", status: "confirmed", staffId: "s", startsAt: T10, endsAt: T11, holdExpiresAt: null, pending: false, stale: false, calendar: "none", replayed: false };
+  it("says Booked only for a confirmed visit the calendar has or does not use", () => {
+    expect(bookedToast(base, NY)).toMatch(/^Booked for /);
+    expect(bookedToast({ ...base, calendar: "synced" }, NY)).toMatch(/^Booked for /);
+  });
+  it("never says Booked for a pending, syncing, held or stale visit", () => {
+    for (const r of [{ ...base, status: "pending_external" as const }, { ...base, calendar: "syncing" as const }, { ...base, pending: true }, { ...base, status: "held" as const }, { ...base, stale: true }, { ...base, calendar: "needs_person" as const }]) {
+      expect(bookedToast(r, NY)).not.toMatch(/Booked/);
+    }
+  });
+  it("gives every code a sentence that does not talk about moving", () => {
+    for (const what of ["cancel", "finish", "book"] as const) for (const code of SCHEDULE_ERRORS) expect(failedToast(what, code, "Alice"), `${what} ${code}`).not.toMatch(/move/i);
   });
 });
