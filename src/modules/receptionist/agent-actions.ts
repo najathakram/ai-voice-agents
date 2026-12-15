@@ -184,6 +184,7 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
  * previous number off all happen inside transfer_destination_save, in one transaction.
  */
 export async function saveTransfer(input: { label: string; phone: string }): Promise<AgentResult> {
+  if (typeof input?.label !== "string" || typeof input.phone !== "string") return { ok: false, code: "invalid" };
   const parsed = parseTransferForm(input);
   if (!parsed.ok) return { ok: false, code: "invalid", field: parsed.field, message: parsed.message };
   const m = await member(["owner"]);
