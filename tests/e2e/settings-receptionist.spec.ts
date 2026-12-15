@@ -80,7 +80,7 @@ test("owner: adds a question as a draft, publishes it, adds a price as a draft a
   await page.getByLabel("Name", { exact: true }).fill("Office");
   await page.getByLabel("Phone number", { exact: true }).fill("not a number");
   await page.getByRole("button", { name: "Save number" }).click();
-  await expect(page.getByText(/Enter a phone number with area code/)).toBeVisible();
+  await expect(page.getByText(/Enter a US or Canada phone number/)).toBeVisible();
   await expect(page.getByLabel("Phone number", { exact: true })).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("Phone number", { exact: true }).fill("+15550100123");
   await page.getByRole("button", { name: "Save number" }).click();
@@ -235,7 +235,7 @@ test("Q71: Edit on another question asks before dropping typed text", async ({ p
   await page.getByRole("button", { name: "Keep editing" }).click();
   await expect(page.getByLabel("Answer", { exact: true })).toHaveValue("Typed and not saved");
   await page.getByRole("button", { name: `Edit: ${qs[1]}` }).click();
-  await page.getByRole("button", { name: /Drop it and open/ }).click();
+  await page.getByRole("button", { name: /Drop it and go on/ }).click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue(qs[1]);
   await expect(page.getByLabel("Answer", { exact: true })).toHaveValue("Answer.");
   // A switch with nothing typed does not ask.
@@ -254,4 +254,148 @@ test("Q65: after the session ends a save says so, offers sign-in and keeps the t
   await expect(page.getByRole("alert").filter({ hasText: "You have been signed out." }).filter(vis)).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" }).filter(vis)).toBeVisible();
   await expect(page.getByLabel("Answer", { exact: true })).toHaveValue("Still here.");
+});
+
+async function addPrice(page: Page, name: string, from: string, to: string, validFrom?: string) {
+  await page.getByRole("button", { name: "Add a price" }).click();
+  await page.getByLabel("Service", { exact: true }).fill(name);
+  await page.getByLabel("From ($)", { exact: true }).fill(from);
+  await page.getByLabel("To ($)", { exact: true }).fill(to);
+  if (validFrom) await page.getByLabel("Starts on", { exact: true }).fill(validFrom);
+  await page.getByRole("button", { name: "Save draft" }).last().click();
+}
+
+test("Q64 follow-up: the withdraw dialog names the other approved price for the same service, earlier or later start", async ({ page }) => {
+  await owner(page);
+  const name = `Two prices ${world.suffix}`;
+  await addPrice(page, name, "100", "200", "2026-01-01");
+  const older = page.getByTestId("price-row").filter({ hasText: "$100.00 to $200.00" }).filter({ hasText: name });
+  await older.getByRole("button", { name: /^Approve/ }).click();
+  await expect(older.getByText("Approved: can be quoted")).toBeVisible();
+  await addPrice(page, name, "300", "400", "2099-01-01");
+  const newer = page.getByTestId("price-row").filter({ hasText: "$300.00 to $400.00" }).filter({ hasText: name });
+  await newer.getByRole("button", { name: /^Approve/ }).click();
+  await expect(newer.getByText("Approved: can be quoted")).toBeVisible();
+  // Withdrawing the older one: the later-dated price is the one callers will hear once its date comes.
+  await older.getByRole("button", { name: `Withdraw: ${name}` }).click();
+  await expect(page.getByRole("dialog")).toContainText("$300.00 to $400.00");
+  await expect(page.getByRole("dialog")).toContainText("2099-01-01");
+  await expect(page.getByRole("dialog")).toContainText("withdraw it too");
+  await page.getByRole("dialog").getByRole("button", { name: "Keep it" }).click();
+  // Withdrawing the newer one: callers hear the earlier price.
+  await newer.getByRole("button", { name: `Withdraw: ${name}` }).click();
+  await expect(page.getByRole("dialog")).toContainText("$100.00 to $200.00");
+  await page.getByRole("dialog").getByRole("button", { name: "Keep it" }).click();
+});
+
+test("transfer form: a normal save leaves no false leave-site prompt, and an untouched form follows another owner's change", async ({ page }) => {
+  await owner(page);
+  await page.getByLabel("Name", { exact: true }).fill("Front desk");
+  await page.getByLabel("Phone number", { exact: true }).fill("(512) 555-0190");
+  await page.getByRole("button", { name: "Save number" }).click();
+  await expect(page.getByText("Transfer number saved.")).toBeVisible();
+  await expect(page.getByLabel("Phone number", { exact: true })).toHaveValue("+15125550190");
+  // Another owner changes the number; this form is untouched, so it shows the new one after the next refresh.
+  const { error } = await db().from("transfer_destinations").update({ phone_e164: "+15550100456" }).eq("tenant_id", world.tenantId).eq("active", true);
+  if (error) throw error;
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await page.getByLabel("Question", { exact: true }).fill(`Refresh ${world.suffix}?`);
+  await page.getByLabel("Answer", { exact: true }).fill("Yes.");
+  await page.getByRole("button", { name: "Save draft" }).first().click();
+  await expect(page.getByText("Saved as a draft.")).toBeVisible();
+  await expect(page.getByLabel("Phone number", { exact: true })).toHaveValue("+15550100456");
+  const seen: string[] = [];
+  page.on("dialog", (d) => {
+    seen.push(d.type());
+    void d.accept();
+  });
+  await page.close({ runBeforeUnload: true });
+  expect(seen).toEqual([]);
+});
+
+test("Q63 follow-up: Remove and Publish ask before dropping unsaved text, and a stale save keeps it", async ({ page, context }) => {
+  await owner(page);
+  const q = `Ask first ${world.suffix}?`;
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await page.getByLabel("Question", { exact: true }).fill(q);
+  await page.getByLabel("Answer", { exact: true }).fill("Saved.");
+  await page.getByRole("button", { name: "Save draft" }).first().click();
+  await expect(page.getByRole("button", { name: `Remove: ${q}` })).toBeVisible();
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await page.getByLabel("Question", { exact: true }).fill("Unsaved typing");
+  await page.getByRole("button", { name: `Remove: ${q}` }).click();
+  await expect(page.getByRole("dialog")).toContainText("not saved");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Unsaved typing");
+  await page.getByRole("button", { name: "Publish", exact: true }).first().click();
+  await expect(page.getByRole("dialog")).toContainText("not saved");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Unsaved typing");
+  // Stale: another tab saves first. This save is refused, the typed text stays, nothing refreshes by itself.
+  const other = await context.newPage();
+  await open(other, "owner");
+  await other.getByRole("button", { name: "Add a question" }).click();
+  await other.getByLabel("Question", { exact: true }).fill(`Other tab ${world.suffix}?`);
+  await other.getByLabel("Answer", { exact: true }).fill("Yes.");
+  await other.getByRole("button", { name: "Save draft" }).first().click();
+  await expect(other.getByText("Saved as a draft.")).toBeVisible();
+  await other.close();
+  await page.getByLabel("Answer", { exact: true }).fill("My unsaved answer");
+  await page.getByRole("button", { name: "Save draft" }).first().click();
+  await expect(page.getByText(/Someone else changed this/)).toBeVisible();
+  await expect(page.getByText(/copy/i).filter(vis)).toBeVisible();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Unsaved typing");
+  await expect(page.getByLabel("Answer", { exact: true })).toHaveValue("My unsaved answer");
+});
+
+test("Q73 follow-up: a refused field is announced once, premium and foreign numbers are refused, and the error clears on Cancel", async ({ page }) => {
+  await owner(page);
+  await page.getByRole("button", { name: "Add a price" }).click();
+  await page.getByLabel("Service", { exact: true }).fill(`Alert ${world.suffix}`);
+  await page.getByLabel("From ($)", { exact: true }).fill("0,125");
+  await page.getByLabel("To ($)", { exact: true }).fill("200");
+  await page.getByRole("button", { name: "Save draft" }).last().click();
+  const msg = /Enter the lowest price in dollars/;
+  await expect(page.getByRole("alert").filter({ hasText: msg })).toHaveCount(1);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Add a price" }).click();
+  await expect(page.getByText(msg)).toHaveCount(0);
+  await expect(page.getByLabel("From ($)", { exact: true })).not.toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Premium");
+  for (const bad of ["(900) 555-0190", "+44 20 7183 8750"]) {
+    await page.getByLabel("Phone number", { exact: true }).fill(bad);
+    await page.getByRole("button", { name: "Save number" }).click();
+    await expect(page.getByText(/Premium-rate numbers/)).toBeVisible();
+  }
+});
+
+test("two tabs: approving a deleted draft says it is gone; deleting a draft someone approved says it is live", async ({ page, context }) => {
+  await owner(page);
+  const gone = `Gone ${world.suffix}`;
+  const live = `Live ${world.suffix}`;
+  await addPrice(page, gone, "10", "20");
+  await expect(page.getByTestId("price-row").filter({ hasText: gone })).toBeVisible();
+  await addPrice(page, live, "30", "40");
+  await expect(page.getByTestId("price-row").filter({ hasText: live })).toBeVisible();
+  const other = await context.newPage();
+  await open(other, "owner");
+  await other.getByRole("button", { name: `Delete: ${gone}` }).click();
+  await other.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(other.getByText("Draft deleted.")).toBeVisible();
+  await other.getByTestId("price-row").filter({ hasText: live }).getByRole("button", { name: /^Approve/ }).click();
+  await expect(other.getByText("Approved. Your receptionist can quote it.")).toBeVisible();
+  await other.close();
+  await page.getByTestId("price-row").filter({ hasText: gone }).getByRole("button", { name: /^Approve/ }).click();
+  await expect(page.getByText("That item is gone. Reload the page.")).toBeVisible();
+  await page.getByRole("button", { name: `Delete: ${live}` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText(/now live/)).toBeVisible();
+  const { data } = await db().from("pricing_rules").select("status").eq("tenant_id", world.tenantId).eq("label", live);
+  expect(data).toEqual([{ status: "approved" }]);
+});
+
+test("the intro does not promise that prices wait for a publish", async ({ page }) => {
+  await owner(page);
+  await expect(page.getByText(/Approved prices are quoted from the next call/)).toBeVisible();
 });

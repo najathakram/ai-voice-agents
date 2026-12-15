@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -43,7 +43,7 @@ type FieldError = { field: string; message: string } | null;
 /** A refused field: marked invalid and tied to its one sentence (see FieldNote). */
 const badField = (fe: FieldError, field: string, id: string) => (fe?.field === field ? { "aria-invalid": true as const, "aria-describedby": id } : {});
 function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
-  return fe?.field === field ? <p id={id} className="text-sm text-destructive">{fe.message}</p> : null;
+  return fe?.field === field ? <p id={id} role="alert" className="text-sm text-destructive">{fe.message}</p> : null;
 }
 const money = (c: number) => `$${centsToDollars(c)}`;
 
@@ -75,28 +75,50 @@ function useRun() {
         setStatus(null);
       } else setStatus(r.ok ? { text: done, error: false } : { text: agentMessage(r.code), error: true });
       if (r.ok) then?.();
-      // After a failure too: the page shows what the database holds now (a refused save changed nothing).
-      router.refresh();
+      // After a failure too: the page shows what the database holds now (a refused save changed nothing). Not after a stale
+      // refusal: a refresh would remount the form and drop the typed text, so the message says how to get the newer version.
+      if (r.ok || r.code !== "stale") router.refresh();
       return r.ok;
     } finally {
       setBusy(false);
     }
   }
-  return { busy, status, fieldError, run };
+  return { busy, status, fieldError, run, clearFieldError: () => setFieldError(null) };
 }
 
-/** The open form of an Edit-in-place list. A switch that would drop typed text asks first; a reload or tab close warns (Q71). */
-function useEditing<T extends object>() {
+/**
+ * The open form of an Edit-in-place list. Anything that would drop typed text (another Edit, Remove, Publish) asks first via
+ * `ask`; a reload or tab close warns (Q71). `onChange` runs when a form opens or closes (clears a stale field error).
+ */
+function useEditing<T extends object>(onChange?: () => void) {
   const [editing, setEditing] = useState<T | null>(null);
   const [start, setStart] = useState<T | null>(null);
-  const [asking, setAsking] = useState<T | null>(null);
+  const [asking, setAsking] = useState<(() => void) | null>(null);
   const dirty = editing !== null && JSON.stringify(editing) !== JSON.stringify(start);
   useUnsavedGuard(dirty);
   const begin = (next: T) => {
     setEditing(next);
     setStart(next);
+    onChange?.();
   };
-  return { editing, setEditing: setEditing as Dispatch<SetStateAction<T | null>>, asking, begin, open: (next: T) => (dirty ? setAsking(next) : begin(next)), keep: () => setAsking(null), discard: () => { if (asking) begin(asking); setAsking(null); } };
+  const ask = (go: () => void) => (dirty ? setAsking(() => go) : go());
+  return {
+    editing,
+    setEditing,
+    asking,
+    begin,
+    ask,
+    open: (next: T) => ask(() => begin(next)),
+    close: () => {
+      setEditing(null);
+      onChange?.();
+    },
+    keep: () => setAsking(null),
+    discard: () => {
+      asking?.();
+      setAsking(null);
+    },
+  };
 }
 
 function DiscardDialog({ asking, keep, discard }: { asking: unknown; keep: () => void; discard: () => void }) {
@@ -105,11 +127,11 @@ function DiscardDialog({ asking, keep, discard }: { asking: unknown; keep: () =>
       <DialogContent aria-describedby="discard-desc">
         <DialogHeader>
           <DialogTitle>Drop what you typed?</DialogTitle>
-          <DialogDescription id="discard-desc">You have text here that is not saved. Opening another item drops it.</DialogDescription>
+          <DialogDescription id="discard-desc">You have text here that is not saved. Going on drops it.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" className="min-h-11" onClick={keep}>Keep editing</Button>
-          <Button type="button" className="min-h-11" onClick={discard}>Drop it and open the other</Button>
+          <Button type="button" className="min-h-11" onClick={discard}>Drop it and go on</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -134,7 +156,7 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Receptionist</h1>
         <p className="text-sm text-muted-foreground">
-          What your receptionist knows and says. Changes here do not reach live calls until an owner publishes them below.
+          What your receptionist knows and says. Questions and answers reach live calls only after an owner publishes them below. Approved prices are quoted from the next call.
           {p.isOwner ? "" : " Managers can write drafts; an owner publishes and approves."}
         </p>
       </div>
@@ -179,7 +201,7 @@ function Faqs(p: ReceptionistScreenProps) {
 
 function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
   const { ids, busy, status, run } = p;
-  const { editing, setEditing, asking, begin, open, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  const { editing, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
   const canPublish = p.isOwner && p.hasDraft;
   return (
     <>
@@ -200,7 +222,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
               <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => open({ id: f.id, question: f.question, answer: f.answer })} aria-label={`Edit: ${f.question}`}>
                 Edit
               </Button>
-              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Remove: ${f.question}`} onClick={() => run(() => removeFaq({ id: f.id, revision: p.revision }), "Question removed from the draft.")}>
+              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Remove: ${f.question}`} onClick={() => ask(() => void run(() => removeFaq({ id: f.id, revision: p.revision }), "Question removed from the draft."))}>
                 Remove
               </Button>
             </div>
@@ -213,7 +235,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
           onSubmit={(e) => {
             e.preventDefault();
             const id = editing.id ?? slugId(editing.question, p.faqs.map((f) => f.id));
-            void run(() => saveFaq({ id, question: editing.question, answer: editing.answer, revision: p.revision }), "Saved as a draft.", () => setEditing(null));
+            void run(() => saveFaq({ id, question: editing.question, answer: editing.answer, revision: p.revision }), "Saved as a draft.", close);
           }}
         >
           <div className="flex flex-col gap-1.5">
@@ -226,7 +248,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
           </div>
           <div className="flex gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>
-            <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
+            <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={close}>Cancel</Button>
           </div>
         </form>
       ) : (
@@ -236,7 +258,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => run(() => publishKnowledge(), "Published.")}>
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(), "Published."))}>
             Publish
           </Button>
         </div>
@@ -261,9 +283,11 @@ interface PriceDraft {
 
 function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow[] | null; today: string }) {
   const ids = useId();
-  const { busy, status, fieldError: fe, run } = useRun();
-  const { editing, setEditing, asking, begin, open, keep, discard } = useEditing<PriceDraft>();
+  const { busy, status, fieldError: fe, run, clearFieldError } = useRun();
+  const { editing, setEditing, asking, begin, open, close, keep, discard } = useEditing<PriceDraft>(clearFieldError);
   const [retiring, setRetiring] = useState<PriceRow | null>(null);
+  // Another approved price for the same service is what callers hear once this one is gone (or when its own start date comes).
+  const others = retiring ? (prices?.filter((o) => o.status === "approved" && o.serviceKey === retiring.serviceKey && o.id !== retiring.id) ?? []) : [];
 
   if (!prices) {
     return (
@@ -327,7 +351,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
             void run(
               () => savePriceRule(editing),
               "Saved as a draft. It is not quoted until an owner approves it.",
-              () => setEditing(null),
+              close,
             );
           }}
         >
@@ -348,12 +372,12 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-min`}>From ($)</Label>
               <Input id={`${ids}-min`} className="h-11" inputMode="decimal" required {...badField(fe, "min", `${ids}-e`)} value={editing.minDollars} onChange={(e) => set({ minDollars: e.target.value })} />
-            <FieldNote fe={fe} field="min" id={`${ids}-e`} />
+              <FieldNote fe={fe} field="min" id={`${ids}-e`} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-max`}>To ($)</Label>
               <Input id={`${ids}-max`} className="h-11" inputMode="decimal" required {...badField(fe, "max", `${ids}-e`)} value={editing.maxDollars} onChange={(e) => set({ maxDollars: e.target.value })} />
-            <FieldNote fe={fe} field="max" id={`${ids}-e`} />
+              <FieldNote fe={fe} field="max" id={`${ids}-e`} />
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
@@ -368,7 +392,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
           </div>
           <div className="flex gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>
-            <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
+            <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={close}>Cancel</Button>
           </div>
         </form>
       ) : (
@@ -385,9 +409,16 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
           <DialogHeader>
             <DialogTitle>{retiring?.status === "approved" ? "Withdraw" : "Delete"} {retiring?.label}?</DialogTitle>
             <DialogDescription id="retire-desc">
-              {retiring?.status === "approved"
-                ? "Your receptionist stops quoting this price from the next call, with no publish needed. Callers asking about this service get a callback instead."
-                : "This draft is deleted. It was never quoted, so callers hear no change."}
+              {retiring?.status === "approved" ? (
+                <>
+                  Your receptionist stops quoting this price from the next call, with no publish needed.{" "}
+                  {others.length === 0
+                    ? "Callers asking about this service get a callback instead."
+                    : `Callers asking about this service will then hear ${others.map((o) => `"${o.label}", ${money(o.minCents)} to ${money(o.maxCents)} ${UNIT_LABEL[o.unit as PriceUnit] ?? o.unit}, from ${o.validFrom} (once that date has come)`).join(" and ")}. You can withdraw ${others.length === 1 ? "it" : "them"} too.`}
+                </>
+              ) : (
+                "This draft is deleted. It was never quoted, so callers hear no change."
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -399,7 +430,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
               onClick={() => {
                 const r = retiring;
                 setRetiring(null);
-                if (r) void run(() => retirePriceRule(r.id), r.status === "approved" ? "Price withdrawn. Your receptionist no longer quotes it." : "Draft deleted.");
+                if (r) void run(() => retirePriceRule(r.id, r.status), r.status === "approved" ? "Price withdrawn. Your receptionist no longer quotes it." : "Draft deleted.");
               }}
             >
               {retiring?.status === "approved" ? "Withdraw" : "Delete"}
@@ -414,15 +445,18 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
 function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferView | null | undefined }) {
   const ids = useId();
   const { busy, status, fieldError: fe, run } = useRun();
-  const [label, setLabel] = useState(transfer?.label ?? "");
-  const [phone, setPhone] = useState(transfer?.phone ?? "");
+  // What was typed, or null while untouched: an untouched form follows the stored number, so another owner's change shows.
+  const [typedLabel, setTypedLabel] = useState<string | null>(null);
+  const [typedPhone, setTypedPhone] = useState<string | null>(null);
+  const label = typedLabel ?? transfer?.label ?? "";
+  const phone = typedPhone ?? transfer?.phone ?? "";
   useUnsavedGuard(label !== (transfer?.label ?? "") || phone !== (transfer?.phone ?? ""));
 
   return (
     <section aria-labelledby="transfer-heading" className={card} data-testid="transfer-section">
       <h2 id="transfer-heading" className="text-lg font-semibold">Transfer number</h2>
       <p className="text-sm text-muted-foreground">
-        The one number a caller can be put through to. Write it like (512) 555-0190 or with the country code, such as +15125550190. It cannot be one of your oiee numbers.
+        The one number a caller can be put through to. Use a US or Canada number, written like (512) 555-0190 or +15125550190. It cannot be one of your oiee numbers.
       </p>
       {transfer === undefined ? (
         <p className="text-sm text-muted-foreground">The saved number could not be loaded. Reload the page to try again.</p>
@@ -431,17 +465,20 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => saveTransfer({ label, phone }), "Transfer number saved.");
+            void run(() => saveTransfer({ label, phone }), "Transfer number saved.", () => {
+              setTypedLabel(null);
+              setTypedPhone(null);
+            });
           }}
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-n`}>Name</Label>
-            <Input id={`${ids}-n`} className="h-11" maxLength={80} required {...badField(fe, "label", `${ids}-ne`)} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <Input id={`${ids}-n`} className="h-11" maxLength={80} required {...badField(fe, "label", `${ids}-ne`)} value={label} onChange={(e) => setTypedLabel(e.target.value)} />
             <FieldNote fe={fe} field="label" id={`${ids}-ne`} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-p`}>Phone number</Label>
-            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...badField(fe, "phone", `${ids}-pe`)} placeholder="+15550100123" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...badField(fe, "phone", `${ids}-pe`)} placeholder="+15550100123" value={phone} onChange={(e) => setTypedPhone(e.target.value)} />
             <FieldNote fe={fe} field="phone" id={`${ids}-pe`} />
           </div>
           <div>

@@ -140,12 +140,21 @@ export async function savePriceRule(input: PriceForm): Promise<AgentResult> {
   }
 }
 
-/** Withdraws an approved price or deletes a draft one (status retired). Owner only, like approving. The pricing tool reads the table live, so it takes effect on the next call. */
-export async function retirePriceRule(ruleId: string): Promise<AgentResult> {
-  if (!z.string().uuid().safeParse(ruleId).success) return { ok: false, code: "invalid" };
+/**
+ * Withdraws an approved price or deletes a draft one (status retired). The screen and this action are owner only, like
+ * approving; the database function also lets a manager retire (it only ever stops a quote, and it is audited).
+ * `was` is what the screen showed: a draft that someone approved meanwhile is live, so it is not deleted as "never quoted".
+ * The pricing tool reads the table live, so it takes effect on the next call.
+ */
+export async function retirePriceRule(ruleId: string, was: "draft" | "approved"): Promise<AgentResult> {
+  if (!z.string().uuid().safeParse(ruleId).success || (was !== "draft" && was !== "approved")) return { ok: false, code: "invalid" };
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
+    const row = await m.supabase.from("pricing_rules").select("status").eq("id", ruleId).eq("tenant_id", m.tenantId).maybeSingle();
+    if (row.error) return { ok: false, code: "failed" };
+    if (!row.data) return { ok: false, code: "not_found" };
+    if (was === "draft" && row.data.status === "approved") return { ok: false, code: "price_changed" };
     const r = await m.supabase.rpc(RPC.pricingRuleRetire, { p_tenant_id: m.tenantId, p_rule_id: ruleId });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");

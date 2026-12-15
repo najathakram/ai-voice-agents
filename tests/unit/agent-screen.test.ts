@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
-import { centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
+import { centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
 
 describe("agent screen model", () => {
   it("an empty knowledge document passes the same schema the database mirrors", () => {
@@ -20,7 +20,7 @@ describe("agent screen model", () => {
     expect(dollarsToCents("$1,200")).toBe(120000);
     expect(dollarsToCents("1,200.50")).toBe(120050);
     // A comma is only a thousands separator: a figure that could be read two ways is refused, never guessed.
-    for (const bad of ["", "-1", "1.234", "abc", "1e3", "1.200", "1,20", "1,2000", "12,00", "1,2,3", "10000000"]) expect(dollarsToCents(bad)).toBeNull();
+    for (const bad of ["", "-1", "1.234", "abc", "1e3", "1.200", "1,20", "1,2000", "12,00", "1,2,3", "10000000", "0,125", "00,125", "0,000"]) expect(dollarsToCents(bad)).toBeNull();
     expect(centsToDollars(12505)).toBe("125.05");
   });
   it("price form: max below min, bad unit and bad date are refused", () => {
@@ -37,12 +37,22 @@ describe("agent screen model", () => {
   it("transfer form reads a number the way Business settings does, and says what is wrong per field", () => {
     expect(parseTransferForm({ label: " Office ", phone: "(512) 555-0190" })).toEqual({ ok: true, label: "Office", phone: "+15125550190" });
     expect(parseTransferForm({ label: "Office", phone: "+15550100123" })).toMatchObject({ ok: true, phone: "+15550100123" });
-    expect(parseTransferForm({ label: "Office", phone: "not a number" })).toMatchObject({ ok: false, field: "phone", message: expect.stringContaining("area code") });
+    expect(parseTransferForm({ label: "Office", phone: "not a number" })).toMatchObject({ ok: false, field: "phone", message: expect.stringContaining("US or Canada") });
     expect(parseTransferForm({ label: " ", phone: "(512) 555-0190" })).toMatchObject({ ok: false, field: "label" });
   });
   it("transfer numbers must be E.164", () => {
     expect(isTransferNumber(" +15550100123 ")).toBe(true);
     expect(isTransferNumber("555-0100")).toBe(false);
+  });
+  it("transfer numbers must be US or Canada and not premium-rate", () => {
+    for (const ok of ["+15125550190", "+15550100123", "+12125550190", "+14165550190"]) expect(isUsCanadaPlainNumber(ok), ok).toBe(true);
+    for (const no of ["+19005550190", "+12129760190", "+442071838750", "+911", "+1911555019", "+19115550190", "+1212555019"]) expect(isUsCanadaPlainNumber(no), no).toBe(false);
+    expect(parseTransferForm({ label: "Office", phone: "(900) 555-0190" })).toMatchObject({ ok: false, field: "phone", message: expect.stringContaining("900") });
+    expect(parseTransferForm({ label: "Office", phone: "+44 20 7183 8750" })).toMatchObject({ ok: false, field: "phone" });
+  });
+  it("two tabs: approving a draft that is gone is not_found, not invalid", () => {
+    expect(codeFromDbError({ code: "55000", message: "not_draft" })).toBe("not_found");
+    expect(codeFromDbError({ code: "55000", message: "something else" })).toBe("invalid");
   });
   it("database errors map to plain codes", () => {
     expect(codeFromDbError({ code: "42501" })).toBe("forbidden");

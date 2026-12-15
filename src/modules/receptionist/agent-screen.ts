@@ -22,7 +22,8 @@ export type AgentCode =
   | "fixed_lines_changed"
   | "cannot_restore"
   | "tool_conflict"
-  | "braces";
+  | "braces"
+  | "price_changed";
 
 /** A refusal may name the field and say, in one sentence, what to fix there. */
 export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode; field?: string; message?: string };
@@ -30,7 +31,8 @@ export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: Ag
 const MESSAGES: Record<AgentCode, string> = {
   forbidden: "Only an owner can do that. Ask an owner.",
   invalid: "Check the highlighted details and try again.",
-  stale: "Someone else changed this while you were editing. Reload the page to see the latest.",
+  stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
+  price_changed: "Someone approved that price just now, so it is live and callers can hear it. Withdraw it if you want it gone.",
   no_draft: "There is nothing to publish. Save a change first.",
   not_found: "That item is gone. Reload the page.",
   number_unavailable: "That number cannot be used. Choose a different number.",
@@ -51,6 +53,7 @@ export const agentMessage = (code: AgentCode): string => MESSAGES[code];
 export function codeFromDbError(e: { code?: string; message?: string } | null | undefined): AgentCode {
   if (e?.code === "42501") return "forbidden";
   if (e?.code === "55006") return "stale";
+  if (e?.message === "not_draft") return "not_found"; // approving a draft that was deleted meanwhile
   if (e?.code === "P0002") return e.message === "no_draft" ? "no_draft" : "not_found";
   if (e?.message === "number_unavailable") return "number_unavailable";
   if (e?.code === "22023" || e?.code === "23505" || e?.code === "55000") return "invalid";
@@ -94,7 +97,7 @@ export function slugId(text: string, taken: readonly string[]): string {
 
 /** "125", "$1,200" or "125.50" to integer cents. A comma is only a thousands separator ("1,200"); "1.200", "1,20", negatives and text are null. */
 export function dollarsToCents(text: string): number | null {
-  const m = /^\s*\$?\s*(\d{1,7}|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?\s*$/.exec(text);
+  const m = /^\s*\$?\s*(\d{1,7}|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?\s*$/.exec(text);
   const whole = Number((m?.[1] ?? "").replace(/,/g, ""));
   return m && whole <= 9_999_999 ? whole * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
 }
@@ -147,11 +150,19 @@ export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: P
 /** Same rule as the database function; the other refusals (our own numbers) come back from it. */
 export const isTransferNumber = (v: string): boolean => E164_RE.test(v.trim());
 
+/** US or Canada (+1, ten digits), not a premium-rate line (area 900, exchange 976) and not a service code (area N11). */
+export function isUsCanadaPlainNumber(e164: string): boolean {
+  const m = /^\+1(\d{3})(\d{3})\d{4}$/.exec(e164);
+  return !!m && m[1] !== "900" && m[2] !== "976" && !/^[2-9]11$/.test(m[1] ?? "");
+}
+
 /** The transfer form: the same phone reading as Business settings ("(512) 555-0190" becomes +15125550190). */
 export function parseTransferForm(f: { label: string; phone: string }): { ok: true; label: string; phone: string } | { ok: false; field: "label" | "phone"; message: string } {
   const label = f.label.trim();
   if (label.length < 1 || label.length > 80) return { ok: false, field: "label", message: "Enter a name, up to 80 characters." };
   const phone = normalizePhone(f.phone);
-  if (!phone || !isTransferNumber(phone)) return { ok: false, field: "phone", message: "Enter a phone number with area code, such as (512) 555-0190 or +15125550190." };
+  if (!phone || !isTransferNumber(phone) || !isUsCanadaPlainNumber(phone)) {
+    return { ok: false, field: "phone", message: "Enter a US or Canada phone number, such as (512) 555-0190. Premium-rate numbers (900 and 976) cannot be used." };
+  }
   return { ok: true, label, phone };
 }
