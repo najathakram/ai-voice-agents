@@ -70,7 +70,7 @@ export function scheduleWindowLabel(firstDay: string, lastDay: string): string {
   return `from ${dayLabel(firstDay)} at 12:00 am until ${dayLabel(nextDay(lastDay))} at 12:00 am`;
 }
 
-export function pauseView(state: PauseState, routing: RoutingRow | null, now: Date | string | number, numberConnected = true): PauseView {
+export function pauseView(state: PauseState, routing: RoutingRow | null, now: Date | string | number, numberConnected = true, published = true): PauseView {
   const nowMs = typeof now === "number" ? now : now instanceof Date ? now.getTime() : (ms(now) ?? Date.now());
   const tz = state.timezone;
   const { desired, blocked } = desiredFor(state);
@@ -82,7 +82,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
       return {
         key: "could_not",
         title: "Could not pause",
-        detail: "Your receptionist still answers calls. Add a voicemail number in Business settings so calls have somewhere to go.",
+        detail: noNumber("Your receptionist still answers calls. Add a voicemail number in Business settings so calls have somewhere to go."),
         tone: "warning",
         tryAgain: false,
       };
@@ -160,5 +160,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
   }
 
   if (!numberConnected) return { key: "answering", title: "Your receptionist is not connected yet", detail: NO_NUMBER_DETAIL, tone: "neutral", tryAgain: false };
+  // A connected number with nothing published plays only the holding message.
+  if (!published) return { key: "answering", title: "Your receptionist is not live yet", detail: "Your number is connected, but nothing is published yet. Publish from Settings, Receptionist.", tone: "neutral", tryAgain: false };
   return { key: "answering", title: "Your receptionist is answering calls", detail: null, tone: "neutral", tryAgain: false };
 }

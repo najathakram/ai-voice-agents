@@ -34,6 +34,9 @@ test.beforeAll(async ({ browser }) => {
   if (error) throw new Error(`could not seed the business: ${error.message}`);
   world.tenantId = data.id as string;
   await putNumber();
+  // A published agent: with nothing published the screen says "not live yet", not "answering calls".
+  const agent = await client.from("agents").insert({ tenant_id: world.tenantId, provider_agent_id: `agent_pause_${info.project.name}_${suffix}`, provider_project_id: `proj_pause_${suffix}`, name: "receptionist", status: "active", published_version: 1 });
+  if (agent.error) throw new Error(`could not seed the agent: ${agent.error.message}`);
   for (const role of ["owner", "manager", "staff"] as const) {
     const creds = await createMemberSessionCreds(client, world.tenantId, role, `${role} ${suffix}`);
     const context = await browser.newContext({ baseURL: info.project.use.baseURL });
