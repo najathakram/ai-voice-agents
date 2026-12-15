@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-141 tasks: 0 in progress; 17 waiting on the owner; 2 queued; 0 waiting for the merge; 122 done.
+150 tasks: 0 in progress; 17 waiting on the owner; 11 queued; 0 waiting for the merge; 122 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -29,12 +29,21 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 16 | Q46 | Dead inbox events cannot be replayed (payload scrubbed; only provider redelivery recovers; reconcile drops transferred_to) | Decide: ops replay for dead rows, or reconcile carries transferred_to; panel decides (non-money) | DEFERRED | nothing | 0.5d | 2026-12-31 | Lead ruling 2026-12-14: folded into Q19. Whether Phonic redelivers is unconfirmed (needs a test account); if it does not, reconcile carries transferred_to; decide once Phonic's behavior is known; PR 75 Opus review; late conversation.transferred after ~21 mi... |
 | 17 | Q48 | Test connection: an unknown provider id says 'could not be saved' | An unknown provider id on Test connection gets an accurate message. | DEFERRED | H02 | 30m | owner | Lead ruling 2026-12-14: not fixed. Only a hand-made POST reaches it (src/modules/platform/actions.ts:198) and it is refused correctly; rewording costs a review cycle and helps no user; From the PR 76 Opus review (low) |
 
-## Queue, in the order it will be done (2)
+## Queue, in the order it will be done (11)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
 | 1 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 2 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
+| 3 | P49 | Agent screen: the owner edits facts, prices, hours and the transfer number (UC14, UC07 setting) | One settings section with server actions over the existing knowledge draft/publish, pricing save/approve and transfer_destination_save RPCs | NOT_STARTED | nothing | 4h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 4 | P50 | Publish and roll back an agent release and push it to Phonic (UC17, UC07 push) | A Publish and a Roll back button on the agent screen over createRelease/approveRelease/rollbackGuard, and a Phonic push adapter checked against the current Phonic API docs (fixture-tested; live push needs the key) | NOT_STARTED | P49 | 4h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 5 | P51 | A platform admin connects a phone number and a Phonic agent to a business (UC16) | A phone number field on the admin business page over phone_number_save and a Phonic agent create call (fixture-tested; live needs keys) | NOT_STARTED | P50 | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 6 | P52 | Forwarding setup page with carrier steps and a turn-off path (UC01, UC22) | A settings page that shows the business its oiee number, busy and no-answer forwarding steps, and how to turn forwarding off | NOT_STARTED | nothing | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 7 | P53 | Create, cancel and complete visits from the dashboard (UC06, UC12) | Buttons in the visit drawer and a new-visit action wired to the existing holdSlot/confirmSlot/cancelSlot/finishSlot actions | NOT_STARTED | nothing | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 8 | P54 | Usage and cost view for platform admins (SRS-21) | Mount the built MetricsPanel on /admin | NOT_STARTED | nothing | 30m | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 9 | P55 | Delete a caller's records on request (UC20, SRS-16) | An owner action that deletes one customer's calls, transcripts, recordings and messages, audited, with a confirm step | NOT_STARTED | nothing | 4h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 10 | P56 | Customers CSV export next to the calls export (UC21) | GET /api/exports/customers with the same auth, audit and CSV escaping as the calls export, and a button on the customers screen | NOT_STARTED | nothing | 1h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 11 | P57 | Staging demo business with synthetic data and a demo walk script | A repeatable seed for one synthetic demo business on staging (calls, transcripts, customers, visits, facts, prices) and a walk script that covers every built use case | NOT_STARTED | P49 P53 | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
 
 ## Done (122)
 
