@@ -1,0 +1,16 @@
+{
+  "seat": "red-team",
+  "scores": {
+    "O0": {"score": 0, "evidence": "Proven writes into the wrong business (pack F1); requireRole takes no tenant arg context.ts:83-91; cookie read per request context.ts:61; silent fallback model.ts:34-45."},
+    "O1": {"score": 1, "evidence": "Client-only: no server line. Same-second race (c) and silent cookie fallback model.ts:42-44 (d) stay open; localStorage/dialog removable in devtools; GET exports and bell still cookie-only (api/exports/calls/route.ts:24, bell.ts:23). Cannot widen access (ctx from RLS memberships context.ts:37-41), but cannot stop the bug either."},
+    "O2": {"score": 3, "evidence": "Cannot widen: ctx.active is still chosen only from RLS memberships (context.ts:37-62, model.ts:39-44); sent id is an equality check only, so a forged id can only cause a refusal. Covers fallback (d), routes and bell. Loses 1 point for a real hole as written: provider in (app)/layout.tsx is not re-rendered on soft navigation (Next 16.5.1 package.json:54, cacheComponents next.config.ts:41, no template.tsx in src/app/(app)), so A-B-A (tab A on biz1, B switches to biz2, A soft-navigates to Scheduling = biz2 data under stamp biz1, B switches back to biz1, A saves hours) passes 1==1 and writes biz2's week into biz1. Fix: stamp from the same render as the page data."},
+    "O3": {"score": 2, "evidence": "Same server guarantee as O2; the O1 dialog incidentally blocks the A-B-A path (storage event at the first switch), but it is ~90 extra client lines and a localStorage surface; once O2 stamps per page the dialog is not needed for safety."}
+  },
+  "giveUp": "The early calm dialog (O1). I accept that a stale tab learns only on Save, with a clear 'switched in another tab' sentence and typed text kept.",
+  "veto": [
+    {"option": "O0", "reason": "Data written across tenants (proven F1 BLOCKER): prices, hours, invitations land in the other business."}
+  ],
+  "topOption": "O2, with three conditions: (1) the tenant stamp comes from the page's own render (page segment, or a re-rendered boundary), not only from the shared layout, plus an e2e A-B-A soft-navigation test that fails on a layout-only provider (L-066); (2) a missing/null header or field is a mismatch, never a skip (route handlers: req.headers.get returns null); (3) the sent id is used only for the equality check, never passed to an rpc or service client - add a grep/test guard that p_tenant_id/tenantId to beginConnect and rpcs come from ctx.active. Delete the unused setFollowUpStatus form action (calls/actions.ts:48) instead of wiring it.",
+  "objection": "The provider lives in the shared (app) layout, which App Router keeps mounted across soft navigation, so the stamp can disagree with the data on the page; in the A-B-A sequence the stale stamp matches the cookie again and the cross-business write passes - O2 as written reopens the same bug it claims to close.",
+  "answer": "Bind the stamp to the page render: each page already calls requireMembership and holds ctx.active.tenantId (e.g. calls/page.tsx:81), so render the provider (or a key on it) from the page segment, or call router.refresh on switch detection; prove it with one two-page e2e doing A-B-A with a soft nav that fails on the layout-only version. Cost is a few lines per page, not new design, and the server guard remains the line."
+}

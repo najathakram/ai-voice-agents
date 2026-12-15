@@ -1,0 +1,29 @@
+{
+  "seat": "bug-skeptic",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "requireRole takes no tenant argument (src/modules/tenancy/context.ts:83-91) and the cookie is read on every request (context.ts:61-62), so F1 stays: a tab A save writes prices, hours or an invitation into business 2. The person sees 'Saved as a draft' under the wrong name. Nobody notices until a caller hears the wrong price."
+    },
+    "O1": {
+      "score": 1,
+      "evidence": "Client only. The server stays blind: chooseActiveMembership silently falls back to the first business by name when the cookie is lost, forged or points to a suspended business (src/modules/tenancy/model.ts:34-45), and no switcher event fires, so case (d) still writes across businesses. A save in the same second as the switch (c) is open. Private mode or storage blocked (f) is open. A billing checkout POST (api/billing/checkout/route.ts:32,56) or the Google start form (api/integrations/google/start/route.ts:48,62) from a tab that misses the event still lands on the cookie business. Nothing turns red when a later caller skips the dialog. It still catches a waking tab: screen-refresh.tsx:63-71 and the dialog both listen for visibilitychange."
+    },
+    "O2": {
+      "score": 3,
+      "evidence": "The server compares at write time, so (a) to (e) all fail closed, including the cookie fallback at model.ts:42-44. A required argument means a forgotten caller fails typecheck, which matters across the 15 'use server' modules and 6 routes. Hole: the provider value comes from the layout, and router.refresh() re-renders the layout while keeping client state. ScreenRefresh calls refresh exactly when a sleeping tab wakes and every 60 s (src/components/refresh/screen-refresh.tsx:18,50,58-71; used on /, /calls, /customers, /appointments). team-screen refreshes on 'stale' (src/components/team/team-screen.tsx:55-56), and the options map stale_tenant to 'stale'. In both cases the page's tenant id quietly flips to business 2 while an open dialog or typed form drawn for business 1 survives. The second click then passes the guard. For example, a new-visit dialog calls customerForVisit, which creates a contact (appointments/actions.ts:93), and a re-sent invite goes out. One amendment fixes it: render the provider as <TenantIdProvider key={tenantId}>. That remounts every client component when the business changes, so no form drawn for business 1 survives into business 2."
+    },
+    "O3": {
+      "score": 3,
+      "evidence": "Same server safety as O2, plus the dialog. The dialog wins the race against ScreenRefresh on visibilitychange, which partly hides the O2 rebind hole, but only by timing, so the key fix is still needed. It adds a second mechanism with its own failure modes (storage event, a modal that cannot be dismissed) for a defect that O2 plus the key already closes. More code means more places for bugs. It lands no extra safety."
+    }
+  },
+  "giveUp": "Typed text on screens that refresh themselves when the business changes underneath. With key={tenantId}, a background tab whose business was switched remounts and drops what was typed. I accept losing that text to rule out a write into the wrong business. I also give up O1's early, calm dialog.",
+  "veto": [
+    { "option": "O0", "reason": "Writes data into the wrong business (F1 BLOCKER: prices, hours, invitations)." },
+    { "option": "O1", "reason": "As the only fix, (c) and (d) still write into the wrong business: a missing or forged cookie silently falls back at model.ts:42-44 with no client event. A client-only guard on a tenancy write also breaks the CLAUDE.md rule that writes need server validation." }
+  ],
+  "topOption": "O2, amended: (1) render the provider as <TenantIdProvider key={tenantId}> so a refresh into another business remounts the client tree instead of rebinding it; (2) give stale_tenant its own code and sentence with no router.refresh. Do not reuse 'stale', because team-screen.tsx:56 refreshes on 'stale'. Tests that must go red on old code (L-066, L-086): a requireRole mismatch unit test. A two-page e2e: tab A Settings>Receptionist, tab B switches, tab A saves a price, the refusal is shown and Other Plumbing's pricing_rules count is unchanged (L-008 global count). A second e2e step: tab A /customers dialog open, tab B switches, tab A goes visible so ScreenRefresh runs, then save, and no row is written in Other. Not needed: the header on the bell GET and '&tenant=' on the export links. Those are reads of a business the person belongs to, use-bell already ignores !res.ok (use-bell.ts:41-43), and wiring them adds files without closing any write path. Keep billing checkout/portal and Google start, because they write.",
+  "objection": "A 40-file change will miss a caller or pass the wrong id: for example lib/signals.ts fire-and-forget, or a component outside the provider such as the platform console. The 'smallest safe' fix then becomes a broad regression, and some screens stop saving for single-business users.",
+  "answer": "The id comes from one provider rendered for every member, so for a single-business user it always equals the cookie business and the guard can only refuse after a real switch. Making the argument required in requireRole turns a missed caller into a typecheck failure, not a silent hole. platform/actions.ts does not call requireRole (pack section 3), so it is untouched. The per-module refusal-after-success test (L-086) shows each module still saves when the ids match."
+}

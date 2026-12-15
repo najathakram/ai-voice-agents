@@ -1,0 +1,1 @@
+2026-12-15 | Q76 | run | Full | O2 amended: per-page tenant stamp, requireRole(allowed, expectedTenantId) refuses mismatch/missing as stale_tenant; no client dialog; Q82 bundled | winner 2.95/4 (O3 2.65) | vetoes O0 all, O1 alone (Architect, Bug, User) | owner boxes 0 | ~30 min | deviation: cross round folded into blind pass

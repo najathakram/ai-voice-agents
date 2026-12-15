@@ -1,0 +1,29 @@
+{
+  "seat": "user-advocate",
+  "scores": {
+    "O0": {
+      "score": 0,
+      "evidence": "Owner of two businesses gets a false success: tab A shows 'Saved as a draft' under Demo Roofing while the row lands in Other Plumbing (pack.md:7, F1). Nothing is noticed, ever. Q82 is not fixed: switcher button max-w-[14rem] with no shrink (tenant-switcher.tsx:53) beside a shrink-0 'Times in {tz}' span (layout.tsx:41)."
+    },
+    "O1": {
+      "score": 3,
+      "evidence": "Best 'noticed before typing': storage + visibilitychange/focus show the dialog the moment the person comes back to the old tab, on desktop and phone (options.md:11,15a-b). Plain sentence, one obvious next step (Reload). Staff/managers with one business see no change: the switcher only renders when choices.length > 1 (layout.tsx:32-33), so the guard never mounts for them. Q82 rides along in the same file (options.md:31). Lost points: (1) cases (c)(d) still end in a silent wrong-business write with a false 'Saved' (options.md:15c-d); (2) a non-dismissible modal over a half-typed form plus Reload drops that text, and the dialog never says so."
+    },
+    "O2": {
+      "score": 2,
+      "evidence": "Every stale write is refused with a plain sentence naming the business (options.md:18), so no false 'Saved'. But the person learns only AFTER typing and pressing Save (options.md:22). Whether the typed text survives depends on ~20 client components: receptionist skips refresh on stale and keeps text (receptionist-screen.tsx:78-80, agent-screen.ts:35), hours keeps the draft on failure (hours-section.tsx:88-92), but team-screen.tsx:56 calls router.refresh() on stale, which re-renders into the other business. One-business members get the provider and an extra argument on every write (options.md:18): invisible to them, so no visible change, but it is wiring they never needed for UX."
+    },
+    "O3": {
+      "score": 4,
+      "evidence": "Common case: dialog before typing (O1, options.md:11). Rare cases (same-second submit, lost/forged cookie, suspended business) refused with the same plain sentence instead of a silent wrong write (O2, options.md:22,25). One-business staff/managers see nothing (layout.tsx:32-33). Q82 fixed in the same switcher/layout edit (options.md:31). Conditions: dialog sentence must add 'Anything you typed here is not saved.' so Reload is an informed choice; the stale_tenant refusal must NOT trigger router.refresh (team-screen.tsx:56 pattern) so typed text stays, matching receptionist-screen.tsx:78-80."
+    }
+  },
+  "giveUp": "The smallest diff. I accept O3's ~40-file wiring over O1 alone, because a two-business owner must never see a false 'Saved' for a write that landed in the other business, even in the rare cases.",
+  "veto": [
+    { "option": "O0", "reason": "Data written across tenants with a false success message (pack.md:7, F1 BLOCKER)." },
+    { "option": "O1", "reason": "As the only change: cases (c) same-second submit and (d) lost/forged cookie or suspended business still write into the other business silently (options.md:15). Acceptable only as the UX layer on top of O2." }
+  ],
+  "topOption": "O3",
+  "objection": "Ponytail: O2 is already the smallest safe option; the O1 dialog is a second mechanism for the same bug, adds a localStorage key and three listeners, and nobody strictly needs it once the server refuses stale writes.",
+  "answer": "For the person this item is about, O2 alone means the stale state is discovered only after they typed and pressed Save, and whether their text survives is decided separately in ~20 components (team-screen.tsx:56 refreshes on stale and would lose it). The dialog is ~40 lines in the one file that already holds activeId (tenant-switcher.tsx:19), mounts only for multi-business people, and turns the common case into 'noticed before typing, one Reload'. If the PR is split, ship O2 first; the dialog follows as the UX layer. Ponytail flags: the 'focus' listener is redundant with visibilitychange+storage on desktop but harmless; drop nothing else. Add one line to the dialog: 'Anything you typed here is not saved.'"
+}
