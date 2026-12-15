@@ -120,12 +120,19 @@ test("the code check refuses a wrong code and opens the console with the right o
   await expect(page.getByRole("heading", { level: 1, name: "Businesses" })).toBeVisible();
   await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByTestId("admin-tenants").filter({ visible: true }).getByText(world.tenantName)).toBeVisible();
-  // The start page also says how billing stands. The e2e server has no alert address, and says so without showing one.
+  // The start page leads with the list; the numbers live on Operations.
+  await expect(page.getByTestId("admin-tenants").filter({ visible: true })).toBeVisible();
+  await expect(page.getByTestId("admin-metrics")).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Platform admin" });
+  await expect(nav.getByRole("link", { name: "Businesses" })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("link", { name: "Operations" }).click();
+  await expect(page).toHaveURL(/\/admin\/operations$/);
+  // Operations also says how billing stands. The e2e server has no alert address, and says so without showing one.
   const billing = page.getByTestId("admin-billing-health").filter({ visible: true });
   await expect(billing.getByRole("heading", { name: "Billing" })).toBeVisible();
   await expect(billing).toContainText("The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.");
   await expect(billing).toContainText("The billing job");
-  // The staff metrics panel sits on the start page, for this admin only.
+  // The staff metrics panel sits on Operations, for this admin only.
   await expect(page.getByTestId("admin-metrics").filter({ visible: true }).getByRole("heading", { name: "Operations" })).toBeVisible();
   world.aal2 = (await page.context().storageState()).cookies;
   await expectNoSeriousA11yViolations(page);
