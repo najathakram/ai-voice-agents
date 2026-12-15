@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-150 tasks: 0 in progress; 17 waiting on the owner; 11 queued; 0 waiting for the merge; 122 done.
+150 tasks: 0 in progress; 17 waiting on the owner; 9 queued; 0 waiting for the merge; 124 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -29,7 +29,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 16 | Q46 | Dead inbox events cannot be replayed (payload scrubbed; only provider redelivery recovers; reconcile drops transferred_to) | Decide: ops replay for dead rows, or reconcile carries transferred_to; panel decides (non-money) | DEFERRED | nothing | 0.5d | 2026-12-31 | Lead ruling 2026-12-14: folded into Q19. Whether Phonic redelivers is unconfirmed (needs a test account); if it does not, reconcile carries transferred_to; decide once Phonic's behavior is known; PR 75 Opus review; late conversation.transferred after ~21 mi... |
 | 17 | Q48 | Test connection: an unknown provider id says 'could not be saved' | An unknown provider id on Test connection gets an accurate message. | DEFERRED | H02 | 30m | owner | Lead ruling 2026-12-14: not fixed. Only a hand-made POST reaches it (src/modules/platform/actions.ts:198) and it is refused correctly; rewording costs a review cycle and helps no user; From the PR 76 Opus review (low) |
 
-## Queue, in the order it will be done (11)
+## Queue, in the order it will be done (9)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -40,12 +40,10 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | P51 | A platform admin connects a phone number and a Phonic agent to a business (UC16) | A phone number field on the admin business page over phone_number_save and a Phonic agent create call (fixture-tested; live needs keys) | NOT_STARTED | P50 | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
 | 6 | P52 | Forwarding setup page with carrier steps and a turn-off path (UC01, UC22) | A settings page that shows the business its oiee number, busy and no-answer forwarding steps, and how to turn forwarding off | NOT_STARTED | nothing | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
 | 7 | P53 | Create, cancel and complete visits from the dashboard (UC06, UC12) | Buttons in the visit drawer and a new-visit action wired to the existing holdSlot/confirmSlot/cancelSlot/finishSlot actions | NOT_STARTED | nothing | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
-| 8 | P54 | Usage and cost view for platform admins (SRS-21) | Mount the built MetricsPanel on /admin | NOT_STARTED | nothing | 30m | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
-| 9 | P55 | Delete a caller's records on request (UC20, SRS-16) | An owner action that deletes one customer's calls, transcripts, recordings and messages, audited, with a confirm step | NOT_STARTED | nothing | 4h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
-| 10 | P56 | Customers CSV export next to the calls export (UC21) | GET /api/exports/customers with the same auth, audit and CSV escaping as the calls export, and a button on the customers screen | NOT_STARTED | nothing | 1h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
-| 11 | P57 | Staging demo business with synthetic data and a demo walk script | A repeatable seed for one synthetic demo business on staging (calls, transcripts, customers, visits, facts, prices) and a walk script that covers every built use case | NOT_STARTED | P49 P53 | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 8 | P55 | Delete a caller's records on request (UC20, SRS-16) | An owner action that deletes one customer's calls, transcripts, recordings and messages, audited, with a confirm step | NOT_STARTED | nothing | 4h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
+| 9 | P57 | Staging demo business with synthetic data and a demo walk script | A repeatable seed for one synthetic demo business on staging (calls, transcripts, customers, visits, facts, prices) and a walk script that covers every built use case | NOT_STARTED | P49 P53 | 3h | 2026-12-16 | Gap report 2026-12-14; owner 2026-12-15: do everything for a working end-to-end demo |
 
-## Done (122)
+## Done (124)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -171,3 +169,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 120 | Q49 | Outbound provider clients send the dashboard-saved key, not env | Proves keys typed on /admin/keys drive outbound calls | DONE | H02 | 0.5d | 2026-12-14 | PR 80 merged fbac2bf; Opus high PASS + delta CLOSED; Stripe, Twilio SMS, Resend, Phonic REST, Google OAuth refresh and exchange each send the saved key to the official host and pick up a re-saved key after invalidateConfig; network backstop refuses fetch an... |
 | 121 | Q45-F1 | Read free/busy for each person in parallel in slotInputFor | Read people in parallel (bounded) and keep the externalUnavailable meaning. | DONE | Q45 | 2h | 2026-12-14 | 2026-12-14 lead: slotInputFor reads all people with Promise.all (one connection each, so no shared token refresh); unit test scheduling-move-busy red on the old loop, green now; PR 82 builder: slotInputFor reads each person's calendar one after another, so ... |
 | 122 | P48 | A platform admin with no business lands on the admin console after sign-in, and the ops doc grants the first admin the way hosted Supabase allows | Send a platform admin with no business to /admin instead of the no-membership notice; correct the grant step to the linked CLI | DONE | nothing | 1h | 2026-12-15 | tests/integration/admin-landing.test.ts (fails on the old code: redirect:/auth/error?reason=no_membership); first staging setup 2026-12-15 |
+| 123 | P54 | Usage and cost view for platform admins (SRS-21) | Mount the built MetricsPanel on /admin | DONE | nothing | 30m | 2026-12-16 | PR 91 merged 4394906; Opus medium PASS (minor: no pgTAP grant test for customers_export_record, follow-up); tests/integration/customers-export.test.ts, tests/e2e/customers-export.spec.ts, admin.spec.ts metrics; migration pushed to staging 2026-12-15 |
+| 124 | P56 | Customers CSV export next to the calls export (UC21) | GET /api/exports/customers with the same auth, audit and CSV escaping as the calls export, and a button on the customers screen | DONE | nothing | 1h | 2026-12-16 | PR 91 merged 4394906; Opus medium PASS (minor: no pgTAP grant test for customers_export_record, follow-up); tests/integration/customers-export.test.ts, tests/e2e/customers-export.spec.ts, admin.spec.ts metrics; migration pushed to staging 2026-12-15 |
