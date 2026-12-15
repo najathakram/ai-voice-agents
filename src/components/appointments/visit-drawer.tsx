@@ -18,6 +18,9 @@ export interface DrawerActions {
   onMove: (v: VisitVM, startsAt: string, focusUndo?: boolean) => Promise<boolean>;
   onCard: (v: VisitVM, a: CardAction) => void;
   onResolve: (v: VisitVM, choice: "keep" | "cancel") => void;
+  /** Resolve true when the server did it (the drawer then closes so the toast is reachable). */
+  onCancel: (v: VisitVM) => Promise<boolean>;
+  onFinish: (v: VisitVM) => Promise<boolean>;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -29,13 +32,72 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-/** The visit's side sheet (a full-screen sheet on a phone). One visit, read-only plus Move and the needs-a-person card. */
+/** Cancel (after a confirm step) and Mark done. Same people as Move: every role. */
+function VisitActions({
+  visit,
+  now,
+  confirming,
+  busy,
+  setConfirming,
+  actions,
+  onDone,
+}: {
+  visit: VisitVM;
+  now: Date;
+  confirming: boolean;
+  busy: boolean;
+  setConfirming: (on: boolean) => void;
+  actions: DrawerActions;
+  onDone: () => void;
+}) {
+  const { status, startsAt } = visit.row;
+  const canCancel = (status === "held" || status === "pending_external" || status === "confirmed") && visit.p.group !== "needs_person";
+  const canFinish = status === "confirmed" && visit.p.group !== "needs_person" && Date.parse(startsAt) <= now.getTime();
+  if (!canCancel && !canFinish) return null;
+  const run = async (call: (v: VisitVM) => Promise<boolean>) => {
+    setConfirming(false);
+    if (await call(visit)) onDone();
+  };
+  return (
+    <div className="flex flex-col gap-3 px-4 pb-4">
+      {confirming ? (
+        <div role="group" aria-label={SCREEN.cancelThis} className="flex flex-col gap-2 rounded-lg border border-warning bg-warning-soft p-3">
+          <p className="text-sm">{`Cancel this visit for ${visit.customerName ?? SCREEN.customerNotNamed}? The time becomes free.`}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button className="min-h-11" disabled={busy} onClick={() => void run(actions.onCancel)}>
+              {SCREEN.yesCancel}
+            </Button>
+            <Button variant="outline" className="min-h-11" onClick={() => setConfirming(false)}>
+              {SCREEN.keepIt}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {canFinish && (
+            <Button className="min-h-11" disabled={busy} onClick={() => void run(actions.onFinish)}>
+              {SCREEN.markDone}
+            </Button>
+          )}
+          {canCancel && (
+            <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
+              {SCREEN.cancelThis}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The visit's side sheet (a full-screen sheet on a phone). One visit, read-only plus Move, Cancel, Mark done and the needs-a-person card. */
 export function VisitDrawer({
   visit,
   timeZone,
   role,
   wide,
   openerId,
+  now,
   actions,
   onClose,
 }: {
@@ -45,6 +107,8 @@ export function VisitDrawer({
   wide: boolean;
   /** The button the drawer was opened from; focus goes back to it. */
   openerId: string | null;
+  /** When the server built the page (decides whether a visit's time has passed). */
+  now: Date;
   actions: DrawerActions;
   onClose: () => void;
 }) {
@@ -54,6 +118,8 @@ export function VisitDrawer({
   const shown = visit ?? last;
   const [movingFor, setMovingFor] = useState<string | null>(null);
   const moving = visit !== null && movingFor === visit.row.id;
+  const [confirmingFor, setConfirmingFor] = useState<string | null>(null);
+  const confirming = visit !== null && confirmingFor === visit.row.id;
   const canAnswer = role === "owner" || role === "manager";
 
   return (
@@ -118,6 +184,7 @@ export function VisitDrawer({
                 </Button>
               )}
             </div>
+            {visit && <VisitActions visit={visit} now={now} confirming={confirming} busy={actions.busy || actions.busyIds.has(visit.row.id)} setConfirming={(on) => setConfirmingFor(on ? visit.row.id : null)} actions={actions} onDone={onClose} />}
             {moving && visit && (
               <MoveDialog
                 visit={visit}

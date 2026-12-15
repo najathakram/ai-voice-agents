@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { StaffRow } from "@/modules/scheduling/types";
-import { staffColorVar } from "./model";
+import { NEW_VISIT_BUTTON_ID, staffColorVar } from "./model";
 import { rangeLabel, shiftDate, todayIn, type View } from "./range";
 import { SCREEN } from "./words";
 
@@ -27,6 +27,7 @@ export function Toolbar({
   hidden,
   onToggleStaff,
   onNavigate,
+  onNew,
 }: {
   view: View;
   date: string;
@@ -38,6 +39,7 @@ export function Toolbar({
   hidden: ReadonlySet<string>;
   onToggleStaff: (id: string) => void;
   onNavigate: (view: View, date: string) => void;
+  onNew: () => void;
 }) {
   const shown: View = wide ? view : "week";
   return (
@@ -55,6 +57,9 @@ export function Toolbar({
         <p aria-live="polite" className="tabular min-w-0 flex-1 text-base font-semibold">
           {rangeLabel(shown, date, timeZone)}
         </p>
+        <Button id={NEW_VISIT_BUTTON_ID} className="min-h-11" onClick={onNew}>
+          {SCREEN.newVisit}
+        </Button>
         {wide && (
           <div role="group" aria-label={SCREEN.views} className="flex gap-1">
             {VIEWS.map((v) => (

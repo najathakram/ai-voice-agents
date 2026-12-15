@@ -4,10 +4,11 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TriangleAlert } from "lucide-react";
-import { answerCalendarCard, moveSlot, resolveSlot } from "@/modules/scheduling/actions";
+import { answerCalendarCard, cancelSlot, confirmSlot, finishSlot, holdSlot, moveSlot, resolveSlot } from "@/modules/scheduling/actions";
 import type { VisitActionResult, VisitOk } from "@/modules/scheduling/result";
 import { AppointmentsSkeleton } from "./screen-states";
 import { appointmentsHref, buildVisits, revokedCounts, type ScreenData, type VisitVM } from "./model";
+import { NewVisitDialog, type NewVisitInput } from "./new-visit-dialog";
 import { NeedsALookToggle, DayAgenda, WeekStrip } from "./phone-views";
 import { OpenItems } from "./open-items";
 import { todayIn, type View } from "./range";
@@ -15,7 +16,9 @@ import { ToastHost, type ToastState } from "./toast-host";
 import { Toolbar } from "./toolbar";
 import { VisitDrawer } from "./visit-drawer";
 import {
+  bookedToast,
   EMPTY,
+  failedToast,
   movedToast,
   needsALookLabel,
   reasonFor,
@@ -65,6 +68,7 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [actionBusy, setActionBusy] = useState(false);
   const [needsOpen, setNeedsOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(query.visitId);
   const [openerId, setOpenerId] = useState<string | null>(null);
   const [seenUrlVisit, setSeenUrlVisit] = useState<string | null>(query.visitId);
@@ -155,7 +159,45 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   );
   const onResolve = useCallback((v: VisitVM, choice: "keep" | "cancel") => void answer(v, () => resolveSlot({ id: v.row.id, choice })), [answer]);
 
-  const drawerActions = useMemo(() => ({ busy: actionBusy, busyIds, onMove: move, onCard, onResolve }), [actionBusy, busyIds, move, onCard, onResolve]);
+  /** Cancel or Mark done: the toast says what the server answered. */
+  const act = useCallback(
+    async (v: VisitVM, what: "cancel" | "finish", call: () => Promise<VisitActionResult>): Promise<boolean> => {
+      setBusyIds((s) => new Set(s).add(v.row.id));
+      const res = await safely(call);
+      setBusyIds((s) => {
+        const next = new Set(s);
+        next.delete(v.row.id);
+        return next;
+      });
+      say(res.ok ? (what === "cancel" ? SCREEN.cancelledToast! : SCREEN.doneToast!) : failedToast(what, res.code, v.staffName), null);
+      router.refresh();
+      return res.ok;
+    },
+    [router, say],
+  );
+  const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ id: v.row.id })), [act]);
+  const onFinish = useCallback((v: VisitVM) => act(v, "finish", () => finishSlot({ id: v.row.id, outcome: "completed" })), [act]);
+
+  /** A new visit is held, then confirmed (the path the voice booking takes). A confirm that fails gives the hold back. */
+  const book = useCallback(
+    async (input: NewVisitInput): Promise<boolean> => {
+      const staffName = data.staff.find((s) => s.id === input.staffId)?.name;
+      setActionBusy(true);
+      const held = await safely(() => holdSlot({ ...input, idempotencyKey: crypto.randomUUID() }));
+      const done = held.ok ? await safely(() => confirmSlot({ id: held.id })) : held;
+      if (held.ok && !done.ok) await safely(() => cancelSlot({ id: held.id }));
+      setActionBusy(false);
+      say(done.ok ? bookedToast(done, timeZone) : failedToast("book", done.code, staffName), null);
+      router.refresh();
+      return done.ok;
+    },
+    [data.staff, router, say, timeZone],
+  );
+
+  const drawerActions = useMemo(
+    () => ({ busy: actionBusy, busyIds, onMove: move, onCard, onResolve, onCancel, onFinish }),
+    [actionBusy, busyIds, move, onCard, onResolve, onCancel, onFinish],
+  );
 
   if (wide === null) return <AppointmentsSkeleton />;
 
@@ -196,7 +238,7 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
         </p>
       ) : (
         <>
-          <Toolbar view={shownView} date={query.date} timeZone={timeZone} wide={wide} staff={activeStaff} hidden={hidden} onToggleStaff={onToggleStaff} onNavigate={onNavigate} />
+          <Toolbar view={shownView} date={query.date} timeZone={timeZone} wide={wide} staff={activeStaff} hidden={hidden} onToggleStaff={onToggleStaff} onNavigate={onNavigate} onNew={() => setNewOpen(true)} />
           {wide ? (
             <div className="grid grid-cols-[minmax(0,1fr)_18rem] items-start gap-4">
               <div className="flex min-w-0 flex-col gap-2">
@@ -218,7 +260,20 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
         </>
       )}
 
-      <VisitDrawer visit={opened} timeZone={timeZone} role={role} wide={wide} openerId={openerId} actions={drawerActions} onClose={close} />
+      <VisitDrawer visit={opened} timeZone={timeZone} role={role} wide={wide} openerId={openerId} now={now} actions={drawerActions} onClose={close} />
+      {newOpen && (
+        <NewVisitDialog
+          types={data.types.filter((t) => t.active)}
+          staff={activeStaff}
+          timeZone={timeZone}
+          defaultDay={query.date}
+          busy={actionBusy}
+          onClose={() => setNewOpen(false)}
+          onBook={async (input) => {
+            if (await book(input)) setNewOpen(false);
+          }}
+        />
+      )}
       <ToastHost toast={toast} onDismiss={dismissToast} focusBlocked={openId !== null} />
     </div>
   );
