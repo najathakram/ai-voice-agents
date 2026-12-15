@@ -1,5 +1,5 @@
 {
-  "_status": "PENDING OWNER APPROVAL",
+  "_status": "APPROVED BY OWNER 2026-12-14 (G1); release waits for staging keys",
   "_version": "booking-tools.v1",
   "_drafted": "2026-12-14",
   "_decision": "docs/adr/ADR-q45-voice-booking.md",
