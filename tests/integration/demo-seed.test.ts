@@ -62,8 +62,8 @@ describe("seed-demo.sql", () => {
       expect({ table, raw, error }).toEqual({ table, raw: 0, error: null });
     }
 
-    const { data: calls } = await db.from("calls").select("status, disposition, follow_up_status, sort_at").eq("tenant_id", DEMO);
-    const open = (calls ?? []).filter((c) => needsOwner({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status, sortAt: c.sort_at }));
+    const { data: calls } = await db.from("calls").select("status, disposition, follow_up_status, urgency, sort_at").eq("tenant_id", DEMO);
+    const open = (calls ?? []).filter((c) => needsOwner({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status, urgency: c.urgency, sortAt: c.sort_at }));
     expect(open).toHaveLength(4); // Today has work: callback, lead, booking pending, transfer check
   });
 });

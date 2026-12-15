@@ -3,7 +3,7 @@ import { FIXED_LINES, type FixedLineKey } from "@/modules/receptionist/fixed-lin
 import { resolveLang } from "@/modules/receptionist/i18n";
 import { spanishAllowed } from "@/modules/receptionist/say";
 import { EMERGENCY_KINDS, SERVICE_RPC, URGENT_REASON_BY_KIND, type EmergencyKind, type Lang } from "@/modules/receptionist/types";
-import { toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
+import { later, toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
 
 const Params = z.object({ kind: z.enum(EMERGENCY_KINDS).catch("other") });
 
@@ -73,6 +73,22 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
     p_reason: URGENT_REASON_BY_KIND[p.kind],
   });
   if (recorded.error) console.error("tool_urgent_intent_failed");
+  // Tell the owner now, after the answer is on its way: the line never waits for the alert or fails because of it. One alert
+  // per conversation and reason in the database, so a repeat is a no-op; if this fails, ingest raises it from the intent.
+  void later(async () => {
+    try {
+      const r = await ctx.db.rpc(SERVICE_RPC.notifyUrgentCall, {
+        p_tenant_id: ctx.tenantId,
+        p_provider_conversation_id: ctx.conversationId,
+        p_call_id: null,
+        p_reason: URGENT_REASON_BY_KIND[p.kind],
+        p_callback_e164: ctx.callerE164,
+      });
+      if (r.error || (r.data as { error?: string } | null)?.error) console.error("tool_urgent_alert_failed");
+    } catch {
+      console.error("tool_urgent_alert_failed");
+    }
+  }).catch(() => undefined);
 
   const snapshot = await publishedSnapshot(ctx);
   const langs: Lang[] = !spanishAllowed() ? ["en"] : ctx.langSticky ? ["es"] : ctx.langMissing ? ["en", "es"] : [ctx.lang];

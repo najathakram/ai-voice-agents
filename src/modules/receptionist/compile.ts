@@ -195,7 +195,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       choice("topic", "What the caller asks about.", KNOWLEDGE_TOPICS, true),
       str("question", "The caller's question in a few words."),
     ]),
-    def("pricing", "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.", [
+    def("pricing", "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.", [
       str("service_key", "The service the caller asks about.", true),
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),

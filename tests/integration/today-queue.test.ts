@@ -13,27 +13,29 @@ import { createMemberSession, createTenant, deleteTenant, serviceClient, type Sy
 const db = serviceClient();
 const STATUSES: CallStatus[] = ["in_progress", "completed", "failed"];
 let tenant: SyntheticTenant;
-const all = new Map<string, { sortAt: string; status: CallStatus; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
+const all = new Map<string, { sortAt: string; status: CallStatus; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number]; urgency: "normal" | "urgent" }>();
 
 beforeAll(async () => {
   tenant = await createTenant(db, "today");
   const run = randomUUID().slice(0, 8);
   const rows = [];
-  for (const status of STATUSES)
-    for (const disposition of CALL_DISPOSITIONS)
-      for (const followUpStatus of FOLLOW_UP_STATUSES)
-        rows.push({
-          tenant_id: tenant.tenantId,
-          agent_id: tenant.agentId,
-          provider_conversation_id: `today-${run}-${status}-${disposition}-${followUpStatus}`,
-          status,
-          disposition,
-          follow_up_status: followUpStatus,
-        });
-  const { data, error } = await db.from("calls").insert(rows).select("id, provider_conversation_id, sort_at, status, disposition, follow_up_status");
+  for (const urgency of ["normal", "urgent"] as const)
+    for (const status of STATUSES)
+      for (const disposition of CALL_DISPOSITIONS)
+        for (const followUpStatus of FOLLOW_UP_STATUSES)
+          rows.push({
+            tenant_id: tenant.tenantId,
+            agent_id: tenant.agentId,
+            provider_conversation_id: `today-${run}-${urgency}-${status}-${disposition}-${followUpStatus}`,
+            status,
+            disposition,
+            follow_up_status: followUpStatus,
+            urgency,
+          });
+  const { data, error } = await db.from("calls").insert(rows).select("id, provider_conversation_id, sort_at, status, disposition, follow_up_status, urgency");
   if (error) throw error;
   for (const r of data ?? [])
-    all.set(r.id, { sortAt: r.sort_at, status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
+    all.set(r.id, { sortAt: r.sort_at, status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status, urgency: r.urgency });
 });
 
 afterAll(async () => {
@@ -47,15 +49,15 @@ async function ids(filter: string): Promise<string[]> {
 }
 
 describe("triage filters match the rule", () => {
-  it("seeded all 81 combinations", () => {
-    expect(all.size).toBe(81);
+  it("seeded all 162 combinations", () => {
+    expect(all.size).toBe(162);
   });
 
   it("NEEDS_OWNER_FILTER equals needsOwner()", async () => {
     const expected = [...all].filter(([, v]) => needsOwner(v)).map(([id]) => id).sort();
     const got = await ids(needsOwnerFilter());
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(42);
+    expect(got).toHaveLength(96); // 42 normal + the 54 urgent rows that are not done
   });
 
   it("NEEDS_OWNER_FILTER equals needsOwner() once every open call is stale", async () => {
@@ -63,14 +65,14 @@ describe("triage filters match the rule", () => {
     const expected = [...all].filter(([, v]) => needsOwner(v, later)).map(([id]) => id).sort();
     const got = await ids(needsOwnerFilter(later));
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(42 + 9); // plus the 9 in_progress rows with no follow-up, one per disposition
+    expect(got).toHaveLength(96 + 9); // plus the 9 normal in_progress rows with no follow-up, one per disposition
   });
 
   it("HANDLED_FILTER equals isHandled()", async () => {
     const expected = [...all].filter(([, v]) => isHandled(v)).map(([id]) => id).sort();
     const got = await ids(HANDLED_FILTER);
     expect(got).toEqual(expected);
-    expect(got).toHaveLength(30);
+    expect(got).toHaveLength(57); // 30 normal + the 27 urgent rows someone marked done
   });
 
   it("the two sets are disjoint", async () => {

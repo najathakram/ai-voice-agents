@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DetailsBadge, DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
+import { DetailsBadge, DispositionBadge, StatusBadge, UrgentBadge } from "@/components/calls/status-badges";
 import { cn } from "@/lib/utils";
 import { type FeedbackReason, feedbackNeedLine } from "@/modules/calls/feedback";
 import { NEED_REASON_LABEL, type NeedReason } from "@/modules/calls/triage";
@@ -95,6 +95,7 @@ export function QueueCard({
           <p className="line-clamp-2 min-w-0 text-sm break-words text-muted-foreground">{item.summary ?? "No summary yet"}</p>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap gap-1.5">
+              {item.reason === "urgent" && <UrgentBadge />}
               <DispositionBadge value={item.disposition} />
               <StatusBadge value={item.status} />
               <DetailsBadge pending={item.detailsPending === true} />

@@ -6,7 +6,7 @@ import { sinceCutoff, type OutcomeFilter, type Since } from "./outcome-filter";
 import { SIGNED_URL_SECONDS } from "./recording";
 import { parseCallSearch } from "./search";
 import { HANDLED_FILTER, needsOwnerFilter } from "./triage";
-import type { CallDisposition, CallStatus, FollowUpStatus, Speaker } from "./types";
+import type { CallDisposition, CallStatus, CallUrgency, FollowUpStatus, Speaker } from "./types";
 
 export interface CallListItem {
   id: string;
@@ -18,6 +18,7 @@ export interface CallListItem {
   status: CallStatus;
   disposition: CallDisposition;
   followUpStatus: FollowUpStatus;
+  urgency: CallUrgency;
   summary: string | null;
   hasFullSnapshot: boolean;
   /** The linked customer's name, when the call is linked and the name is known. List only. */
@@ -52,7 +53,7 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
   }
 }
 
-const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, follow_up_status, summary, has_full_snapshot, contact_id";
+const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, urgency, follow_up_status, summary, has_full_snapshot, contact_id";
 
 interface ListRow {
   id: string;
@@ -63,6 +64,7 @@ interface ListRow {
   duration_seconds: number | null;
   status: string;
   disposition: string;
+  urgency: string;
   follow_up_status: string;
   summary: string | null;
   has_full_snapshot: boolean;
@@ -80,6 +82,7 @@ function toListItem(r: ListRow): CallListItem {
     status: r.status as CallStatus,
     disposition: r.disposition as CallDisposition,
     followUpStatus: r.follow_up_status as FollowUpStatus,
+    urgency: r.urgency as CallUrgency,
     summary: r.summary,
     hasFullSnapshot: r.has_full_snapshot,
   };
@@ -251,6 +254,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     status: r.status,
     disposition: r.disposition,
     followUpStatus: r.follow_up_status,
+    urgency: r.urgency,
     summary: r.summary,
     endedAt: r.ended_at,
     endedBy: r.ended_by,
@@ -296,13 +300,11 @@ export async function queryToday(
   const digits = (opts.q ?? "").replace(/\D/g, "").slice(0, 15);
   const searching = digits.length >= 3;
 
-  let list = supabase
-    .from("calls")
-    .select(LIST_COLUMNS)
-    .eq("tenant_id", tenantId)
-    .order("sort_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(TODAY_LIMIT + 1);
+  // Every row of the needs tab still needs a person, so urgent calls first ("urgent" sorts after "normal") keeps an emergency inside the 50 shown.
+  const needsTab = !searching && opts.tab === "needs";
+  let list = supabase.from("calls").select(LIST_COLUMNS).eq("tenant_id", tenantId);
+  if (needsTab) list = list.order("urgency", { ascending: false });
+  list = list.order("sort_at", { ascending: false }).order("id", { ascending: false }).limit(TODAY_LIMIT + 1);
   if (searching) {
     list = list.like("caller_e164", `%${digits}%`);
   } else if (opts.tab === "needs") {

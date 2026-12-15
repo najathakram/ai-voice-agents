@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DetailsBadge, DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge } from "@/components/calls/status-badges";
+import { DetailsBadge, DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge, UrgentBadge } from "@/components/calls/status-badges";
 import { ExportDialog } from "@/components/calls/export-dialog";
 import { Last7Skeleton, Last7Strip } from "@/components/calls/last7-strip";
 import { OutcomeChips } from "@/components/calls/outcome-chips";
@@ -43,6 +43,7 @@ async function Last7Section({ tenantId, timeZone, now }: { tenantId: string; tim
 
 function RowFlag({ call }: { call: CallListItem }) {
   const reason = needReason(call);
+  if (reason === "urgent") return <UrgentBadge />;
   if (reason !== null) return <NeedBadge transferNotChecked={reason === "transfer_check"} />;
   if (call.followUpStatus === "done") return <FollowUpBadge value="done" />;
   return null;

@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CallActions } from "@/components/calls/call-actions";
 import { CallFeedback } from "@/components/calls/call-feedback";
 import { OtherCalls, type OtherCall } from "@/components/today/other-calls";
-import { DispositionBadge, FollowUpBadge, StatusBadge } from "@/components/calls/status-badges";
+import { DispositionBadge, FollowUpBadge, StatusBadge, UrgentBadge } from "@/components/calls/status-badges";
 import { formatDateTime, formatPhone, offsetLabel, timeAndDuration } from "@/lib/format";
 import type { CallDetail } from "@/modules/calls/queries";
 import type { CallFeedbackView } from "@/modules/calls/feedback-queries";
@@ -85,6 +85,7 @@ export function CallDetailView({
           )}
         </div>
         <div className="flex flex-wrap gap-1.5">
+          {reason === "urgent" && <UrgentBadge />}
           <FollowUpBadge value={call.followUpStatus} />
           <StatusBadge value={call.status} />
           <DispositionBadge value={call.disposition} />
