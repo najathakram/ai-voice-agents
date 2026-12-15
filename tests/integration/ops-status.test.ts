@@ -80,26 +80,34 @@ describe("ops status from a dead event", () => {
     expect(cross.error).not.toBeNull();
   });
 
-  it("[X] a dead event no business could be found for raises one platform alert, with ids and a code only (Q59)", async () => {
-    const conv = conversationId();
-    // An agent nobody mapped: the worker cannot learn a business, so the row dies with no tenant.
-    const body = JSON.stringify(endedPayload({ conversationId: conv, agentId: `agent_unmapped_${conv.slice(-8)}`, projectId: alpha.providerProjectId }));
-    expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
-    await drain();
-    const { data: rows } = await db.from("webhook_inbox").select("id, state, tenant_id, last_error").eq("provider", "phonic").like("dedupe_key", `%${conv}%`);
-    expect(rows).toHaveLength(1);
-    expect(rows![0]).toMatchObject({ state: "dead", tenant_id: null, last_error: "unmapped_agent" });
-    const id = rows![0]!.id as number;
+  it("[X] dead events no business could be found for raise one platform alert per provider, code and day, with a code only (Q59)", async () => {
+    // An agent nobody mapped: the worker cannot learn a business, so each row dies with no tenant. Two of them, one alert.
+    const ids: number[] = [];
+    let day = "";
+    for (let i = 0; i < 2; i += 1) {
+      const conv = conversationId();
+      const body = JSON.stringify(endedPayload({ conversationId: conv, agentId: `agent_unmapped_${conv.slice(-8)}`, projectId: alpha.providerProjectId }));
+      expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
+      await drain();
+      const { data: rows } = await db.from("webhook_inbox").select("id, state, tenant_id, last_error, received_at").eq("provider", "phonic").like("dedupe_key", `%${conv}%`);
+      expect(rows).toHaveLength(1);
+      expect(rows![0]).toMatchObject({ state: "dead", tenant_id: null, last_error: "unmapped_agent" });
+      ids.push(rows![0]!.id as number);
+      day = new Date(String(rows![0]!.received_at)).toISOString().slice(0, 10);
+    }
     // A dead Stripe row has its own alert (stripe_inbox_dead), so this one is not raised twice for it.
-    const stripeKey = `evt_q59_${conv.slice(-8)}`;
+    const stripeKey = `evt_q59_${ids[0]}`;
     const { data: stripe } = await db.from("webhook_inbox").insert({ provider: "stripe", dedupe_key: stripeKey, delivery_id: stripeKey, event_type: "invoice.paid", payload: { scrubbed: true }, state: "dead" }).select("id").single();
 
+    const key = `inbox_dead:phonic:unmapped_agent:${day}`;
+    await db.from("billing_alerts").delete().eq("dedupe_key", key); // an earlier run of the day may have raised it
     for (let i = 0; i < 3; i += 1) expect((await db.rpc("ops_status_refresh_service")).error).toBeNull();
 
-    const keys = [`inbox_dead:phonic:${id}`, `inbox_dead:stripe:${stripe!.id}`];
-    const { data: alerts } = await db.from("billing_alerts").select("kind, tenant_id, dedupe_key, result, delivered_at").in("dedupe_key", keys);
-    expect(alerts).toEqual([{ kind: "billing_attention", tenant_id: null, dedupe_key: keys[0], result: "unmapped_agent", delivered_at: null }]);
-    await db.from("billing_alerts").delete().in("dedupe_key", keys);
-    await db.from("webhook_inbox").delete().in("id", [id, stripe!.id as number]);
+    const { data: alerts } = await db.from("billing_alerts").select("kind, tenant_id, dedupe_key, result, delivered_at").eq("dedupe_key", key);
+    expect(alerts).toEqual([{ kind: "billing_attention", tenant_id: null, dedupe_key: key, result: "unmapped_agent", delivered_at: null }]);
+    const { data: stripeAlerts } = await db.from("billing_alerts").select("id").like("dedupe_key", `inbox_dead:stripe:%:${day}`);
+    expect(stripeAlerts).toEqual([]);
+    await db.from("billing_alerts").delete().eq("dedupe_key", key);
+    await db.from("webhook_inbox").delete().in("id", [...ids, stripe!.id as number]);
   });
 });

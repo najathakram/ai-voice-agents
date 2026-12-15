@@ -464,7 +464,7 @@ begin
   -- key), not per row, so stray posts to the webhook cannot flood the mail and delay the real Stripe alerts. Stripe rows have
   -- their own alert (stripe_inbox_dead). A code word only: never the payload (it is scrubbed when dead).
   insert into public.billing_alerts (kind, tenant_id, dedupe_key, result)
-  select distinct 'billing_attention', null,
+  select distinct 'billing_attention', null::uuid,
          'inbox_dead:' || w.provider || ':' || x.code || ':' || to_char(w.received_at at time zone 'UTC', 'YYYY-MM-DD'), x.code
   from public.webhook_inbox w
   cross join lateral (select case when w.last_error ~ '^[a-z0-9_]{1,60}$' then w.last_error else 'dead' end as code) x
