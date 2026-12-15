@@ -92,10 +92,9 @@ async function visitAction<S extends z.ZodType>(
   if ("code" in t) return { ok: false, code: t.code };
   try {
     const d = await deps();
-    const result = await withBusyRetry(() => call(d, t.tenantId, parsed.data));
-    // The visits screen is /appointments (P33: this used to name /calendar, which has no page).
-    revalidatePath("/appointments");
-    return result;
+    // No revalidatePath here (P59): it made every action render the whole visits page inside its own answer, and the only
+    // caller (appointments-screen.tsx) calls router.refresh() after every action, which fetches the page again.
+    return await withBusyRetry(() => call(d, t.tenantId, parsed.data));
   } catch {
     return { ok: false, code: "failed" };
   }

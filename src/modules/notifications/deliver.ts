@@ -6,6 +6,7 @@ import type { EmailProvider, EmailResult } from "@/integrations/email/provider";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { ClaimedTextRowSchema, defaultSendDeps, defaultSmsProvider, jobOptions, sendOwnerDelivery, type SendDeps } from "@/modules/texts/send";
+import { callAlertReason, type CallAlertReason } from "./present";
 import { renderEmail } from "./templates";
 import { isNotificationKind } from "./types";
 
@@ -112,10 +113,17 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
     return;
   }
   const kind = event.kind as Parameters<typeof renderEmail>[0];
+  let callReason: CallAlertReason | null = null;
+  if (kind === "call_needs_you" && event.subject_type === "call" && event.subject_id) {
+    const callRes = await db.from("calls").select("status, disposition, follow_up_status").eq("tenant_id", row.tenant_id).eq("id", event.subject_id as string).maybeSingle();
+    if (callRes.error) return lookupFailed();
+    if (callRes.data) callReason = callAlertReason({ status: callRes.data.status as string, disposition: callRes.data.disposition as string, followUpStatus: callRes.data.follow_up_status as string });
+  }
   const mail = renderEmail(kind, {
     businessName: tenant.name as string,
     link: emailLink(deps.appBaseUrl, { kind, subject_type: event.subject_type as string, subject_id: (event.subject_id as string | null) ?? null }),
     callbackE164: (event.phone_e164 as string | null) ?? null,
+    callReason,
   });
   // A provider that throws must not leave the row `sending` (it would turn `unknown`); the delivery id keeps a resend safe.
   const result = await deps.email.send({ to, ...mail, idempotencyKey: row.id }).catch((): EmailResult => ({ kind: "retryable", code: "send_failed" }));

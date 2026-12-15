@@ -140,7 +140,7 @@ export function NotificationBell() {
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className={cn("text-sm break-words", !n.read && "font-semibold")}>
                           {!n.read && <span className="sr-only">Unread: </span>}
-                          {notificationLine(n.kind, n.reason, n.occurrences)}
+                          {notificationLine(n.kind, n.reason, n.occurrences, n.callReason)}
                         </span>
                         <span className="text-xs text-muted-foreground">{relativeTime(n.createdAt, now, bell.timeZone)}</span>
                       </span>

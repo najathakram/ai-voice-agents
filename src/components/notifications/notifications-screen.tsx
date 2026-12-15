@@ -169,7 +169,7 @@ export function NotificationsScreen({
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cn("text-sm break-words", !isRead && "font-semibold")}>
                             {!isRead && <span className="sr-only">Unread: </span>}
-                            {notificationLine(n.kind, n.reason, n.occurrences)}
+                            {notificationLine(n.kind, n.reason, n.occurrences, n.callReason)}
                           </span>
                           <span className="text-xs text-muted-foreground">{relativeTime(n.createdAt, now, timeZone)}</span>
                         </span>
@@ -178,7 +178,7 @@ export function NotificationsScreen({
                         type="button"
                         variant="ghost"
                         className="size-11 shrink-0"
-                        aria-label={`Dismiss: ${notificationLine(n.kind, n.reason, n.occurrences)}`}
+                        aria-label={`Dismiss: ${notificationLine(n.kind, n.reason, n.occurrences, n.callReason)}`}
                         onClick={() => void dismiss(n.id)}
                       >
                         <X aria-hidden="true" />

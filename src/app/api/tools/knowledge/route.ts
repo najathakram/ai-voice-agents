@@ -6,6 +6,7 @@ import {
   KnowledgeContentSchema,
   type KnowledgeContent,
   type Lang,
+  SERVICE_RPC,
   type TranslationRow,
 } from "@/modules/receptionist/types";
 import { toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
@@ -42,14 +43,11 @@ async function hours(ctx: ToolCtx, question: string): Promise<ToolOutcome> {
 async function facts(ctx: ToolCtx, topic: Exclude<(typeof KNOWLEDGE_TOPICS)[number], "hours">, question: string): Promise<ToolOutcome> {
   const none: ToolOutcome = { status: "unavailable", reason: "no_match", say: line("fallback", ctx.lang) };
 
-  // Only the published version is ever served, and only for the authenticated tenant.
-  const { data: version, error } = await ctx.db
-    .from("knowledge_versions")
-    .select("version, content, published_at")
-    .eq("tenant_id", ctx.tenantId)
-    .eq("status", "published")
-    .maybeSingle();
+  // The facts of the version this agent's published release was made from (the published knowledge row only while the agent
+  // has no published release), for the authenticated tenant: facts published in the dashboard reach callers at Publish.
+  const { data: rows, error } = await ctx.db.rpc(SERVICE_RPC.toolKnowledge, { p_tenant_id: ctx.tenantId, p_agent_id: ctx.agentId });
   if (error) return { status: "error", say: line("error", ctx.lang) };
+  const version = (rows as { version: number; content: unknown; published_at: string }[] | null)?.[0];
   if (!version) return none;
   if (!KnowledgeContentSchema.safeParse(version.content).success) return none;
   // The stored text, not the parsed copy: the database hashed it exactly as stored (no trimming).
