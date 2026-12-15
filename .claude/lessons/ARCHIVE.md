@@ -257,3 +257,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: the tenant was read from the event, and the official examples show it is not always there.
 - Lesson: resolve the tenant from your own row keyed by a globally unique provider id (provider plus conversation id); when that row is not there yet, treat it as transient and retry, never guess a tenant or dead-letter.
 - Guard: tests/integration/phonic-contract-process.test.ts (red 3/3 on the old code, green after).
+
+## L-082 process: a runbook step and a landing page are checked against the hosted target and every role that signs in
+- Symptom: first staging setup: the ops doc said the dashboard SQL editor may call platform_admin_grant_service, but hosted Supabase refused it (permission denied); the granted admin then landed on "You no longer have access" after every sign-in.
+- Root cause: the runbook was written from the local stack, where the editor role differs; requireMembership knew only members, so a platform admin with no business hit the no-membership notice.
+- Lesson: verify each operator step on the hosted provider before it goes in a runbook, and give a shared landing guard a destination for every kind of account that can sign in, not only the common one.
+- Guard: tests/integration/admin-landing.test.ts; docs/09-operations.md "Making the first platform admin" (linked CLI route).

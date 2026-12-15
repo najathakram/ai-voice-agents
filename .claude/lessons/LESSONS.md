@@ -194,12 +194,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
 - Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate".
 
-## L-082 process: a runbook step and a landing page are checked against the hosted target and every role that signs in
-- Symptom: first staging setup: the ops doc said the dashboard SQL editor may call platform_admin_grant_service, but hosted Supabase refused it (permission denied); the granted admin then landed on "You no longer have access" after every sign-in.
-- Root cause: the runbook was written from the local stack, where the editor role differs; requireMembership knew only members, so a platform admin with no business hit the no-membership notice.
-- Lesson: verify each operator step on the hosted provider before it goes in a runbook, and give a shared landing guard a destination for every kind of account that can sign in, not only the common one.
-- Guard: tests/integration/admin-landing.test.ts; docs/09-operations.md "Making the first platform admin" (linked CLI route).
-
 ## L-083 domain: replacing the live record and retiring the old one is one database transaction, proven through its reader
 - Symptom: PR 92 review: approving an edited price left the old price approved too, so evaluatePrice found two rules and the receptionist stopped quoting; changing the transfer number took three separate calls, so a failure in the middle left no active number.
 - Root cause: the screen was built over functions that only add or approve; nothing retired the record being replaced, and the tests checked the new row, not what the reader returns.
@@ -229,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
 - Lesson: the delete and every later writer take one lock on the same key first and read the marker after it. Collect what to delete by identity (the number) as well as by link. Prove it with two connections overlapping, and keep safety alerts working for a deleted person, without their data.
 - Guard: tests/integration/deleted-calls.test.ts (overlap tests); supabase/tests/database/040; migration 20261215070000.
+
+## L-088 domain: a normalised key finds candidates, it never decides which one
+- Symptom: PR 105 failed review three times on one cause: services were matched by a shortened key, so two names that differ only in marks ("Drain" and "Drain+") shared a key and a caller could hear the wrong price.
+- Root cause: the key drops what makes two names different. Each fix kept more characters in the key instead of asking what the owner had approved.
+- Lesson: where a wrong match costs money or safety, the key only narrows the list; the stored label decides. One exact label wins, several or none give the caller the choice, never a guess. Test pairs that differ in one mark, one letter case and one extra word.
+- Guard: the pricing cases in tests (exact label, several labels, symbol-only difference); src/app/api/tools/pricing/route.ts.
