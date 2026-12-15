@@ -243,7 +243,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.",
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.",
       "endpoint_headers": {
         "Authorization": "Bearer {{tool_secret}}",
       },
@@ -672,7 +672,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.",
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.",
       "endpoint_headers": {
         "Authorization": "Bearer {{tool_secret}}",
       },

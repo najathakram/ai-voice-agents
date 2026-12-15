@@ -51,5 +51,8 @@ export async function createMemberSession(db: SupabaseClient, tenantId: string, 
 }
 
 export async function deleteTenant(db: SupabaseClient, tenantId: string) {
+  // Queued jobs name their business only in the payload (nothing cascades), and a business that keeps its audit rows is not
+  // deleted at all: its jobs would stay in the shared queue and crowd out the tests that claim jobs one at a time.
+  await db.from("webhook_inbox").delete().eq("payload->>tenant_id", tenantId);
   await db.from("tenants").delete().eq("id", tenantId);
 }

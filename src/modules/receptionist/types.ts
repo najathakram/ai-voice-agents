@@ -212,6 +212,7 @@ export const SERVICE_RPC = {
   leadUpsertForConversation: "lead_upsert_for_conversation_service", // (p_tenant_id, p_conversation_id, p_caller_e164 text, p_fields jsonb) -> lead id; never nulls a value
   callbackRequest: "callback_request_service", // (p_tenant_id, p_conversation_id, p_reason text, p_best_time text, p_callback_e164 text)
   urgentIntent: "urgent_intent_service", // (p_tenant_id, p_conversation_id, p_reason text) -> boolean (true when new)
+  notifyUrgentCall: "notify_urgent_call_service", // (p_tenant_id, p_provider_conversation_id, p_call_id uuid|null, p_reason, p_callback_e164) -> jsonb; one alert per conversation and reason (Q50)
   agentReleaseCreate: "agent_release_create_service", // (p_tenant_id, p_agent_id, p_knowledge_version_id, p_config jsonb, p_fixed_lines_sha256 text, p_fixed_lines jsonb, p_spanish_coverage jsonb, p_additional_languages text[]) -> id
   linkConversationArtifacts: "link_conversation_artifacts_service", // (p_tenant_id, p_call_id) sets language, urgency, disposition, attaches intents and leads
   agentReleasePublishBegin: "agent_release_publish_begin_service", // (p_tenant_id, p_release_id, p_lease uuid, p_actor uuid) sets agents.publishing_release_id before the first Phonic write (P50)

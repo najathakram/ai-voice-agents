@@ -39,6 +39,11 @@ export function countCallers(rows: readonly Groupable[]): number {
   return groupByCaller(rows).length;
 }
 
+/** Cards whose reason is `urgent` first; every other order is kept (a stable partition). Handled calls never carry the reason. */
+export function urgentFirst<T extends { reason: NeedReason | null }>(items: readonly T[]): T[] {
+  return [...items.filter((i) => i.reason === "urgent"), ...items.filter((i) => i.reason !== "urgent")];
+}
+
 /** The reason of the most urgent open call (null entries are calls that need nobody). */
 export function mostUrgentReason(reasons: readonly (NeedReason | null)[]): NeedReason | null {
   let best: NeedReason | null = null;

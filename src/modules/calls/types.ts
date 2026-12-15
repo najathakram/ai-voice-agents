@@ -50,5 +50,8 @@ export const CALL_DISPOSITIONS = [
 ] as const;
 export type CallDisposition = (typeof CALL_DISPOSITIONS)[number];
 
+/** `urgent` once the caller reported gas, carbon monoxide or another emergency (calls.urgency; never lowered). */
+export type CallUrgency = "normal" | "urgent";
+
 export const FOLLOW_UP_STATUSES = ["none", "needs_action", "done"] as const;
 export type FollowUpStatus = (typeof FOLLOW_UP_STATUSES)[number];

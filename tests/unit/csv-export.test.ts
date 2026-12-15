@@ -14,6 +14,7 @@ const call = (over: Partial<CallListItem> = {}): CallListItem => ({
   status: "completed",
   disposition: "lead_captured",
   followUpStatus: "none",
+  urgency: "normal",
   summary: null,
   hasFullSnapshot: true,
   ...over,

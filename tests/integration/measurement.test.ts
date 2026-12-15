@@ -263,7 +263,7 @@ describe("the last 7 days strip", () => {
   let own: SyntheticTenant; // the business whose strip is read
   let other: SyntheticTenant; // a second business with its own rows in the same window
   let ownOwner: Caller;
-  const inWindowCombos = new Map<string, { sortAt: string; status: (typeof STATUSES)[number]; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number] }>();
+  const inWindowCombos = new Map<string, { sortAt: string; status: (typeof STATUSES)[number]; disposition: (typeof CALL_DISPOSITIONS)[number]; followUpStatus: (typeof FOLLOW_UP_STATUSES)[number]; urgency: "normal" }>();
   let apptN = 0;
 
   async function seedCalls(t: SyntheticTenant, startedAt: string, tag: string) {
@@ -337,7 +337,7 @@ describe("the last 7 days strip", () => {
     const s = await createMemberSession(db, own.tenantId, "owner");
     userIds.push(s.userId);
     ownOwner = { client: s.client, userId: s.userId, role: "owner" };
-    for (const r of await seedCalls(own, inWindow, "in")) inWindowCombos.set(r.id, { sortAt: inWindow, status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status });
+    for (const r of await seedCalls(own, inWindow, "in")) inWindowCombos.set(r.id, { sortAt: inWindow, status: r.status, disposition: r.disposition, followUpStatus: r.follow_up_status, urgency: "normal" }); // these rows are all normal calls
     await seedCalls(own, outsideWindow, "out");
     await seedCalls(other, inWindow, "in");
     for (const t of [own, other]) {

@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DETAILS_STILL_COMING_TEXT } from "@/modules/ops/thresholds";
 import type { CallDisposition, CallStatus, FollowUpStatus } from "@/modules/calls/types";
@@ -53,6 +54,16 @@ export function DetailsBadge({ pending }: { pending: boolean }) {
 /** Shown on a call that needs the owner (see needReason in modules/calls/triage). */
 export function NeedBadge({ transferNotChecked = false }: { transferNotChecked?: boolean }) {
   return <Pill t="warning">{transferNotChecked ? "Transferred, not checked" : "Needs you"}</Pill>;
+}
+
+/** An emergency report (calls.urgency). Words and an icon, never colour alone. */
+export function UrgentBadge() {
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap", tone.danger)}>
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+      Urgent
+    </span>
+  );
 }
 
 export function FollowUpBadge({ value }: { value: FollowUpStatus }) {
