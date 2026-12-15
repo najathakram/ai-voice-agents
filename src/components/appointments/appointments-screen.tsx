@@ -3,13 +3,15 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
+import { customerForVisit } from "@/app/(app)/appointments/actions";
 import { answerCalendarCard, cancelSlot, confirmSlot, finishSlot, holdSlot, moveSlot, resolveSlot } from "@/modules/scheduling/actions";
 import type { VisitActionResult, VisitOk } from "@/modules/scheduling/result";
 import { AppointmentsSkeleton } from "./screen-states";
 import { appointmentsHref, buildVisits, revokedCounts, type ScreenData, type VisitVM } from "./model";
 import { bookVisit } from "./book-visit";
-import { NewVisitDialog, type NewVisitInput } from "./new-visit-dialog";
+import { NewVisitDialog, type NewVisitInput, type NumberHolder } from "./new-visit-dialog";
 import { NeedsALookToggle, DayAgenda, WeekStrip } from "./phone-views";
 import { OpenItems } from "./open-items";
 import { todayIn, type View } from "./range";
@@ -25,6 +27,7 @@ import {
   refusedToast,
   revokedBannerText,
   SCREEN,
+  setupMissing,
   undoRefusedToast,
   undoneToast,
   type CardAction,
@@ -163,9 +166,9 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   );
   const onResolve = useCallback((v: VisitVM, choice: "keep" | "cancel") => void answer(v, () => resolveSlot({ id: v.row.id, choice })), [answer]);
 
-  /** Cancel or Mark done: the toast says what the server answered. */
+  /** Cancel, Mark done or No show: the toast says what the server answered. A finish can be taken back from the toast. */
   const act = useCallback(
-    async (v: VisitVM, what: "cancel" | "finish", call: () => Promise<VisitActionResult>): Promise<boolean> => {
+    async (v: VisitVM, what: "cancel" | "finish" | "noShow", call: () => Promise<VisitActionResult>, doneText: string): Promise<boolean> => {
       setBusyIds((s) => new Set(s).add(v.row.id));
       const res = await safely(call);
       setBusyIds((s) => {
@@ -173,26 +176,48 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
         next.delete(v.row.id);
         return next;
       });
-      say(res.ok ? (what === "cancel" ? SCREEN.cancelledToast! : SCREEN.doneToast!) : failedToast(what, res.code, v.staffName), null);
+      const undo =
+        res.ok && what !== "cancel"
+          ? async () => {
+              const back = await safely(() => finishSlot({ id: v.row.id, outcome: "confirmed" }));
+              say(back.ok ? SCREEN.backToBooked! : undoRefusedToast(back.code, v.staffName), null);
+              refresh();
+            }
+          : null;
+      say(res.ok ? doneText : failedToast(what, res.code, v.staffName), undo, undo !== null);
       refresh();
       return res.ok;
     },
     [refresh, say],
   );
-  const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ id: v.row.id })), [act]);
-  const onFinish = useCallback((v: VisitVM) => act(v, "finish", () => finishSlot({ id: v.row.id, outcome: "completed" })), [act]);
+  const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ id: v.row.id }), SCREEN.cancelledToast!), [act]);
+  const onFinish = useCallback(
+    (v: VisitVM, outcome: "completed" | "no_show") => act(v, outcome === "completed" ? "finish" : "noShow", () => finishSlot({ id: v.row.id, outcome }), outcome === "completed" ? SCREEN.doneToast! : SCREEN.noShowToast!),
+    [act],
+  );
 
   /** A new visit: hold, then confirm (see bookVisit). */
   const book = useCallback(
-    async (input: NewVisitInput): Promise<boolean> => {
+    async (input: NewVisitInput): Promise<boolean | NumberHolder> => {
       setActionBusy(true);
+      let contactId = input.contactId;
+      if (contactId === "new") {
+        const c = await customerForVisit({ name: input.name, phone: input.phone, confirmId: input.confirmId }).catch(() => ({ ok: false as const, code: "failed" as const }));
+        if (!c.ok) {
+          setActionBusy(false);
+          if (c.code === "confirm") return { contactId: c.contactId, name: c.name };
+          say(c.code === "invalid_phone" ? SCREEN.invalidPhone! : SCREEN.couldNotSaveCustomer!, null);
+          return false;
+        }
+        contactId = c.contactId;
+      }
       const r = await bookVisit(
         {
           hold: (i) => safely(() => holdSlot({ ...i, idempotencyKey: crypto.randomUUID() })),
           confirm: (id) => safely(() => confirmSlot({ id })),
           cancel: (id) => safely(() => cancelSlot({ id })),
         },
-        input,
+        { contactId, staffId: input.staffId, appointmentTypeId: input.appointmentTypeId, startsAt: input.startsAt, siteAddress: input.siteAddress, notes: input.notes },
         timeZone,
         data.staff.find((s) => s.id === input.staffId)?.name,
       );
@@ -212,7 +237,10 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   if (wide === null) return <AppointmentsSkeleton />;
 
   const today = todayIn(timeZone, now);
-  const noSetup = activeStaff.length === 0 || data.types.filter((t) => t.active).length === 0;
+  const hasPeople = activeStaff.length > 0;
+  const hasTypes = data.types.some((t) => t.active);
+  const noSetup = !hasPeople || !hasTypes;
+  const missing = setupMissing(role, hasPeople, hasTypes);
   const nothingAtAll = data.rows.length === 0 && data.openRows.length === 0;
   const shownView = wide ? query.view : phoneView;
   const onNavigate = (view: View, date: string) => go({ view, date, visitId: null });
@@ -243,9 +271,14 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       {data.truncated && <p className="rounded-lg border bg-card p-3 text-sm">{SCREEN.truncated}</p>}
 
       {noSetup && nothingAtAll ? (
-        <p className="rounded-lg border border-dashed bg-card px-6 py-14 text-center text-sm text-muted-foreground">
-          {role === "staff" ? EMPTY.noSetupStaff : EMPTY.noSetupManager}
-        </p>
+        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed bg-card px-6 py-14 text-center text-sm text-muted-foreground">
+          <p>{missing.text}</p>
+          {missing.link && (
+            <Link href="/settings/scheduling" className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+              {SCREEN.scheduling}
+            </Link>
+          )}
+        </div>
       ) : (
         <>
           <Toolbar view={shownView} date={query.date} timeZone={timeZone} wide={wide} staff={activeStaff} hidden={hidden} onToggleStaff={onToggleStaff} onNavigate={onNavigate} onNew={() => setNewOpen(true)} />
@@ -280,7 +313,9 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
           busy={actionBusy}
           onClose={() => setNewOpen(false)}
           onBook={async (input) => {
-            if (await book(input)) setNewOpen(false);
+            const r = await book(input);
+            if (r === true) setNewOpen(false);
+            return r;
           }}
         />
       )}

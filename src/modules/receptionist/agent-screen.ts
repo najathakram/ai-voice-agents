@@ -2,6 +2,7 @@
  * P49: pure rules for the Receptionist settings screen (FAQ facts, price rules, transfer number). No I/O.
  * The database functions stay the authority (validation, roles); these only shape input and say errors in plain words.
  */
+import { normalizePhone } from "@/lib/format";
 import { E164_RE } from "./transfer";
 import { PRICE_UNITS, type KnowledgeContent, type PriceUnit } from "./types";
 
@@ -21,14 +22,18 @@ export type AgentCode =
   | "fixed_lines_changed"
   | "cannot_restore"
   | "tool_conflict"
-  | "braces";
+  | "tool_missing"
+  | "braces"
+  | "price_changed";
 
-export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode };
+/** A refusal may name the field and say, in one sentence, what to fix there. */
+export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode; field?: string; message?: string };
 
 const MESSAGES: Record<AgentCode, string> = {
   forbidden: "Only an owner can do that. Ask an owner.",
   invalid: "Check the highlighted details and try again.",
-  stale: "Someone else changed this while you were editing. Reload the page to see the latest.",
+  stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
+  price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
   no_draft: "There is nothing to publish. Save a change first.",
   not_found: "That item is gone. Reload the page.",
   number_unavailable: "That number cannot be used. Choose a different number.",
@@ -39,7 +44,8 @@ const MESSAGES: Record<AgentCode, string> = {
   publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",
   rollback_failed: "The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.",
   cannot_restore: "This version cannot be restored. Publish the current one instead. Nothing was sent.",
-  tool_conflict: "The phone service already has a tool with the same name for another setup. Nothing was changed. The platform admin needs to look at this.",
+  tool_conflict: "Your receptionist was not changed. Try again; if it repeats, the platform admin needs to look.",
+  tool_missing: "The connection to the phone service is missing a tool. Nothing was changed. A platform admin must repair the connection.",
   braces: "Remove the double curly brackets {{ and }} from the text; they are not allowed. Check the business name, the greeting and your answers.",
   fixed_lines_changed: "The safety wording has changed since that version, so it cannot be restored. Publish the current version instead. Nothing was sent.",
 };
@@ -49,6 +55,7 @@ export const agentMessage = (code: AgentCode): string => MESSAGES[code];
 export function codeFromDbError(e: { code?: string; message?: string } | null | undefined): AgentCode {
   if (e?.code === "42501") return "forbidden";
   if (e?.code === "55006") return "stale";
+  if (e?.message === "not_draft") return "not_found"; // approving a draft that was deleted meanwhile
   if (e?.code === "P0002") return e.message === "no_draft" ? "no_draft" : "not_found";
   if (e?.message === "number_unavailable") return "number_unavailable";
   if (e?.code === "22023" || e?.code === "23505" || e?.code === "55000") return "invalid";
@@ -61,6 +68,7 @@ export function codeFromPublishReason(reason: string): AgentCode {
   if (reason === "fixed_lines_changed") return "fixed_lines_changed";
   if (reason === "invalid_config" || reason === "transfer_not_allowed") return "cannot_restore";
   if (reason === "tool_conflict") return "tool_conflict";
+  if (reason === "tool_missing") return "tool_missing";
   if (reason === "not_connected") return "not_connected";
   if (reason === "publish_in_progress") return "publish_busy";
   return "publish_failed";
@@ -90,10 +98,11 @@ export function slugId(text: string, taken: readonly string[]): string {
   return id;
 }
 
-/** "125" or "125.50" to integer cents; anything else (negative, 3 decimals, text) is null. */
+/** "125", "$1,200" or "125.50" to integer cents. A comma is only a thousands separator ("1,200"); "1.200", "1,20", negatives and text are null. */
 export function dollarsToCents(text: string): number | null {
-  const m = /^\s*\$?(\d{1,7})(?:\.(\d{1,2}))?\s*$/.exec(text);
-  return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
+  const m = /^\s*\$?\s*(\d{1,7}|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d{1,2}))?\s*$/.exec(text);
+  const whole = Number((m?.[1] ?? "").replace(/,/g, ""));
+  return m && whole <= 9_999_999 ? whole * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
 }
 
 export function centsToDollars(cents: number): string {
@@ -112,20 +121,51 @@ export interface PriceForm {
   validFrom: string;
 }
 
-/** The checked form, or the first field with a problem. */
-export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: PriceUnit; minCents: number; maxCents: number; assumptions: string | null; validFrom: string } | { ok: false; field: "label" | "unit" | "min" | "max" | "assumptions" | "validFrom" } {
+const PRICE_FIELD_MESSAGE = {
+  label: "Enter the service name, up to 120 characters.",
+  unit: "Choose how the price is charged.",
+  min: "Enter the lowest price in dollars, such as 125 or 1,200.50.",
+  max: "Enter the highest price in dollars, such as 250 or 1,200.50.",
+  maxBelowMin: "The highest price cannot be lower than the lowest price.",
+  assumptions: "Keep this to 400 characters or fewer.",
+  validFrom: "Choose a start date.",
+} as const;
+
+type PriceField = "label" | "unit" | "min" | "max" | "assumptions" | "validFrom";
+const refuse = (field: PriceField, message: string = PRICE_FIELD_MESSAGE[field]) => ({ ok: false as const, field, message });
+
+/** The checked form, or the first field with a problem and one sentence to show next to it. */
+export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: PriceUnit; minCents: number; maxCents: number; assumptions: string | null; validFrom: string } | ReturnType<typeof refuse> {
   const label = f.label.trim();
-  if (label.length < 1 || label.length > 120) return { ok: false, field: "label" };
-  if (!(PRICE_UNITS as readonly string[]).includes(f.unit)) return { ok: false, field: "unit" };
+  if (label.length < 1 || label.length > 120) return refuse("label");
+  if (!(PRICE_UNITS as readonly string[]).includes(f.unit)) return refuse("unit");
   const minCents = dollarsToCents(f.minDollars);
-  if (minCents === null) return { ok: false, field: "min" };
+  if (minCents === null) return refuse("min");
   const maxCents = dollarsToCents(f.maxDollars);
-  if (maxCents === null || maxCents < minCents) return { ok: false, field: "max" };
+  if (maxCents === null) return refuse("max");
+  if (maxCents < minCents) return refuse("max", PRICE_FIELD_MESSAGE.maxBelowMin);
   const assumptions = f.assumptions.trim();
-  if (assumptions.length > 400) return { ok: false, field: "assumptions" };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validFrom) || Number.isNaN(Date.parse(f.validFrom))) return { ok: false, field: "validFrom" };
+  if (assumptions.length > 400) return refuse("assumptions");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validFrom) || Number.isNaN(Date.parse(f.validFrom))) return refuse("validFrom");
   return { ok: true, label, unit: f.unit as PriceUnit, minCents, maxCents, assumptions: assumptions || null, validFrom: f.validFrom };
 }
 
 /** Same rule as the database function; the other refusals (our own numbers) come back from it. */
 export const isTransferNumber = (v: string): boolean => E164_RE.test(v.trim());
+
+/** US or Canada (+1, ten digits), not a premium-rate line (area 900, exchange 976) and not a service code (area N11). */
+export function isUsCanadaPlainNumber(e164: string): boolean {
+  const m = /^\+1(\d{3})(\d{3})\d{4}$/.exec(e164);
+  return !!m && m[1] !== "900" && m[2] !== "976" && !/^[2-9]11$/.test(m[1] ?? "");
+}
+
+/** The transfer form: the same phone reading as Business settings ("(512) 555-0190" becomes +15125550190). */
+export function parseTransferForm(f: { label: string; phone: string }): { ok: true; label: string; phone: string } | { ok: false; field: "label" | "phone"; message: string } {
+  const label = f.label.trim();
+  if (label.length < 1 || label.length > 80) return { ok: false, field: "label", message: "Enter a name, up to 80 characters." };
+  const phone = normalizePhone(f.phone);
+  if (!phone || !isTransferNumber(phone) || !isUsCanadaPlainNumber(phone)) {
+    return { ok: false, field: "phone", message: "Enter a US or Canada phone number, such as (512) 555-0190. Premium-rate numbers (900 and 976) cannot be used." };
+  }
+  return { ok: true, label, phone };
+}

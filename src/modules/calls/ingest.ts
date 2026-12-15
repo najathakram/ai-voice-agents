@@ -16,6 +16,18 @@ function isKnownEventType(t: string): t is PhonicEventType {
   return (PHONIC_EVENT_TYPES as readonly string[]).includes(t);
 }
 
+/** Keys that can carry a tool's bearer secret: a tool call records the headers it was sent with (P51), a tool or agent its template variables. */
+const SECRET_KEYS = new Set(["endpoint_headers", "template_variables"]);
+
+/** The body without those keys at any depth. Applied after the signature check and before anything is stored. */
+export function scrubSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(scrubSecrets);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).filter(([k]) => !SECRET_KEYS.has(k)).map(([k, v]) => [k, scrubSecrets(v)]));
+  }
+  return value;
+}
+
 /** Cheap rejections BEFORE the body is read (review F6): unsigned or oversized requests. */
 export function precheckPhonicWebhook(headers: Headers): IngestResult | null {
   const hasSignature = (headers.get("svix-signature") ?? headers.get("webhook-signature")) !== null;
@@ -57,7 +69,7 @@ export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Pr
     p_dedupe_key: dedupeKey,
     p_delivery_id: verified.deliveryId,
     p_event_type: eventType,
-    p_payload: verified.body as Record<string, unknown>,
+    p_payload: scrubSecrets(verified.body) as Record<string, unknown>,
   });
 
   // 5xx makes the provider retry; the unique key makes the retry safe.

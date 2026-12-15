@@ -69,7 +69,7 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
     setStatus(null);
     try {
       const r = await (which === "rollback" ? rollBackReceptionist() : publishReceptionist());
-      setStatus(r.ok ? { text: which === "rollback" ? "Rolled back. Callers hear the previous version." : "Published. Callers hear the new version from their next call.", error: false } : { text: agentMessage(r.code), error: true });
+      setStatus(r.ok ? { text: which === "rollback" ? (resend ? "Done. Callers hear the version that is published now." : "Rolled back. Callers hear the previous version.") : "Published. Callers hear the new version from their next call.", error: false } : { text: agentMessage(r.code), error: true });
       setAsk(null);
       router.refresh();
     } catch {
@@ -91,11 +91,9 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
       ? "Publish your questions and answers first. Only published facts go to callers."
       : !view.hasChanges
         ? "Nothing new to publish."
-        : view.unfinished === "rollback"
-          ? "Sends your latest published questions and answers to callers instead."
-          : view.unfinished
-            ? "Finishes the update that did not complete."
-            : "Sends your published questions and answers to callers.";
+        : view.unfinished
+          ? "Sends your latest published questions and answers to callers."
+          : "Sends your published questions and answers to callers.";
   // After an unfinished publish the roll back sends the version still published in our records again.
   const resend = view.unfinished === "publish";
   const rollLabel = resend ? "Send the last published version again" : view.unfinished === "rollback" ? "Roll back again" : "Roll back to the previous version";

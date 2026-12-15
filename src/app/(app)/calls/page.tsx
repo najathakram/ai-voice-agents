@@ -159,9 +159,9 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
               <TableBody>
                 {page.items.map((c) => (
                   <TableRow key={c.id} className="relative">
-                    <TableCell className="font-medium">
+                    <TableCell className="max-w-[16rem] font-medium">
                       <Link href={`/calls/${c.id}`} className="flex flex-col after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-ring">
-                        {c.customerName && <span>{c.customerName}</span>}
+                        {c.customerName && <span className="truncate" title={c.customerName}>{c.customerName}</span>}
                         <span className={c.customerName ? "text-sm font-normal text-muted-foreground" : undefined}>{formatPhone(c.callerE164, c.callerWithheld)}</span>
                       </Link>
                     </TableCell>

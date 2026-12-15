@@ -33,6 +33,7 @@ test.beforeAll(async ({ browser }) => {
     .single();
   if (error) throw new Error(`could not seed the business: ${error.message}`);
   world.tenantId = data.id as string;
+  await putNumber();
   for (const role of ["owner", "manager", "staff"] as const) {
     const creds = await createMemberSessionCreds(client, world.tenantId, role, `${role} ${suffix}`);
     const context = await browser.newContext({ baseURL: info.project.use.baseURL });
@@ -42,6 +43,13 @@ test.beforeAll(async ({ browser }) => {
     await context.close();
   }
 });
+
+/** A connected number (synthetic, unique across projects and runs): without one the screens say "not connected yet" (Q75). */
+async function putNumber() {
+  const tail = () => String(Math.floor(1000 + Math.random() * 9000));
+  const { error } = await db().from("phone_numbers").insert({ tenant_id: world.tenantId, public_number: `+1555010${tail()}`, forwarding_did: `+1555015${tail()}` });
+  if (error) throw new Error(`could not seed the number: ${error.message}`);
+}
 
 async function reset(voicemail: string | null = VOICEMAIL) {
   const client = db();
@@ -87,6 +95,17 @@ const dayWords = (day: string) =>
 
 test.describe("owner: the Pause section", () => {
   test.beforeEach(async () => reset());
+
+  test("Q75: with no number connected it says not connected yet, never that it is answering", async ({ page }) => {
+    await db().from("phone_numbers").delete().eq("tenant_id", world.tenantId);
+    try {
+      await open(page, "owner", "/settings/pause");
+      await expect(page.getByTestId("pause-view").filter(vis)).toContainText("Your receptionist is not connected yet");
+      await expect(page.getByTestId("pause-view").filter(vis)).not.toContainText("is answering calls");
+    } finally {
+      await putNumber();
+    }
+  });
 
   test("turning the switch off pauses, says not active yet, and Undo takes it back", async ({ page }) => {
     await open(page, "owner", "/settings/pause");

@@ -248,6 +248,11 @@ const MyInvitations = z.array(
   z.object({ id: z.string(), tenant_name: z.string(), timezone: z.string(), role: Role, expires_at: z.string(), expired: z.boolean() }),
 );
 
+/** True when at least one invitation can still be accepted: the person belongs on /join, not on the no-access page. */
+export function hasLiveInvitation(list: readonly MyInvitation[]): boolean {
+  return list.some((i) => !i.expired);
+}
+
 export function parseMyInvitations(data: unknown): MyInvitation[] {
   const a = MyInvitations.safeParse(data);
   if (!a.success) return [];

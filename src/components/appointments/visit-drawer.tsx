@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -20,7 +21,7 @@ export interface DrawerActions {
   onResolve: (v: VisitVM, choice: "keep" | "cancel") => void;
   /** Resolve true when the server did it (the drawer then closes so the toast is reachable). */
   onCancel: (v: VisitVM) => Promise<boolean>;
-  onFinish: (v: VisitVM) => Promise<boolean>;
+  onFinish: (v: VisitVM, outcome: "completed" | "no_show") => Promise<boolean>;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -84,9 +85,14 @@ function VisitActions({
       ) : (
         <div className="flex flex-wrap gap-2">
           {canFinish && (
-            <Button className="min-h-11" disabled={busy} onClick={() => void run(actions.onFinish)}>
-              {SCREEN.markDone}
-            </Button>
+            <>
+              <Button className="min-h-11" disabled={busy} onClick={() => void run((v) => actions.onFinish(v, "completed"))}>
+                {SCREEN.markDone}
+              </Button>
+              <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void run((v) => actions.onFinish(v, "no_show"))}>
+                {SCREEN.noShow}
+              </Button>
+            </>
           )}
           {canCancel && (
             <Button ref={cancelRef} variant="outline" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
@@ -183,7 +189,18 @@ export function VisitDrawer({
                 <Row label={SCREEN.drawerWhen!}>{spanLabel(shown.row.startsAt, shown.row.endsAt, timeZone)}</Row>
                 <Row label={SCREEN.drawerType!}>{shown.typeName}</Row>
                 <Row label={SCREEN.drawerWho!}>{shown.staffName}</Row>
-                <Row label={SCREEN.drawerCustomer!}>{shown.customerName ?? SCREEN.customerNotNamed}</Row>
+                <Row label={SCREEN.drawerCustomer!}>
+                  {shown.customerId && shown.customerName ? (
+                    <Link href={`/customers?c=${shown.customerId}`} className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+                      {shown.customerName}
+                    </Link>
+                  ) : (
+                    SCREEN.customerNotNamed
+                  )}
+                </Row>
+                {shown.customerPhone && <Row label={SCREEN.drawerPhone!}>{shown.customerPhone}</Row>}
+                {shown.row.siteAddress && <Row label={SCREEN.drawerAddress!}>{shown.row.siteAddress}</Row>}
+                {shown.row.notes && <Row label={SCREEN.drawerNotes!}><span className="whitespace-pre-wrap">{shown.row.notes}</span></Row>}
                 <Row label={SCREEN.drawerStatus!}>{shown.p.label}</Row>
                 {shown.p.drawerLine && <Row label={SCREEN.drawerCalendar!}>{shown.p.drawerLine}</Row>}
               </dl>

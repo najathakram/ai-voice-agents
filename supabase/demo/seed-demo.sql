@@ -4,6 +4,9 @@
 --   (local stack: docker exec -i <db container> psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/demo/seed-demo.sql)
 --
 -- 1. Edit v_email below to the sign-in email of the user who should own the demo business.
+--    Once the demo agent has been connected (status active, a number linked, a tool key in use) the seed REFUSES to run: it
+--    would reset the agent to a placeholder and leave Phonic with tools whose key no longer works. To reset anyway, set
+--    v_reset_active_agent to true below, and connect again afterwards ("Repair connection" does not undo the reset).
 -- 2. Safe to re-run, also after a walk: it keeps the demo business row (fixed id and slug demo-roofing), deletes that
 --    business's child rows by tenant_id and creates them again with times relative to now(). It leaves the append-only
 --    tables (audit_log, text_consents, knowledge_translations) and billing_* rows alone and disables no trigger.
@@ -14,6 +17,7 @@
 do $demo$
 declare
   v_email constant text := 'REPLACE_WITH_OWNER_EMAIL';
+  v_reset_active_agent constant boolean := false;
   t constant uuid := 'd3a00000-0000-4000-8000-000000000001';
   tz constant text := 'America/Chicago';
   v_owner uuid;
@@ -34,6 +38,10 @@ begin
   end if;
   if exists (select 1 from public.tenants where slug = 'demo-roofing' and id <> t) then
     raise exception 'seed-demo: slug demo-roofing belongs to another business; refusing to touch it';
+  end if;
+
+  if not v_reset_active_agent and exists (select 1 from public.agents where tenant_id = t and status = 'active') then
+    raise exception 'seed-demo: the demo agent is connected (active). Resetting it would break its tools. Set v_reset_active_agent to true at the top of this file only if you mean to.';
   end if;
 
   -- Clear the business's rows, children before parents: repeat passes until every foreign key lets go (at most 10).

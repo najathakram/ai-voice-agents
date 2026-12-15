@@ -245,3 +245,21 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: git sets GIT_DIR (and GIT_WORK_TREE, GIT_INDEX_FILE and others) when it runs a hook. Child git processes inherit them, and `-C <dir>` does not override GIT_DIR, so every "temp repo" command hit the real one.
 - Lesson: any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
 - Guard: tests/unit/unmeasured-merges.test.ts "ignores a GIT_DIR inherited from a git hook" (decoy repository left unchanged); cleanEnv in scripts/lib/unmeasured-merges.mjs and the hook.
+
+## L-078 integrations: check each adapter against the provider's published examples before live keys exist
+- Symptom: with no live keys, mocks written from memory passed while the adapters would have failed at go-live: Phonic webhooks with no agent id were dead-lettered, a Google email_verified string was refused, Twilio 21401 was read as a bad number, Resend refusals were mishandled (PR 68).
+- Root cause: the fakes encoded our assumptions, so they could never disagree with them.
+- Lesson: keep the provider's official examples as fixtures (each with its source url and version), run every adapter and parser against them, and record each mismatch as a board row before go-live.
+- Guard: tests/support/contract-fixture.ts (refuses a fixture with no source); tests/unit/contract-<provider>.test.ts.
+
+## L-079 integrations: a follow-up event that carries only the conversation id gets its tenant from our own stored row
+- Symptom: Phonic analysis and transferred webhooks carry no agent id, so the processor dead-lettered them as event_without_agent (PR 75).
+- Root cause: the tenant was read from the event, and the official examples show it is not always there.
+- Lesson: resolve the tenant from your own row keyed by a globally unique provider id (provider plus conversation id); when that row is not there yet, treat it as transient and retry, never guess a tenant or dead-letter.
+- Guard: tests/integration/phonic-contract-process.test.ts (red 3/3 on the old code, green after).
+
+## L-082 process: a runbook step and a landing page are checked against the hosted target and every role that signs in
+- Symptom: first staging setup: the ops doc said the dashboard SQL editor may call platform_admin_grant_service, but hosted Supabase refused it (permission denied); the granted admin then landed on "You no longer have access" after every sign-in.
+- Root cause: the runbook was written from the local stack, where the editor role differs; requireMembership knew only members, so a platform admin with no business hit the no-membership notice.
+- Lesson: verify each operator step on the hosted provider before it goes in a runbook, and give a shared landing guard a destination for every kind of account that can sign in, not only the common one.
+- Guard: tests/integration/admin-landing.test.ts; docs/09-operations.md "Making the first platform admin" (linked CLI route).

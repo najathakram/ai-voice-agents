@@ -6,6 +6,7 @@ import {
   PUBLIC_LINK_MAX_SENDS,
   RESEND_GAP_SECONDS,
   ROLE_OPTIONS,
+  hasLiveInvitation,
   inviteRedirectTo,
   normalizeEmail,
   parseAcceptAnswer,
@@ -157,5 +158,14 @@ describe("words", () => {
     expect(ROLE_OPTIONS.map((o) => o.value)).toEqual(["owner", "manager", "staff"]);
     expect(roleLabel("manager")).toBe("Manager");
     for (const o of ROLE_OPTIONS) expect(o.line.startsWith(o.label)).toBe(true);
+  });
+});
+
+describe("hasLiveInvitation (Q61: who is sent to /join instead of the no-access page)", () => {
+  const inv = (expired: boolean) => ({ id: "i", tenantName: "T", timezone: "UTC", role: "staff" as const, expiresAt: "2026-12-20T00:00:00Z", expired });
+  it("is true only when an invitation is still open", () => {
+    expect(hasLiveInvitation([])).toBe(false);
+    expect(hasLiveInvitation([inv(true)])).toBe(false);
+    expect(hasLiveInvitation([inv(true), inv(false)])).toBe(true);
   });
 });

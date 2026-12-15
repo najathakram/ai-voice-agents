@@ -15,7 +15,7 @@ Evidence caveat: WebFetch returns a model summary of each page, not raw HTML. Fi
 | Phonic event names | `conversation.ended`, `conversation.analysis`, `conversation.transferred` | DOCS_VERIFIED |
 | Conversation fetch | `GET https://api.phonic.ai/v1/conversations/{id}`, list `GET https://api.phonic.ai/v1/conversations`, header `Authorization: Bearer <PHONIC_API_KEY>` | DOCS_VERIFIED |
 | Transcript fields | `conversation.items[]` with `item_idx`, `role` (`user`/`assistant`), `live_transcript`, `post_call_transcript`, `redacted_transcript`, `started_at`, `duration_ms`, `tool_calls[]`. Conversation level: `live_transcript`, `post_call_transcript`, `summary`, `duration_ms`, `started_at`, `ended_at`, `audio_url` | DOCS_VERIFIED |
-| Phonic tool-call auth | No signature. Authentication is custom static headers you set on the tool (`endpoint_headers`), for example `Authorization: Bearer ...`; values may use `{{template_variables}}`. | DOCS_VERIFIED |
+| Phonic tool-call auth | No signature. Authentication is custom static headers you set on the tool (`endpoint_headers`), for example `Authorization: Bearer ...`; values may use `{{template_variables}}`, but a variable the prompt or greeting does not use is dropped, so P51 writes the literal bearer. | DOCS_VERIFIED |
 | SDK | npm `phonic`, latest `0.33.12`, MIT, repo `Phonic-Co/phonic-node`. No webhook verify helper in it. | DOCS_VERIFIED (npm registry + tarball read) |
 
 ---------------------------------------------------------------------------------------------------
@@ -159,7 +159,7 @@ Enums (exact):
 
 `items[]` (OpenAPI `ConversationItem`): `id, item_idx, role, live_transcript|null (null when redacted), post_call_transcript|null, redacted_transcript|null, duration_ms, started_at, voice_id, audio_speed, system_prompt (deprecated), tool_calls[]`. There is NO per-item `ended_at`; end = `started_at + duration_ms` (derived, our inference). There is no word-level timestamp field.
 
-`items[].tool_calls[]` (OpenAPI `ConversationItemToolCallsItems`): `id, tool{id,name}, integration|null, endpoint_method|null, endpoint_url|null, endpoint_headers|null, endpoint_timeout_ms|null, endpoint_called_at|null, query_params|null, response_status_code|null, tool_call_output_timeout_ms|null, request_body, response_body, timed_out, error_message`. Note `endpoint_headers` is recorded per call ("Tool-call secrets are redacted before logging", retention page). Tool calls made while the user is still speaking attach to the user's turn.
+`items[].tool_calls[]` (OpenAPI `ConversationItemToolCallsItems`): `id, tool{id,name}, integration|null, endpoint_method|null, endpoint_url|null, endpoint_headers|null, endpoint_timeout_ms|null, endpoint_called_at|null, query_params|null, response_status_code|null, tool_call_output_timeout_ms|null, request_body, response_body, timed_out, error_message`. Note `endpoint_headers` is recorded per call ("Tool-call secrets are redacted before logging", retention page). P51: our bearer sits in `endpoint_headers`, so `ingest.ts` drops `endpoint_headers` and `template_variables` at any depth after the signature check and before anything is stored (docs only: whether Phonic really sends them is UNVERIFIED). Tool calls made while the user is still speaking attach to the user's turn.
 
 Phone number fields: `call_info.from_phone_number` (E.164, or `"anonymous"`), `call_info.to_phone_number` (E.164), `call_info.twilio_call_sid` (only for user SIP trunk calls). Duration: `duration_ms` (conversation) and `analysis.latencies_ms[]`.
 
@@ -198,7 +198,7 @@ Create-tool fixture:
 ```json
 { "name": "book_appointment", "description": "Book a slot after the caller confirms the time", "type": "custom_webhook",
   "execution_mode": "sync", "endpoint_method": "POST", "endpoint_url": "https://app.example.test/api/phonic/tools/book",
-  "endpoint_headers": { "Authorization": "Bearer {{tool_secret}}" }, "endpoint_timeout_ms": 7000,
+  "endpoint_headers": { "Authorization": "Bearer <agentId>.<secret>" }, "endpoint_timeout_ms": 7000,
   "parameters": [ { "name": "requested_start", "type": "string", "description": "ISO 8601 start", "is_required": true, "location": "request_body" } ] }
 ```
 

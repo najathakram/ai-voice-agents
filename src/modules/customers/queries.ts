@@ -208,11 +208,27 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
     if (statesError) throw new Error("customer_lookup_failed");
     for (const s of states ?? []) mergedStates[s.id as string] = (s.merged_into_id as string | null) ?? null;
   }
+  // When each visit named in a visit line starts now: one batched read of this business's own rows (at most 200 ids).
+  const visitIds = [
+    ...new Set(
+      (events.data ?? [])
+        .filter((e) => e.kind === "visit_booked" || e.kind === "visit_moved" || e.kind === "visit_cancelled")
+        .map((e) => (e.meta as { appointment_id?: unknown } | null)?.appointment_id)
+        .filter((v): v is string => typeof v === "string" && UUID.test(v)),
+    ),
+  ];
+  const visitStarts: Record<string, string> = {};
+  if (visitIds.length > 0) {
+    const { data: visits, error: visitsError } = await client.from("appointments").select("id, starts_at").eq("tenant_id", tenantId).in("id", visitIds);
+    if (visitsError) throw new Error("customer_lookup_failed");
+    for (const v of visits ?? []) visitStarts[v.id as string] = v.starts_at as string;
+  }
   const otherPhones = ((others.data as { other_phones: string | null } | null)?.other_phones ?? "").split(" ").filter(Boolean);
   return {
     contact,
     otherPhones,
     mergedStates,
+    visitStarts,
     leads: (leads.data ?? []).map(
       (l): LeadRow => ({
         id: l.id,

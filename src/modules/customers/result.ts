@@ -1,6 +1,7 @@
 /** Result shape and error mapping shared by the Customers server actions. No raw database error ever leaves the server. */
 
-export type ActionCode = "invalid" | "phone_in_use" | "merge_order" | "conflict" | "forbidden" | "not_found" | "failed";
+/** `signed_out` is never sent by the server: the browser sets it when a change failed because the session ended. */
+export type ActionCode = "invalid" | "phone_in_use" | "merge_order" | "conflict" | "forbidden" | "not_found" | "failed" | "signed_out";
 /** `keptId` (phone_in_use only): the live customer holding the number, so the screen can name them. `kept` is their name, filled in by the action. */
 export type ActionResult<T extends object = object> = ({ ok: true } & T) | { ok: false; code: ActionCode; keptId?: string; kept?: string };
 

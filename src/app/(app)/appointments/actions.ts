@@ -3,9 +3,10 @@
 import "server-only";
 import { z } from "zod";
 import { rangeFor } from "@/components/appointments/range";
-import { formatPhone } from "@/lib/format";
+import { formatPhone, normalizePhone } from "@/lib/format";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { createClient } from "@/lib/supabase/server";
+import { saveContact } from "@/modules/customers/actions";
 import { freeSlots } from "@/modules/scheduling/queries";
 import { googleResolver } from "@/modules/scheduling/resolver";
 import { requireMembership } from "@/modules/tenancy/context";
@@ -64,5 +65,52 @@ export async function customerChoices(): Promise<{ ok: true; customers: Array<{ 
     return { ok: true, customers };
   } catch {
     return { ok: false };
+  }
+}
+
+type Holder = { id: string; name: string | null };
+type Row = { id: string; name: string | null; merged_into_id: string | null };
+
+/** The live customer who holds `phone`, following a merge to the customer it went into (RLS reads, at most 10 hops). */
+async function holderOf(tenantId: string, phone: string): Promise<Holder | null> {
+  const supabase = await createClient();
+  const cols = "id, name, merged_into_id";
+  let r = await supabase.from("contacts").select(cols).eq("tenant_id", tenantId).eq("phone_e164", phone).order("merged_into_id", { nullsFirst: true }).limit(1).maybeSingle();
+  for (let hop = 0; hop < 10 && !r.error && r.data && (r.data as Row).merged_into_id; hop += 1) {
+    r = await supabase.from("contacts").select(cols).eq("tenant_id", tenantId).eq("id", (r.data as Row).merged_into_id!).maybeSingle();
+  }
+  const row = r.data as Row | null;
+  return r.error || !row || row.merged_into_id ? null : { id: row.id, name: row.name };
+}
+
+/**
+ * The customer for a visit booked for someone who is not in the list: the live customer who already has this number
+ * (a merged number leads to the customer it went into), else a new one saved through the Customers action (role check
+ * and audit are there). A number saved under another name (or none) is never booked silently: answer `confirm` with the
+ * holder, and book on the repeat that carries `confirmId`. The server takes the customer from the number, never from the
+ * client: `confirmId` only counts when it is the id the server finds. Never a raw error.
+ */
+export async function customerForVisit(input: { name: string; phone: string; confirmId?: string }): Promise<
+  { ok: true; contactId: string } | { ok: false; code: "invalid_phone" | "failed" } | { ok: false; code: "confirm"; contactId: string; name: string | null }
+> {
+  const phone = normalizePhone(input.phone);
+  if (!phone) return { ok: false, code: "invalid_phone" };
+  const ctx = await requireMembership();
+  try {
+    const tenantId = ctx.active.tenantId;
+    const typed = input.name.trim().toLowerCase();
+    const decide = (h: Holder) =>
+      input.confirmId === h.id || (h.name !== null && (typed === "" || typed === h.name.trim().toLowerCase()))
+        ? ({ ok: true, contactId: h.id } as const)
+        : ({ ok: false, code: "confirm", contactId: h.id, name: h.name } as const);
+    const found = await (await createClient()).from("contacts").select("id, name").eq("tenant_id", tenantId).eq("phone_e164", phone).is("merged_into_id", null).limit(1).maybeSingle();
+    if (found.error) return { ok: false, code: "failed" };
+    if (found.data) return decide(found.data as Holder);
+    const saved = await saveContact({ name: input.name, phone });
+    if (saved.ok) return { ok: true, contactId: saved.contactId };
+    const holder = saved.code === "phone_in_use" ? await holderOf(tenantId, phone) : null;
+    return holder ? decide(holder) : { ok: false, code: "failed" };
+  } catch {
+    return { ok: false, code: "failed" };
   }
 }

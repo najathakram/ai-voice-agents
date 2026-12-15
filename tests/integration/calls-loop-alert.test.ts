@@ -13,8 +13,8 @@ let a: SyntheticTenant;
 let ourDid: string;
 let businessLine: string;
 
-/** +1415555 0100 to 0139: inside the 555-01xx range, clear of the fixed numbers below (0142 to 0144). */
-const synthetic = () => `+14155550${randomInt(100, 140)}`;
+/** +1415555 0103 to 0129: inside the 555-01xx range, clear of the fixed numbers other specs use (0101, 0102, 0131, 0132 and 0142 to 0144). */
+const synthetic = () => `+14155550${randomInt(103, 130)}`;
 
 beforeAll(async () => {
   a = await createTenant(db, "loop-a");

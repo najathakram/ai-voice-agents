@@ -1,5 +1,5 @@
 import { formatDateTime, formatPhone } from "@/lib/format";
-import { customerTitle, dueLabel, eventSentence } from "@/modules/customers/present";
+import { customerTitle, dueLabel, eventSentence, visitLineTimes } from "@/modules/customers/present";
 import { currentLead, customerNeedsYou } from "@/modules/customers/triage";
 import { isOpenStage } from "@/modules/customers/types";
 import type { MemberRole } from "@/modules/tenancy/model";
@@ -113,13 +113,18 @@ export function buildDetail(
     if (from && !newestMergeFor.has(from)) newestMergeFor.set(from, e.id);
   }
 
+  const visitTimes = visitLineTimes(d.history, d.visitStarts);
   const history: HistoryVM[] = d.history.map((e) => {
     const mergeFrom = e.kind === "merged" && typeof e.meta.from_id === "string" ? e.meta.from_id : null;
     const mergeNewest = mergeFrom !== null && newestMergeFor.get(mergeFrom) === e.id;
     const stillMerged = mergeFrom !== null && d.mergedStates[mergeFrom] === d.contact.id;
     const callId = e.kind === "call_linked" && typeof e.meta.call_id === "string" ? e.meta.call_id : null;
     const call = callId ? callsById.get(callId) : undefined;
-    const sentence = eventSentence(e.kind, e.meta, { contactLabels: opts.contactLabels, memberNames });
+    const sentence = eventSentence(e.kind, e.meta, {
+      contactLabels: opts.contactLabels,
+      memberNames,
+      visitAt: visitTimes[e.id] ? formatDateTime(visitTimes[e.id]!, tz) : null,
+    });
     return {
       id: e.id,
       kind: e.kind,

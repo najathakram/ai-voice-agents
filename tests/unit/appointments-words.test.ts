@@ -14,8 +14,10 @@ import {
   refusedToast,
   revokedBannerText,
   SCREEN,
+  setupMissing,
   spanLabel,
   undoneToast,
+  numberSavedAs,
   undoRefusedToast,
   whenLabel,
 } from "@/components/appointments/words";
@@ -199,7 +201,6 @@ describe("banner, empty and screen words", () => {
     expect(EMPTY.day).toBe("No visits on this day.");
     expect(EMPTY.month).toBe("No visits this month.");
     expect(EMPTY.noSetupManager).toBe("No one is set up to do visits yet.");
-    expect(EMPTY.noSetupStaff).toBe("Ask an owner to finish scheduling setup.");
     expect(EMPTY.openItems).toBe("Nothing needs a look.");
   });
   it("screen keys the UI needs", () => {
@@ -252,7 +253,29 @@ describe("P53 visit action words", () => {
       expect(bookedToast(r, NY)).not.toMatch(/Booked/);
     }
   });
+  it("a failed No show is not called a failed Done, and a refused undo never talks about moving", () => {
+    expect(failedToast("noShow", "failed")).toBe("Could not mark the visit no show.");
+    expect(failedToast("finish", "failed")).toBe("Could not mark the visit done.");
+    for (const code of SCHEDULE_ERRORS) expect(undoRefusedToast(code, "Alice"), code).not.toMatch(/move/i);
+    expect(undoRefusedToast("invalid_state")).toBe("Could not undo.");
+  });
+  it("asks about a number saved under a name, or under none", () => {
+    expect(numberSavedAs("Wanda W")).toBe("That number is saved as Wanda W. Book for Wanda W?");
+    expect(numberSavedAs(null)).not.toMatch(/null|saved as/);
+  });
   it("gives every code a sentence that does not talk about moving", () => {
-    for (const what of ["cancel", "finish", "book"] as const) for (const code of SCHEDULE_ERRORS) expect(failedToast(what, code, "Alice"), `${what} ${code}`).not.toMatch(/move/i);
+    for (const what of ["cancel", "finish", "noShow", "book"] as const) for (const code of SCHEDULE_ERRORS) expect(failedToast(what, code, "Alice"), `${what} ${code}`).not.toMatch(/move/i);
+  });
+});
+
+describe("setupMissing (an unfinished setup says what is missing)", () => {
+  it("names the visit type, the person, or both", () => {
+    expect(setupMissing("owner", true, false)).toEqual({ text: "No visit type is set up yet.", link: true });
+    expect(setupMissing("manager", false, true)).toEqual({ text: "No one is set up to do visits yet.", link: true });
+    expect(setupMissing("owner", false, false)).toEqual({ text: "No one is set up to do visits yet, and there is no visit type.", link: true });
+  });
+  it("tells staff in plain words and offers no link", () => {
+    expect(setupMissing("staff", true, false)).toEqual({ text: "No visit type is set up yet. Ask an owner or manager to add one.", link: false });
+    expect(setupMissing("staff", false, false).link).toBe(false);
   });
 });

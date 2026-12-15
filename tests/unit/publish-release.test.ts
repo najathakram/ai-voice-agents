@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPhonicClient, type PhonicResult, type PhonicWriter } from "@/integrations/phonic/client";
 import { allToolDefinitions, compileAgent, currentFixedLinesSha256, type CompileInput } from "@/modules/receptionist/compile";
-import { publishRelease, type PublishDeps, type StoredRelease } from "@/modules/receptionist/releases";
+import { compileForAgent, publishRelease, type PublishDeps, type StoredRelease } from "@/modules/receptionist/releases";
+import { providerToolName } from "@/modules/receptionist/tool-names";
 import { TRANSFER_TOOL_NAME } from "@/modules/receptionist/transfer";
 import { KnowledgeContentSchema, SERVICE_RPC } from "@/modules/receptionist/types";
 
@@ -31,10 +32,12 @@ const compileInput = (name: string, faq = "Yes."): CompileInput => ({
   tools: { baseUrl: BASE },
   spanishEvalPassed: false,
 });
+/** What a release stores: this agent's provider tool names, no header, no secret. */
 const storedConfig = (input = compileInput("Example Plumbing")) => {
-  const c = compileAgent(input);
-  return { agent: c.agent, tools: c.tools };
+  const { agent, tools } = compileForAgent(input, AGENT);
+  return { agent, tools };
 };
+const pn = (tool: string) => providerToolName(tool, AGENT);
 
 type Call = { op: string; arg?: unknown };
 type Opts = {
@@ -46,18 +49,20 @@ type Opts = {
   /** One of: getAgent1, tool:<name> (a write), agent (the PATCH), getAgent2 (the read-back), gettool:<name>. */
   failAt?: string;
   failReason?: "invalid_request" | "conflict" | "unavailable";
-  /** Tools that already exist in Phonic, by name. */
+  /** Tools as Phonic holds them, by provider name, over the default: every stored tool exactly as stored, with the header connect wrote. */
   existing?: Record<string, Record<string, unknown>>;
-  readBack?: Partial<{ system_prompt: string; welcome_message: string; tools: string[]; toolSecretSet: boolean | null; generateWelcomeMessage: boolean | null }>;
+  /** Provider names of tools Phonic does not have (the connection is broken). */
+  missing?: string[];
+  readBack?: Partial<{ system_prompt: string; welcome_message: string; tools: string[]; generateWelcomeMessage: boolean | null }>;
   markError?: boolean;
   beginError?: boolean;
 };
-const PROJECT_NAME = "main"; // the stored release says proj_id_1: the NAME comes from the agent
+const PROJECT_NAME = "main";
 function world(opts: Opts = {}) {
   const calls: Call[] = [];
   const creds: unknown[] = [];
   const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
-  const config = (opts.config ?? storedConfig()) as { agent: { system_prompt: string; welcome_message: string; tools: string[] } };
+  const config = (opts.config ?? storedConfig()) as { agent: { system_prompt: string; welcome_message: string; tools: string[] }; tools?: unknown };
   const rel: StoredRelease = {
     id: REL,
     tenantId: TENANT,
@@ -67,6 +72,11 @@ function world(opts: Opts = {}) {
     fixedLinesSha256: opts.sha ?? currentFixedLinesSha256(),
     providerAgentId: "agent_phonic_1",
   };
+  const held: Record<string, Record<string, unknown>> = {
+    ...Object.fromEntries((Array.isArray(config.tools) ? (config.tools as { name: string }[]) : []).map((t) => [t.name, { ...t, endpoint_headers: { Authorization: "Bearer connect-wrote-this" } }])),
+    ...opts.existing,
+  };
+  for (const name of opts.missing ?? []) delete held[name];
   const bad = (at: string): PhonicResult<null> | null => (opts.failAt === at ? { ok: false, reason: opts.failReason ?? "invalid_request" } : null);
   let reads = 0;
   const phonic: PhonicWriter = {
@@ -75,7 +85,7 @@ function world(opts: Opts = {}) {
       const failed = bad(`gettool:${name}`);
       if (failed) return failed as never;
       // Phonic answers 404 for a tool that is in another project.
-      const found = project === PROJECT_NAME ? opts.existing?.[name] : undefined;
+      const found = project === PROJECT_NAME ? held[name] : undefined;
       return found ? { ok: true, data: { id: `tool_id_${name}`, fields: found } } : { ok: false, reason: "not_found" };
     },
     async createTool(project, tool) {
@@ -90,6 +100,9 @@ function world(opts: Opts = {}) {
       calls.push({ op: "agent", arg: { id, body } });
       return bad("agent") ?? { ok: true, data: null };
     },
+    async createAgent() {
+      return { ok: false, reason: "unavailable" };
+    },
     async getAgent(id) {
       reads += 1;
       calls.push({ op: reads === 1 ? "getAgent1" : "getAgent2", arg: { id } });
@@ -98,12 +111,13 @@ function world(opts: Opts = {}) {
       return {
         ok: true,
         data: {
+          id: "agent_phonic_1",
+          projectId: "proj_id_1",
           project: PROJECT_NAME,
           generateWelcomeMessage: false,
           system_prompt: config.agent.system_prompt,
           welcome_message: config.agent.welcome_message,
           tools: config.agent.tools,
-          toolSecretSet: true,
           ...opts.readBack,
         },
       };
@@ -140,7 +154,7 @@ const toolNames = (w: { rel: StoredRelease }) => (w.rel.config as { tools: { nam
 const sameFieldsAsOurs = (w: { rel: StoredRelease }, name: string) => (w.rel.config as { tools: Record<string, unknown>[] }).tools.find((t) => t.name === name)!;
 
 describe("publishRelease", () => {
-  it("reads first, saves the marker, then pushes tools, then the agent from the stored config, reads it back, then marks published", async () => {
+  it("reads first, saves the marker, then updates nothing that already matches, pushes the agent from the stored config, reads it back, then marks published", async () => {
     const w = world();
     const out = await publishRelease(w.deps, TENANT, REL, ACTOR);
     expect(out).toEqual({ ok: true, value: { version: 3 } });
@@ -150,15 +164,12 @@ describe("publishRelease", () => {
       "getAgent1",
       ...names.map((n) => `gettool:${n}`),
       `rpc:${SERVICE_RPC.agentReleasePublishBegin}`,
-      ...names.map((n) => `create:${n}`),
       "agent",
       "getAgent2",
       `rpc:${SERVICE_RPC.agentReleaseMarkPublished}`,
       `rpc:${SERVICE_RPC.jobLeaseRelease}`,
     ]);
-    // Tools are created in the project NAME the agent reports, not the stored project id.
-    const created = w.calls.filter((c) => c.op.startsWith("create:")).map((c) => (c.arg as { project: string }).project);
-    expect(new Set(created)).toEqual(new Set([PROJECT_NAME]));
+    expect(names.every((n) => n.endsWith(`_${AGENT.replace(/-/g, "").slice(0, 12)}`))).toBe(true); // this business's own tools
     const agent = w.calls.find((c) => c.op === "agent")!.arg as { id: string; body: Record<string, unknown> };
     expect(agent.id).toBe("agent_phonic_1");
     // Publishing never touches the tool secret: PATCH is partial, so template_variables is left out entirely.
@@ -166,6 +177,17 @@ describe("publishRelease", () => {
     expect(Object.keys(agent.body)).not.toContain("template_variables");
     expect(w.rpcs.find((r) => r.fn === SERVICE_RPC.agentReleasePublishBegin)!.args).toEqual({ p_tenant_id: TENANT, p_release_id: REL, p_lease: TOKEN, p_actor: ACTOR });
     expect(w.rpcs.find((r) => r.fn === SERVICE_RPC.agentReleaseMarkPublished)!.args).toEqual({ p_tenant_id: TENANT, p_release_id: REL, p_lease: TOKEN, p_actor: ACTOR });
+  });
+
+  it("a tool that is missing in Phonic refuses the publish with one plain message and writes nothing; publish never creates a tool", async () => {
+    const w = world({ missing: [pn("pricing")] });
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "tool_missing" });
+    expect(ops(w).filter((o) => /^(create|update|agent)/.test(o))).toEqual([]);
+    expect(fns(w)).not.toContain(SERVICE_RPC.agentReleasePublishBegin);
+    expect(failedReason(w)).toEqual(["tool_missing"]);
+    const all7 = world({ missing: toolNames(world()) });
+    await publishRelease(all7.deps, TENANT, REL);
+    expect(ops(all7).some((o) => o.startsWith("create:"))).toBe(false);
   });
 
   it("the credential gate comes first: no live tool credential means one plain refusal, no lease, no call, nothing written", async () => {
@@ -176,18 +198,17 @@ describe("publishRelease", () => {
     expect(w.rpcs).toEqual([]);
   });
 
-  it("a tool that already matches (parameters in another order) is not written again; one that differs is updated by id", async () => {
-    const lead = sameFieldsAsOurs(world(), "lead") as { parameters: unknown[]; description: string };
+  it("a tool that already matches (parameters in another order) is not written again; one that differs is updated by id, with no header in the body", async () => {
+    const lead = sameFieldsAsOurs(world(), pn("lead")) as { parameters: unknown[]; description: string };
     const same = { ...lead, id: "x", project: { id: "p" }, parameters: [...lead.parameters].reverse() };
-    const stale = { ...(sameFieldsAsOurs(world(), "callback") as Record<string, unknown>), description: "An older description." };
-    const w = world({ existing: { lead: same, callback: stale } });
+    const stale = { ...(sameFieldsAsOurs(world(), pn("callback")) as Record<string, unknown>), description: "An older description." };
+    const w = world({ existing: { [pn("lead")]: same, [pn("callback")]: stale } });
     expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
     const o = ops(w);
-    expect(o).not.toContain("create:lead");
-    expect(o).not.toContain("update:tool_id_lead");
-    expect(o).toContain("update:tool_id_callback");
-    expect(o).not.toContain("create:callback");
-    expect(o).toContain("create:knowledge");
+    expect(o.filter((x) => /^(create|update)/.test(x))).toEqual([`update:tool_id_${pn("callback")}`]);
+    const sent = (w.calls.find((c) => c.op.startsWith("update:"))!.arg as { tool: Record<string, unknown> }).tool;
+    expect(sent).not.toHaveProperty("endpoint_headers");
+    expect(sent.name).toBe(pn("callback"));
   });
 
   it("a same-named tool that points at another origin (another environment shares the Phonic organisation) refuses the whole push before any write", async () => {
@@ -201,13 +222,14 @@ describe("publishRelease", () => {
   });
 
   it("a tool of another kind (no endpoint url) with our name is a conflict too", async () => {
-    const w = world({ existing: { knowledge: { id: "k", type: "custom_context" } } });
+    const w = world({ existing: { [pn("knowledge")]: { id: "k", type: "custom_context" } } });
     expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_conflict" });
     expect(ops(w).some((o) => o.startsWith("create:"))).toBe(false);
   });
 
-  it("tools are read in the project NAME the agent reports; a conflict on create (the name was taken meanwhile) is a tool conflict, audited as push_conflict", async () => {
-    const w = world({ failAt: "tool:lead", failReason: "conflict" });
+  it("tools are read in the project NAME the agent reports; a conflict answer on a tool write is a tool conflict, audited as push_conflict", async () => {
+    const stale = { ...(sameFieldsAsOurs(world(), pn("lead")) as Record<string, unknown>), description: "An older description." };
+    const w = world({ existing: { [pn("lead")]: stale }, failAt: `tool:${pn("lead")}`, failReason: "conflict" });
     expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_conflict" });
     expect(w.calls.filter((c) => c.op.startsWith("gettool:")).map((c) => (c.arg as { project: string }).project)).toEqual(toolNames(w).map(() => PROJECT_NAME));
     expect(ops(w)).not.toContain("agent");
@@ -223,7 +245,8 @@ describe("publishRelease", () => {
   });
 
   it("a tool that fails to push stops the push: no agent call, not published, the marker stays, the failure is recorded as push_<reason>, the lease is released", async () => {
-    const w = world({ failAt: "tool:lead", failReason: "invalid_request" });
+    const stale = { ...(sameFieldsAsOurs(world(), pn("lead")) as Record<string, unknown>), description: "An older description." };
+    const w = world({ existing: { [pn("lead")]: stale }, failAt: `tool:${pn("lead")}`, failReason: "invalid_request" });
     expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "push_failed" });
     expect(ops(w)).not.toContain("agent");
     expect(fns(w)).toContain(SERVICE_RPC.agentReleasePublishBegin);
@@ -233,7 +256,7 @@ describe("publishRelease", () => {
   });
 
   it("reads that fail before any write change nothing and save no marker", async () => {
-    for (const failAt of ["getAgent1", "gettool:lead"]) {
+    for (const failAt of ["getAgent1", `gettool:${pn("lead")}`]) {
       const w = world({ failAt, failReason: "unavailable" });
       expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "push_failed" });
       expect(fns(w)).not.toContain(SERVICE_RPC.agentReleasePublishBegin);
@@ -259,7 +282,7 @@ describe("publishRelease", () => {
   });
 
   it("a read-back that differs in prompt, welcome message, tool names or generated welcome is a mismatch, never published", async () => {
-    for (const readBack of [{ system_prompt: "other" }, { welcome_message: "Hello" }, { tools: ["knowledge"] }, { toolSecretSet: false }, { generateWelcomeMessage: true }]) {
+    for (const readBack of [{ system_prompt: "other" }, { welcome_message: "Hello" }, { tools: ["knowledge"] }, { generateWelcomeMessage: true }]) {
       const w = world({ readBack });
       expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "mismatch" });
       expect(fns(w)).not.toContain(SERVICE_RPC.agentReleaseMarkPublished);
@@ -267,8 +290,8 @@ describe("publishRelease", () => {
     }
   });
 
-  it("a read-back that has no template_variables or generate flag at all is not a failure", async () => {
-    const w = world({ readBack: { toolSecretSet: null, generateWelcomeMessage: null } });
+  it("a read-back that has no generate flag at all is not a failure", async () => {
+    const w = world({ readBack: { generateWelcomeMessage: null } });
     expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
   });
 
@@ -370,6 +393,10 @@ describe("fixed lines: transfer stays off, only our own tools go out", () => {
     const configs = [
       { agent: { ...c.agent, tools: [...c.agent.tools, "exfiltrate"] }, tools: [...c.tools, { ...first, name: "exfiltrate", endpoint_url: `${BASE}/api/tools/exfiltrate` }] },
       { agent: c.agent, tools: [{ ...first, endpoint_url: "https://elsewhere.example.test/api/tools/knowledge" }, ...c.tools.slice(1)] },
+      // A plain name, a header, or another business's agent id in a tool name: not what this agent's connect wrote.
+      { agent: { ...c.agent, tools: ["knowledge", ...c.agent.tools.slice(1)] }, tools: [{ ...first, name: "knowledge" }, ...c.tools.slice(1)] },
+      { agent: c.agent, tools: [{ ...first, endpoint_headers: { Authorization: "Bearer x.y" } }, ...c.tools.slice(1)] },
+      { agent: c.agent, tools: [{ ...first, name: providerToolName("knowledge", "ffffffff-0000-4000-8000-000000000000") }, ...c.tools.slice(1)] },
       { agent: c.agent, tools: [{ ...first, description: "Alpha Plumbing only" }, ...c.tools.slice(1)] },
       { agent: c.agent, tools: [...c.tools, first] },
       withTools(c.agent.tools.slice(1)),
@@ -382,12 +409,14 @@ describe("fixed lines: transfer stays off, only our own tools go out", () => {
     }
   });
 
-  it("the compiled tool definitions are identical for two different businesses (Phonic shares tool names across the organisation)", () => {
+  it("the compiled tool definitions are identical for two different businesses; only the provider name and the header (written by connect) differ per agent", () => {
     const a = compileAgent(compileInput("Alpha Plumbing", "Yes, free."));
     const b = compileAgent(compileInput("Bravo Roofing & Sons", "Only on weekdays."));
     expect(a.tools).toEqual(b.tools);
     expect(a.tools).toEqual(allToolDefinitions(BASE).filter((t) => a.agent.tools.includes(t.name)));
     expect(JSON.stringify(a.tools)).not.toMatch(/Alpha|Bravo|tenant/i);
+    const other = compileForAgent(compileInput("Alpha Plumbing"), "ffffffff-0000-4000-8000-000000000000");
+    expect(other.tools.map((t) => t.name)).not.toEqual(storedConfig().tools.map((t) => t.name));
   });
 });
 
@@ -435,18 +464,9 @@ describe("Phonic client writes (fetch seam)", () => {
     const seen: Seen[] = [];
     await make([200], seen).updateAgent("agent 1", { welcome_message: "hi" });
     expect(seen[0]).toMatchObject({ method: "PATCH", url: "https://api.phonic.ai/v1/agents/agent%201", body: { welcome_message: "hi" } });
-    const got = await make([200], [], { agent: { project: { id: "proj_9f", name: "main" }, system_prompt: "p", welcome_message: "w", generate_welcome_message: false, tools: ["a"], extra: 1 } }).getAgent("a1");
-    expect(got).toEqual({ ok: true, data: { project: "main", generateWelcomeMessage: false, system_prompt: "p", welcome_message: "w", tools: ["a"], toolSecretSet: null } });
+    const got = await make([200], [], { agent: { id: "a1", project: { id: "proj_9f", name: "main" }, system_prompt: "p", welcome_message: "w", generate_welcome_message: false, tools: ["a"], extra: 1 } }).getAgent("a1");
+    expect(got).toEqual({ ok: true, data: { id: "a1", projectId: "proj_9f", project: "main", generateWelcomeMessage: false, system_prompt: "p", welcome_message: "w", tools: ["a"] } });
     expect(await make([200], [], { nope: 1 }).getAgent("a1")).toEqual({ ok: false, reason: "invalid_response" });
-  });
-
-  it("getAgent says only whether tool_secret is among the template variables, never its value", async () => {
-    const withSecret = await make([200], [], { agent: { tools: [], template_variables: { tool_secret: { default_value: "s3cr3t-value" }, other: { default_value: "x" } } } }).getAgent("a1");
-    expect(withSecret).toMatchObject({ ok: true, data: { toolSecretSet: true } });
-    expect(JSON.stringify(withSecret)).not.toContain("s3cr3t-value");
-    expect(await make([200], [], { agent: { tools: [], template_variables: { other: { default_value: "x" } } } }).getAgent("a1")).toMatchObject({ data: { toolSecretSet: false } });
-    expect(await make([200], [], { agent: { tools: [], template_variables: {} } }).getAgent("a1")).toMatchObject({ data: { toolSecretSet: false } });
-    expect(await make([200], [], { agent: { tools: [] } }).getAgent("a1")).toMatchObject({ data: { toolSecretSet: null } });
   });
 
   it("never logs a body, a key or a header", async () => {

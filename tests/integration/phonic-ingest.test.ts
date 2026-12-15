@@ -54,6 +54,30 @@ afterAll(async () => {
 });
 
 describe("Phonic webhook ingest", () => {
+  it("a tool call's recorded headers and any template variables never reach the inbox or any table (P51)", async () => {
+    const conv = conversationId();
+    const bearer = `${alpha.agentId}.not-a-real-secret-${conv}`;
+    const payload = endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId });
+    const items = payload.data.conversation.items as Record<string, unknown>[];
+    items[1]!.tool_calls = [{ id: "tc_1", tool: { id: "tool_1", name: "knowledge_abcdef012345" }, endpoint_headers: { Authorization: `Bearer ${bearer}` }, request_body: { topic: "hours" }, response_status_code: 200 }];
+    (payload.data.conversation as Record<string, unknown>).template_variables = { tool_secret: bearer };
+    expect((await deliver(payload)).status).toBe(200);
+
+    // Read while it still waits in the inbox: processing later replaces the stored body.
+    const { data: inbox } = await db.from("webhook_inbox").select("payload").eq("dedupe_key", `conversation.ended:${conv}`).single();
+    const stored = JSON.stringify(inbox?.payload);
+    expect(stored).not.toContain("not-a-real-secret");
+    expect(stored).toContain("knowledge_abcdef012345"); // the rest of the body is kept
+    await drain();
+    const call = await callFor(conv);
+    const rows = await Promise.all([
+      db.from("calls").select("*").eq("id", call!.id),
+      db.from("transcript_turns").select("*").eq("call_id", call!.id),
+      db.from("audit_log").select("*").eq("tenant_id", alpha.tenantId),
+    ]);
+    for (const r of rows) expect(JSON.stringify(r.data)).not.toContain("not-a-real-secret");
+  });
+
   it("persists a verified event, processes it into a call with speaker transcript", async () => {
     const conv = conversationId();
     const res = await deliver(endedPayload({ conversationId: conv, agentId: alpha.providerAgentId, projectId: alpha.providerProjectId }));

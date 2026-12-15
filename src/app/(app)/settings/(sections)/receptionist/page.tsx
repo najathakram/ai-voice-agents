@@ -25,8 +25,6 @@ async function ReceptionistContent() {
   ]);
   return (
     <ReceptionistScreen
-      // A new draft revision remounts the forms, so they never hold an old copy.
-      key={knowledge?.revision ?? "none"}
       isOwner={active.role === "owner"}
       faqs={knowledge?.content?.faqs ?? []}
       revision={knowledge?.revision ?? null}

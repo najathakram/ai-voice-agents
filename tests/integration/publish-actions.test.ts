@@ -29,6 +29,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }))
 const A = await import("@/modules/receptionist/agent-actions");
 const { loadPublishView } = await import("@/modules/receptionist/publish-server");
 const { SERVICE_RPC } = await import("@/modules/receptionist/types");
+const { allToolDefinitions } = await import("@/modules/receptionist/compile");
+const { providerTool, providerToolName } = await import("@/modules/receptionist/tool-names");
 const { POST: knowledge } = await import("@/app/api/tools/knowledge/route");
 
 const db = serviceClient();
@@ -39,6 +41,7 @@ const phonic = {
   log: [] as { method: string; path: string; project: string | null }[],
   prompt: "",
   welcome: "",
+  agentTools: [] as string[],
   tools: new Map<string, Record<string, unknown>>(),
   patchBodies: [] as Record<string, unknown>[],
   toolPatches: [] as { id: string; body: Record<string, unknown> }[],
@@ -67,8 +70,7 @@ function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<R
         system_prompt: phonic.prompt,
         welcome_message: phonic.welcome,
         generate_welcome_message: false,
-        tools: [...phonic.tools.keys()],
-        template_variables: { tool_secret: { default_value: "set-by-connect" } },
+        tools: phonic.agentTools,
       },
     });
   }
@@ -80,6 +82,7 @@ function fakeFetch(input: string | URL | Request, init?: RequestInit): Promise<R
     phonic.patchBodies.push(body);
     phonic.prompt = body.system_prompt as string;
     phonic.welcome = body.welcome_message as string;
+    phonic.agentTools = body.tools as string[];
     phonic.patched = true;
     return json(200, { success: true, version_number: phonic.patchBodies.length });
   }
@@ -153,6 +156,11 @@ beforeAll(async () => {
   secret = randomBytes(24).toString("base64url");
   const cred = await db.rpc(SERVICE_RPC.toolCredentialRotate, { p_tenant_id: t.tenantId, p_agent_id: t.agentId, p_secret_hash: createHash("sha256").update(secret).digest("hex"), p_actor: m.userId });
   if (cred.error) throw cred.error;
+  // What connect wrote: all of this business's tools, named for the agent, each with the header publish never sends.
+  for (const def of allToolDefinitions("https://app.example.test")) {
+    const tool = providerTool(def, t.agentId);
+    phonic.tools.set(tool.name, { ...tool, id: `tool_${tool.name}`, endpoint_headers: { Authorization: `Bearer ${t.agentId}.${secret}` } });
+  }
   as(owner);
 });
 afterAll(async () => {
@@ -167,11 +175,10 @@ describe("publish and roll back through the real actions", () => {
     // No release yet: the published facts answer (the agent has nothing else to be consistent with).
     expect(await say()).toContain("First answer.");
     expect(await A.publishReceptionist()).toEqual({ ok: true });
-    // Tools are created in the project NAME the agent reports (not its id), from the stored definitions, then the agent is patched.
-    const creates = phonic.log.filter((l) => l.method === "POST" && l.path === "/tools");
-    expect(creates.length).toBeGreaterThan(0);
-    expect(new Set(creates.map((c) => c.project))).toEqual(new Set(["main"]));
-    expect(phonic.log.some((l) => l.method === "PATCH" && l.path.startsWith("/tools/proj"))).toBe(false);
+    // Publish creates no tool and sends no header: the tools connect wrote already match, so no tool is written at all.
+    expect(phonic.log.some((l) => l.method === "POST" && l.path === "/tools")).toBe(false);
+    expect(phonic.log.some((l) => l.method === "PATCH" && l.path.startsWith("/tools/"))).toBe(false);
+    expect(phonic.log.filter((l) => l.method === "GET" && l.path.startsWith("/tools/")).every((l) => l.path.endsWith(t.agentId.replace(/-/g, "").slice(0, 12)))).toBe(true);
     expect(phonic.patchBodies).toHaveLength(1);
     expect(Object.keys(phonic.patchBodies[0]!)).not.toContain("template_variables");
     const live = await published();
@@ -251,6 +258,28 @@ describe("publish and roll back through the real actions", () => {
     expect(await view()).toMatchObject({ unfinished: null, hasChanges: false, canRollBack: true });
   });
 
+  it("a failed read of the marked release's status stops the roll back: nothing is sent, the marker stays", async () => {
+    const target = (await db.from("agent_releases").select("id").eq("tenant_id", t.tenantId).eq("status", "superseded").order("updated_at", { ascending: false }).limit(1).single()).data!;
+    phonic.failPatchAgent = 1;
+    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "rollback_failed" });
+    expect(await marker()).toBe(target.id);
+    const real = h.client as SupabaseClient;
+    // Only the status read of agent_releases fails; every other read goes to the real database.
+    h.client = new Proxy(real, {
+      get: (o, k) => (k === "from" ? (table: string) => (table === "agent_releases" ? { select: (cols: string) => (cols === "status" ? { eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "boom" } }) }) }) }) } : o.from(table).select(cols)) } : o.from(table)) : Reflect.get(o, k)),
+    });
+    const patches = phonic.patchBodies.length;
+    try {
+      expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "failed" });
+    } finally {
+      h.client = real;
+    }
+    expect(phonic.patchBodies).toHaveLength(patches);
+    expect(await marker()).toBe(target.id);
+    expect(await A.rollBackReceptionist()).toEqual({ ok: true }); // finishes the roll back to the marked release
+    expect(await marker()).toBeNull();
+  });
+
   it("after an unfinished PUBLISH, Roll back sends the release still published in our records, not the older superseded one", async () => {
     await setFacts("Sixth answer.");
     const live = (await published()).id;
@@ -269,27 +298,43 @@ describe("publish and roll back through the real actions", () => {
     expect(await say()).toContain("Sixth answer.");
   });
 
-  it("a tool that differs is updated by id without its type; a tool of the same name in another project reads as missing", async () => {
-    const lead = phonic.tools.get("lead")!;
-    phonic.tools.set("lead", { ...lead, description: "An older description." });
+  it("a tool that differs is updated by id without its type", async () => {
+    const leadName = providerToolName("lead", t.agentId);
+    const lead = phonic.tools.get(leadName)!;
+    phonic.tools.set(leadName, { ...lead, description: "An older description." });
     await setFacts("Seventh answer.");
     expect(await A.publishReceptionist()).toEqual({ ok: true });
     const leadPatches = phonic.toolPatches.filter((p) => p.id === lead.id);
     expect(leadPatches).toHaveLength(1);
     expect(Object.keys(leadPatches[0]!.body)).not.toContain("type");
-    expect(phonic.tools.get("lead")!.description).toBe(lead.description);
+    expect(phonic.tools.get(leadName)!.description).toBe(lead.description);
   });
 
   it("a second environment's tool of the same name (another origin) stops the push before anything is written", async () => {
     await setFacts("Fifth answer.");
     const patches = phonic.patchBodies.length;
-    const knowledgeTool = phonic.tools.get("knowledge")!;
-    phonic.tools.set("knowledge", { ...knowledgeTool, endpoint_url: "https://staging.example.test/api/tools/knowledge" });
+    const name = providerToolName("knowledge", t.agentId);
+    const knowledgeTool = phonic.tools.get(name)!;
+    phonic.tools.set(name, { ...knowledgeTool, endpoint_url: "https://staging.example.test/api/tools/knowledge" });
     expect(await A.publishReceptionist()).toEqual({ ok: false, code: "tool_conflict" });
     expect(phonic.patchBodies).toHaveLength(patches);
     expect(await marker()).toBeNull();
     expect(await say()).toContain("Seventh answer.");
-    phonic.tools.set("knowledge", knowledgeTool);
+    phonic.tools.set(name, knowledgeTool);
+  });
+
+  it("a tool missing in Phonic refuses the publish with the repair message and writes nothing", async () => {
+    await setFacts("Eighth answer.");
+    const name = providerToolName("pricing", t.agentId);
+    const pricing = phonic.tools.get(name)!;
+    phonic.tools.delete(name);
+    const patches = phonic.patchBodies.length;
+    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "tool_missing" });
+    expect(phonic.patchBodies).toHaveLength(patches);
+    expect(phonic.log.some((l) => l.method === "POST" && l.path === "/tools")).toBe(false);
+    expect(await marker()).toBeNull();
+    expect(await say()).toContain("Seventh answer.");
+    phonic.tools.set(name, pricing);
   });
 
   it("a {{ already in a published fact is caught before a release is made", async () => {

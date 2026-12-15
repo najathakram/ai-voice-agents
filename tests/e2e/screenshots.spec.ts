@@ -237,7 +237,7 @@ test("capture the something-was-wrong flow and the calls outcome filter", async 
     await expect(page.getByRole("navigation", { name: "Filter calls by outcome" })).toBeVisible();
     await shot("filter-1-all");
     await page.goto("/calls?outcome=transferred");
-    await expect(page.getByText("We passed the call to you.")).toBeVisible();
+    await expect(page.getByRole("main").getByText("We passed the call to you.")).toBeVisible(); // the streamed copy outside main is hidden
     await shot("filter-2-transferred");
     await page.goto("/calls?outcome=booking_pending");
     await expect(page.getByRole("main").getByText('No calls under "Waiting on a booking"')).toBeVisible();

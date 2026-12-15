@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.woff2 binary
+.claude/code-map/CHANGELOG.md merge=union
+.claude/code-map/_meta.json merge=ours

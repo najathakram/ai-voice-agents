@@ -13,8 +13,10 @@ import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/modules/customers/result";
 import { searchSummary } from "@/modules/customers/search";
 import { recordSignal } from "@/lib/signals";
+import { sessionEnded } from "@/lib/session";
 import { failureMessage, undoFailure } from "./messages";
 import { CustomerActionsProvider, type CustomerActions, type PerformOptions } from "./context";
+import { AddCustomer } from "./add-customer";
 import { CustomerRow, rowLinkId } from "./customer-row";
 import { customersHref, type CustomerFilter } from "./href";
 import type { RowVM } from "./model";
@@ -150,6 +152,12 @@ export function CustomersScreen(props: CustomersScreenProps) {
       }
       if (!result.ok) {
         recordSignal("save_failed", "customers", "customer.change");
+        // A failure with no answer from the server: ask whether the session is gone (the typed text stays where it is).
+        if (result.code === "failed" && (await sessionEnded())) {
+          undoRef.current = null;
+          showToast(failureMessage("signed_out"), false, null, undefined, "failure");
+          return { ok: false, code: "signed_out" };
+        }
         if (!opts.quietFail) {
           undoRef.current = null;
           showToast(failureMessage(result.code), false, null, undefined, "failure");
@@ -199,7 +207,7 @@ export function CustomersScreen(props: CustomersScreenProps) {
         recordSignal("undo_used", "customers", "customer.undo");
         showToast("Undone.", false, subject);
       } else {
-        const failure = undoFailure(result.code, undoRefusedRef.current);
+        const failure = undoFailure(result.code === "failed" && (await sessionEnded()) ? "signed_out" : result.code, undoRefusedRef.current);
         recordSignal(failure.retry ? "save_failed" : "undo_refused", "customers", "customer.undo");
         undoRef.current = failure.retry ? back : null;
         showToast(failure.message, failure.retry, null, undefined, "failure");
@@ -234,17 +242,20 @@ export function CustomersScreen(props: CustomersScreenProps) {
   return (
     <CustomerActionsProvider value={actions}>
       <div className="flex flex-col gap-6">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Customers
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            <span className="tabular">{needsCount}</span> {needsCount === 1 ? "needs" : "need"} you today
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1
+              ref={headingRef}
+              tabIndex={-1}
+              className="text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Customers
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              <span className="tabular">{needsCount}</span> {needsCount === 1 ? "needs" : "need"} you today
+            </p>
+          </div>
+          <AddCustomer />
         </div>
 
         <div className={cn("flex-col gap-3", explicit ? "hidden lg:flex" : "flex")}>

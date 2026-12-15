@@ -27,8 +27,9 @@ export function JoinList({ invitations }: { invitations: MyInvitationView[] }) {
     try {
       const r = await acceptInvitation({ invitationId: id });
       if (r.ok) {
-        router.replace("/");
-        router.refresh();
+        // A full load, not router.replace: the action revalidates the layout, and that fresh /join ("no open invitations") could
+        // arrive after the client navigation and leave a person who had just joined on it.
+        window.location.replace("/");
         return;
       }
       setMessage(FAILED[r.code] ?? FAILED.failed!);

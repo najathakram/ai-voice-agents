@@ -57,6 +57,7 @@ function detail(leads: LeadRow[]): CustomerDetail {
     calls: [],
     members: [],
     authorship: [],
+    visitStarts: {},
     otherPhones: [],
     mergedStates: {},
   };

@@ -1,3 +1,4 @@
+import type { MemberRole } from "@/modules/tenancy/model";
 import type { VisitOk } from "@/modules/scheduling/book";
 import type { CalendarLeftover, ScheduleError } from "@/modules/scheduling/types";
 import { dayOf } from "./range";
@@ -81,7 +82,8 @@ export function undoneToast(r: VisitOk, timeZone: string): string {
 }
 
 export function undoRefusedToast(code: ScheduleError, staffName?: string): string {
-  return `Could not undo. ${reasonFor(code, staffName)}`;
+  // Only the reasons that fit any undo; the rest of the move words would talk about moving.
+  return SPECIFIC.includes(code) ? `Could not undo. ${reasonFor(code, staffName)}` : "Could not undo.";
 }
 
 export function refusedToast(code: ScheduleError, backAtIso: string, timeZone: string, staffName?: string): string {
@@ -91,9 +93,9 @@ export function refusedToast(code: ScheduleError, backAtIso: string, timeZone: s
 }
 
 const SPECIFIC: readonly ScheduleError[] = ["slot_taken", "outside_hours", "closed_day", "in_past", "too_soon", "too_far", "staff_unavailable", "busy", "calendar_unavailable", "calendar_failed", "not_found", "changed"];
-const COULD_NOT = { cancel: "Could not cancel the visit.", finish: "Could not mark the visit done.", book: "Could not book the visit." };
+const COULD_NOT = { cancel: "Could not cancel the visit.", finish: "Could not mark the visit done.", noShow: "Could not mark the visit no show.", book: "Could not book the visit." };
 
-/** Why a cancel, mark-done or new visit was refused (the move words in REASONS talk about moving). */
+/** Why a cancel, mark-done, no show or new visit was refused (the move words in REASONS talk about moving). */
 export function failedToast(what: keyof typeof COULD_NOT, code: ScheduleError, staffName?: string): string {
   if (SPECIFIC.includes(code)) return reasonFor(code, staffName);
   if (code === "too_early") return "This visit has not started yet.";
@@ -180,9 +182,21 @@ export const EMPTY = {
   month: "No visits this month.",
   list: "No visits this week.",
   noSetupManager: "No one is set up to do visits yet.",
-  noSetupStaff: "Ask an owner to finish scheduling setup.",
   openItems: "Nothing needs a look.",
 };
+
+/** What an unfinished setup lacks, in true words; `link` is whether this role may open Scheduling to fix it. */
+export function setupMissing(role: MemberRole, hasPeople: boolean, hasTypes: boolean): { text: string; link: boolean } {
+  const link = role === "owner" || role === "manager";
+  const what = hasPeople ? "No visit type is set up yet." : hasTypes ? EMPTY.noSetupManager : "No one is set up to do visits yet, and there is no visit type.";
+  const ask = hasPeople ? "add one" : hasTypes ? "add someone" : "finish setup";
+  return { text: link ? what : `${what} Ask an owner or manager to ${ask}.`, link };
+}
+
+/** The question before a visit goes to a customer already saved under this number. */
+export function numberSavedAs(name: string | null): string {
+  return name ? `That number is saved as ${name}. Book for ${name}?` : "That number is already saved for a customer with no name. Book for that customer?";
+}
 
 export function needsALookLabel(n: number): string {
   return SCREEN.needsALook!.replace("{n}", String(n));
@@ -221,6 +235,20 @@ export const SCREEN: Record<string, string> = {
   cancelledToast: "Visit cancelled.",
   markDone: "Mark done",
   doneToast: "Marked done.",
+  noShow: "No show",
+  noShowToast: "Marked no show.",
+  backToBooked: "Back to booked.",
+  scheduling: "Open Scheduling",
+  drawerAddress: "Address",
+  drawerNotes: "Notes",
+  drawerPhone: "Phone",
+  addressLabel: "Address",
+  notesLabel: "Notes",
+  someoneNew: "Someone new",
+  nameLabel: "Name",
+  phoneLabel: "Phone",
+  invalidPhone: "That does not look like a phone number. Use ten digits, like 555 010 1234.",
+  couldNotSaveCustomer: "Could not save the customer. Try again.",
   newVisit: "New visit",
   newVisitTitle: "New visit",
   newVisitHelp: "Held, then booked once the calendar has it.",

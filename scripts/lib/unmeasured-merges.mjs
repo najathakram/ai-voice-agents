@@ -12,11 +12,11 @@ export const runGit = (root, args) =>
 // added greater than removed); a merge that only deletes or rewrites rows is not. Two git processes whatever
 // the number of merges. Merges into the integration branch must be real merge commits: a fast-forward after
 // "merge main into the branch" shows another task's row as the branch's own and cannot be told apart.
-export function unmeasuredMerges(root, file = "factory/metrics.jsonl", git = runGit) {
-  const last = git(root, ["log", "-1", "--format=%H", "--", file]);
+export function unmeasuredMerges(root, file = "factory/metrics.jsonl", git = runGit, ref = "HEAD") {
+  const last = git(root, ["log", "-1", "--format=%H", ref, "--", file]);
   const mSha = last.status === 0 ? last.stdout.trim() : "";
   if (!mSha) return [];
-  const log = git(root, ["log", "--merges", "--full-history", "--sparse", "--diff-merges=first-parent", "--numstat", "--format=@%h %s", `${mSha}..HEAD`, "--", file]);
+  const log = git(root, ["log", "--merges", "--full-history", "--sparse", "--diff-merges=first-parent", "--numstat", "--format=@%h %s", `${mSha}..${ref}`, "--", file]);
   if (log.status !== 0) return [];
   const out = [];
   let cur = null;

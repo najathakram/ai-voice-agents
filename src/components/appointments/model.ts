@@ -19,6 +19,8 @@ export interface ScreenData {
   types: AppointmentTypeRow[];
   /** contact id -> the name to show (or the phone number when there is no name). */
   customers: Record<string, string>;
+  /** contact id -> the phone number as shown (same read, so staff see only what their access allows). */
+  phones: Record<string, string>;
 }
 
 /** One visit as the screen draws it. */
@@ -29,6 +31,8 @@ export interface VisitVM {
   typeName: string;
   customerName: string | null;
   p: Presented;
+  customerId: string | null;
+  customerPhone: string | null;
   /** The accessible name of its button. */
   name: string;
   /** The needs-a-person card to show for it (never the no_calendar or off cases). */
@@ -38,7 +42,7 @@ export interface VisitVM {
 
 export function buildVisits(args: {
   rows: readonly AppointmentRow[];
-  data: Pick<ScreenData, "staff" | "types" | "customers" | "leftovers" | "timeZone">;
+  data: Pick<ScreenData, "staff" | "types" | "customers" | "phones" | "leftovers" | "timeZone">;
   now: Date;
 }): VisitVM[] {
   const { rows, data, now } = args;
@@ -58,6 +62,8 @@ export function buildVisits(args: {
       staffColor: person?.color ?? "slate",
       typeName,
       customerName,
+      customerId: row.contactId,
+      customerPhone: row.contactId ? (data.phones[row.contactId] ?? null) : null,
       p,
       name: eventAccessibleName({ startsAt: row.startsAt, endsAt: row.endsAt, typeName, customerName, staffName }, p, data.timeZone),
       leftover: card.get(row.id) ?? null,

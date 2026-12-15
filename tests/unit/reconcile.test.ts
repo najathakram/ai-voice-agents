@@ -22,7 +22,7 @@ class MemStore implements ReconcileStore {
   readonly queue = new Map<string, QueueRow>();
   readonly state = new Map<string, SyncState>();
   readonly fullCalls = new Set<string>();
-  agents = [{ projectId: PROJECT, providerAgentId: AGENT }];
+  agents: Array<{ projectId: string; projectName?: string | null; providerAgentId: string }> = [{ projectId: PROJECT, providerAgentId: AGENT }];
   repair: string[] = [];
   held: string | null = null;
   heldFails = false;
@@ -164,6 +164,24 @@ describe("runReconcile", () => {
     expect(store.queue.size).toBe(0);
     // The slice was still read to the end, so the cursor moves on.
     expect(store.state.get(PROJECT)?.cursorAt!.getTime()).toBeGreaterThanOrEqual(SLICE_START.getTime() + SLICE_MS);
+  });
+
+  it("the list call sends the project NAME when the agent has one, and matches conversations by the project ID (P51)", async () => {
+    const store = seeded(new MemStore());
+    store.agents = [{ projectId: PROJECT, projectName: "main", providerAgentId: AGENT }];
+    const phonic = new FakePhonic();
+    conversationsInSlice(phonic, 2);
+    const result = await runReconcile({ store, phonic }, { now: () => NOW });
+    const projects = phonic.calls.filter((c) => c.op === "list").map((c) => c.project);
+    expect(projects.length).toBeGreaterThan(0);
+    expect(new Set(projects)).toEqual(new Set(["main"]));
+    expect(result.inserted).toBe(2);
+    expect(result.unmapped).toBe(0);
+    const plain = seeded(new MemStore());
+    const again = new FakePhonic();
+    conversationsInSlice(again, 1);
+    await runReconcile({ store: plain, phonic: again }, { now: () => NOW });
+    expect(again.calls.find((c) => c.op === "list")?.project).toBe(PROJECT);
   });
 
   it("a listing that ignores the project parameter does not move the cursor", async () => {

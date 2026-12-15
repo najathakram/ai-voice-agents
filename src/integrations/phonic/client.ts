@@ -84,17 +84,18 @@ export interface ConversationPage {
 
 /** What a push reads back from an agent (GET /agents/{id}): only the fields a release sets, and the project it belongs to. */
 export interface PhonicAgentReadBack {
+  id: string;
+  /** The agent's project ID: the value conversations and webhooks carry (`agents.provider_project_id`). Null when Phonic did not say. */
+  projectId: string | null;
   /** The agent's project NAME (tools are created with `?project=<name>`; a project id is not accepted there). */
   project: string | null;
   generateWelcomeMessage: boolean | null;
   system_prompt: string | null;
   welcome_message: string | null;
   tools: string[];
-  /** Whether the agent's template_variables carry a `tool_secret` key; null when the response has no template_variables. The value is never read out. */
-  toolSecretSet: boolean | null;
 }
 
-/** A tool as Phonic holds it: its id and the fields we compare (everything else Phonic returns is dropped). */
+/** A tool as Phonic returned it: its id and the whole tool. It may hold `endpoint_headers` (our secret): callers read only the fields they compare and never log or store it. */
 export interface PhonicToolRead {
   id: string;
   fields: Record<string, unknown>;
@@ -110,7 +111,10 @@ export interface PhonicWriter {
   updateTool(toolId: string, tool: Record<string, unknown>): Promise<PhonicResult<null>>;
   /** PATCH /agents/{id} (partial); 409 means the agent is disabled. */
   updateAgent(agentId: string, body: Record<string, unknown>): Promise<PhonicResult<null>>;
-  getAgent(agentId: string): Promise<PhonicResult<PhonicAgentReadBack>>;
+  /** GET /agents/{nameOrId}: an agent's name always equals its slug, so a slug finds it too (`not_found` when there is none). */
+  getAgent(nameOrId: string, project?: string): Promise<PhonicResult<PhonicAgentReadBack>>;
+  /** POST /agents?project=<name> (P51). 400: the body was refused (for example a number); 409: the slug exists. */
+  createAgent(project: string, body: Record<string, unknown>): Promise<PhonicResult<{ id: string }>>;
 }
 
 export interface PhonicClient {
@@ -172,12 +176,12 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
   const AgentReadBack = z.object({
     agent: z
       .object({
-        project: z.object({ name: z.string() }).passthrough().nullish(),
+        id: z.string().min(1),
+        project: z.object({ id: z.string().min(1).nullish(), name: z.string().nullish() }).passthrough().nullish(),
         generate_welcome_message: z.boolean().nullish(),
         system_prompt: z.string().nullish(),
         welcome_message: z.string().nullish(),
         tools: z.array(z.string()).default([]),
-        template_variables: z.record(z.string(), z.unknown()).nullish(),
       })
       .passthrough(),
   });
@@ -208,22 +212,29 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
       return r.ok ? { ok: true, data: null } : r;
     },
 
-    async getAgent(agentId) {
-      const r = await request(`/agents/${encodeURIComponent(agentId)}`, new URLSearchParams());
+    async createAgent(projectName, body) {
+      const r = await request("/agents", project(projectName), { method: "POST", body });
+      if (!r.ok) return r;
+      const parsed = z.object({ id: z.string().min(1) }).passthrough().safeParse(r.data);
+      return parsed.success ? { ok: true, data: { id: parsed.data.id } } : { ok: false, reason: "invalid_response" };
+    },
+
+    async getAgent(agentId, projectName) {
+      const r = await request(`/agents/${encodeURIComponent(agentId)}`, projectName ? project(projectName) : new URLSearchParams());
       if (!r.ok) return r;
       const parsed = AgentReadBack.safeParse(r.data);
       if (!parsed.success) return { ok: false, reason: "invalid_response" };
       const a = parsed.data.agent;
-      const toolSecretSet = a.template_variables ? "tool_secret" in a.template_variables : null;
       return {
         ok: true,
         data: {
+          id: a.id,
+          projectId: a.project?.id ?? null,
           project: a.project?.name ?? null,
           generateWelcomeMessage: a.generate_welcome_message ?? null,
           system_prompt: a.system_prompt ?? null,
           welcome_message: a.welcome_message ?? null,
           tools: a.tools,
-          toolSecretSet,
         },
       };
     },

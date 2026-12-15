@@ -6,6 +6,7 @@ import { loadWorld, serviceClient } from "./world";
 const world = loadWorld();
 const BUTTON = "Delete this customer's records";
 
+// phone(9) is this spec's own: a worker that ran the Keep test still owns that customer when a later spec in it uses phone(5) (A5 calls).
 async function seed(mine: Parameters<Parameters<typeof test>[2]>[0]["mine"], name: string) {
   const contactId = await mine.customer(name, mine.phone(9));
   await mine.call({ caller_e164: mine.phone(9), contact_id: contactId, summary: "Synthetic call to delete." });

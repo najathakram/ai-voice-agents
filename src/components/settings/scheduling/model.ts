@@ -315,6 +315,17 @@ export function closedDaysNow(days: readonly string[], gone: ReadonlySet<string>
   return days.filter((d) => !gone.has(d));
 }
 
+/** What closing a day says about visits still booked on it. Null when there are none. */
+export function bookedVisitsNote(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1 ? "1 visit is still booked that day. Move or cancel it." : `${count} visits are still booked that day. Move or cancel them.`;
+}
+
+/** The calendar's day view for a plain date. */
+export function dayViewHref(day: string): string {
+  return `/appointments?view=day&date=${day}`;
+}
+
 export function closedDayProblem(day: string, reason: string, existing: readonly string[], today: string): string | null {
   if (day.trim() === "" || !isRealDay(day)) return "Pick the day you will be closed.";
   if (day < today) return "Pick today or a later day.";

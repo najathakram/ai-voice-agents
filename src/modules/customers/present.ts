@@ -54,11 +54,39 @@ function joinWords(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+export interface VisitEvent {
+  id: string;
+  kind: EventKind;
+  meta: Record<string, unknown>;
+}
+
+const VISIT_KINDS: readonly EventKind[] = ["visit_booked", "visit_moved", "visit_cancelled"];
+
+/**
+ * Which visit lines may state the visit's time, and what it is: event id to the visit's start. The visit row holds only
+ * its CURRENT start, so a line written before a later move of the same visit would state the new time as if it were the
+ * old one: those get none. `history` is newest first.
+ */
+export function visitLineTimes(history: readonly VisitEvent[], starts: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const moved = new Set<string>();
+  for (const e of history) {
+    const appt = VISIT_KINDS.includes(e.kind) ? str(e.meta.appointment_id) : null;
+    const at = appt ? starts[appt] : undefined;
+    if (!appt || !at) continue;
+    if (!moved.has(appt)) out[e.id] = at;
+    if (e.kind === "visit_moved") moved.add(appt);
+  }
+  return out;
+}
+
 export interface SentenceContext {
   /** Display label (name or formatted number) for contact ids named in event meta. */
   contactLabels: Readonly<Record<string, string>>;
   /** Display names for user ids. */
   memberNames: Readonly<Record<string, string>>;
+  /** The visit's own date and time, already formatted in the business zone, for a visit line that may state it. */
+  visitAt?: string | null;
 }
 
 function str(v: unknown): string | null {
@@ -104,10 +132,10 @@ export function eventSentence(kind: EventKind, meta: Record<string, unknown>, ct
     case "job_created":
       return "New job started";
     case "visit_booked":
-      return "Visit booked";
+      return ctx.visitAt ? `Visit booked for ${ctx.visitAt}` : "Visit booked";
     case "visit_moved":
-      return "Visit moved";
+      return ctx.visitAt ? `Visit moved to ${ctx.visitAt}` : "Visit moved";
     case "visit_cancelled":
-      return "Visit cancelled";
+      return ctx.visitAt ? `Visit cancelled for ${ctx.visitAt}` : "Visit cancelled";
   }
 }
