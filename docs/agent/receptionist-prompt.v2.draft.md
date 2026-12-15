@@ -1,6 +1,6 @@
 # Receptionist prompt v2 (booking skill)
 
-Status: PENDING OWNER APPROVAL. Draft written 2026-12-14 for Q45 (docs/adr/ADR-q45-voice-booking.md). Not live.
+Status: APPROVED BY OWNER 2026-12-14 (G1). Release (G2) waits for the staging keys. Draft written 2026-12-14 for Q45 (docs/adr/ADR-q45-voice-booking.md). Not live.
 What changes from v1: only the Booking skill (`SKILL_BOOKING` in src/modules/receptionist/skills.ts) and the two booking tools (docs/agent/tools.v1.draft.json). Discovery, price shopping, intake, handoff, post call, the safety lines and the never-say list stay exactly as v1.
 How it ships: the text between the markers is copied byte for byte into `SKILL_BOOKING_V2`. A unit test checks that they match. While `bookingApproved()` is false, compile keeps v1's booking skill ("online booking is not available yet") and adds no booking tools.
 The owner approves by replying "approved" on the PR, or by asking for edits. The lead then records the approval in `BOOKING_REVIEW` and flips this status line.
