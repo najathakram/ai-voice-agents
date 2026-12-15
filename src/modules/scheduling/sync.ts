@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readPagesById } from "@/lib/read-pages";
 import type { CalendarProvider, CalendarResolver, EventSnapshot, ListedEvent, ProviderOutcome } from "./provider";
 
 /**
@@ -588,10 +589,14 @@ async function visitsFor(service: SupabaseClient, tenantId: string, calendarId: 
   const found: Json[] = [];
   let truncated = false;
   if (onThis.length) {
-    const mine = await service.from("appointments").select(columns).eq("tenant_id", tenantId).in("calendar_connection_id", onThis).gte("ends_at", new Date(now.getTime() - DAY_MS).toISOString()).limit(MINE_CAP);
-    if (mine.error || !mine.data) return null;
-    if (mine.data.length >= MINE_CAP) truncated = true;
-    found.push(...(mine.data as Json[]));
+    const since = new Date(now.getTime() - DAY_MS).toISOString();
+    const mine = await readPagesById<Json & { id: string }>((after, size) => {
+      const query = service.from("appointments").select(columns).eq("tenant_id", tenantId).in("calendar_connection_id", onThis).gte("ends_at", since).order("id").limit(size);
+      return after ? query.gt("id", after) : query;
+    }, MINE_CAP);
+    if (!mine) return null;
+    if (mine.capped) truncated = true;
+    found.push(...mine.rows);
   }
   const named = [...new Set(events.map((e) => parseEventId(e.id)?.visitId).filter((x): x is string => !!x))];
   for (let i = 0; i < named.length; i += NAMED_CHUNK) {
