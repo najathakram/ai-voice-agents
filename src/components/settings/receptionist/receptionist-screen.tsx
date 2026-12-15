@@ -30,6 +30,7 @@ export interface ReceptionistScreenProps {
 const selectClass =
   "h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring md:text-sm";
 const card = "flex flex-col gap-4 rounded-lg border bg-card p-4";
+const bad = (status: { error: boolean } | null, id: string, on = true) => (status?.error && on ? { "aria-invalid": true as const, "aria-describedby": id } : {});
 const money = (c: number) => `$${centsToDollars(c)}`;
 
 /** Runs one action; the one status line says what happened. */
@@ -42,10 +43,9 @@ function useRun() {
     try {
       const r = await fn();
       setStatus(r.ok ? { text: done, error: false } : { text: agentMessage(r.code), error: true });
-      if (r.ok) {
-        then?.();
-        router.refresh();
-      }
+      if (r.ok) then?.();
+      // After a failure too: the page shows what the database holds now (a refused save changed nothing).
+      router.refresh();
       return r.ok;
     } catch {
       setStatus({ text: agentMessage("failed"), error: true });
@@ -57,10 +57,10 @@ function useRun() {
   return { busy, status, run };
 }
 
-function Status({ status }: { status: { text: string; error: boolean } | null }) {
+function Status({ status, id }: { status: { text: string; error: boolean } | null; id: string }) {
   // One always-mounted live region (L-015).
   return (
-    <p role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
+    <p id={id} role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
       {status?.text ?? ""}
     </p>
   );
@@ -144,11 +144,11 @@ function Faqs(p: ReceptionistScreenProps) {
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-q`}>Question</Label>
-            <Input id={`${ids}-q`} className="h-11" maxLength={200} required value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
+            <Input id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-a`}>Answer</Label>
-            <Textarea id={`${ids}-a`} maxLength={600} required value={editing.answer} onChange={(e) => setEditing({ ...editing, answer: e.target.value })} />
+            <Textarea id={`${ids}-a`} maxLength={600} required {...bad(status, `${ids}-st`)} value={editing.answer} onChange={(e) => setEditing({ ...editing, answer: e.target.value })} />
           </div>
           <div className="flex gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>
@@ -170,7 +170,7 @@ function Faqs(p: ReceptionistScreenProps) {
           {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft what your receptionist knows."}
         </p>
       </div>
-      <Status status={status} />
+      <Status status={status} id={`${ids}-st`} />
     </section>
   );
 }
@@ -238,7 +238,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 </Button>
               ) : null}
               {r.status === "draft" && !isOwner ? <span className="text-sm text-muted-foreground">Only an owner can approve.</span> : null}
-              {r.status === "approved" ? <span className="text-sm text-muted-foreground">A change is saved as a new draft; this price stays until you approve it.</span> : null}
+              {r.status === "approved" ? <span className="text-sm text-muted-foreground">A change is saved as a new draft; this price stays until an owner approves the new one, which replaces it.</span> : null}
             </div>
           </li>
         ))}
@@ -261,7 +261,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-l`}>Service</Label>
-            <Input id={`${ids}-l`} className="h-11" maxLength={120} required aria-invalid={field === "label"} value={editing.label} onChange={(e) => set({ label: e.target.value })} />
+            <Input id={`${ids}-l`} className="h-11" maxLength={120} required {...bad(status, `${ids}-st`, field === "label")} value={editing.label} onChange={(e) => set({ label: e.target.value })} />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
@@ -274,16 +274,16 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-min`}>From ($)</Label>
-              <Input id={`${ids}-min`} className="h-11" inputMode="decimal" required aria-invalid={field === "min"} value={editing.minDollars} onChange={(e) => set({ minDollars: e.target.value })} />
+              <Input id={`${ids}-min`} className="h-11" inputMode="decimal" required {...bad(status, `${ids}-st`, field === "min")} value={editing.minDollars} onChange={(e) => set({ minDollars: e.target.value })} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-max`}>To ($)</Label>
-              <Input id={`${ids}-max`} className="h-11" inputMode="decimal" required aria-invalid={field === "max"} value={editing.maxDollars} onChange={(e) => set({ maxDollars: e.target.value })} />
+              <Input id={`${ids}-max`} className="h-11" inputMode="decimal" required {...bad(status, `${ids}-st`, field === "max")} value={editing.maxDollars} onChange={(e) => set({ maxDollars: e.target.value })} />
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-d`}>Starts on</Label>
-            <Input id={`${ids}-d`} className="h-11" type="date" required aria-invalid={field === "validFrom"} value={editing.validFrom} onChange={(e) => set({ validFrom: e.target.value })} />
+            <Input id={`${ids}-d`} className="h-11" type="date" required {...bad(status, `${ids}-st`, field === "validFrom")} value={editing.validFrom} onChange={(e) => set({ validFrom: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-as`}>What the price includes (optional)</Label>
@@ -301,7 +301,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
           </Button>
         </div>
       )}
-      <Status status={status} />
+      <Status status={status} id={`${ids}-st`} />
     </section>
   );
 }
@@ -330,11 +330,11 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-n`}>Name</Label>
-            <Input id={`${ids}-n`} className="h-11" maxLength={80} required value={label} onChange={(e) => setLabel(e.target.value)} />
+            <Input id={`${ids}-n`} className="h-11" maxLength={80} required {...bad(status, `${ids}-st`)} value={label} onChange={(e) => setLabel(e.target.value)} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-p`}>Phone number</Label>
-            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required placeholder="+15550100123" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...bad(status, `${ids}-st`)} placeholder="+15550100123" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </div>
           <div>
             <Button type="submit" className="min-h-11" disabled={busy}>Save number</Button>
@@ -345,7 +345,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           {transfer ? `${transfer.label}: ${transfer.phone}` : "No number set."} Only an owner can change it.
         </p>
       )}
-      <Status status={status} />
+      <Status status={status} id={`${ids}-st`} />
     </section>
   );
 }

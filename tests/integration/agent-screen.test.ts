@@ -122,6 +122,27 @@ describe("price rules", () => {
     expect(rules[0]!.serviceKey).toBe(rules[1]!.serviceKey);
   });
 
+  it("approving an edited price retires the old rule: evaluatePrice quotes the new price", async () => {
+    as(owner, a);
+    const key = "water-heater-synthetic";
+    const form = { ...RULE, label: "Water heater (synthetic)" };
+    expect(await A.savePriceRule(form)).toEqual({ ok: true });
+    const first = (await Q.loadPriceRules(a.tenantId))!.find((r) => r.serviceKey === key)!;
+    expect(await A.approvePriceRule(first.id)).toEqual({ ok: true });
+    expect(await A.savePriceRule({ ...form, id: first.id, minDollars: "400", maxDollars: "500" })).toEqual({ ok: true });
+    const draft = (await Q.loadPriceRules(a.tenantId))!.find((r) => r.serviceKey === key && r.status === "draft")!;
+    expect(await A.approvePriceRule(draft.id)).toEqual({ ok: true });
+    const { data } = await db.from("pricing_rules").select("id, status, min_cents, max_cents, valid_from").eq("tenant_id", a.tenantId).eq("service_key", key);
+    expect(data!.find((r) => r.id === first.id)!.status).toBe("retired");
+    expect(data!.filter((r) => r.status === "approved")).toHaveLength(1);
+    const { evaluatePrice } = await import("@/modules/pricing/evaluate");
+    const rules = data!.map((r) => ({
+      id: r.id as string, serviceKey: key, label: "x", labelEs: null, unit: "job" as const, minCents: Number(r.min_cents), maxCents: Number(r.max_cents),
+      minQuantity: null, maxQuantity: null, assumptions: null, assumptionsEs: null, validFrom: r.valid_from as string, validTo: null, status: r.status as "approved" | "retired",
+    }));
+    expect(evaluatePrice(rules, key, null, new Date("2026-12-20T15:00:00Z"), "America/New_York")).toMatchObject({ ok: true, minCents: 40000, maxCents: 50000 });
+  });
+
   it("bad input and another business's rule id are refused", async () => {
     as(owner, a);
     expect(await A.savePriceRule({ ...RULE, maxDollars: "50" })).toMatchObject({ ok: false, code: "invalid", field: "max" });
@@ -147,5 +168,10 @@ describe("transfer number", () => {
     expect(await A.saveTransfer({ label: "Loop", phone: "+14155550132" })).toEqual({ ok: false, code: "number_unavailable" });
     // The failed change did not leave the business without a number.
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ phone: "+14155550102" });
+    const { data } = await db.from("transfer_destinations").select("phone_e164").eq("tenant_id", a.tenantId).eq("active", true);
+    expect(data).toEqual([{ phone_e164: "+14155550102" }]);
+    // Wrong types are refused, not a 500.
+    expect(await A.saveTransfer({ label: 5, phone: null } as never)).toEqual({ ok: false, code: "invalid" });
+    expect(await A.savePriceRule({ label: 5 } as never)).toMatchObject({ ok: false, code: "invalid" });
   });
 });

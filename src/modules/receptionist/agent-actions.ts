@@ -24,6 +24,7 @@ async function writeFaqs(
   revision: number | null,
   change: (faqs: z.infer<typeof FaqSchema>[]) => z.infer<typeof FaqSchema>[] | null,
 ): Promise<AgentResult> {
+  if (revision !== null && !Number.isInteger(revision)) return { ok: false, code: "invalid" };
   const m = await member(["owner", "manager"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
@@ -78,7 +79,20 @@ export async function publishKnowledge(): Promise<AgentResult> {
 }
 
 /** Saves a price rule as a DRAFT. Editing an approved rule starts a new draft; only an approved rule is ever quoted. */
-export async function savePriceRule(form: PriceForm): Promise<AgentResult & { field?: string }> {
+const PriceFormInput = z.object({
+  id: z.string().optional(),
+  label: z.string(),
+  unit: z.string(),
+  minDollars: z.string(),
+  maxDollars: z.string(),
+  assumptions: z.string(),
+  validFrom: z.string(),
+});
+
+export async function savePriceRule(input: PriceForm): Promise<AgentResult & { field?: string }> {
+  const parsedForm = PriceFormInput.safeParse(input);
+  if (!parsedForm.success) return { ok: false, code: "invalid" };
+  const form = parsedForm.data;
   const p = parsePriceForm(form);
   if (!p.ok) return { ok: false, code: "invalid", field: p.field };
   const id = form.id && z.string().uuid().safeParse(form.id).success ? form.id : undefined;
@@ -134,28 +148,20 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
   }
 }
 
+const TransferInput = z.object({ label: z.string().trim().min(1).max(80), phone: z.string().trim().refine(isTransferNumber) });
+
 /**
- * Saves the one number calls may be transferred to. Owner only. Format and "not one of our numbers" are checked by
- * transfer_destination_save; a different active number is switched off first, and switched back on if the save fails.
+ * Saves the one number calls may be transferred to. Owner only. Format, "not one of our numbers" and switching the
+ * previous number off all happen inside transfer_destination_save, in one transaction.
  */
 export async function saveTransfer(input: { label: string; phone: string }): Promise<AgentResult> {
-  const phone = input.phone.trim();
-  if (!isTransferNumber(phone) || !input.label.trim()) return { ok: false, code: "invalid" };
+  const parsed = TransferInput.safeParse(input);
+  if (!parsed.success) return { ok: false, code: "invalid" };
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
-    const { data: current, error } = await m.supabase.from("transfer_destinations").select("id, phone_e164").eq("tenant_id", m.tenantId).eq("active", true).maybeSingle();
-    if (error) return { ok: false, code: "failed" };
-    const switchOff = current && current.phone_e164 !== phone ? (current.id as string) : null;
-    if (switchOff) {
-      const off = await m.supabase.rpc("transfer_destination_set_active", { p_tenant_id: m.tenantId, p_id: switchOff, p_active: false });
-      if (off.error) return { ok: false, code: codeFromDbError(off.error) };
-    }
-    const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: input.label, p_phone_e164: phone });
-    if (r.error) {
-      if (switchOff) await m.supabase.rpc("transfer_destination_set_active", { p_tenant_id: m.tenantId, p_id: switchOff, p_active: true });
-      return { ok: false, code: codeFromDbError(r.error) };
-    }
+    const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: parsed.data.label, p_phone_e164: parsed.data.phone });
+    if (r.error) return { ok: false, code: codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {

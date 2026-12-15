@@ -80,6 +80,7 @@ test("owner: adds a question as a draft, publishes it, adds a price as a draft a
   await page.getByLabel("Phone number", { exact: true }).fill("not a number");
   await page.getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("Check the highlighted details and try again.")).toBeVisible();
+  await expect(page.getByLabel("Phone number", { exact: true })).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("Phone number", { exact: true }).fill("+15550100123");
   await page.getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("Transfer number saved.")).toBeVisible();
