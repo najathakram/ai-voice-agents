@@ -16,8 +16,8 @@ import { KnowledgeContentSchema } from "./types";
 export interface PublishView {
   /** `agent`: no Phonic agent for this business yet, or it has no tool credential; `key`: the platform has no Phonic key. Both are the platform admin's job. */
   missing: "agent" | "key" | null;
-  /** An update started and did not finish (failed, crashed or timed out): no claim is made about what callers hear. */
-  unfinished: boolean;
+  /** An update started and did not finish (failed, crashed or timed out): no claim is made about what callers hear. `rollback`: the marked release is an older one being restored. */
+  unfinished: "publish" | "rollback" | null;
   /** The release callers hear now: its version and when it went out. Null while an update is unfinished. */
   live: { version: number; publishedAt: string } | null;
   /** Published facts differ from what is live (or nothing is live yet and there are published facts). */
@@ -76,22 +76,23 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const [ctx, key] = await Promise.all([compileForTenant(tenantId, tenant), getConfig().then((c) => Boolean(c.PHONIC_API_KEY))]);
     if (ctx.error === "failed") return null;
     const hasKnowledge = !ctx.error;
-    if (!ctx.agent) return { missing: "agent", unfinished: false, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
+    if (!ctx.agent) return { missing: "agent", unfinished: null, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
     const connected = await hasToolCredential(tenantId, ctx.agent.id);
     const missing = !connected ? "agent" : !key ? "key" : null;
     const rels = await supabase
       .from("agent_releases")
-      .select("status, config, updated_at")
+      .select("id, status, config, updated_at")
       .eq("tenant_id", tenantId)
       .eq("agent_id", ctx.agent.id)
       .in("status", ["published", "superseded"])
       .order("updated_at", { ascending: false })
       .limit(10);
     if (rels.error) return null;
-    const unfinished = ctx.agent.publishingReleaseId !== null;
+    const marked = ctx.agent.publishingReleaseId;
+    const unfinished = marked === null ? null : rels.data.some((r) => r.id === marked && r.status === "superseded") ? "rollback" : "publish";
     const live = rels.data.find((r) => r.status === "published");
     const liveConfig = live?.config as { agent?: unknown; tools?: unknown } | undefined;
-    let hasChanges = unfinished;
+    let hasChanges = unfinished !== null;
     if (!ctx.error && !unfinished) {
       const c = compileAgent(ctx.compile);
       hasChanges = !liveConfig || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
@@ -102,7 +103,8 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
       live: live && !unfinished ? { version: ctx.agent.publishedVersion ?? 1, publishedAt: live.updated_at as string } : null,
       hasChanges,
       hasKnowledge,
-      canRollBack: rels.data.some((r) => r.status === "superseded"),
+      // After an unfinished publish, Roll back sends the release that is still published again.
+      canRollBack: unfinished === "publish" ? live !== undefined : rels.data.some((r) => r.status === "superseded"),
     };
   } catch {
     return null;
@@ -120,12 +122,12 @@ export async function agentIdFor(tenantId: string): Promise<string | null> {
 export async function loadStoredRelease(tenantId: string, releaseId: string): Promise<StoredRelease | null> {
   const { data, error } = await createServiceClient()
     .from("agent_releases")
-    .select("id, tenant_id, agent_id, status, config, fixed_lines_sha256, agents!inner(provider_agent_id, provider_project_id)")
+    .select("id, tenant_id, agent_id, status, config, fixed_lines_sha256, agents!inner(provider_agent_id)")
     .eq("tenant_id", tenantId)
     .eq("id", releaseId)
     .maybeSingle();
   if (error || !data) return null;
-  const agent = (Array.isArray(data.agents) ? data.agents[0] : data.agents) as { provider_agent_id: string; provider_project_id: string } | undefined;
+  const agent = (Array.isArray(data.agents) ? data.agents[0] : data.agents) as { provider_agent_id: string } | undefined;
   if (!agent) return null;
   return {
     id: data.id as string,
@@ -135,7 +137,6 @@ export async function loadStoredRelease(tenantId: string, releaseId: string): Pr
     config: data.config,
     fixedLinesSha256: data.fixed_lines_sha256 as string,
     providerAgentId: agent.provider_agent_id,
-    providerProject: agent.provider_project_id,
   };
 }
 

@@ -66,16 +66,16 @@ function world(opts: Opts = {}) {
     config,
     fixedLinesSha256: opts.sha ?? currentFixedLinesSha256(),
     providerAgentId: "agent_phonic_1",
-    providerProject: "proj_id_1",
   };
   const bad = (at: string): PhonicResult<null> | null => (opts.failAt === at ? { ok: false, reason: opts.failReason ?? "invalid_request" } : null);
   let reads = 0;
   const phonic: PhonicWriter = {
-    async getTool(name) {
-      calls.push({ op: `gettool:${name}` });
+    async getTool(name, project) {
+      calls.push({ op: `gettool:${name}`, arg: { project } });
       const failed = bad(`gettool:${name}`);
       if (failed) return failed as never;
-      const found = opts.existing?.[name];
+      // Phonic answers 404 for a tool that is in another project.
+      const found = project === PROJECT_NAME ? opts.existing?.[name] : undefined;
       return found ? { ok: true, data: { id: `tool_id_${name}`, fields: found } } : { ok: false, reason: "not_found" };
     },
     async createTool(project, tool) {
@@ -204,6 +204,22 @@ describe("publishRelease", () => {
     const w = world({ existing: { knowledge: { id: "k", type: "custom_context" } } });
     expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_conflict" });
     expect(ops(w).some((o) => o.startsWith("create:"))).toBe(false);
+  });
+
+  it("tools are read in the project NAME the agent reports; a conflict on create (the name was taken meanwhile) is a tool conflict, audited as push_conflict", async () => {
+    const w = world({ failAt: "tool:lead", failReason: "conflict" });
+    expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_conflict" });
+    expect(w.calls.filter((c) => c.op.startsWith("gettool:")).map((c) => (c.arg as { project: string }).project)).toEqual(toolNames(w).map(() => PROJECT_NAME));
+    expect(ops(w)).not.toContain("agent");
+    expect(failedReason(w)).toEqual(["push_conflict"]);
+  });
+
+  it("a resend (the owner's roll back after an unfinished publish) sends the release that is still published; without the flag a published release is refused", async () => {
+    const w = world({ status: "published" });
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR, true)).toEqual({ ok: true, value: { version: 3 } });
+    expect(ops(w)).toContain("agent");
+    const plain = world({ status: "published" });
+    expect(await publishRelease(plain.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "not_publishable" });
   });
 
   it("a tool that fails to push stops the push: no agent call, not published, the marker stays, the failure is recorded as push_<reason>, the lease is released", async () => {
@@ -389,18 +405,20 @@ describe("Phonic client writes (fetch seam)", () => {
   it("createTool is POST /tools with the project name; getTool is GET /tools/{name}; updateTool is PATCH /tools/{id}", async () => {
     const seen: Seen[] = [];
     expect(await make([201], seen).createTool("main", { name: "lead", type: "custom_webhook" })).toEqual({ ok: true, data: null });
-    expect(await make([200], seen, { tool: { id: "tool_1", name: "lead", endpoint_url: "https://x.test/a", extra: 1 } }).getTool("lead")).toEqual({
+    expect(await make([200], seen, { tool: { id: "tool_1", name: "lead", endpoint_url: "https://x.test/a", extra: 1 } }).getTool("lead", "main")).toEqual({
       ok: true,
       data: { id: "tool_1", fields: { id: "tool_1", name: "lead", endpoint_url: "https://x.test/a", extra: 1 } },
     });
-    expect(await make([200], seen).updateTool("tool_1", { name: "lead" })).toEqual({ ok: true, data: null });
-    expect(await make([404], seen).getTool("nope")).toEqual({ ok: false, reason: "not_found" });
+    expect(await make([200], seen).updateTool("tool_1", { name: "lead", type: "custom_webhook", description: "d" })).toEqual({ ok: true, data: null });
+    expect(await make([404], seen).getTool("nope", "main")).toEqual({ ok: false, reason: "not_found" });
     expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual([
       "POST https://api.phonic.ai/v1/tools?project=main",
-      "GET https://api.phonic.ai/v1/tools/lead",
+      "GET https://api.phonic.ai/v1/tools/lead?project=main",
       "PATCH https://api.phonic.ai/v1/tools/tool_1",
-      "GET https://api.phonic.ai/v1/tools/nope",
+      "GET https://api.phonic.ai/v1/tools/nope?project=main",
     ]);
+    // `type` is not in Phonic's update contract: the PATCH never carries it.
+    expect(seen[2]!.body).toEqual({ name: "lead", description: "d" });
     expect(seen[0]!.auth).toBe("Bearer pk_test_not_real");
   });
 

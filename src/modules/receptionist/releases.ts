@@ -86,7 +86,6 @@ export interface StoredRelease {
   config: unknown;
   fixedLinesSha256: string;
   providerAgentId: string;
-  providerProject: string;
 }
 
 export interface PublishDeps {
@@ -195,10 +194,13 @@ export async function publishRelease(
   tenantId: string,
   releaseId: string,
   actorId: string | null = null,
+  /** The owner's roll back after an unfinished publish: the release that is still published is sent again. */
+  resend = false,
 ): Promise<ReleaseResult<{ version: number }>> {
   const first = await deps.load(tenantId, releaseId);
   if (!first) return { ok: false, reason: "not_found" };
-  if (first.status !== "approved" && first.status !== "superseded") return { ok: false, reason: "not_publishable" };
+  const sendable = (status: string) => status === "approved" || status === "superseded" || (resend && status === "published");
+  if (!sendable(first.status)) return { ok: false, reason: "not_publishable" };
   const guard = rollbackGuard(first, { fixedLinesSha256: currentFixedLinesSha256() });
   if (!guard.ok) return guard;
   const checked = checkStoredConfig(first.config, deps.toolsBaseUrl);
@@ -217,7 +219,7 @@ export async function publishRelease(
   try {
     // Another publisher may have finished while this one waited for the lease: look again (L-017).
     const rel = await deps.load(tenantId, releaseId);
-    if (!rel || (rel.status !== "approved" && rel.status !== "superseded")) return { ok: false, reason: "not_publishable" };
+    if (!rel || !sendable(rel.status)) return { ok: false, reason: "not_publishable" };
     const { agent, tools } = checked.value;
 
     // Reads only: the agent's project, then every tool that already exists.
@@ -227,7 +229,7 @@ export async function publishRelease(
     const project = before.data.project;
     const writes: { tool: Record<string, unknown>; existing: PhonicToolRead | null }[] = [];
     for (const tool of tools) {
-      const got = await deps.phonic.getTool(tool.name as string);
+      const got = await deps.phonic.getTool(tool.name as string, project);
       if (!got.ok && got.reason !== "not_found") return fail("push_failed", `push_${got.reason}`);
       if (!got.ok) {
         writes.push({ tool, existing: null });
@@ -242,7 +244,8 @@ export async function publishRelease(
     if (begun.error) return fail("push_failed", "push_begin_failed");
     for (const w of writes) {
       const r = w.existing ? await deps.phonic.updateTool(w.existing.id, w.tool) : await deps.phonic.createTool(project, w.tool as { name: string });
-      if (!r.ok) return fail("push_failed", `push_${r.reason}`);
+      // 409 on create: the name was taken by another setup after we looked.
+      if (!r.ok) return r.reason === "conflict" ? fail("tool_conflict", "push_conflict") : fail("push_failed", `push_${r.reason}`);
     }
     // PATCH is partial: template_variables (the tool secret) is never part of it.
     const patched = await deps.phonic.updateAgent(rel.providerAgentId, agent);

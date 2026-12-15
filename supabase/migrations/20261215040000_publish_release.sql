@@ -6,7 +6,8 @@
 --  * agent_release_publish_begin_service: sets the marker (needs the live lease, locks the agent first).
 --  * agent_release_mark_published_service: in ONE transaction marks the release published, supersedes the previous one, bumps
 --    agents.published_version and clears the marker. Needs the live lease (fencing), locks the agent row first, and is a no-op
---    that returns the version when the release is already published.
+--    that returns the version (and clears the marker) when the release is already published.
+--    The begin function also accepts a published release: an owner's roll back after an unfinished publish sends it again.
 --  * agent_release_publish_failed_service: an audit row only (ids and a reason code); the marker stays.
 --  * tool_knowledge_service: the knowledge a call is answered from: the version linked to the agent's published release, and the
 --    published knowledge row only when that agent has no published release (so publishing facts does not reach callers until
@@ -41,7 +42,7 @@ begin
   end if;
   if not exists (
     select 1 from public.agent_releases r
-    where r.id = p_release_id and r.tenant_id = p_tenant_id and r.agent_id = v_agent and r.status in ('approved', 'superseded')
+    where r.id = p_release_id and r.tenant_id = p_tenant_id and r.agent_id = v_agent and r.status in ('approved', 'superseded', 'published')
   ) then
     raise exception 'not_publishable' using errcode = '55000';
   end if;
@@ -85,7 +86,9 @@ begin
     raise exception 'lease_lost' using errcode = '55P03';
   end if;
   if v_status = 'published' then
-    select a.published_version into v_version from public.agents a where a.id = v_agent and a.tenant_id = p_tenant_id;
+    -- Sent again (the owner's roll back after an unfinished publish): the same release stays published, the marker clears.
+    update public.agents set publishing_release_id = null where id = v_agent and tenant_id = p_tenant_id
+    returning published_version into v_version;
     return v_version;
   end if;
   if v_status not in ('approved', 'superseded') then
