@@ -78,7 +78,7 @@ echo "// probe" >> scripts/record-run.mjs; git add scripts/record-run.mjs; git c
 stop >/dev/null; grep -q "Task list is behind" .err && ok "stop hook: code committed without a task update" || bad "stop hook: code committed without a task update"
 
 # Records on the open records branch: quiet only when that branch holds this commit AND adds the records.
-rec() { git checkout -q -b "$1" $2 && for p in .claude/code-map/x.md factory/CURRENT.md factory/TASKS.csv; do mkdir -p "$(dirname $p)"; echo r >> $p; done; git add .claude/code-map/x.md factory/CURRENT.md factory/TASKS.csv; git commit -q --no-verify -m "chore(records): probe" >/dev/null 2>&1; git checkout -q "$INTEG"; }
+rec() { git checkout -q -b "$1" $2 && for p in .claude/code-map/x.md .claude/lessons/x.md factory/CURRENT.md factory/TASKS.csv; do mkdir -p "$(dirname $p)"; echo r >> $p; done; git add .claude/code-map/x.md .claude/lessons/x.md factory/CURRENT.md factory/TASKS.csv; git commit -q --no-verify -m "chore(records): probe" >/dev/null 2>&1; git checkout -q "$INTEG"; }
 expect "stop hook: no records branch blocks" "$(stop)" 2
 git branch -q chore/records-e; expect "stop hook: an empty records branch blocks" "$(stop)" 2; git branch -q -D chore/records-e
 rec chore/records-b HEAD~1; expect "stop hook: a records branch behind main blocks" "$(stop)" 2; git branch -q -D chore/records-b
