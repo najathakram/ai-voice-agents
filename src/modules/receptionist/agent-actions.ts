@@ -5,7 +5,12 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import { type AgentResult, codeFromDbError, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
+import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
+import { compileForTenant, publishDeps } from "./publish-server";
+import { approveRelease, createRelease, publishRelease } from "./releases";
+import { createServiceClient } from "@/server/supabase-admin";
+import { isDeepStrictEqual } from "node:util";
+import { compileAgent } from "./compile";
 import { FaqSchema, KnowledgeContentSchema } from "./types";
 
 
@@ -13,7 +18,7 @@ import { FaqSchema, KnowledgeContentSchema } from "./types";
 async function member(roles: readonly ("owner" | "manager")[]) {
   try {
     const { active } = await requireRole(roles);
-    return { tenantId: active.tenantId, name: active.tenant.name, supabase: await createClient() };
+    return { tenantId: active.tenantId, name: active.tenant.name, timezone: active.tenant.timezone, supabase: await createClient() };
   } catch (e) {
     return e instanceof AuthorizationError ? ("forbidden" as const) : ("failed" as const);
   }
@@ -162,6 +167,75 @@ export async function saveTransfer(input: { label: string; phone: string }): Pro
   try {
     const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: parsed.data.label, p_phone_e164: parsed.data.phone });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
+    revalidatePath("/settings/receptionist");
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+/**
+ * Publish: a release from the business's PUBLISHED facts (transfer never included), approved by this owner, pushed to Phonic.
+ * An approved release with the very same content from an earlier attempt is reused, so a retry after a crash pushes the same
+ * bytes and does not pile up releases. Owner only.
+ */
+export async function publishReceptionist(): Promise<AgentResult> {
+  const m = await member(["owner"]);
+  if (typeof m === "string") return { ok: false, code: m };
+  try {
+    const ctx = await compileForTenant(m.tenantId, { name: m.name, timezone: m.timezone });
+    if ("error" in ctx) return { ok: false, code: ctx.error };
+    const deps = await publishDeps();
+    if (!deps) return { ok: false, code: "failed" };
+    const service = createServiceClient();
+    const compiled = compileAgent(ctx.compile);
+    const want = { agent: compiled.agent, tools: compiled.tools };
+    const { data: pending, error } = await service
+      .from("agent_releases")
+      .select("id, config, fixed_lines_sha256")
+      .eq("tenant_id", m.tenantId)
+      .eq("agent_id", ctx.agentId)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return { ok: false, code: "failed" };
+    let releaseId = pending && pending.fixed_lines_sha256 === compiled.fixedLinesSha256 && isDeepStrictEqual(pending.config, want) ? (pending.id as string) : null;
+    if (!releaseId) {
+      const created = await createRelease({ service }, { tenantId: m.tenantId, agentId: ctx.agentId, knowledgeVersionId: ctx.knowledgeVersionId, compile: ctx.compile });
+      if (!created.ok) return { ok: false, code: "failed" };
+      const approved = await approveRelease({ member: m.supabase }, m.tenantId, created.value.id);
+      if (!approved.ok) return { ok: false, code: "forbidden" };
+      releaseId = created.value.id;
+    }
+    const out = await publishRelease(deps, m.tenantId, releaseId);
+    if (!out.ok) return { ok: false, code: codeFromPublishReason(out.reason) };
+    revalidatePath("/settings/receptionist");
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+/** Roll back: the most recently replaced release goes out again from its stored config. Owner only. */
+export async function rollBackReceptionist(): Promise<AgentResult> {
+  const m = await member(["owner"]);
+  if (typeof m === "string") return { ok: false, code: m };
+  try {
+    const { data, error } = await m.supabase
+      .from("agent_releases")
+      .select("id")
+      .eq("tenant_id", m.tenantId)
+      .eq("status", "superseded")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return { ok: false, code: "failed" };
+    if (!data) return { ok: false, code: "not_found" };
+    const deps = await publishDeps();
+    if (!deps) return { ok: false, code: "failed" };
+    const out = await publishRelease(deps, m.tenantId, data.id as string);
+    if (!out.ok) return { ok: false, code: codeFromPublishReason(out.reason) };
     revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {

@@ -214,6 +214,10 @@ export const SERVICE_RPC = {
   urgentIntent: "urgent_intent_service", // (p_tenant_id, p_conversation_id, p_reason text) -> boolean (true when new)
   agentReleaseCreate: "agent_release_create_service", // (p_tenant_id, p_agent_id, p_knowledge_version_id, p_config jsonb, p_fixed_lines_sha256 text, p_fixed_lines jsonb, p_spanish_coverage jsonb, p_additional_languages text[]) -> id
   linkConversationArtifacts: "link_conversation_artifacts_service", // (p_tenant_id, p_call_id) sets language, urgency, disposition, attaches intents and leads
+  agentReleaseMarkPublished: "agent_release_mark_published_service", // (p_tenant_id, p_release_id, p_lease uuid) -> new published_version; one transaction, needs the live per-agent lease (P50)
+  agentReleasePublishFailed: "agent_release_publish_failed_service", // (p_tenant_id, p_release_id, p_reason text) audit row only (P50)
+  jobLeaseAcquire: "job_lease_acquire_service", // (p_name text, p_seconds int) -> token uuid or null
+  jobLeaseRelease: "job_lease_release_service", // (p_name text, p_token uuid)
   callTransferChecks: "call_transfer_checks_service", // (p_tenant_id, p_call_id) transfer follow-up and loop audit (S3-L7)
   appointmentHoldVoice: "appointment_hold_voice_service", // (p_tenant_id, p_conversation_id, p_staff_id, p_appointment_type_id, p_starts_at, p_lead_id, p_site_address, p_notes, p_idempotency_key) -> jsonb (Q45)
   appointmentConfirmVoice: "appointment_confirm_voice_service", // (p_tenant_id, p_conversation_id, p_id) -> jsonb; only a visit this conversation made (Q45)

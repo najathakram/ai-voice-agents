@@ -3,9 +3,10 @@ import { z } from "zod";
 import { getConfig } from "@/server/config";
 
 /**
- * Read-only Phonic REST client: get one conversation, list conversations. Plain fetch against
- * docs/contracts/provider-contracts.md section 1.5 (no SDK). Never logs a URL, a body or a key; the audio link in a
- * conversation is a bearer link to caller audio and is passed on to the one caller that needs it, nothing else.
+ * Phonic REST client: get one conversation, list conversations; and (P50) the writes a release push needs: create or update a
+ * tool, update an agent, read an agent. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
+ * Never logs a URL, a body or a key; the audio link in a conversation is a bearer link to caller audio and is passed on to the
+ * one caller that needs it, nothing else. A write body may hold the tool secret: it goes to Phonic and nowhere else.
  */
 
 const BASE_URL = "https://api.phonic.ai/v1";
@@ -53,7 +54,15 @@ export const PhonicConversation = z
   .passthrough();
 export type PhonicConversation = z.infer<typeof PhonicConversation>;
 
-export type PhonicFailure = "not_configured" | "not_found" | "unauthorized" | "rate_limited" | "unavailable" | "invalid_response";
+export type PhonicFailure =
+  | "not_configured"
+  | "not_found"
+  | "unauthorized"
+  | "rate_limited"
+  | "unavailable"
+  | "invalid_response"
+  | "invalid_request"
+  | "conflict";
 export type PhonicResult<T> = { ok: true; data: T } | { ok: false; reason: PhonicFailure };
 
 export interface ListConversationsQuery {
@@ -71,6 +80,22 @@ export interface ListConversationsQuery {
 export interface ConversationPage {
   conversations: PhonicConversation[];
   nextCursor: string | null;
+}
+
+/** What a push reads back from an agent (GET /agents/{id}): only the fields a release sets. */
+export interface PhonicAgentReadBack {
+  system_prompt: string | null;
+  welcome_message: string | null;
+  tools: string[];
+}
+
+/** The write side, separate so a publish can be tested with a fake. Bodies are plain JSON; nothing is echoed back on failure. */
+export interface PhonicWriter {
+  /** POST /tools, and on 409 (the name exists) PATCH /tools/{name}. Tool names are unique per organisation. */
+  upsertTool(project: string, tool: { name: string } & Record<string, unknown>): Promise<PhonicResult<null>>;
+  /** PATCH /agents/{id}; 409 means the agent is disabled. */
+  updateAgent(project: string, agentId: string, body: Record<string, unknown>): Promise<PhonicResult<null>>;
+  getAgent(project: string, agentId: string): Promise<PhonicResult<PhonicAgentReadBack>>;
 }
 
 export interface PhonicClient {
@@ -93,25 +118,28 @@ export interface PhonicClientOptions {
 }
 
 function failureFor(status: number): PhonicFailure {
+  if (status === 400) return "invalid_request";
+  if (status === 409) return "conflict";
   if (status === 404) return "not_found";
   if (status === 401 || status === 403) return "unauthorized";
   if (status === 429) return "rate_limited";
   return "unavailable";
 }
 
-export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient {
+export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient & PhonicWriter {
   const baseUrl = options.baseUrl ?? BASE_URL;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? fetch;
 
-  async function request(path: string, params: URLSearchParams): Promise<PhonicResult<unknown>> {
+  async function request(path: string, params: URLSearchParams, write?: { method: "POST" | "PATCH"; body: unknown }): Promise<PhonicResult<unknown>> {
     // Read per request, so a key saved on the dashboard takes effect without a restart.
     const apiKey = options.apiKey ?? (await getConfig()).PHONIC_API_KEY;
     if (!apiKey) return { ok: false, reason: "not_configured" };
     const query = params.toString();
     try {
       const response = await doFetch(`${baseUrl}${path}${query ? `?${query}` : ""}`, {
-        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+        ...(write ? { method: write.method, body: JSON.stringify(write.body) } : {}),
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write ? { "Content-Type": "application/json" } : {}) },
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });
@@ -123,7 +151,34 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
     }
   }
 
+  const project = (name: string) => new URLSearchParams({ project: name });
+  const AgentReadBack = z.object({
+    agent: z.object({ system_prompt: z.string().nullish(), welcome_message: z.string().nullish(), tools: z.array(z.string()).default([]) }).passthrough(),
+  });
+
   return {
+    async upsertTool(projectName, tool) {
+      const created = await request("/tools", project(projectName), { method: "POST", body: tool });
+      if (created.ok) return { ok: true, data: null };
+      if (created.reason !== "conflict") return created;
+      const updated = await request(`/tools/${encodeURIComponent(tool.name)}`, project(projectName), { method: "PATCH", body: tool });
+      return updated.ok ? { ok: true, data: null } : updated;
+    },
+
+    async updateAgent(projectName, agentId, body) {
+      const r = await request(`/agents/${encodeURIComponent(agentId)}`, project(projectName), { method: "PATCH", body });
+      return r.ok ? { ok: true, data: null } : r;
+    },
+
+    async getAgent(projectName, agentId) {
+      const r = await request(`/agents/${encodeURIComponent(agentId)}`, project(projectName));
+      if (!r.ok) return r;
+      const parsed = AgentReadBack.safeParse(r.data);
+      if (!parsed.success) return { ok: false, reason: "invalid_response" };
+      const a = parsed.data.agent;
+      return { ok: true, data: { system_prompt: a.system_prompt ?? null, welcome_message: a.welcome_message ?? null, tools: a.tools } };
+    },
+
     async getConversation(id, opts = {}) {
       const params = new URLSearchParams();
       if (opts.audioContainer) params.set("audio_container", opts.audioContainer);
