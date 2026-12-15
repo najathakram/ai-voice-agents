@@ -1,4 +1,4 @@
-/** supabase/demo/seed-demo.sql: loads like the staging run (as the owner), is idempotent, and touches only demo-roofing. Synthetic rows only. */
+/** supabase/demo/seed-demo.sql: loads like the staging run (as the owner), is idempotent (also after an audit row), and touches only demo-roofing. Synthetic rows only. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -25,7 +25,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await deleteTenant(db, DEMO);
+  // The demo tenant stays: its audit row is append-only and refuses the cascade. The next run reuses the same fixed id.
   await deleteTenant(db, bystander.tenantId);
   if (userId) await db.auth.admin.deleteUser(userId);
 });
@@ -39,7 +39,11 @@ describe("seed-demo.sql", () => {
     const before = await Promise.all([count("calls", bystander.tenantId), count("contacts", bystander.tenantId)]);
     const sql = file.replace("REPLACE_WITH_OWNER_EMAIL", email);
     ownerSql(sql);
-    ownerSql(sql); // second run: deletes and re-creates the same business
+    const audits = await count("audit_log");
+    // A walk leaves append-only rows behind (audit_log refuses deletes); the second run must keep them and still succeed.
+    ownerSql(`insert into public.audit_log (tenant_id, actor_kind, action, resource_type) values ('${DEMO}', 'service', 'demo.walk', 'tenant')`);
+    ownerSql(sql);
+    expect(await count("audit_log")).toBe((audits ?? 0) + 1);
     expect(await Promise.all([count("calls", bystander.tenantId), count("contacts", bystander.tenantId)])).toEqual(before);
 
     expect(await Promise.all(["calls", "transcript_turns", "contacts", "leads", "appointments", "pricing_rules", "knowledge_versions", "notification_deliveries"].map((t) => count(t)))).toEqual([12, 60, 8, 5, 6, 4, 1, 0]);

@@ -4,8 +4,10 @@
 --   (local stack: docker exec -i <db container> psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/demo/seed-demo.sql)
 --
 -- 1. Edit v_email below to the sign-in email of the user who should own the demo business.
--- 2. Safe to re-run: it deletes the demo business (fixed id and slug demo-roofing; every row hangs off
---    tenants.id with ON DELETE CASCADE) and creates it again with times relative to now(). No other tenant is touched.
+-- 2. Safe to re-run, also after a walk: it keeps the demo business row (fixed id and slug demo-roofing), deletes that
+--    business's child rows by tenant_id and creates them again with times relative to now(). It leaves the append-only
+--    tables (audit_log, text_consents, knowledge_translations) and billing_* rows alone and disables no trigger.
+--    No other tenant is touched.
 -- Calendar mode is "none" (no calendar_connections row), so no visit waits on Google. No recordings, no Stripe rows.
 -- Rows are written straight into the tables the app's RPCs write, honouring every constraint and trigger; the
 -- notification email outbox rows the triggers queue are removed at the end so the demo sends no email.
@@ -21,8 +23,9 @@ declare
   ct uuid[] := '{}';
   ld uuid[] := '{}';
   cl uuid[] := '{}';
-  r jsonb; c uuid; i int; x text;
+  r jsonb; c uuid; i int; x text; tbl text; pass int; left_over int;
   d0 timestamptz := (date_trunc('day', now() at time zone tz)) at time zone tz;
+  today date := (now() at time zone tz)::date;
   st timestamptz;
 begin
   select u.id into v_owner from auth.users u where lower(u.email) = lower(v_email);
@@ -33,16 +36,38 @@ begin
     raise exception 'seed-demo: slug demo-roofing belongs to another business; refusing to touch it';
   end if;
 
-  delete from public.tenants where id = t;
+  -- Clear the business's rows, children before parents: repeat passes until every foreign key lets go (at most 10).
+  for pass in 1..10 loop
+    left_over := 0;
+    for tbl in
+      select c.table_name from information_schema.columns c
+      join information_schema.tables tb on tb.table_schema = c.table_schema and tb.table_name = c.table_name and tb.table_type = 'BASE TABLE'
+      where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.table_name <> 'tenants'
+        and c.table_name not in ('audit_log', 'text_consents', 'knowledge_translations')
+        and c.table_name not like 'billing\_%'
+    loop
+      begin
+        execute format('delete from public.%I where tenant_id = $1', tbl) using t;
+      exception when foreign_key_violation then
+        left_over := left_over + 1;
+      end;
+    end loop;
+    exit when left_over = 0;
+    if pass = 10 then
+      raise exception 'seed-demo: rows of the demo business are still referenced (for example by a text consent on a demo call); cannot reset it';
+    end if;
+  end loop;
 
   insert into public.tenants (id, slug, name, status, timezone, voicemail_number)
-  values (t, 'demo-roofing', 'Demo Roofing Co. (synthetic)', 'active', tz, '+15125550188');
+  values (t, 'demo-roofing', 'Demo Roofing Co. (synthetic)', 'active', tz, '+15125550188')
+  on conflict (id) do update set name = excluded.name, status = excluded.status, timezone = excluded.timezone,
+    voicemail_number = excluded.voicemail_number;
   insert into public.memberships (tenant_id, user_id, role, active) values (t, v_owner, 'owner', true);
   insert into public.agents (tenant_id, provider_agent_id, provider_project_id, name, status)
-  values (t, 'agent_demo_roofing_staging', 'proj_demo_roofing_staging', 'demo-roofing-receptionist', 'active')
+  values (t, 'agent_demo_roofing_staging', 'proj_demo_roofing_staging', 'demo-roofing-receptionist', 'draft')
   returning id into v_agent;
   insert into public.phone_numbers (tenant_id, public_number, forwarding_did, carrier, note)
-  values (t, '+15125550100', '+15125550199', 'Demo carrier', 'Synthetic demo line');
+  values (t, '+15125550100', null, 'Demo carrier', 'Synthetic demo line');
   insert into public.transfer_destinations (tenant_id, label, phone_e164, active)
   values (t, 'Owner cell (demo)', '+15125550190', true);
 
@@ -50,7 +75,7 @@ begin
   insert into public.business_hours (tenant_id, weekday, opens, closes)
   select t, w, '08:00', '17:00' from generate_series(1, 5) w;
   insert into public.business_hours values (t, 6, '09:00', '13:00');
-  insert into public.closed_dates (tenant_id, day, reason) values (t, current_date + 20, 'Staff training day');
+  insert into public.closed_dates (tenant_id, day, reason) values (t, today + 20, 'Staff training day');
 
   -- Receptionist facts: one published version (the shape KnowledgeContentSchema accepts).
   insert into public.knowledge_versions (tenant_id, version, status, content, created_by, updated_by, published_by, published_at)
@@ -88,10 +113,10 @@ begin
   -- Approved price rules (cents). The receptionist may quote only these.
   insert into public.pricing_rules (tenant_id, service_key, label, unit, min_cents, max_cents, min_quantity, max_quantity, assumptions, valid_from, status, created_by, approved_by, approved_at)
   values
-    (t, 'roof-inspection', 'Roof inspection with written report', 'visit', 15000, 15000, null, null, 'Single-story home, standard access.', current_date - 30, 'approved', v_owner, v_owner, now() - interval '12 days'),
-    (t, 'leak-repair', 'Leak repair', 'job', 25000, 65000, null, null, 'Depends on the cause and roof pitch. Final price after the visit.', current_date - 30, 'approved', v_owner, v_owner, now() - interval '12 days'),
-    (t, 'shingle-replacement', 'Shingle replacement', 'sq_ft', 550, 900, 1, 4000, 'Architectural shingles, one layer to remove.', current_date - 30, 'approved', v_owner, v_owner, now() - interval '12 days'),
-    (t, 'gutter-cleaning', 'Gutter cleaning', 'job', 12000, 22000, null, null, 'Single-story home.', current_date - 30, 'approved', v_owner, v_owner, now() - interval '12 days');
+    (t, 'roof-inspection', 'Roof inspection with written report', 'visit', 15000, 15000, null, null, 'Single-story home, standard access.', today - 30, 'approved', v_owner, v_owner, now() - interval '12 days'),
+    (t, 'leak-repair', 'Leak repair', 'job', 25000, 65000, null, null, 'Depends on the cause and roof pitch. Final price after the visit.', today - 30, 'approved', v_owner, v_owner, now() - interval '12 days'),
+    (t, 'shingle-replacement', 'Shingle replacement', 'sq_ft', 550, 900, 1, 4000, 'Architectural shingles, one layer to remove.', today - 30, 'approved', v_owner, v_owner, now() - interval '12 days'),
+    (t, 'gutter-cleaning', 'Gutter cleaning', 'job', 12000, 22000, null, null, 'Single-story home.', today - 30, 'approved', v_owner, v_owner, now() - interval '12 days');
 
   -- Customers (8).
   for r in select value from jsonb_array_elements($j$[
@@ -115,12 +140,12 @@ begin
     {"k":"01","ago":40,"dur":142,"who":2,"disp":"callback_requested","st":"completed","fu":"none","sum":"Jordan asked for a call back about shingle colors and a rough price for a 1,800 sq ft roof. Prefers afternoons.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Hi, I'm thinking about new shingles and want to talk to someone about colors.","A|Happy to pass that on. Can I get your name and the best number to reach you?","C|Jordan Sampleton, same number I'm calling from.","A|Thanks Jordan. About how big is the roof?","C|Around eighteen hundred square feet. Afternoons are best for a call.","A|Got it. I will ask the owner to call you this afternoon. Anything else?","C|No, that's it. Thanks."]},
     {"k":"02","ago":200,"dur":236,"who":1,"disp":"lead_captured","st":"completed","fu":"none","urg":"urgent","sum":"Maya has an active leak near the chimney after last night's storm. Wants an inspection as soon as possible. Existing customer.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Water is coming in near my chimney, it started during the storm.","A|I am sorry to hear that. Is water coming through the ceiling right now?","C|A slow drip into a bucket. I moved the furniture.","A|Good. I will mark this as urgent for the owner. Can I confirm the address is 100 Example Avenue?","C|Yes, that's right.","A|Thank you, Maya. Someone will call you back shortly to set up an inspection.","C|Please do. Thank you."]},
     {"k":"03","ago":300,"dur":188,"who":5,"disp":"booking_pending","st":"completed","fu":"none","need":"booking_pending","sum":"Casey wants a gutter and soffit check this week. The booking was not confirmed on the call, so the owner needs to confirm a time.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|I'd like someone to look at my gutters and soffits this week.","A|I can take your details and ask the team to confirm a time. What days work?","C|Wednesday or Thursday, mornings.","A|Thanks, Casey. I have noted Wednesday or Thursday morning. We will confirm by phone, it is not booked yet.","C|Okay, that works."]},
-    {"k":"04","ago":1500,"dur":211,"who":3,"disp":"booked","st":"completed","fu":"none","sum":"Priya booked a roof inspection for a full replacement estimate, about 2,200 sq ft. Confirmed for tomorrow at 10:00.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|I need an estimate for replacing my whole roof.","A|We can send someone to inspect it. A roof inspection with a written report is a flat 150 dollars. Would you like to book one?","C|Yes please. What do you have tomorrow?","A|I have 10 in the morning. Shall I book that for you?","C|Yes.","A|You are booked for tomorrow at 10 AM. We will text you a reminder.","C|Great, thank you."]},
+    {"k":"04","ago":1500,"dur":211,"who":3,"disp":"booked","st":"completed","fu":"none","sum":"Priya booked a roof inspection for a full replacement estimate, about 2,200 sq ft. Confirmed for {V1} at 10:00.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|I need an estimate for replacing my whole roof.","A|We can send someone to inspect it. A roof inspection with a written report is a flat 150 dollars. Would you like to book one?","C|Yes please. What is your first opening?","A|I have {V1} at 10 in the morning. Shall I book that for you?","C|Yes.","A|You are booked for {V1} at 10 AM. We will text you a reminder.","C|Great, thank you."]},
     {"k":"05","ago":1700,"dur":74,"who":6,"disp":"info_only","st":"completed","fu":"none","sum":"Tom asked how much a gutter cleaning costs. Told the approved range of 120 to 220 dollars. No booking.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|How much do you charge to clean gutters?","A|Gutter cleaning runs between 120 and 220 dollars for a single-story home. The final price depends on the house.","C|Okay, thanks. I'll think about it."]},
     {"k":"06","ago":2900,"dur":96,"who":7,"disp":"transferred","st":"completed","fu":"needs_action","need":"transfer_check","sum":"Alicia asked to speak to the owner about a warranty claim. Transferred to the owner's cell. Check that it connected.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|I need to talk to someone about a warranty on work you did last year.","A|I can connect you to the owner. One moment while I transfer you.","C|Thank you."]},
     {"k":"07","ago":4400,"dur":19,"who":0,"disp":"spam","st":"completed","fu":"none","withheld":true,"sum":"Automated sales call. No action needed.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|This is an important message about your vehicle warranty.","A|I am not able to help with that. Goodbye."]},
     {"k":"08","ago":5800,"dur":11,"who":8,"disp":"abandoned","st":"completed","fu":"done","sum":"Caller hung up before saying why. Owner already called back.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Hello? ... never mind."]},
-    {"k":"09","ago":7300,"dur":254,"who":4,"disp":"booked","st":"completed","fu":"none","lang":"es","sum":"Luis (Spanish) booked an inspection for a damaged ridge vent. Visit completed; a quote was sent.","t":["A|Gracias por llamar a Demo Roofing. Soy la recepcionista virtual. En que puedo ayudarle?","C|Tengo una ventilacion de cumbrera danada despues de la tormenta.","A|Con gusto. Puedo reservar una inspeccion. Tengo disponibilidad el jueves a las 2 de la tarde.","C|Si, el jueves esta bien.","A|Listo, queda reservado el jueves a las 2 PM. Le enviaremos un recordatorio.","C|Muchas gracias."]},
+    {"k":"09","ago":7300,"dur":254,"who":4,"disp":"booked","st":"completed","fu":"none","lang":"es","sum":"Luis (Spanish) booked an inspection for a damaged ridge vent. Visit completed; a quote was sent.","t":["A|Gracias por llamar a Demo Roofing. Soy la recepcionista virtual. En que puedo ayudarle?","C|Tengo una ventilacion de cumbrera danada despues de la tormenta.","A|Con gusto. Puedo reservar una inspeccion. Tengo disponibilidad el {V4} a las 2 de la tarde.","C|Si, esa fecha esta bien.","A|Listo, queda reservado el {V4} a las 2 PM. Le enviaremos un recordatorio.","C|Muchas gracias."]},
     {"k":"10","ago":8600,"dur":176,"who":6,"disp":"lead_captured","st":"completed","fu":"done","sum":"Tom wanted 12 damaged shingles replaced. Quoted and accepted; job won.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|A tree branch took out about a dozen shingles on my garage.","A|I can have the owner call you with a price. What is the address?","C|915 Dummy Drive.","A|Thanks Tom. The owner will call you back.","C|Sounds good."]},
     {"k":"11","ago":11500,"dur":68,"who":3,"disp":"info_only","st":"completed","fu":"none","sum":"Priya asked whether estimates are free and how soon someone can come. Answered from the published facts.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Are your estimates free, and how fast can you come out?","A|Repair estimates are free. A full roof inspection with a written report is a flat fee. Most inspections are booked within three business days.","C|Thanks, I'll call back when I'm ready."]},
     {"k":"12","ago":13000,"dur":6,"who":2,"disp":"unknown","st":"failed","fu":"done","sum":"The call dropped before the caller could say why. Owner reviewed it.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?"]}
@@ -145,7 +170,8 @@ begin
     for x, i in select tt, ord::int from jsonb_array_elements_text(r->'t') with ordinality as a(tt, ord) loop
       insert into public.transcript_turns (tenant_id, call_id, seq, speaker, started_at, duration_ms, text)
       values (t, c, i - 1, case split_part(x, '|', 1) when 'C' then 'caller' else 'assistant' end,
-        st + ((i - 1) * interval '12 seconds'), 2000 + length(x) * 45, substr(x, 3));
+        st + ((i - 1) * interval '12 seconds'), 2000 + length(x) * 45,
+        replace(replace(substr(x, 3), '{V1}', to_char(today + 1, 'FMDay, FMMonth FMDD')), '{V4}', to_char(today - 4, 'FMDD/FMMM')));
     end loop;
   end loop;
 
@@ -159,7 +185,7 @@ begin
   insert into public.staff_appointment_types (tenant_id, staff_id, appointment_type_id)
   values (t, v_sam, v_type1), (t, v_sam, v_type2), (t, v_riley, v_type1), (t, v_riley, v_type2);
 
-  -- Jobs (leads). Overdue and due-today next steps give Today work.
+  -- Jobs (leads). Overdue and due-today next steps show on Customers.
   for r in select value from jsonb_array_elements($j$[
     {"who":1,"call":2,"stage":"new","scope":"Active leak around the chimney flashing after last night's storm.","tl":"As soon as possible","step":"Call back and book an inspection","due":0},
     {"who":2,"call":0,"stage":"contacted","scope":"New architectural shingles for about 1,800 sq ft. Wants color samples.","tl":"This month","step":"Send shingle price range and samples","due":-1},
@@ -170,7 +196,7 @@ begin
     insert into public.leads (tenant_id, contact_id, source_call_id, stage, scope, site_address, timeline, budget_note, next_step, next_step_due, closed_at, assigned_user_id)
     values (t, ct[(r->>'who')::int], case when (r->>'call')::int > 0 then cl[(r->>'call')::int] end, r->>'stage', r->>'scope',
       (select address from public.contacts where id = ct[(r->>'who')::int]), r->>'tl', r->>'budget', r->>'step',
-      case when r->>'due' is not null then current_date + (r->>'due')::int end,
+      case when r->>'due' is not null then today + (r->>'due')::int end,
       case when r->>'stage' = 'won' then now() - interval '5 days' end, v_owner)
     returning id into c;
     ld := ld || c;
@@ -186,7 +212,7 @@ begin
          case when a.call > 0 then 'receptionist' else 'user' end, case when a.call = 0 then v_owner end, a.reason
   from (values
     (v_riley, v_type1, 3, 3, 4, 'confirmed', 60, d0 + interval '1 day 10 hours', 'Full replacement estimate. Dog in the yard.', null),
-    (v_sam,   v_type2, 5, 0, 0, 'confirmed', 45, d0 + interval '2 days 14 hours', 'Gutter and soffit check.', null),
+    (v_sam,   v_type2, 6, 0, 0, 'confirmed', 45, d0 + interval '2 days 14 hours', 'Gutter cleaning estimate (booked by the owner after his price call).', null),
     (v_riley, v_type1, 1, 0, 0, 'confirmed', 60, d0 + interval '3 days 9 hours', 'Follow-up look at the chimney flashing.', null),
     (v_riley, v_type1, 4, 4, 9, 'completed', 60, d0 - interval '4 days' + interval '14 hours', 'Ridge vent photos taken. Quote sent.', null),
     (v_sam,   v_type2, 8, 0, 0, 'no_show',   45, d0 - interval '6 days' + interval '11 hours', 'Nobody home at the visit.', null),
@@ -201,6 +227,17 @@ begin
     (t, ct[3], ld[3], 'note', 'Gate code is on the job sheet. Dog in the yard.', v_owner, now() - interval '20 hours'),
     (t, ct[4], ld[4], 'note', 'Quote depends on the insurance adjuster. Speaks Spanish.', v_owner, now() - interval '3 days'),
     (t, ct[6], ld[5], 'note', 'Paid in full by check. Happy with the work.', v_owner, now() - interval '5 days');
+
+  -- Give each alert the time of the call or job behind it, so the Alerts list is not one stamp.
+  update public.notification_events e set created_at = x.at, last_seen_at = x.at
+  from (select ev.id, coalesce(c.ended_at, lc.ended_at, ev.created_at) as at from public.notification_events ev
+        left join public.calls c on ev.subject_type = 'call' and c.id = ev.subject_id
+        left join public.leads l on ev.subject_type = 'lead' and l.id = ev.subject_id
+        left join public.calls lc on lc.id = l.source_call_id
+        where ev.tenant_id = t) x
+  where e.id = x.id;
+  update public.notifications n set created_at = e.created_at, updated_at = e.created_at
+  from public.notification_events e where e.id = n.event_id and n.tenant_id = t;
 
   -- The demo must not send email: drop the outbox rows the triggers queued. The in-app alerts (bell) stay.
   delete from public.notification_deliveries where tenant_id = t;
