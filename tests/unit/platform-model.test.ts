@@ -3,8 +3,11 @@ import {
   ACTIVATE,
   NOT_SET_UP,
   adminAccess,
+  createdDateLabel,
   createdLabel,
   explainInviteRefusal,
+  filterTenants,
+  goLiveSteps,
   normalizeOwnerEmail,
   parseAccess,
   parseCreateAnswer,
@@ -169,6 +172,89 @@ describe("createdLabel", () => {
   it("shows the business's own time and falls back to UTC for a zone name Intl cannot read", () => {
     expect(createdLabel("2026-12-12T17:00:00Z", "America/New_York")).toBe("Dec 12, 12:00 PM");
     expect(createdLabel("2026-12-12T17:00:00Z", "Factory")).toBe("Dec 12, 5:00 PM UTC");
+  });
+});
+
+describe("createdDateLabel", () => {
+  it("shows the day in the business's own zone, no clock time", () => {
+    expect(createdDateLabel("2026-12-16T03:00:00Z", "America/New_York")).toBe("Dec 15, 2026");
+    expect(createdDateLabel("2026-12-16T03:00:00Z", "UTC")).toBe("Dec 16, 2026");
+  });
+  it("falls back to UTC for a zone name Intl cannot read", () => {
+    expect(createdDateLabel("2026-12-16T03:00:00Z", "Factory")).toBe("Dec 16, 2026");
+  });
+});
+
+describe("filterTenants", () => {
+  const rows = [
+    { name: "Alpha Roofing", slug: "alpha-roofing", status: "active" as const },
+    { name: "Beta Plumbing", slug: "beta-plumbing", status: "onboarding" as const },
+    { name: "Gamma HVAC", slug: "alpha-hvac", status: "suspended" as const },
+    { name: "Delta Roofing", slug: "delta", status: "onboarding" as const },
+  ];
+  const names = (r: { name: string }[]) => r.map((x) => x.name);
+
+  it("matches the name", () => {
+    expect(names(filterTenants(rows, "plumb", "all"))).toEqual(["Beta Plumbing"]);
+  });
+  it("matches the short name", () => {
+    expect(names(filterTenants(rows, "alpha-hvac", "all"))).toEqual(["Gamma HVAC"]);
+  });
+  it("ignores case and surrounding spaces and keeps the order", () => {
+    expect(names(filterTenants(rows, "  ROOFING ", "all"))).toEqual(["Alpha Roofing", "Delta Roofing"]);
+  });
+  it("narrows by status", () => {
+    expect(names(filterTenants(rows, "", "onboarding"))).toEqual(["Beta Plumbing", "Delta Roofing"]);
+  });
+  it("applies the search and the status together", () => {
+    expect(names(filterTenants(rows, "alpha", "suspended"))).toEqual(["Gamma HVAC"]);
+  });
+  it("keeps every row for an empty or blank search with all", () => {
+    expect(filterTenants(rows, "", "all")).toEqual(rows);
+    expect(filterTenants(rows, "   ", "all")).toEqual(rows);
+  });
+  it("returns an empty list when nothing matches", () => {
+    expect(filterTenants(rows, "zzz", "all")).toEqual([]);
+    expect(filterTenants([], "", "all")).toEqual([]);
+  });
+});
+
+describe("goLiveSteps", () => {
+  const key = (s: { key: string }) => s.key;
+  it("lists the three steps in order", () => {
+    expect(goLiveSteps({ activeOwners: 0, openInvitations: 0 }, null).map(key)).toEqual(["owner", "phone", "published"]);
+  });
+  it("nothing done, no invitation", () => {
+    expect(goLiveSteps({ activeOwners: 0, openInvitations: 0 }, { agent: null, number: null })).toEqual([
+      { key: "owner", label: "Owner has joined", done: false, detail: "No owner is invited yet.", href: "#owner" },
+      { key: "phone", label: "Phone number connected", done: false, detail: "Not connected yet.", href: "#phone" },
+      { key: "published", label: "Receptionist published", done: false, detail: "The owner publishes it on the Receptionist page.", href: "#phone" },
+    ]);
+  });
+  it("nothing done, invitation open", () => {
+    expect(goLiveSteps({ activeOwners: 0, openInvitations: 2 }, { agent: null, number: null })[0]).toMatchObject({
+      done: false,
+      detail: "Invitation sent. Waiting for the owner.",
+    });
+  });
+  it("connect unreadable", () => {
+    const s = goLiveSteps({ activeOwners: 0, openInvitations: 0 }, null);
+    expect(s[1]).toMatchObject({ done: false, detail: "This could not be read. Reload the page." });
+    expect(s[2]).toMatchObject({ done: false, detail: "The owner publishes it on the Receptionist page." });
+  });
+  it("number without an agent is not connected", () => {
+    expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: null, number: "+15550100" })[1]).toMatchObject({ done: false, detail: "Not connected yet." });
+  });
+  it("agent without a number is not connected; an unpublished agent is not published", () => {
+    const s = goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { published: false }, number: null });
+    expect(s.map((x) => x.done)).toEqual([true, false, false]);
+  });
+  it("all done", () => {
+    expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { published: true }, number: "+15550100" }).map((s) => [s.done, s.detail])).toEqual([
+      [true, "Done"],
+      [true, "Done"],
+      [true, "Done"],
+    ]);
   });
 });
 
