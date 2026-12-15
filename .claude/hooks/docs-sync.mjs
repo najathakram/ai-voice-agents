@@ -62,7 +62,9 @@ if (git("rev-parse", "--is-inside-work-tree") !== "true") process.exit(0);
 if (!existsSync(path.join(root, ".claude", "code-map"))) process.exit(0);
 
 // Records may sit on the open records branch that already contains this commit: read them from there.
-const REF = git("for-each-ref", "--contains", "HEAD", "--sort=-committerdate", "--count=1", "--format=%(refname)", "refs/heads/chore/records-*") || "HEAD";
+const records = git("for-each-ref", "--contains", "HEAD", "--sort=-committerdate", "--count=1", "--format=%(refname)", "refs/heads/chore/records-*");
+// A rebase keeps the author date, so old records moved on top of a new merge do not count for it.
+const REF = records && Number(git("log", "-1", "--no-merges", "--format=%at", `HEAD..${records}`)) >= Number(git("log", "-1", "--format=%ct", "HEAD")) ? records : "HEAD";
 const SOURCE = ["src", "supabase", "scripts"];
 const lastTouch = (p) => git("log", "-1", "--format=%H", REF, "--", p) || null;
 const changedSince = (sha, paths = SOURCE) =>

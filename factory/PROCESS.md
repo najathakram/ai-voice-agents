@@ -33,7 +33,7 @@ nothing, because the scan reads the repository, not a conversation. Before switc
    tenancy and sign-in PRs the reviewer reproduces on a scratch stack and names commands with exit codes (P44).
 6. Lead commits by path and merges; CI is the full check.
 7. `node scripts/record-run.mjs` with the measured numbers. The Stop hook asks for it after every merge, and also accepts records already on the open branch.
-   Keep one open `chore/records-*` branch on top of main and pushed; one records PR per 5 merges or at session end.
+   Keep one open `chore/records-*` branch, pushed; merge main into it, never rebase it; one records PR per 5 merges or at session end.
    The code-map CHANGELOG merges as a union (`.gitattributes`), so the merger trims it back to 30 entries.
 
 ## 4. What enforces it
