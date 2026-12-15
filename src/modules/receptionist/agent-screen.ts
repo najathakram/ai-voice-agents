@@ -32,7 +32,7 @@ const MESSAGES: Record<AgentCode, string> = {
   forbidden: "Only an owner can do that. Ask an owner.",
   invalid: "Check the highlighted details and try again.",
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
-  price_changed: "Someone approved that price just now, so it is live and callers can hear it. Withdraw it if you want it gone.",
+  price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
   no_draft: "There is nothing to publish. Save a change first.",
   not_found: "That item is gone. Reload the page.",
   number_unavailable: "That number cannot be used. Choose a different number.",
