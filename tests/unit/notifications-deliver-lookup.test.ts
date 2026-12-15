@@ -14,7 +14,7 @@ const row = {
 };
 
 /** A database whose reads can fail: records every finish call. */
-function fakeDb(opts: { eventError?: boolean; authError?: boolean; noEmail?: boolean }) {
+function fakeDb(opts: { eventError?: boolean; authError?: boolean; noEmail?: boolean; callAlert?: { disposition: string } | { error: true } }) {
   const finishes: Record<string, unknown>[] = [];
   const table = (name: string) => ({
     select: () => ({
@@ -22,7 +22,8 @@ function fakeDb(opts: { eventError?: boolean; authError?: boolean; noEmail?: boo
         eq: () => ({
           maybeSingle: async () =>
             name === "notifications" ? { data: { event_id: "e1" }, error: null }
-            : name === "notification_events" ? (opts.eventError ? { data: null, error: { code: "57P01" } } : { data: { kind: "urgent_call", subject_type: "call", subject_id: null, phone_e164: null }, error: null })
+            : name === "notification_events" ? (opts.eventError ? { data: null, error: { code: "57P01" } } : { data: opts.callAlert ? { kind: "call_needs_you", subject_type: "call", subject_id: "c1", phone_e164: null } : { kind: "urgent_call", subject_type: "call", subject_id: null, phone_e164: null }, error: null })
+            : name === "calls" ? ("error" in (opts.callAlert ?? {}) ? { data: null, error: { code: "57P01" } } : { data: { status: "completed", disposition: (opts.callAlert as { disposition: string }).disposition, follow_up_status: "none" }, error: null })
             : { data: null, error: null },
         }),
         maybeSingle: async () => ({ data: { name: "Synthetic Plumbing" }, error: null }),
@@ -67,6 +68,19 @@ describe("email lookups", () => {
       expect(finishes).toEqual([{ p_delivery_id: row.id, p_outcome: "retryable", p_code: "lookup_failed", p_message_id: null }]);
       expect(email.calls).toHaveLength(0);
     }
+  });
+
+  it("a call alert email says why the call needs you; a failed call read retries", async () => {
+    const email = new FakeEmail();
+    const { db, finishes } = fakeDb({ callAlert: { disposition: "booking_pending" } });
+    await deliverNotificationsBatch({}, db, deps(email));
+    expect(email.calls[0]!.subject).toBe("A caller asked for a visit that is not confirmed yet");
+    expect(finishes[0]).toMatchObject({ p_outcome: "sent" });
+    const failing = fakeDb({ callAlert: { error: true } });
+    const email2 = new FakeEmail();
+    await deliverNotificationsBatch({}, failing.db, deps(email2));
+    expect(failing.finishes[0]).toMatchObject({ p_outcome: "retryable", p_code: "lookup_failed" });
+    expect(email2.calls).toHaveLength(0);
   });
 
   it("a user that exists with no email is rejected no_address", async () => {

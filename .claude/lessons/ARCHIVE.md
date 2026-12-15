@@ -239,3 +239,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: tests/support/owner-sql.ts prefixed every stderr chunk with 'ERR '; psql's \warn writes the text and its newline separately, and under CPU load docker delivered the newline as its own chunk, which the next send read as an error.
 - Lesson: when parsing a child process's output, frame on content (markers), never on chunk boundaries; send each marker in one write (\warn -n), and reproduce stream bugs under CPU load, because idle runs hide them.
 - Guard: owner-sql send() writes `\warn -n`; investigator probe under load: 205 of 2000 false errors before, 0 of 2000 after.
+
+## L-037 testing: a test that runs git must strip the GIT_* environment
+- Symptom: the pre-push hook ran the unit tests, and their throwaway-repository commits, branches and core.bare landed in the real repository.
+- Root cause: git sets GIT_DIR (and GIT_WORK_TREE, GIT_INDEX_FILE and others) when it runs a hook. Child git processes inherit them, and `-C <dir>` does not override GIT_DIR, so every "temp repo" command hit the real one.
+- Lesson: any test, script or hook that runs git against another repository passes an environment with every GIT_* variable removed, built once and used for every child process.
+- Guard: tests/unit/unmeasured-merges.test.ts "ignores a GIT_DIR inherited from a git hook" (decoy repository left unchanged); cleanEnv in scripts/lib/unmeasured-merges.mjs and the hook.

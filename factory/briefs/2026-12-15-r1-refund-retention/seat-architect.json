@@ -1,0 +1,53 @@
+{
+"seat":"Architect",
+"note":"bill = supabase/migrations/20261212050000_billing.sql; del = 20261215030000_contact_delete_records.sql; rec = 20261212030200_recordings.sql. Read only; nothing was run.",
+"scores":{
+"A0":{"score":0,"evidence":"bill:397-404 always answers unknown and no screen calls approve or decline, so every row stops at proposed"},
+"A1":{"score":2,"evidence":"Smallest diff, reuses bill:1238-1372, but the seam stays a stub (bill:394-396) and nothing records which call was the first real one"},
+"A2a":{"score":1,"evidence":"src/modules/billing/refund.ts:291-301 ends the window on the first 'live', and ended_live has no exit (bill:365-381); it would need replacing once test callers are known"},
+"A2b":{"score":4,"evidence":"Keeps the seam signature (bill:394-397) and the admin function shape (bill:1238-1275); one body, two small functions, no new table"},
+"A3":{"score":2,"evidence":"Right end state, but needs three facts with no column or writer today (bill:395); A2b's signature lets it arrive later as a body change"},
+"B0":{"score":1,"evidence":"src/app/api/jobs/maintenance/route.ts has no call data step; rows grow without end and Q58 stays open"},
+"B1":{"score":4,"evidence":"Reuses the hourly job and the blanking at del:151-166; amended below to two stages and one shared erase function"},
+"B2":{"score":2,"evidence":"Adds settings columns, a save function, a grace time and a screen nobody asked for; periods can become columns later without changing B1"},
+"B3":{"score":0,"evidence":"usage_entries.call_id has no ON DELETE action and is append only (bill:178-209), so full removal fails or breaks the ledger"}
+},
+"topA":"A2b but: add one reopen function that sends a wrong decline or wrong live back to held, and tell only the platform admin at proposed",
+"topB":"B1 but: two stages instead of three, calls rows never deleted anywhere (this also closes Q56), dry run by default",
+"answersA":{
+"sqlShape":"create or replace private.first_real_call(p_tenant_id uuid) returns jsonb, same stable security definer signature. Returns {result:'none'|'unknown', call_id, started_at}. 'live' stays a legal answer but is not returned until A3. The call is the earliest candidate by started_at, id.",
+"newFunctions":["billing_confirm_live(p_id uuid, p_from text, p_call_id uuid) returns boolean: from eligible or proposed to ended_live; sets first_real_call_id, decided_by, decided_at; the call must be the same tenant's, completed, at least min_real_call_seconds and started before window_ends_at","billing_reopen_refund(p_id uuid, p_from text) returns boolean: from canceled or ended_live to held with reason 'manual', first_real_call_id null. The existing billing_release_hold then re-checks amount, dispute, refunded money and window, so money checks keep one home"],
+"functionsThatChange":["private.first_real_call: body only","No change to refund_transition, refund_transition_allowed, approve, decline or release: the admin functions do not use the service's pair list (bill:1277-1336 already moves held to proposed)","src/modules/billing/notifier.ts:42 refund_proposed to platform_admin only, and its OWNER_RETRY_KINDS entry at :71","src/modules/billing/copy.ts refundReview words"],
+"screen":"One refund section on /admin/tenants/[id]: state, window end, amount, candidate call time and length, evidence counts; buttons Confirm first real call, Approve, Decline, Release, Reopen. Follow setTenantStatus (src/modules/platform/actions.ts:131-151) and its confirm dialog. No caller number on the screen.",
+"live":"Only a platform admin's confirmation of one named call. No automatic live.",
+"none":"No candidate and no undecided call before the window end. A person still approves; refund_mode stays 'approve'.",
+"unknown":"Any candidate (completed, duration >= min_real_call_seconds, disposition not spam, caller not one of phone_numbers.public_number or forwarding_did, transfer_destinations.phone_e164 or tenants.voicemail_number), or any undecided call.",
+"callsBeforePayment":"Count as candidates (S5 ruling M6: any time in the business's history).",
+"pausedTime":"Does not extend the window (M6).",
+"blankedOrDeletedCalls":"A blanked call keeps start, length and status, so it stays a candidate. After B no calls row is deleted. Calls deleted before that migration leave no trace: the contact.records_deleted audit row with calls > 0 makes the answer unknown.",
+"withheldCaller":"Candidate, so unknown.",
+"spam":"disposition = 'spam' is excluded, though nothing writes it today; the person judges spam.",
+"inProgressOrNoDuration":"Undecided, so unknown. At window end plus 2 settle hours the row still goes to proposed and a person looks.",
+"undo":"Yes, both, through reopen to held, audited. Not after submitted.",
+"customerToldAtDay14":"No email or bell. Billing page: 'Your 14 days ended on {date}. We are checking your calls and will let you know here.' Email only when money was refunded. A confirmed live shows the confirmed call's date."
+},
+"answersB":{
+"migration":"calls add content_deleted_at timestamptz null and source_deleted_at timestamptz null. Check: content_deleted_at is null or (caller_e164, summary, transferred_to_e164, audio_object_key and contact_id are all null). Two partial indexes on calls(sort_at): where source_deleted_at is null, and where content_deleted_at is null. No trigger.",
+"oneBlanking":"private.call_content_erase(p_tenant_id uuid, p_call_ids uuid[], p_conversation_ids text[]) returns integer. Deletes transcript_turns, call_recording_outcomes, call_feedback, conversation_intents, tool_calls and the call's notification_events, then runs the update now at del:163-166 plus content_deleted_at = now(). contact_delete_records calls it with v_calls and v_convs and loses v_kept and the delete at del:153-169. The retention job calls the same function.",
+"q56":"The blank marker IS content_deleted_at; build it once, in the Q56 branch, before retention. apply_call_snapshot: on an erased row keep filling start, end, length and status (billing needs them), leave the personal columns null, skip turns, return null. src/modules/calls/process.ts:142-167 treats null as finished, so nothing is linked or copied again. reconcile already skips has_full_snapshot.",
+"serviceFunctions":["call_source_delete_candidates_service(p_days, p_limit): source_deleted_at is null and (content_deleted_at is not null or older than p_days)","call_source_deleted_service(p_tenant_id, p_call_id): clears the key, sets recording_state 'deleted' only from available, pending or failed, sets source_deleted_at","call_content_expire_service(p_days, p_limit): locks in id order, skip locked, then call_content_erase"],
+"days":"Recording, and the whole Phonic conversation: 90. Transcript, summary, caller number, customer link, intents: 365. A lawyer must confirm both.",
+"floorCeiling":"No setting, so none. Two constants in one TypeScript file; the SQL refuses p_days under 30.",
+"whoMayChange":"Nobody in the app; a reviewed code change. BLK-04's 'retention configurable' default is met later by B2 if a customer needs it.",
+"holds":"follow_up_status needs_action; an open job or future visit from the call; a refund row in eligible, proposed, approved, submitted, failed or held; a disputed payment. Unbilled usage needs no hold because blanking keeps start, length, status and disposition. Holds do not apply to delete on request.",
+"batch":"200 calls per hourly run for each stage (4,800 a day), five Phonic requests at a time, stop after 40 seconds, maxDuration 60 on the route.",
+"orderAndFailure":"Phonic DELETE (200 or 404 is done; 409 or error waits for the next run), then storage remove at the fixed key tenant/call/audio.wav, then the database mark. Any failure leaves the mark unset and the next hour retries; every step is safe to repeat. Stage two needs source_deleted_at set. Delete on request sets content_deleted_at at once and this same job then removes the Phonic copy, which nothing does today.",
+"firstRun":"Env RETENTION_DELETE is off by default: the job reports counts only. Turn it on in staging after a person reads the counts, then in production by release sign-off.",
+"screenSays":"Only once deletion is on: 'Recordings are deleted after 90 days. Transcripts, summaries and caller details on calls are deleted after 365 days. Calls that still need you are kept until they are done.' recording.ts:9 becomes 'This recording has been deleted.' now.",
+"scope":"In: calls, turns, intents, tool calls, call notifications, the Phonic copy, and dead webhook rows older than 90 days (ops_purge_inbox_service removes only processed ones). Out: customers, jobs, visits, texts, consent records, usage, audit."
+},
+"giveUp":"The link from calls older than 365 days to their customer, so a customer's old call history becomes a dated entry with a length only.",
+"veto":[{"option":"A2a","reason":"Wrong money decision and an unproven claim: an owner's test call from an unlisted mobile ends the refund for good and tells them their first real customer call came in. No member number exists to exclude it."},{"option":"B3","reason":"Irreversible removal of rows the billing ledger and refund record point at, with free number entry."}],
+"risks":["Q56 and Q58 both rewrite contact_delete_records and apply_call_snapshot: one builder, in order, or they conflict","A Phonic 404 from a wrong key or project would read as deleted: stop the run when every answer is 404","Calls deleted on request now stay as empty entries in the call list; the delete dialog and its counts must say so","Backups keep data longer than the stated days; Phonic's backup window is unverified; a lawyer must check the wording"],
+"failingTests":["first_real_call: 40 completed customer calls give unknown with the earliest call_id; only own-number calls give none","confirm_live refuses another tenant's call, a 9 second call and a call after window_ends_at","decline, reopen, release, approve makes one refund of the stated amount; reopen of a submitted row returns false","refund_proposed sends nothing to the owner","delete a customer, replay the full webhook: no number, summary, turns or contact comes back, but a late duration is stored and billed once","retention: Phonic error leaves the row unmarked; the next run finishes it","retention: a needs_action call and a call under an open refund are skipped; usage totals are unchanged after erase","RETENTION_DELETE off: counts only, zero deletes at Phonic, storage and database"]
+}
