@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-140 tasks: 0 in progress; 17 waiting on the owner; 2 queued; 0 waiting for the merge; 121 done.
+141 tasks: 0 in progress; 17 waiting on the owner; 2 queued; 0 waiting for the merge; 122 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -36,7 +36,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 1 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | not started |
 | 2 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
 
-## Done (121)
+## Done (122)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -161,3 +161,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 119 | Q47 | Review nits: provider-contracts retry window ~21 min, the process.ts comment, the (xi) guard on physical vs id order | Docs and comment say ~21 min; the (xi) guard checks the table-scan order, not visit-vs-call order. | DONE | nothing | 30m | 2026-12-14 | PR 77 merged 9e04981; Opus review PASS; note: the (xi) guard still fails about 1 in 1024 runs when no round flips (coin-flip uuid order), acceptable |
 | 120 | Q49 | Outbound provider clients send the dashboard-saved key, not env | Proves keys typed on /admin/keys drive outbound calls | DONE | H02 | 0.5d | 2026-12-14 | PR 80 merged fbac2bf; Opus high PASS + delta CLOSED; Stripe, Twilio SMS, Resend, Phonic REST, Google OAuth refresh and exchange each send the saved key to the official host and pick up a re-saved key after invalidateConfig; network backstop refuses fetch an... |
 | 121 | Q45-F1 | Read free/busy for each person in parallel in slotInputFor | Read people in parallel (bounded) and keep the externalUnavailable meaning. | DONE | Q45 | 2h | 2026-12-14 | 2026-12-14 lead: slotInputFor reads all people with Promise.all (one connection each, so no shared token refresh); unit test scheduling-move-busy red on the old loop, green now; PR 82 builder: slotInputFor reads each person's calendar one after another, so ... |
+| 122 | P48 | A platform admin with no business lands on the admin console after sign-in, and the ops doc grants the first admin the way hosted Supabase allows | Send a platform admin with no business to /admin instead of the no-membership notice; correct the grant step to the linked CLI | DONE | nothing | 1h | 2026-12-15 | tests/integration/admin-landing.test.ts (fails on the old code: redirect:/auth/error?reason=no_membership); first staging setup 2026-12-15 |

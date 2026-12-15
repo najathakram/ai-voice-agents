@@ -8,7 +8,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | API | src/app/api/ | health; webhooks/phonic (verify, inbox, after()); jobs/process-inbox (bearer) |
 | Calls module | src/modules/calls/ | types, ingest (precheck, known types, inbox_enqueue), process (claim/apply/fail), triage (`needReason`, `isHandled`, `needsOwnerFilter(now?)`, `HANDLED_FILTER`: the one rule for who needs the owner; a call in_progress for over 2 hours is `unsorted`), queries (RLS reads, cursor, `getToday`/`queryToday`), actions (`setFollowUp` via audited RPC) |
 | Customers module | src/modules/customers/ | types, triage (`customerNeedsYou`, `currentLead`), queries (`listCustomers` via view `customer_list`, `getCustomer`, `listMembers` via `tenant_member_names`), actions (one per audited RPC; codes `invalid|phone_in_use|forbidden|not_found|merge_order|failed`), result (RPC error mapping), present |
-| Tenancy | src/modules/tenancy/ | model (chooseActiveMembership, roleAllows), context (requireMembership/requireRole) |
+| Tenancy | src/modules/tenancy/ | model (chooseActiveMembership, roleAllows), context (requireMembership: no business sends a platform admin to /admin, else no-membership notice; requireRole) |
 | Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix) |
 | Server-only | src/server/ | env (Zod, sk_live_ guard), supabase-admin (service role), bearer |
 | Lib | src/lib/ | env.public, supabase clients + proxy, route-access, safe-redirect, format |

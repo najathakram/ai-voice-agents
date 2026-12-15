@@ -92,7 +92,7 @@ export async function nextTotpCode(admin: AdminPerson): Promise<string> {
   return totpCode(admin.secret, step * stepMs);
 }
 
-function anonClient(): SupabaseClient {
+export function anonClient(): SupabaseClient {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

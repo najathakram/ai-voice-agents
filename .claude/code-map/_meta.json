@@ -1,5 +1,5 @@
 {
-  "mappedSha": "60886f69345abba3dc29ff1640216e07cc850a0b",
-  "updatedAt": "2026-12-14T20:12:24.068Z",
-  "note": "Q45 review fixes (ToolDef.enabled, BookRequest.callbackE164, lead first, hold links call) mapped. Q45 voice booking mapped on feat/q45-voice-booking (voice.ts, two routes, booking gate; scheduling.md and receptionist.md). Launch rounds through PR 80 mapped. Older notes: CHANGELOG.md."
+  "mappedSha": "724f76eead21d0f1db213331f4dde9240df1ebe6",
+  "updatedAt": "2026-12-15T00:30:00.000Z",
+  "note": "P48 admin landing mapped (core.md tenancy row). Q45 review fixes (ToolDef.enabled, BookRequest.callbackE164, lead first, hold links call) mapped. Q45 voice booking mapped on feat/q45-voice-booking (voice.ts, two routes, booking gate; scheduling.md and receptionist.md). Launch rounds through PR 80 mapped. Older notes: CHANGELOG.md."
 }
