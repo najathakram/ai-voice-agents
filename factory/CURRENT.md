@@ -1,5 +1,5 @@
 # Current handoff
-Updated 2026-12-15 (round 2 lead). Round 2: PR 112 (P51 follow-ups) and PR 113 (Q51 refund decision, migration 20261215090000) in review; Q58 false sentence fixed, B1 deferred to release sign-off. History before this: git log of this file and docs/history.
+Updated 2026-12-15 (round 2 lead). Round 2: PR 112 (P51 follow-ups) merged 5f72ea4 and PR 113 (Q51 refund decision) merged 89459c5, migration 20261215090000 on staging; P58 trimmed follow-ups building; Q58 false sentence fixed, B1 deferred to release sign-off. History before this: git log of this file and docs/history.
 
 Status: main is the integration branch and home; work reaches it only through pull requests that pass CI (verify, guards, e2e desktop, e2e mobile) and an independent Opus review. Everything is FIXTURE-VERIFIED on synthetic data; nothing is live-verified.
 
