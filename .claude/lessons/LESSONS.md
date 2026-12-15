@@ -182,18 +182,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
 - Guard: pgTAP 032 asserts the exact four-key set of platform_paused_senders (no time); the reviewer repro ran the real breaker.
 
-## L-078 integrations: check each adapter against the provider's published examples before live keys exist
-- Symptom: with no live keys, mocks written from memory passed while the adapters would have failed at go-live: Phonic webhooks with no agent id were dead-lettered, a Google email_verified string was refused, Twilio 21401 was read as a bad number, Resend refusals were mishandled (PR 68).
-- Root cause: the fakes encoded our assumptions, so they could never disagree with them.
-- Lesson: keep the provider's official examples as fixtures (each with its source url and version), run every adapter and parser against them, and record each mismatch as a board row before go-live.
-- Guard: tests/support/contract-fixture.ts (refuses a fixture with no source); tests/unit/contract-<provider>.test.ts.
-
-## L-079 integrations: a follow-up event that carries only the conversation id gets its tenant from our own stored row
-- Symptom: Phonic analysis and transferred webhooks carry no agent id, so the processor dead-lettered them as event_without_agent (PR 75).
-- Root cause: the tenant was read from the event, and the official examples show it is not always there.
-- Lesson: resolve the tenant from your own row keyed by a globally unique provider id (provider plus conversation id); when that row is not there yet, treat it as transient and retry, never guess a tenant or dead-letter.
-- Guard: tests/integration/phonic-contract-process.test.ts (red 3/3 on the old code, green after).
-
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
@@ -229,3 +217,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: our fake accepted any request and returned it unchanged, so the tests proved our own assumption. Nobody had read what the provider keeps, drops and echoes back for each field.
 - Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
 - Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
+
+## L-086 testing: a test that says "nothing happened" must first prove the action was tried
+- Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
+- Root cause: the only assertion was that the row did not change, which is also true when the test does nothing at all.
+- Lesson: a test for a refusal or a no-op runs the same action once where it must succeed (the first drag moves the visit) and waits for that proof before the action that must be refused; then run it against the old code and see it fail.
+- Guard: tests/e2e/appointments.spec.ts "a second drag moves nothing" (first drag checked in the database).
+
+## L-087 domain: a deletion marker is read after the lock every late writer also takes
+- Symptom: PR 106: a call update that was in flight during a customer's deletion wrote the person's name and words back after the delete had finished; a call not yet linked to the customer survived it.
+- Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
+- Lesson: the delete and every later writer take one lock on the same key first and read the marker after it. Collect what to delete by identity (the number) as well as by link. Prove it with two connections overlapping, and keep safety alerts working for a deleted person, without their data.
+- Guard: tests/integration/deleted-calls.test.ts (overlap tests); supabase/tests/database/040; migration 20261215070000.
