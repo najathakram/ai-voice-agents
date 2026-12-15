@@ -66,11 +66,11 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   const rules = (read.data ?? []).map(toRule).filter((r): r is PriceRule => r !== null);
 
   const asked = nameKey(p.service_key);
-  const matched = new Set(
-    asked === "" ? [] : rules.filter((r) => nameKey(r.label) === asked || (r.labelEs !== null && nameKey(r.labelEs) === asked)).map((r) => r.serviceKey),
-  );
+  // Only the rules that carry this name are priced: a key shared by two labels never lends one name the other's price.
+  const hits = asked === "" ? [] : rules.filter((r) => nameKey(r.label) === asked || (r.labelEs !== null && nameKey(r.labelEs) === asked));
+  const matched = new Set(hits.map((r) => r.serviceKey));
   // Exactly one service: quote it. Nothing, or two different services: no figure; the names let the model ask again. Never a guess.
-  const result = matched.size === 1 ? evaluatePrice(rules, [...matched][0]!, p.quantity, ctx.now, timeZone, ctx.lang) : null;
+  const result = matched.size === 1 ? evaluatePrice(hits, [...matched][0]!, p.quantity, ctx.now, timeZone, ctx.lang) : null;
   if (result?.ok) {
     return {
       status: "ok",

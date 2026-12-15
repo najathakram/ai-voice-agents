@@ -12,9 +12,9 @@ export function serviceKeyOf(label: string): string {
     .replace(/-+$/, "");
 }
 
-/** A service name as the tool compares it: lowercase letters and digits of any script, nothing else, never cut. */
+/** A service name as the tool compares it: one Unicode form, lowercase, letters, numbers and marks of any script kept, every other run one space, never cut. */
 export function nameKey(name: string): string {
-  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, " ").trim();
 }
 
 /**

@@ -305,6 +305,18 @@ describe("Q52: approved prices are found by the name the caller says", () => {
     expect(old.data!.services as string[]).toContain("Gutter and downspout cleaning");
   });
 
+  it("two labels on one old key each get their own price; one label with two start dates takes the newest valid", async () => {
+    const o = await makeOrg("r1-price-key");
+    await rule(o, { service_key: "roof", label: "Roof one story", min_cents: 10000, max_cents: 12000, valid_from: "2021-01-01" });
+    await rule(o, { service_key: "roof", label: "Roof two story", min_cents: 20000, max_cents: 22000, valid_from: "2024-01-01" });
+    expect((await ask(o, "Roof one story")).say).toContain("100 to 120 dollars");
+    expect((await ask(o, "Roof two story")).say).toContain("200 to 220 dollars");
+    await rule(o, { service_key: "gutter", label: "Gutter guard", min_cents: 30000, max_cents: 32000, valid_from: "2020-01-01" });
+    await rule(o, { service_key: "gutter", label: "Gutter guard", min_cents: 40000, max_cents: 42000, valid_from: "2023-01-01" });
+    await rule(o, { service_key: "gutter", label: "Gutter guard", min_cents: 50000, max_cents: 52000, valid_from: "2090-01-01" });
+    expect((await ask(o, "gutter guard")).say).toContain("400 to 420 dollars");
+  });
+
   it("a name that fits two different services gets no figure and the list", async () => {
     const o = await makeOrg("r1-price-two");
     await rule(o, { service_key: "roof-a", label: "Roof repair", min_cents: 10000, max_cents: 20000 });

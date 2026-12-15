@@ -19,13 +19,19 @@ describe("serviceKeyOf", () => {
 describe("nameKey", () => {
   it("is the same for spellings that differ only in case, spaces and marks, in any script", () => {
     expect(nameKey("Gutter cleaning")).toBe(nameKey("  gutter-CLEANING! "));
-    expect(nameKey("屋根 修理")).toBe(nameKey("屋根修理"));
+    expect(nameKey("Pipe  repair")).toBe(nameKey(" pipe-REPAIR! "));
     expect(nameKey("Café")).toBe(nameKey("CAFÉ"));
+    expect(nameKey("Caf\u00e9")).toBe(nameKey("Cafe\u0301")); // composed and decomposed
   });
   it("keeps the whole name (no cut) and tells different names apart", () => {
     const a = `${"x".repeat(60)} front`;
     expect(nameKey(a)).not.toBe(nameKey(`${"x".repeat(60)} back`));
     expect(nameKey("Roof repair")).not.toBe(nameKey("Roof repairs"));
+  });
+  it("keeps separators between numbers and vowel signs", () => {
+    expect(nameKey("Pipe repair 1.5 inch")).not.toBe(nameKey("Pipe repair 15 inch"));
+    expect(nameKey("पानी")).not.toBe(nameKey("पन"));
+    expect(nameKey("किताब")).not.toBe(nameKey("कतब"));
   });
 });
 
