@@ -1,0 +1,95 @@
+/**
+ * P49: pure rules for the Receptionist settings screen (FAQ facts, price rules, transfer number). No I/O.
+ * The database functions stay the authority (validation, roles); these only shape input and say errors in plain words.
+ */
+import { E164_RE } from "./transfer";
+import { PRICE_UNITS, type KnowledgeContent, type PriceUnit } from "./types";
+
+export type AgentCode = "forbidden" | "invalid" | "stale" | "no_draft" | "not_found" | "number_unavailable" | "failed";
+
+export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode };
+
+const MESSAGES: Record<AgentCode, string> = {
+  forbidden: "Only an owner can do that. Ask an owner.",
+  invalid: "Check the highlighted details and try again.",
+  stale: "Someone else changed this while you were editing. Reload the page to see the latest.",
+  no_draft: "There is nothing to publish. Save a change first.",
+  not_found: "That item is gone. Reload the page.",
+  number_unavailable: "That number cannot be used. Choose a different number.",
+  failed: "That did not save. Try again.",
+};
+export const agentMessage = (code: AgentCode): string => MESSAGES[code];
+
+/** Maps a Postgres error from the receptionist functions to one code. Never echoes the database's own text. */
+export function codeFromDbError(e: { code?: string; message?: string } | null | undefined): AgentCode {
+  if (e?.code === "42501") return "forbidden";
+  if (e?.code === "55006") return "stale";
+  if (e?.code === "P0002") return e.message === "no_draft" ? "no_draft" : "not_found";
+  if (e?.message === "number_unavailable") return "number_unavailable";
+  if (e?.code === "22023" || e?.code === "23505" || e?.code === "55000") return "invalid";
+  return "failed";
+}
+
+/** A new business has no knowledge yet: the first save starts from the business name. */
+export function emptyContent(companyName: string): KnowledgeContent {
+  return {
+    companyName,
+    greeting: `Thanks for calling ${companyName}.`,
+    recordingNotice: null,
+    about: "",
+    services: [],
+    serviceArea: { summary: "", zips: [] },
+    faqs: [],
+    policies: [],
+    emergency: { script: "", escalateTo: "callback" },
+    neverSay: [],
+  };
+}
+
+/** `^[a-z0-9-]{1,40}$` id from free text, made unique against `taken`. */
+export function slugId(text: string, taken: readonly string[]): string {
+  const base = text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34).replace(/-+$/, "") || "item";
+  let id = base;
+  for (let n = 2; taken.includes(id); n += 1) id = `${base}-${n}`;
+  return id;
+}
+
+/** "125" or "125.50" to integer cents; anything else (negative, 3 decimals, text) is null. */
+export function dollarsToCents(text: string): number | null {
+  const m = /^\s*\$?(\d{1,7})(?:\.(\d{1,2}))?\s*$/.exec(text);
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
+}
+
+export function centsToDollars(cents: number): string {
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+export const UNIT_LABEL: Record<PriceUnit, string> = { job: "per job", visit: "per visit", hour: "per hour", sq_ft: "per sq ft", linear_ft: "per linear ft" };
+
+export interface PriceForm {
+  id?: string;
+  label: string;
+  unit: string;
+  minDollars: string;
+  maxDollars: string;
+  assumptions: string;
+  validFrom: string;
+}
+
+/** The checked form, or the first field with a problem. */
+export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: PriceUnit; minCents: number; maxCents: number; assumptions: string | null; validFrom: string } | { ok: false; field: "label" | "unit" | "min" | "max" | "assumptions" | "validFrom" } {
+  const label = f.label.trim();
+  if (label.length < 1 || label.length > 120) return { ok: false, field: "label" };
+  if (!(PRICE_UNITS as readonly string[]).includes(f.unit)) return { ok: false, field: "unit" };
+  const minCents = dollarsToCents(f.minDollars);
+  if (minCents === null) return { ok: false, field: "min" };
+  const maxCents = dollarsToCents(f.maxDollars);
+  if (maxCents === null || maxCents < minCents) return { ok: false, field: "max" };
+  const assumptions = f.assumptions.trim();
+  if (assumptions.length > 400) return { ok: false, field: "assumptions" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.validFrom) || Number.isNaN(Date.parse(f.validFrom))) return { ok: false, field: "validFrom" };
+  return { ok: true, label, unit: f.unit as PriceUnit, minCents, maxCents, assumptions: assumptions || null, validFrom: f.validFrom };
+}
+
+/** Same rule as the database function; the other refusals (our own numbers) come back from it. */
+export const isTransferNumber = (v: string): boolean => E164_RE.test(v.trim());
