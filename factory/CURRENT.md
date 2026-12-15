@@ -1,5 +1,5 @@
 # Current handoff
-Updated 2026-12-15 (lead session 75b21ed7). History before this: git log of this file and docs/history.
+Updated 2026-12-15 (lead session 75b21ed7, gap round). History before this: git log of this file and docs/history.
 
 Status: main is the integration branch and home; work reaches it only through pull requests that pass CI (verify, guards, e2e desktop, e2e mobile) and an independent Opus review. Everything is FIXTURE-VERIFIED on synthetic data; nothing is live-verified.
 
@@ -10,6 +10,8 @@ Waits for the owner:
 - H01 provider keys: staging is up (Vercel project oiee-staging at oiee-staging.vercel.app, free Supabase oiee-staging-db via the Vercel integration, 45 migrations pushed, open sign-up off, job vault secrets set, owner is the first platform admin). Enter provider keys at /admin/keys next; live billing and forwarding only after sign-off.
 - E01 acceptance; Q19 Phonic and Google test accounts; P13 skipped by the owner.
 - Unattended runs: scheduled task oiee-next-task (23 */4 * * *, Auto mode); pause the old voice-agents-next-task.
+
+Gap round (owner 2026-12-15: working end-to-end demo): rows P49-P57. Merged: P54 admin usage panel and P56 customers export (PR 91, migration pushed to staging). In review: P49 agent screen (PR 92), P53 visit buttons (PR 93), P52 forwarding page (PR 94). Building: P55 delete on request. Next: P50 publish to Phonic, P51 number mapping, P57 staging demo seed. After each merge with a migration, run `supabase db push --remote` for staging.
 
 Gap report 2026-12-14 (claude.ai artifact "oiee gap report"): 5 launch gaps, biggest the agent screen over the finished knowledge and pricing backend (UC14), then agent publish, number mapping, forwarding page, transfer number. Not yet task rows.
 

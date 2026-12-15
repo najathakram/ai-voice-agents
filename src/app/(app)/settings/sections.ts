@@ -18,6 +18,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   { id: "team", href: "/settings/team", label: "Team", roles: ["owner", "manager"] },
   { id: "scheduling", href: "/settings/scheduling", label: "Scheduling", roles: ["owner", "manager"] },
   { id: "pause", href: "/settings/pause", label: "Pause", roles: ["owner", "manager"] },
+  { id: "forwarding", href: "/settings/forwarding", label: "Call forwarding", roles: ["owner", "manager"] },
   // Later briefs: calendars (B8), one line each. Alert settings (every role) live outside the group, at
   // /settings/notifications.
 ];
