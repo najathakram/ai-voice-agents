@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(29);
+select plan(33);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a7000000-0000-4000-8000-0000000000a1', 'owner@launch-g.synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -82,10 +82,11 @@ select is((select count(*)::int from public.notification_prefs_effective(pg_temp
            where kind in ('payment_failed', 'billing_lapsed', 'refund_proposed', 'setup_fee_refunded')), 0,
   'none of them a payment or refund notice, so no switch is offered');
 set local request.jwt.claims = '{"sub":"a7000000-0000-4000-8000-0000000000a1","role":"authenticated"}';
-select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 18, 'the owner lists 18 kinds');
+select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 18, 'the owner lists 18 kinds (refund_proposed goes to the platform admin; it has no switch)');
 select is((select string_agg(kind || ':' || email::text, ',' order by kind) from public.notification_prefs_effective(pg_temp.ta())
            where kind in ('billing_lapsed', 'refund_proposed', 'setup_fee_refunded')),
-  'billing_lapsed:true,refund_proposed:true,setup_fee_refunded:true', 'with the email switch on for each');
+  'billing_lapsed:true,setup_fee_refunded:true', 'with the email switch on for each, and none offered for refund_proposed');
+select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta()) where kind = 'refund_proposed'), 0, 'the owner is not offered a switch that never sends');
 select is(public.notification_pref_set(pg_temp.ta(), 'billing_lapsed', false) ->> 'ok', 'true', 'the owner can turn one off');
 select is(public.notification_pref_set(pg_temp.ta(), 'setup_fee_refunded', false) ->> 'ok', 'true', 'and another');
 select is(public.notification_pref_set(pg_temp.ta(), 'refund_proposed', true) ->> 'ok', 'true', 'and set the third on');
@@ -100,6 +101,12 @@ select ok(has_function_privilege('service_role', 'public.notify_service(uuid, te
       and not has_function_privilege('authenticated', 'public.notify_service(uuid, text, text, uuid, text)', 'execute')
       and not has_function_privilege('anon', 'public.notify_service(uuid, text, text, uuid, text)', 'execute'),
   'only the service role can still raise a system alert');
+
+-- Q51: the result of the refund check is the owner's notice, with the rules the other refund notice has.
+select is(public.notify_service(pg_temp.ta(), 'setup_fee_refund_closed', 'system', null, 'q51-closed-1') ->> 'created', 'true', 'setup_fee_refund_closed is accepted');
+select is(pg_temp.nk(pg_temp.oa(), 'setup_fee_refund_closed') * 10 + pg_temp.nk(pg_temp.ma(), 'setup_fee_refund_closed') + pg_temp.nk(pg_temp.sa(), 'setup_fee_refund_closed'), 10,
+  'it reaches the owner only');
+select is(pg_temp.dk(pg_temp.oa(), 'setup_fee_refund_closed', 'email'), 1, 'and the owner gets it by email by default');
 
 select * from finish();
 rollback;

@@ -8,7 +8,8 @@ import type { BillingState, OverageMode, RefundState } from "./types";
  * A sentence that states money or makes a promise is marked with a line comment `// OWNER <key>` right above its function,
  * and its key is listed in OWNER_COPY_KEYS (a unit test keeps the two in step). Marked copy waits for the owner's answers
  * to the money boxes before release. The refund is never described as "automatic": a person reviews it
- * (pricing decision, box P4).
+ * (pricing decision, box P4). The refund sentences are the Q51 decision's words (a lawyer checks the promise); the 14 days
+ * in them is the plan's refund window, written out because the promise is read before a plan row exists.
  */
 
 export const OWNER_COPY_KEYS = [
@@ -17,7 +18,6 @@ export const OWNER_COPY_KEYS = [
   "roundingRule",
   "alertsLine",
   "overageLine",
-  "realCallDefinition",
   "stateNone",
   "stateCollectionPaused",
   "stateEnding",
@@ -137,7 +137,7 @@ export function stateCopy(i: StateCopyInput): StateCopy {
 function stateNone(monthlyCents: number, setupCents: number): StateCopy {
   const price =
     setupCents > 0
-      ? `Your plan is ${formatCents(monthlyCents)} a month plus a one time ${formatCents(setupCents)} setup fee.`
+      ? `Your plan is ${formatCents(monthlyCents)} a month plus a one time ${formatCents(setupCents)} setup fee. Setup fee refunded in full if we do not answer a real customer call for you within 14 days of payment. If we already answered one before you pay, the refund does not apply.`
       : `Your plan is ${formatCents(monthlyCents)} a month.`;
   return { title: "You are not subscribed yet", body: price };
 }
@@ -175,6 +175,7 @@ function stateGrace(graceEnd: string | null): StateCopy {
 export interface RefundCopyInput {
   state: RefundState;
   timeZone: string;
+  now: Date;
   windowEndsAt: string;
   /** The setup fee paid, as recorded on the first payment (no tax). Null when the invoice had no setup line. */
   setupFeeCents: number | null;
@@ -198,7 +199,8 @@ export function refundCopy(i: RefundCopyInput): RefundCopy | null {
     case "not_offered":
       return null;
     case "eligible":
-      return refundEligible(i);
+      // The job proposes a settle time after the window ends; until then the window is over and a person will check.
+      return i.now.getTime() >= Date.parse(i.windowEndsAt) ? refundReview(i) : refundEligible(i);
     case "ended_live":
       return refundEndedLive(i);
     case "proposed":
@@ -206,8 +208,8 @@ export function refundCopy(i: RefundCopyInput): RefundCopy | null {
     case "failed":
       return refundReview(i);
     case "held":
-      // A held row means a person must look. No amount, no date, no promise.
-      return { summary: "We are checking your setup fee refund and will let you know.", detail: null };
+      // A held row means a person must look. No amount, no date.
+      return { summary: "Our team needs to check your setup fee refund. You do not need to do anything. We will email you the result.", detail: null };
     case "submitted":
       return refundSubmitted(i);
     case "succeeded":
@@ -217,31 +219,26 @@ export function refundCopy(i: RefundCopyInput): RefundCopy | null {
   }
 }
 
-// OWNER realCallDefinition
-export function realCallDefinition(): string {
-  return "A person reviews your calls before deciding.";
-}
-
 // OWNER refundEligible
 function refundEligible(i: RefundCopyInput): RefundCopy {
-  const end = formatDay(i.windowEndsAt, i.timeZone);
-  const fee = i.setupFeeCents === null ? "setup fee" : `${formatCents(i.setupFeeCents)} setup fee`;
   return {
-    summary: `If no real customer call is answered for you by ${end}, we review your account and refund your ${fee}.`,
-    detail: realCallDefinition(),
+    summary: `If we do not answer a real customer call for you by ${formatDay(i.windowEndsAt, i.timeZone)}, we refund your setup fee in full.`,
+    detail: "Test calls from you or your team do not count. A real customer call before you paid does count. A person checks before we decide.",
   };
 }
 
+const contactUs = (i: RefundCopyInput) => (i.supportContact ? `Contact us at ${i.supportContact}` : "Contact us");
+
 // OWNER refundEndedLive
 function refundEndedLive(i: RefundCopyInput): RefundCopy {
-  const day = i.firstCallAt ? ` came in on ${formatDay(i.firstCallAt, i.timeZone)}, so` : " has come in, so";
-  return { summary: `Your first real customer call${day} the setup fee refund no longer applies.`, detail: null };
+  const day = i.firstCallAt ? ` on ${formatDay(i.firstCallAt, i.timeZone)}` : "";
+  return { summary: `We answered a real customer call for you${day}, so the setup fee refund no longer applies.`, detail: `Was it a test call? ${contactUs(i)} and we will check again.` };
 }
 
 // OWNER refundReview
 function refundReview(i: RefundCopyInput): RefundCopy {
   return {
-    summary: `Your setup fee refund window ended on ${formatDay(i.windowEndsAt, i.timeZone)}. We are reviewing your setup fee refund and will let you know.`,
+    summary: `Your 14 days ended on ${formatDay(i.windowEndsAt, i.timeZone)}. A person is checking your setup fee refund. We will email you the result.`,
     detail: null,
   };
 }
@@ -264,12 +261,7 @@ function refundSucceeded(i: RefundCopyInput): RefundCopy {
 
 // OWNER refundCanceled
 function refundCanceled(i: RefundCopyInput): RefundCopy {
-  return {
-    summary: i.supportContact
-      ? `Your setup fee refund was not approved. Contact us at ${i.supportContact}.`
-      : "Your setup fee refund was not approved. Contact us if you have questions.",
-    detail: null,
-  };
+  return { summary: "We closed your setup fee refund and did not send a new refund.", detail: `Questions? ${contactUs(i)}.` };
 }
 
 // ---------------------------------------------------------------- notices on the page

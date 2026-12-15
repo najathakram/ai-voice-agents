@@ -159,7 +159,7 @@ describe("the billing job", () => {
       },
     });
     const r = await runBillingJob(d);
-    expect(asked).toEqual([{ kinds: ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"], limit: 50 }]);
+    expect(asked).toEqual([{ kinds: ["payment_failed", "setup_fee_refunded", "setup_fee_refund_closed", "billing_lapsed"], limit: 50 }]);
     expect(r.ownerAlerts).toEqual({ error: true });
     expect(r.errors).toBe(1);
   });

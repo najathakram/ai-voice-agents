@@ -7,6 +7,7 @@ const ok = (at: string) => ({ last_run_at: at, last_result: "ok" });
 const well: BillingHealth = {
   ok: true,
   undelivered: 0,
+  refunds_waiting: 0,
   billing_job: ok("2026-12-13T09:05:00.000Z"),
   reconcile_job: ok("2026-12-13T08:37:00.000Z"),
 };
@@ -34,6 +35,13 @@ describe("billingHealthLines", () => {
       "The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.",
     ]);
     expect(billingHealthLines({ ...well, undelivered: 1 }, SET, NOW).lines[0]).toBe("1 billing alert has not been sent.");
+  });
+
+  it("refunds that need a decision are a line on their own, and never quiet (Q51)", () => {
+    const two = billingHealthLines({ ...well, refunds_waiting: 2 }, SET, NOW);
+    expect(two.quiet).toBe(false);
+    expect(two.lines[0]).toBe("2 refunds need a decision.");
+    expect(billingHealthLines({ ...well, refunds_waiting: 1 }, SET, NOW).lines[0]).toBe("1 refund needs a decision.");
   });
 
   it("a missing alert address is not quiet even with nothing waiting", () => {

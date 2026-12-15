@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(133);
+select plan(134);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-0000000050a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated'),
@@ -114,7 +114,7 @@ select is((select count(*)::int
            where has_function_privilege('service_role', f, 'execute')), 4, 'the service role can run them');
 select is((select array_agg(has_function_privilege(r, f, 'execute') order by r)
            from unnest(array['anon', 'authenticated']) r,
-                unnest(array['public.billing_approve_refund(uuid, text)']) f),
+                unnest(array['public.billing_approve_refund(uuid, text, text)']) f),
   array[false, true], 'only authenticated (not anon) can call the admin approval, which checks the platform admin itself');
 select is(public.billing_first_real_call('11111111-1111-4111-8111-1111111150a1'), '{"result": "unknown"}'::jsonb,
   'the seam answers unknown until S8 replaces its body');
@@ -232,7 +232,7 @@ select throws_ok($$insert into public.billing_customers (tenant_id, stripe_custo
   'a client cannot write a billing table');
 select throws_ok($$select public.refund_transition('00000000-0000-4000-8000-000000000000', 'eligible', 'held')$$,
   '42501', null, 'a client cannot run a billing writer');
-select throws_ok($$select public.billing_approve_refund('00000000-0000-4000-8000-000000000000')$$, '42501', null,
+select throws_ok($$select public.billing_approve_refund('00000000-0000-4000-8000-000000000000', 'proposed', 'k')$$, '42501', null,
   'an owner is not a platform admin: the approval is refused');
 select throws_ok($$select public.billing_approve_overage('00000000-0000-4000-8000-000000000000')$$, '42501', null,
   'an owner cannot approve an overage charge');
@@ -350,14 +350,21 @@ update public.setup_fee_refunds set window_ends_at = now() - interval '3 hours'
   where tenant_id = '11111111-1111-4111-8111-1111111150a1';
 select is(public.refund_transition((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1'),
   'eligible', 'proposed', '{"completed_calls": 0}'::jsonb), true, 'refund: after the window and settle time it is proposed with evidence');
-select is(public.refund_transition((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1'),
-  'proposed', 'approved'), false, 'refund: the service cannot approve in approve mode; a person must');
+select throws_ok($$select public.refund_transition((select id from public.setup_fee_refunds
+    where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'approved')$$, '22023', null,
+  'refund: the service cannot approve in approve mode; a person must');
+update public.billing_plans set refund_mode = 'auto' where code = 'standard';
+select throws_ok($$select public.refund_transition((select id from public.setup_fee_refunds
+    where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'approved')$$, '22023', null,
+  'refund: nor in auto mode (Q51 ruling 10: approving is never automatic)');
+update public.billing_plans set refund_mode = 'approve' where code = 'standard';
 select throws_ok($$select public.refund_transition((select id from public.setup_fee_refunds
     where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'canceled')$$, '22023', null,
   'refund: declining is for a platform admin, not the service function');
+select set_config('t.key_a', private.first_real_call('11111111-1111-4111-8111-1111111150a1') ->> 'facts_key', false);
 set local role authenticated;
 select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'iat', extract(epoch from now())::bigint, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
-select is(public.billing_approve_refund((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1')),
+select is(public.billing_approve_refund((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', current_setting('t.key_a')),
   true, 'refund: a platform admin approves');
 reset role;
 select results_eq($$select state, decided_by::text from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1'$$,
@@ -412,10 +419,11 @@ select is((public.usage_book_calls('55555555-5555-4555-8555-5555555550e5', 2))->
 -- The failed refund R1 is forgotten when a person re-approves; its events never move the row again, a new R2 does.
 update public.setup_fee_refunds set state = 'failed', hold_reason = null, stripe_refund_id = 're_old1'
   where tenant_id = '55555555-5555-4555-8555-5555555550e5';
+select set_config('t.key_e', private.first_real_call('55555555-5555-4555-8555-5555555550e5') ->> 'facts_key', false);
 set local role authenticated;
 select set_config('request.jwt.claims', json_build_object('sub', 'd0000000-0000-4000-8000-0000000050d1', 'role', 'authenticated', 'iat', extract(epoch from now())::bigint, 'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'totp', 'timestamp', extract(epoch from now())::bigint)))::text, true); -- S6 B4: a platform admin needs aal2 and a fresh totp
 select is(public.billing_approve_refund((select id from public.setup_fee_refunds
-    where tenant_id = '55555555-5555-4555-8555-5555555550e5'), 'failed'), true,
+    where tenant_id = '55555555-5555-4555-8555-5555555550e5'), 'failed', current_setting('t.key_e')), true,
   'retry: a platform admin approves a failed refund again');
 reset role;
 select is((select stripe_refund_id from public.setup_fee_refunds where tenant_id = '55555555-5555-4555-8555-5555555550e5'), null,

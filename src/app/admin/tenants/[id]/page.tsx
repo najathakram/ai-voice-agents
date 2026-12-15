@@ -4,12 +4,14 @@ import { Suspense } from "react";
 import { z } from "zod";
 import { AdminFrame } from "@/components/admin/admin-frame";
 import { ConnectAgent } from "@/components/admin/connect-agent";
+import { RefundCard } from "@/components/admin/refund-card";
 import { TenantControls } from "@/components/admin/tenant-controls";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeZoneLabel } from "@/lib/format";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
-import { loadTenant } from "@/modules/platform/queries";
+import { loadRefundReview, loadTenant } from "@/modules/platform/queries";
+import { windowIsOver } from "@/modules/platform/refund-review";
 import { loadConnectState } from "@/modules/receptionist/connect-server";
 
 export const metadata = { title: "Business" };
@@ -28,6 +30,7 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
   const tenant = await loadTenant(id);
   if (!tenant) notFound();
   const connectState = await loadConnectState(tenant.id);
+  const refund = await loadRefundReview(tenant.id);
   const { notice } = await searchParams;
   const noticeText = notice ? (NOTICES[notice] ?? null) : null;
   const facts: [string, string][] = [
@@ -56,6 +59,11 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
           </div>
         ))}
       </dl>
+      {refund !== "absent" && (
+        <div className="mt-6 max-w-xl">
+          <RefundCard tenantId={tenant.id} name={tenant.name} timeZone={tenant.timezone} review={refund} windowOver={refund !== null && windowIsOver(refund)} />
+        </div>
+      )}
       <p className="mt-6 text-sm">
         <Link href={`/admin/tenants/${tenant.id}/pilot`} className="inline-flex min-h-11 items-center underline underline-offset-4">
           Pilot review
