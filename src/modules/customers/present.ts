@@ -58,7 +58,6 @@ export interface VisitEvent {
   id: string;
   kind: EventKind;
   meta: Record<string, unknown>;
-  createdAt: string;
 }
 
 const VISIT_KINDS: readonly EventKind[] = ["visit_booked", "visit_moved", "visit_cancelled"];

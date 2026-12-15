@@ -289,6 +289,27 @@ test.describe("alerts", () => {
     }
   });
 
+  test("texts: a send after the session ended says so and keeps the number (Q65)", async ({ browser, page }, info) => {
+    test.skip(info.project.name !== "desktop", "the sender is global: only the desktop project touches it"); // tamper-ok: shared sender row, one Playwright project owns it
+    await signInAs(browser, page, owner);
+    await setPlatformSender("ready");
+    try {
+      await page.goto("/settings/notifications");
+      const text = page.getByRole("switch", { name: "Text me about urgent calls" });
+      await expect(text).toBeEnabled();
+      await text.click();
+      const number = page.getByLabel("Mobile number for texts").filter({ visible: true });
+      await number.fill(PHONE);
+      await page.context().clearCookies();
+      await page.getByRole("button", { name: "Send code" }).click();
+      await expect(page.getByTestId("text-alerts").filter({ visible: true }).getByRole("alert")).toContainText("You have been signed out");
+      await expect(page.getByRole("button", { name: "Send code" })).toBeEnabled();
+      await expect(number).toHaveValue(PHONE);
+    } finally {
+      await setPlatformSender("not_set_up");
+    }
+  });
+
   test("keyboard reaches the bell and Alerts has no serious accessibility problems", async ({ browser, page }, info) => {
     await signInAs(browser, page, owner);
     await page.goto("/notifications");

@@ -26,6 +26,9 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
   const live = [...gone].filter((d) => closedDates.some((c) => c.day === d));
   if (live.length !== gone.size) setGone(new Set(live));
 
+  // The note belongs to a day that is closed right now: undo or remove ends it, a late count waits for the list.
+  const note = stillBooked && !gone.has(stillBooked.day) && closedDates.some((c) => c.day === stillBooked.day) ? stillBooked : null;
+
   const upcoming = closedDates.filter((c) => c.day >= today);
   const pastCount = closedDates.length - upcoming.length;
 
@@ -147,14 +150,14 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       </form>
 
       <div role="status" data-testid="sched-closed-booked" className="empty:-mt-3">
-        {stillBooked && (
+        {note && (
           <p className="rounded-lg border border-warning bg-warning-soft p-3 text-sm">
-            {dayLabel(stillBooked.day)} is closed, but {bookedVisitsNote(stillBooked.count)}{" "}
+            {dayLabel(note.day)} is closed, but {bookedVisitsNote(note.count)}{" "}
             <Link
-              href={dayViewHref(stillBooked.day)}
+              href={dayViewHref(note.day)}
               className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              See visits on {dayLabel(stillBooked.day)}
+              See visits on {dayLabel(note.day)}
             </Link>
           </p>
         )}

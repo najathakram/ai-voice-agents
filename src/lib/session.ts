@@ -8,7 +8,8 @@ export async function sessionEnded(): Promise<boolean> {
   try {
     const { data, error } = await createClient().auth.getUser();
     if (data.user) return false;
-    return error?.name === "AuthSessionMissingError" || (error?.status === 401 || error?.status === 403);
+    // A dead refresh token answers 400; a network error has no such status and is not "signed out".
+    return error?.status === 400 || error?.status === 401 || error?.status === 403;
   } catch {
     return false;
   }

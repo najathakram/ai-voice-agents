@@ -197,7 +197,7 @@ export async function getCustomer(client: SupabaseClient, tenantId: string, cont
         .map((e) => (e.meta as { appointment_id?: unknown } | null)?.appointment_id)
         .filter((v): v is string => typeof v === "string" && UUID.test(v)),
     ),
-  ].slice(0, 200);
+  ];
   const visitStarts: Record<string, string> = {};
   if (visitIds.length > 0) {
     const { data: visits, error: visitsError } = await client.from("appointments").select("id, starts_at").eq("tenant_id", tenantId).in("id", visitIds);

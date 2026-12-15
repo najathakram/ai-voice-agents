@@ -74,6 +74,8 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
   const nowMs = typeof now === "number" ? now : now instanceof Date ? now.getTime() : (ms(now) ?? Date.now());
   const tz = state.timezone;
   const { desired, blocked } = desiredFor(state);
+  // With no number, a saved pause cannot be doing anything: say that, not that calls are still answered.
+  const noNumber = (otherwise: string) => (numberConnected ? otherwise : NO_NUMBER_DETAIL);
 
   if (state.paused) {
     if (blocked) {
@@ -86,7 +88,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
       };
     }
     if (!routingIsActive(routing)) {
-      return { key: "not_active", title: "Pause saved, not active yet", detail: NOT_CONNECTED_DETAIL, tone: "warning", tryAgain: false };
+      return { key: "not_active", title: "Pause saved, not active yet", detail: noNumber(NOT_CONNECTED_DETAIL), tone: "warning", tryAgain: false };
     }
 
     const observedAtMs = ms(routing.observedAt);
@@ -110,7 +112,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
       return {
         key: "could_not",
         title: "Could not pause",
-        detail: "Your receptionist is still answering calls. We keep trying.",
+        detail: noNumber("Your receptionist is still answering calls. We keep trying."),
         tone: "warning",
         tryAgain: true,
       };
@@ -146,7 +148,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
     const when = `${sameDay ? "today" : "tomorrow"} at ${clockLabel(next.startsAt, next.timezone)}`;
     if (!routingIsActive(routing)) {
       // Saved, but nothing can act on it yet: never promise a pause.
-      return { key: "upcoming", title: `Pause scheduled for ${when}, not active yet`, detail: NOT_CONNECTED_DETAIL, tone: "neutral", tryAgain: false };
+      return { key: "upcoming", title: `Pause scheduled for ${when}, not active yet`, detail: noNumber(NOT_CONNECTED_DETAIL), tone: "neutral", tryAgain: false };
     }
     return {
       key: "upcoming",

@@ -28,7 +28,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Recording | src/modules/calls/recording.ts, recording-actions.ts | honest state (none / unavailable / ready); `renewRecordingLink` server action, tenant and role scoped, 300 s links |
 | Follow-up many | src/modules/calls/actions.ts | `setFollowUpMany`, `undoFollowUpMany` over RPC `set_follow_up_status_many` (migration 0300; all-or-nothing, returns changed ids) |
 | Refresh | src/components/refresh/screen-refresh.tsx | refresh on tab visible and every 60 s while visible; "Updated <time>" |
-| Session | src/lib/session.ts | `sessionEnded()` (true only when auth says no session) |
+| Session | src/lib/session.ts | `sessionEnded()` (true on 400, 401 or 403 from `getUser`; a network error is false) |
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
 | Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
 | Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs, scripts/lib/unmeasured-merges.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status; unmeasuredMerges(root, file): merges after the last metrics change that added no row (one git log, numstat); every git child runs without GIT_* |

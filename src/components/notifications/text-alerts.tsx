@@ -86,7 +86,7 @@ export function TextAlerts({
 
   async function save(next: boolean) {
     setBusy(true);
-    const r = await setTextAlerts({ on: next });
+    const r = await setTextAlerts({ on: next }).catch(() => ({ ok: false as const, code: "failed" as const }));
     setBusy(false);
     if (!r.ok) {
       notify(failureText(r.code), { failure: true });
@@ -107,7 +107,7 @@ export function TextAlerts({
   async function sendCode() {
     setError(null);
     setBusy(true);
-    const r = await startPhoneVerify({ phone: number });
+    const r = await startPhoneVerify({ phone: number }).catch(() => ({ ok: false as const, code: "failed" as const }));
     setBusy(false);
     if (!r.ok) {
       // "Sent a moment ago" keeps the code box open: the earlier code still works.
@@ -129,7 +129,7 @@ export function TextAlerts({
   async function checkCode() {
     setError(null);
     setBusy(true);
-    const r = await confirmPhone({ code });
+    const r = await confirmPhone({ code }).catch(() => ({ ok: false as const, code: "failed" as const, triesLeft: undefined }));
     if (!r.ok) {
       setBusy(false);
       setError((await sessionEnded()) ? SIGNED_OUT_MESSAGE : verifyConfirmError(r.code, r.triesLeft));

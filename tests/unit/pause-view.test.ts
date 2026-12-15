@@ -299,3 +299,20 @@ describe("no number connected (Q75)", () => {
     expect(pauseView(idle, null, NOW).title).toBe("Your receptionist is answering calls");
   });
 });
+
+describe("no number connected, paused states (Q75)", () => {
+  it("never say the receptionist answers calls when there is no number", () => {
+    const saved = pauseView(state(), null, NOW, false);
+    expect(saved.key).toBe("not_active");
+    expect(saved.detail).toBe(NO_NUMBER_DETAIL);
+    const stuck = pauseView(state({ since: minutesAgo(20) }), routing({ observedPaused: false, observedForwardTo: null, mismatchSince: minutesAgo(20) }), NOW, false);
+    expect(stuck.key).toBe("could_not");
+    expect(stuck.detail).toBe(NO_NUMBER_DETAIL);
+    const next = { id: "n1", firstDay: "2026-12-11", lastDay: "2026-12-11", startsAt: "2026-12-11T20:00:00.000Z", endsAt: "2026-12-12T05:00:00.000Z", timezone: "America/New_York" };
+    const up = pauseView(state({ paused: false, kind: null, since: null, pauseId: null, next }), null, NOW, false);
+    expect(up.key).toBe("upcoming");
+    expect(up.detail).toBe(NO_NUMBER_DETAIL);
+    // The blocked state keeps its voicemail hint.
+    expect(pauseView(state({ voicemailNumber: null }), routing(), NOW, false).detail).toContain("Add a voicemail number");
+  });
+});

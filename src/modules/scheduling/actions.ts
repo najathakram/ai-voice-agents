@@ -250,7 +250,8 @@ export async function countBookedVisits(input: { day: string }): Promise<{ ok: t
       .eq("tenant_id", active.tenantId)
       .eq("status", "confirmed")
       .lt("starts_at", range.to)
-      .gt("ends_at", range.from);
+      // Closing today: visits that already ended are not "still booked".
+      .gt("ends_at", new Date(Math.max(Date.parse(range.from), Date.now())).toISOString());
     return error || count === null ? { ok: false } : { ok: true, count };
   } catch {
     return { ok: false };

@@ -44,11 +44,9 @@ export function ScreenRefresh({
     const refresh = async () => {
       if (pendingRef.current) return;
       lastRef.current = Date.now();
-      if (await sessionEnded()) {
-        stop();
-        setEnded(true);
-        return;
-      }
+      const gone = await sessionEnded();
+      setEnded(gone);
+      if (gone) return;
       startTransition(() => router.refresh());
     };
     const stop = () => {
