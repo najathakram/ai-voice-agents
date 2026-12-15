@@ -230,7 +230,7 @@ Source: the market notes and the fact pack. "Now" means we can answer truthfully
 | Can it run only after hours? | Hours behaviour is not defined in the product yet. | Owner |
 | Does it book in my calendar? | Yes with Google Calendar, or oiee's own calendar. | When booking is live |
 | Does it work with Jobber, Housecall Pro, ServiceTitan? | Not yet. | Now |
-| How do I try it first? | Call the demo line. The set-up fee promise covers the first 14 days. | Demo line needs the owner |
+| How do I try it first? | Call the demo line. The set-up fee promise covers the first 14 days. | When the demo line is set up |
 | How long does set-up take? | | Owner |
 | Is the call recorded? | Only if the caller agrees. | Now |
 | Spanish? | English for now. | Now |
@@ -275,7 +275,7 @@ Source: the market notes and the fact pack. "Now" means we can answer truthfully
 ## 10. What we need from the owner
 
 Decisions (shown as boxes on the plan page):
-1. **Demo line.** A real number that answers as a made-up roofing company. It costs a phone number and its minutes. Recommended: yes. It is the one proof rivals do not offer.
+1. **Demo line.** DECIDED 2026-12-15: yes, a real number that answers as a made-up roofing company. It costs a phone number and its minutes. Section 11 says what it needs.
 2. **Headline.** A: "Every call answered while you're on the job." B: "You do the work. We'll get the phone." C: "On it. Every inquiry." Recommended: A, with C as the line under the logo.
 3. **Show the price on the site.** Recommended: yes, on Home, Pricing and the landing page.
 4. **What we call it.** Recommended: "virtual receptionist", and say once, plainly, that it is software.
@@ -291,3 +291,40 @@ Facts only the owner has:
 - How long recordings and transcripts are kept. Where data is stored.
 - Whether "only after hours" will be offered.
 - A lawyer's check of the set-up fee promise, the privacy policy and the terms.
+
+## 11. The demo line (approved by the owner 2026-12-15)
+
+The owner said yes to a real demo line. Nothing is bought or switched on yet. This section is the brief for that work.
+
+**What it is.** A real phone number, answered by the oiee receptionist as a made-up roofing company. It is the main proof on the website and the landing page.
+
+**What a caller hears first.** That this is a demo line from oiee for a made-up company, and that they are talking to a virtual receptionist. The demo label is spoken, not only printed.
+
+**The made-up business.** "Demo Roofing Co." The name must not belong to a real company. It gets its own business in the app, marked as a demo and never billed, so the same call handling runs as for a real customer.
+
+**What it knows.** A short made-up fact sheet: three services (leak repair, roof inspection, a quote for a new roof), a made-up service area, weekday hours, and one approved price so a caller can test that it never guesses any other. The owner approves the fact sheet and the price figure.
+
+**What it does.** Asks what is wrong, where and how soon. Takes a message. Shows its emergency steps if the caller describes one. Books a visit into a demo calendar, only once booking is live.
+
+**What it never does.** Transfer the call anywhere. Send a text. Call anyone back. Use a caller's number for sales. A visitor hears from us only if they send the form.
+
+**Cost guards (the owner sets the numbers).**
+- A call ends politely after a set length. Proposed: 5 minutes.
+- A daily cap on minutes, with an alert to the platform admin. At the cap, the line plays a short message that points to the form.
+- A limit on calls per day from one number.
+- Calls from outside the countries we serve are not answered.
+
+**Privacy (the architect panel checks these).**
+- Proposed: demo calls are not recorded.
+- Proposed: the written conversation and the caller's number are deleted after 7 days.
+- The demo business is walled off like any other business.
+
+**Later, not now.** After a call, the visitor sees their own call appear on a demo Today screen.
+
+**Steps.**
+1. The lead adds the work to the task list.
+2. The architect panel checks the open number (misuse and cost), the privacy rules above, and the demo business.
+3. The owner approves the spoken demo label, the fact sheet, the price figure and the cost guards.
+4. Built and tested on the staging set-up first, on a test number.
+5. The production number is bought. The lead confirms the number and its monthly cost with the owner at that moment.
+6. The number goes onto the pages. Until then the pages show the button without a number, or the recorded demo.
