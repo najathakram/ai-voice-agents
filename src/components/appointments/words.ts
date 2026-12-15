@@ -55,6 +55,9 @@ const REASONS: Record<ScheduleError, string> = {
   failed: "Could not move the visit.",
 };
 
+/** The confirm step before a cancel. */
+export const cancelAsk = (customer: string): string => `Cancel this visit for ${customer}? The time becomes free.`;
+
 export function reasonFor(code: ScheduleError, staffName?: string): string {
   if (code === "staff_unavailable" && staffName) return `${staffName} is not available then.`;
   return REASONS[code];
@@ -85,6 +88,26 @@ export function refusedToast(code: ScheduleError, backAtIso: string, timeZone: s
   // "The visit is back" is only true when our move was refused. A changed, missing or closed visit is somewhere else.
   if (code === "changed" || code === "not_found" || code === "invalid_state") return reasonFor(code, staffName);
   return `${reasonFor(code, staffName)} The visit is back at ${whenLabel(backAtIso, timeZone)}.`;
+}
+
+const SPECIFIC: readonly ScheduleError[] = ["slot_taken", "outside_hours", "closed_day", "in_past", "too_soon", "too_far", "staff_unavailable", "busy", "calendar_unavailable", "calendar_failed", "not_found", "changed"];
+const COULD_NOT = { cancel: "Could not cancel the visit.", finish: "Could not mark the visit done.", book: "Could not book the visit." };
+
+/** Why a cancel, mark-done or new visit was refused (the move words in REASONS talk about moving). */
+export function failedToast(what: keyof typeof COULD_NOT, code: ScheduleError, staffName?: string): string {
+  if (SPECIFIC.includes(code)) return reasonFor(code, staffName);
+  if (code === "too_early") return "This visit has not started yet.";
+  if (code === "forbidden") return "You do not have permission to do that.";
+  return COULD_NOT[what];
+}
+
+export const NOT_BOOKED_YET = "Visit saved. It is not booked until Google Calendar has it.";
+
+/** "Booked" only when the visit is confirmed and the outside calendar has it or is not used; anything else is saved, not booked. */
+export function bookedToast(r: VisitOk, timeZone: string): string {
+  if (r.calendar === "needs_person" || r.stale) return "Visit saved. Google Calendar needs you: open the visit.";
+  if (r.status !== "confirmed" || r.calendar === "syncing" || r.pending) return NOT_BOOKED_YET;
+  return `Booked for ${whenLabel(r.startsAt, timeZone)}.`;
 }
 
 export type CardAction = { kind: "use_seen"; label: string; startsAt: string } | { kind: "put_back" | "keep" | "cancel"; label: string };
@@ -190,6 +213,25 @@ export const SCREEN: Record<string, string> = {
   views: "View",
   people: "People",
   moveButton: "Move to another time",
+  cancelThis: "Cancel this visit",
+  yesCancel: "Yes, cancel the visit",
+  keepIt: "Keep it",
+  customersLoading: "Loading customers",
+  customersCapped: "Only the first 200 customers are listed.",
+  cancelledToast: "Visit cancelled.",
+  markDone: "Mark done",
+  doneToast: "Marked done.",
+  newVisit: "New visit",
+  newVisitTitle: "New visit",
+  newVisitHelp: "Held, then booked once the calendar has it.",
+  bookVisit: "Book visit",
+  customerLabel: "Customer",
+  typeLabel: "Visit type",
+  withLabel: "With",
+  chooseOne: "Choose one",
+  pickEverything: "Pick a customer, a type, a person and a time first",
+  customersError: "Could not load customers. Close this and try again.",
+  noCustomers: "There are no customers yet.",
   moveHere: "Move here",
   cancel: "Cancel",
   moveDialogTitle: "Move to another time",
