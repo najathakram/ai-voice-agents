@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-15** P49: Receptionist settings section `/settings/receptionist` (FAQ facts draft/publish, price rules draft/approve, transfer number, link to hours); agent-screen/-queries/-actions in src/modules/receptionist; rows in receptionist.md and settings.md.
 - **2026-12-15** P48: requireMembership routes a platform admin with no business to /admin (tests/integration/admin-landing.test.ts, L-082); ops doc grant via linked CLI.
 - **2026-12-14** PRs 82 to 85: Q45 voice booking (voice.ts, voice-deps.ts, tool routes, migration 20261214010000, pgTAP 035, L-081); Q45-F1 slotInputFor reads free/busy at once; P17 task hook roots at the edited repo, hook and resume scan say STALE when behind origin (L-080). mappedSha to 60886f6.
 - **2026-12-14** PRs 78 to 80: batch-2 records (78); Q39 system-run.test.ts, 8 steps through every flow with fake providers, docs/testing/system-run.md (79); Q49 outbound-saved-keys.test.ts, every outbound client sends the dashboard-saved key (80). Rows in platform.md.
@@ -29,4 +30,3 @@
 - **2026-12-11** S4 notifications and texts: new area file texts.md; INDEX rows for modules, routes and migrations 020100/020200.
 - **2026-12-11** P26 fix round 2: trigger bumps the generation on every null->connection change of a non-held visit (M1-R); planner deletes older generations of a visit with no calendar; property INV-7b (no stray event on a calendar the visit is not assigned to).
 - **2026-12-11** P26 fix round 1: sync.ts visitsFor fails closed (B1), trigger regen on null->connection (M1), per-visit next_sync_at and visit_only note (M2); tests/unit/scheduling-reconcile-errors.test.ts; L-048. tests/support/confirm-proof.ts: INV-2 proof snapshots the calendar when the record is answered (CI seeds 1003 and 1006 were a check race, not an engine fault).
-- **2026-12-11** P26 migration ruling: 0500 restored byte for byte; new 20261209000550_scheduling_v2.sql drops the 0500 scheduling objects and creates the branch version. scheduling.md rows.

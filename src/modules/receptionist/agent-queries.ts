@@ -1,0 +1,79 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import { KnowledgeContentSchema, type KnowledgeContent } from "./types";
+
+export interface KnowledgeView {
+  /** The working copy: the draft if there is one, else what is live, else null. */
+  content: KnowledgeContent | null;
+  /** The draft's revision, or null when there is no draft. Sent back on save (L-035). */
+  revision: number | null;
+  hasDraft: boolean;
+  isLive: boolean;
+}
+
+export interface PriceRow {
+  id: string;
+  serviceKey: string;
+  label: string;
+  unit: string;
+  minCents: number;
+  maxCents: number;
+  assumptions: string | null;
+  validFrom: string;
+  validTo: string | null;
+  status: "draft" | "approved";
+}
+
+export interface TransferView {
+  id: string;
+  label: string;
+  phone: string;
+}
+
+/** Reads through the signed-in member's client, so RLS decides. Null for a part that could not be read. */
+export async function loadKnowledge(tenantId: string): Promise<KnowledgeView | null> {
+  const { data, error } = await (await createClient())
+    .from("knowledge_versions")
+    .select("status, content, revision")
+    .eq("tenant_id", tenantId)
+    .in("status", ["draft", "published"]);
+  if (error) return null;
+  const draft = data.find((r) => r.status === "draft");
+  const live = data.find((r) => r.status === "published");
+  const parsed = KnowledgeContentSchema.safeParse((draft ?? live)?.content);
+  return { content: parsed.success ? parsed.data : null, revision: draft ? (draft.revision as number) : null, hasDraft: !!draft, isLive: !!live };
+}
+
+export async function loadPriceRules(tenantId: string): Promise<PriceRow[] | null> {
+  const { data, error } = await (await createClient())
+    .from("pricing_rules")
+    .select("id, service_key, label, unit, min_cents, max_cents, assumptions, valid_from, valid_to, status")
+    .eq("tenant_id", tenantId)
+    .in("status", ["draft", "approved"])
+    .order("label");
+  if (error) return null;
+  return data.map((r) => ({
+    id: r.id as string,
+    serviceKey: r.service_key as string,
+    label: r.label as string,
+    unit: r.unit as string,
+    minCents: Number(r.min_cents),
+    maxCents: Number(r.max_cents),
+    assumptions: (r.assumptions as string | null) ?? null,
+    validFrom: r.valid_from as string,
+    validTo: (r.valid_to as string | null) ?? null,
+    status: r.status as "draft" | "approved",
+  }));
+}
+
+/** The one active transfer destination: null when none, `undefined` when it could not be read. */
+export async function loadTransfer(tenantId: string): Promise<TransferView | null | undefined> {
+  const { data, error } = await (await createClient())
+    .from("transfer_destinations")
+    .select("id, label, phone_e164")
+    .eq("tenant_id", tenantId)
+    .eq("active", true)
+    .maybeSingle();
+  if (error) return undefined;
+  return data ? { id: data.id as string, label: data.label as string, phone: data.phone_e164 as string } : null;
+}
