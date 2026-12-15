@@ -577,9 +577,10 @@ test("new visit: someone who is not a customer yet is saved by name and number, 
   await expect(again.getByRole("status").filter({ hasText: "That number is saved as Walk In Wanda. Book for Walk In Wanda?" })).toBeVisible();
   expect(await visits()).toBe(visitsBefore);
   await again.getByRole("button", { name: "Book visit" }).click();
+  // The first booking's toast may still be up, so wait for the visit itself.
+  await expect.poll(visits, { timeout: 15_000 }).toBe(visitsBefore! + 1);
   await expect(toast(page)).toContainText(/^(Booked for|Visit saved)/);
   expect(await count()).toBe(before! + 1);
-  expect(await visits()).toBe(visitsBefore! + 1);
 });
 
 test("new visit: a phone number that is not a number says so and books nothing", async ({ page }, info) => {

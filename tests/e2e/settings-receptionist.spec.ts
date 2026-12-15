@@ -378,6 +378,10 @@ test("two tabs: approving a deleted draft says it is gone; deleting a draft some
   await expect(page.getByTestId("price-row").filter({ hasText: gone })).toBeVisible();
   await addPrice(page, live, "30", "40");
   await expect(page.getByTestId("price-row").filter({ hasText: live })).toBeVisible();
+  // A refused action refreshes its own tab, so the stale Delete needs a tab of its own.
+  const stale = await context.newPage();
+  await open(stale, "owner");
+  await expect(stale.getByRole("button", { name: `Delete: ${live}` })).toBeVisible();
   const other = await context.newPage();
   await open(other, "owner");
   await other.getByRole("button", { name: `Delete: ${gone}` }).click();
@@ -388,14 +392,14 @@ test("two tabs: approving a deleted draft says it is gone; deleting a draft some
   await other.close();
   await page.getByTestId("price-row").filter({ hasText: gone }).getByRole("button", { name: /^Approve/ }).click();
   await expect(page.getByText("That item is gone. Reload the page.")).toBeVisible();
-  await page.getByRole("button", { name: `Delete: ${live}` }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText(/now live/)).toBeVisible();
+  await stale.getByRole("button", { name: `Delete: ${live}` }).click();
+  await stale.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(stale.getByText(/now live/)).toBeVisible();
   const { data } = await db().from("pricing_rules").select("status").eq("tenant_id", world.tenantId).eq("label", live);
   expect(data).toEqual([{ status: "approved" }]);
 });
 
 test("the intro does not promise that prices wait for a publish", async ({ page }) => {
   await owner(page);
-  await expect(page.getByText(/Approved prices are quoted from the next call/)).toBeVisible();
+  await expect(page.getByText(/Approved prices are quoted from the next call/).filter(vis)).toBeVisible();
 });
