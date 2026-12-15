@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { SIGNED_OUT_MESSAGE } from "@/components/session/signed-out-notice";
 import { Button } from "@/components/ui/button";
+import { sessionEnded } from "@/lib/session";
 import {
   CHECKOUT_OPENING_TEXT,
   CHECKOUT_RESUME_TEXT,
@@ -57,10 +59,10 @@ export function BillingActions({
         setMessage(CHECKOUT_RESUME_TEXT);
         setResumeUrl(typeof json.resumeUrl === "string" ? json.resumeUrl : null);
       } else {
-        setMessage(billingActionError(json.error ?? null));
+        setMessage((await sessionEnded()) ? SIGNED_OUT_MESSAGE : billingActionError(json.error ?? null));
       }
     } catch {
-      setMessage(billingActionError(null));
+      setMessage((await sessionEnded()) ? SIGNED_OUT_MESSAGE : billingActionError(null));
     }
     setBusy(null);
   }

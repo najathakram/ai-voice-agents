@@ -108,10 +108,11 @@ async function run<S extends z.ZodType, T extends object>(
     // A refused save also refreshes the page, so the person sees what is saved now.
     if (result.ok || result.code === "conflict") revalidatePath("/customers");
     else if (result.code === "phone_in_use" && result.keptId) {
-      // Name the customer who holds the number (a row the caller can already read); the id itself goes no further.
+      // Name the customer who holds the number (a row the caller can already read).
       const { data } = await supabase.from("contacts").select("name, phone_e164").eq("id", result.keptId).maybeSingle();
       const kept = data ? (data.name ?? formatPhone(data.phone_e164)) : null;
-      return kept ? { ok: false, code: "phone_in_use", kept } : { ok: false, code: "phone_in_use" };
+      // The id goes too: Add customer links to the customer who holds the number (a row any member can already open).
+      return kept ? { ok: false, code: "phone_in_use", kept, keptId: result.keptId } : { ok: false, code: "phone_in_use" };
     }
     else if (result.code === "not_found" && notAllowed && (await notAllowed(supabase, who, parsed.data))) return { ok: false, code: "forbidden" };
     return result;

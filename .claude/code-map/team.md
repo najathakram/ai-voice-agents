@@ -14,3 +14,5 @@ Entries describe the S6 branch (feat/s6). Trust the code.
 | src/app/auth/{confirm/route,error/page}.tsx | confirm forwards a valid `inv` uuid on failure; error page offers a new link while the invitation is open |
 | src/server/env.ts | `APP_BASE_URL` (optional URL) |
 | tests | unit: team-model, team-send; support: tests/support/team.ts; integration: team.test.ts; e2e: team.spec.ts |
+| Q61 /join redirect | src/modules/tenancy/context.ts, src/modules/team/model.ts | `requireMembership` with no active business: platform admin to /admin, else a live invitation (`hasLiveInvitation(loadMyInvitations())`) to /join, else the no-access page. /join never calls it, so no loop. Not done: offering the password page after Join. |
+| Q61 Join load | src/components/team/join-list.tsx | After a successful Join the browser does a full load of `/` (`location.replace`): the action revalidates the layout and a fresh /join ("no open invitations") raced `router.replace`. |

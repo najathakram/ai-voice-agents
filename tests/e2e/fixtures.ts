@@ -9,7 +9,7 @@ export { expect };
  * project name ("desktop" or "mobile"), so two workers running the same spec, or two specs using the same fixed phone
  * number, changed each other's rows and a passing test proved nothing about the suite (L-026).
  *
- * A worker owns the phone numbers +1555010 8000 + (worker slot x 10) + 0..9, and every row it creates through this object
+ * A worker owns the phone numbers +1555010 8000 + (worker slot x 20) + 0..19, and every row it creates through this object
  * is removed when the worker ends. Rows left by a crashed worker with the same slot are removed when the next one starts.
  * The tenant is the run's own business A (a new one for every run), so two runs, or two worktrees on one database stack,
  * never meet either.
@@ -17,7 +17,7 @@ export { expect };
 export interface Mine {
   /** The worker's slot (Playwright's parallelIndex): 0 .. workers - 1. */
   readonly slot: number;
-  /** A phone number only this worker uses. n is 0..9. */
+  /** A phone number only this worker uses. n is 0..19. */
   phone(n: number): string;
   /** Inserts a call into business A that only this worker uses. `over` can set any column. Returns the call id. */
   call(over?: Record<string, unknown>): Promise<string>;
@@ -28,13 +28,13 @@ export interface Mine {
 }
 
 const SLOT_BASE = 8000;
-const phoneFor = (slot: number, n: number) => `+1555010${SLOT_BASE + slot * 10 + n}`;
+const phoneFor = (slot: number, n: number) => `+1555010${SLOT_BASE + slot * 20 + n}`;
 
 async function createMine(slot: number): Promise<{ mine: Mine; cleanup: () => Promise<void> }> {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
   const db = serviceClient();
   const tenantId = loadWorld().alpha.tenantId;
-  const numbers = Array.from({ length: 10 }, (_, n) => phoneFor(slot, n));
+  const numbers = Array.from({ length: 20 }, (_, n) => phoneFor(slot, n));
   const callIds: string[] = [];
   const contactIds: string[] = [];
 
@@ -47,7 +47,7 @@ async function createMine(slot: number): Promise<{ mine: Mine; cleanup: () => Pr
   const mine: Mine = {
     slot,
     phone: (n) => {
-      if (!Number.isInteger(n) || n < 0 || n > 9) throw new Error(`worker phone number ${n} is outside 0..9`);
+      if (!Number.isInteger(n) || n < 0 || n > 19) throw new Error(`worker phone number ${n} is outside 0..19`);
       return phoneFor(slot, n);
     },
     async call(over = {}) {

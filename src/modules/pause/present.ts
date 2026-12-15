@@ -12,6 +12,9 @@ import type { PauseState, PauseView, RoutingRow } from "./types";
 export const FRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Said instead of "answering calls" while the business has no oiee number; the Call forwarding screen reads the same fact. */
+export const NO_NUMBER_DETAIL = "No oiee number is connected to your business yet. oiee staff connect it for you.";
+
 export const NOT_CONNECTED_DETAIL = "Call routing is not connected, so your receptionist still answers calls.";
 
 /** False while no provider lever exists (no reading yet, or the adapter says not connected): nothing saved is active. */
@@ -67,7 +70,7 @@ export function scheduleWindowLabel(firstDay: string, lastDay: string): string {
   return `from ${dayLabel(firstDay)} at 12:00 am until ${dayLabel(nextDay(lastDay))} at 12:00 am`;
 }
 
-export function pauseView(state: PauseState, routing: RoutingRow | null, now: Date | string | number): PauseView {
+export function pauseView(state: PauseState, routing: RoutingRow | null, now: Date | string | number, numberConnected = true): PauseView {
   const nowMs = typeof now === "number" ? now : now instanceof Date ? now.getTime() : (ms(now) ?? Date.now());
   const tz = state.timezone;
   const { desired, blocked } = desiredFor(state);
@@ -154,5 +157,6 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
     };
   }
 
+  if (!numberConnected) return { key: "answering", title: "Your receptionist is not connected yet", detail: NO_NUMBER_DETAIL, tone: "neutral", tryAgain: false };
   return { key: "answering", title: "Your receptionist is answering calls", detail: null, tone: "neutral", tryAgain: false };
 }

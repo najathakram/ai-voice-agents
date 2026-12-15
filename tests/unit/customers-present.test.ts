@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerTitle, dueLabel, eventSentence, formatDay, tenantToday } from "@/modules/customers/present";
+import { customerTitle, dueLabel, eventSentence, formatDay, tenantToday, visitLineTimes } from "@/modules/customers/present";
 
 const ctx = {
   contactLabels: { c1: "(555) 010-0142", c2: "Pat Lee" },
@@ -70,5 +70,49 @@ describe("eventSentence", () => {
   it("falls back to plain words for unknown meta", () => {
     expect(eventSentence("stage_changed", {}, ctx)).toBe("Stage changed");
     expect(eventSentence("merged", {}, ctx)).toBe("Merged with another customer");
+  });
+});
+
+describe("visit lines carry the visit's own date and time (Q69)", () => {
+  it("says when the visit is, when there is a time, and nothing new when there is none", () => {
+    expect(eventSentence("visit_booked", {}, { ...ctx, visitAt: "Dec 20, 8:05 PM" })).toBe("Visit booked for Dec 20, 8:05 PM");
+    expect(eventSentence("visit_moved", {}, { ...ctx, visitAt: "Dec 21, 9:00 AM" })).toBe("Visit moved to Dec 21, 9:00 AM");
+    expect(eventSentence("visit_cancelled", {}, { ...ctx, visitAt: "Dec 20, 8:05 PM" })).toBe("Visit cancelled for Dec 20, 8:05 PM");
+    expect(eventSentence("visit_booked", {}, ctx)).toBe("Visit booked");
+    expect(eventSentence("visit_cancelled", {}, { ...ctx, visitAt: null })).toBe("Visit cancelled");
+  });
+
+  const ev = (id: string, kind: "visit_booked" | "visit_moved" | "visit_cancelled" | "note", appt: string | null, at: string) => ({
+    id,
+    kind,
+    meta: appt ? { appointment_id: appt } : {},
+    createdAt: at,
+  });
+  const starts = { A1: "2026-12-20T20:00:00Z", A2: "2026-12-22T15:00:00Z" };
+
+  it("a booked line before a later move does not claim the new time; the move line does", () => {
+    // Newest first, as the history is read.
+    const history = [ev("moved", "visit_moved", "A1", "2026-12-12T11:00:00Z"), ev("booked", "visit_booked", "A1", "2026-12-12T10:00:00Z")];
+    expect(visitLineTimes(history, starts)).toEqual({ moved: "2026-12-20T20:00:00Z" });
+  });
+
+  it("only the newest of two moves states the time", () => {
+    const history = [ev("m2", "visit_moved", "A1", "2026-12-13T11:00:00Z"), ev("m1", "visit_moved", "A1", "2026-12-12T11:00:00Z")];
+    expect(visitLineTimes(history, starts)).toEqual({ m2: "2026-12-20T20:00:00Z" });
+  });
+
+  it("booked then cancelled with no move keeps both times; a cancel after a move states the time it was cancelled at", () => {
+    expect(visitLineTimes([ev("c", "visit_cancelled", "A1", "2026-12-13T00:00:00Z"), ev("b", "visit_booked", "A1", "2026-12-12T00:00:00Z")], starts)).toEqual({
+      c: "2026-12-20T20:00:00Z",
+      b: "2026-12-20T20:00:00Z",
+    });
+    expect(
+      visitLineTimes([ev("c", "visit_cancelled", "A1", "2026-12-14T00:00:00Z"), ev("m", "visit_moved", "A1", "2026-12-13T00:00:00Z"), ev("b", "visit_booked", "A1", "2026-12-12T00:00:00Z")], starts),
+    ).toEqual({ c: "2026-12-20T20:00:00Z", m: "2026-12-20T20:00:00Z" });
+  });
+
+  it("another visit's move does not hide this visit's booked time; unknown or missing visits and other lines get none", () => {
+    const history = [ev("mB", "visit_moved", "A2", "2026-12-13T00:00:00Z"), ev("bA", "visit_booked", "A1", "2026-12-12T00:00:00Z"), ev("gone", "visit_booked", "ZZ", "2026-12-12T00:00:00Z"), ev("none", "visit_booked", null, "2026-12-12T00:00:00Z"), ev("n", "note", "A1", "2026-12-12T00:00:00Z")];
+    expect(visitLineTimes(history, starts)).toEqual({ mB: "2026-12-22T15:00:00Z", bA: "2026-12-20T20:00:00Z" });
   });
 });

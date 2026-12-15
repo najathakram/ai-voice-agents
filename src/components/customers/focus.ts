@@ -1,4 +1,5 @@
 export const EDIT_DETAILS_BUTTON_ID = "customer-edit-details";
+export const ADD_CUSTOMER_BUTTON_ID = "customers-add";
 export const MERGE_BUTTON_ID = "customer-merge";
 export const NEW_JOB_BUTTON_ID = "customer-new-job";
 export const DELETE_BUTTON_ID = "customer-delete";

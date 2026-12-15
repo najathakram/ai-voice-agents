@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { signInPathFor } from "@/lib/safe-redirect";
+import { sessionEnded } from "@/lib/session";
 import { gsap, prefersReducedMotion, useGSAP } from "./motion";
 
 export const TOAST_MS = 8000;
@@ -43,6 +46,19 @@ export function QueueToast({
   const dismissRef = useRef(onDismiss);
   const [animated] = useState(() => !prefersReducedMotion());
   const sticky = toast.kind === "failure";
+  // A change that failed because the session ended must say so (and offer sign-in), never "try again" forever (Q65).
+  const [signInHref, setSignInHref] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sticky) return;
+    let live = true;
+    void sessionEnded().then((ended) => {
+      if (live && ended) setSignInHref(signInPathFor(window.location.pathname, window.location.search));
+    });
+    return () => {
+      live = false;
+    };
+  }, [sticky]);
 
   useEffect(() => {
     dismissRef.current = onDismiss;
@@ -134,7 +150,19 @@ export function QueueToast({
       className="pointer-events-auto relative w-full max-w-md overflow-hidden rounded-lg border bg-card text-card-foreground shadow-lg"
     >
       <div className="flex min-w-0 items-center justify-between gap-3 py-2 pr-2 pl-4">
-        <p className="min-w-0 text-sm font-medium">{toast.message}</p>
+        <p className="min-w-0 text-sm font-medium">
+          {signInHref ? (
+            <>
+              You have been signed out.{" "}
+              <Link href={signInHref} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                Sign in
+              </Link>{" "}
+              to continue.
+            </>
+          ) : (
+            toast.message
+          )}
+        </p>
         <div className="flex shrink-0 items-center gap-1">
           {toast.undo && (
             <Button type="button" variant="ghost" className="min-h-11 text-primary" onClick={onUndo}>

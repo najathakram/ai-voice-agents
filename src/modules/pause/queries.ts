@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { forwardingNumber } from "@/modules/settings/forwarding";
 import { parseHistory, parsePauseState, parseRoutingRow, parseScheduledRows } from "./model";
 import { localDate, pauseView } from "./present";
 import { addDays } from "./schedule";
@@ -26,14 +27,20 @@ export async function loadRouting(tenantId: string): Promise<RoutingRow | null> 
   return parseRoutingRow(data);
 }
 
+/** Whether the business has an oiee number: the same fact (and the same reader) as the Call forwarding screen. A failed read says yes, so nothing false is claimed. */
+async function hasNumber(tenantId: string): Promise<boolean> {
+  const { data, error } = await (await createClient()).from("phone_numbers").select("forwarding_did").eq("tenant_id", tenantId).order("created_at");
+  return error ? true : forwardingNumber(data ?? []) !== null;
+}
+
 /** The state, the routing row and the one view of them. Null when the state cannot be read. */
 export async function loadPauseView(
   tenantId: string,
   now: Date = new Date(),
 ): Promise<{ state: PauseState; routing: RoutingRow | null; view: PauseView } | null> {
-  const [state, routing] = await Promise.all([loadPauseState(tenantId), loadRouting(tenantId)]);
+  const [state, routing, connected] = await Promise.all([loadPauseState(tenantId), loadRouting(tenantId), hasNumber(tenantId)]);
   if (!state) return null;
-  return { state, routing, view: pauseView(state, routing, now) };
+  return { state, routing, view: pauseView(state, routing, now, connected) };
 }
 
 /** Scheduled pauses that are running or still to come (owners and managers only: RLS). Oldest first. */

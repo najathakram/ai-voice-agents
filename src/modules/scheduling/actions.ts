@@ -3,6 +3,7 @@
 import "server-only";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { rangeFor } from "@/components/appointments/range";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
@@ -233,6 +234,28 @@ export async function setBusinessHours(input: { hours: Array<{ weekday: number; 
 }
 export async function addClosedDate(input: { day: string; reason?: string | null }) {
   return settings(ClosedAddSchema, input, (rpc, tenantId, v) => rpc("closed_date_add", { p_tenant_id: tenantId, p_day: v.day, p_reason: v.reason }));
+}
+/**
+ * How many visits are still booked (confirmed) on a plain day in the business time zone, so closing that day can say so.
+ * Read through the member's own client (RLS); owners and managers only. `ok: false` means "could not tell", never zero.
+ */
+export async function countBookedVisits(input: { day: string }): Promise<{ ok: true; count: number } | { ok: false }> {
+  const parsed = ClosedRemoveSchema.safeParse(input);
+  if (!parsed.success) return { ok: false };
+  try {
+    const { active } = await requireRole(MANAGE);
+    const range = rangeFor("day", parsed.data.day, active.tenant.timezone);
+    const { count, error } = await (await createClient())
+      .from("appointments")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", active.tenantId)
+      .eq("status", "confirmed")
+      .lt("starts_at", range.to)
+      .gt("ends_at", range.from);
+    return error || count === null ? { ok: false } : { ok: true, count };
+  } catch {
+    return { ok: false };
+  }
 }
 /** The answer's `data.reason` lets the screen put the date back on Undo. */
 export async function removeClosedDate(input: { day: string }) {

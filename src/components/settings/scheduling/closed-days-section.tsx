@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { addClosedDate, removeClosedDate } from "@/modules/scheduling/actions";
+import { addClosedDate, countBookedVisits, removeClosedDate } from "@/modules/scheduling/actions";
 import type { ClosedDateRow } from "@/modules/scheduling/types";
 import { Field, describedBy } from "./fields";
-import { CLOSED_REASON_MAX, SETTINGS_SAVED, closedDayProblem, closedDaysNow, dayLabel, settingsMessage } from "./model";
+import { CLOSED_REASON_MAX, SETTINGS_SAVED, bookedVisitsNote, closedDayProblem, closedDaysNow, dayLabel, dayViewHref, settingsMessage } from "./model";
 import type { ToastHost } from "./toast-host";
 
 /** Days the business is closed (holidays, a week off). The receptionist offers no time on these days. */
@@ -17,6 +18,8 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
   const [problem, setProblem] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  // Visits still booked on the day that was just closed: the closing does not move them, so the screen says so (Q67).
+  const [stillBooked, setStillBooked] = useState<{ day: string; count: number } | null>(null);
   // Days removed or undone here, until the refreshed list stops containing them: a re-add must not see the stale row.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const mark = (d: string, on: boolean) => setGone((g) => { const n = new Set(g); if (on) n.add(d); else n.delete(d); return n; });
@@ -37,6 +40,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
     }
     setAdding(true);
     setProblem(null);
+    setStillBooked(null);
     const added = day;
     const label = dayLabel(added);
     const text = reason.trim();
@@ -49,6 +53,12 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       mark(added, false);
       setDay("");
       setReason("");
+      // Advisory only: it must never delay the "closed" message or turn a saved day into a failure.
+      countBookedVisits({ day: added })
+        .then((booked) => {
+          if (booked.ok && booked.count > 0) setStillBooked({ day: added, count: booked.count });
+        })
+        .catch(() => {});
       show(SETTINGS_SAVED.closedAdded(label), {
         undo: async () => {
           mark(added, true);
@@ -135,6 +145,20 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
           {adding ? "Adding" : "Add closed day"}
         </Button>
       </form>
+
+      <div role="status" data-testid="sched-closed-booked" className="empty:-mt-3">
+        {stillBooked && (
+          <p className="rounded-lg border border-warning bg-warning-soft p-3 text-sm">
+            {dayLabel(stillBooked.day)} is closed, but {bookedVisitsNote(stillBooked.count)}{" "}
+            <Link
+              href={dayViewHref(stillBooked.day)}
+              className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              See visits on {dayLabel(stillBooked.day)}
+            </Link>
+          </p>
+        )}
+      </div>
 
       {upcoming.length === 0 ? (
         <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="sched-closed-empty">

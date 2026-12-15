@@ -3,6 +3,7 @@ import { desiredFor, observedMatches } from "@/modules/pause/desired";
 import {
   FRESH_MS,
   NOT_CONNECTED_DETAIL,
+  NO_NUMBER_DETAIL,
   clockLabel,
   dayLabel,
   localDate,
@@ -284,5 +285,17 @@ describe("schedule form checks", () => {
     expect(validateSchedule("2026-12-13", "2026-12-12", today)?.field).toBe("last_day");
     expect(validateSchedule("2026-12-11", "2027-02-09", today)?.message).toBe("A pause can last up to 60 days.");
     expect(validateSchedule("2027-12-12", "2027-12-13", today)?.field).toBe("first_day");
+  });
+});
+
+describe("no number connected (Q75)", () => {
+  const idle = state({ paused: false, kind: null, since: null, pauseId: null });
+  it("does not say the receptionist is answering when no number is connected", () => {
+    const v = pauseView(idle, null, NOW, false);
+    expect(v.key).toBe("answering");
+    expect(v.title).toBe("Your receptionist is not connected yet");
+    expect(v.detail).toBe(NO_NUMBER_DETAIL);
+    expect(pauseView(idle, null, NOW, true).title).toBe("Your receptionist is answering calls");
+    expect(pauseView(idle, null, NOW).title).toBe("Your receptionist is answering calls");
   });
 });
