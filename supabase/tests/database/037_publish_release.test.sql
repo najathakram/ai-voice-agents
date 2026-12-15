@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(61);
+select plan(63);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000036a1', 'owner-a-p50@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -199,6 +199,11 @@ select is(public.agent_release_mark_published_service('11111111-1111-4111-8111-1
   'marking the published release again keeps its version');
 reset role;
 select is((select publishing_release_id from public.agents where id = 'aaaaaaaa-0000-4000-8000-000000003601'), null, 'and clears the marker');
+select is((select count(*)::int from public.audit_log where resource_id = 'f4000000-0000-4000-8000-000000003601' and action = 'agent_release.resend_finished'), 1,
+  'a finished resend writes one audit row (P51 migration 20261215050000)');
+select is((select array_agg(k order by k) from public.audit_log a, jsonb_object_keys(a.metadata) k
+           where a.resource_id = 'f4000000-0000-4000-8000-000000003601' and a.action = 'agent_release.resend_finished'),
+  array['agent_id', 'version'], 'and it holds ids and the version only');
 
 select * from finish();
 rollback;

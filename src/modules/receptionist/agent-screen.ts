@@ -21,6 +21,7 @@ export type AgentCode =
   | "fixed_lines_changed"
   | "cannot_restore"
   | "tool_conflict"
+  | "tool_missing"
   | "braces";
 
 export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode };
@@ -39,7 +40,8 @@ const MESSAGES: Record<AgentCode, string> = {
   publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",
   rollback_failed: "The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.",
   cannot_restore: "This version cannot be restored. Publish the current one instead. Nothing was sent.",
-  tool_conflict: "The phone service already has a tool with the same name for another setup. Nothing was changed. The platform admin needs to look at this.",
+  tool_conflict: "Your receptionist was not changed. Try again; if it repeats, the platform admin needs to look.",
+  tool_missing: "The connection to the phone service is missing a tool. Nothing was changed. A platform admin must repair the connection.",
   braces: "Remove the double curly brackets {{ and }} from the text; they are not allowed. Check the business name, the greeting and your answers.",
   fixed_lines_changed: "The safety wording has changed since that version, so it cannot be restored. Publish the current version instead. Nothing was sent.",
 };
@@ -61,6 +63,7 @@ export function codeFromPublishReason(reason: string): AgentCode {
   if (reason === "fixed_lines_changed") return "fixed_lines_changed";
   if (reason === "invalid_config" || reason === "transfer_not_allowed") return "cannot_restore";
   if (reason === "tool_conflict") return "tool_conflict";
+  if (reason === "tool_missing") return "tool_missing";
   if (reason === "not_connected") return "not_connected";
   if (reason === "publish_in_progress") return "publish_busy";
   return "publish_failed";

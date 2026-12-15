@@ -197,9 +197,6 @@ Never say:
   "tools": [
     {
       "description": "Look up an approved company fact. Say the answer exactly.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/knowledge",
@@ -243,10 +240,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -295,9 +289,6 @@ Never say:
     },
     {
       "description": "Save what the caller told you about their project. Call again when you learn more.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/lead",
@@ -362,9 +353,6 @@ Never say:
     },
     {
       "description": "Ask someone to call the caller back.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/callback",
@@ -408,9 +396,6 @@ Never say:
     },
     {
       "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",
@@ -626,9 +611,6 @@ After the safety line, use the callback tool so someone calls the caller back ri
   "tools": [
     {
       "description": "Look up an approved company fact. Say the answer exactly.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/knowledge",
@@ -672,10 +654,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -724,9 +703,6 @@ After the safety line, use the callback tool so someone calls the caller back ri
     },
     {
       "description": "Save what the caller told you about their project. Call again when you learn more.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/lead",
@@ -791,9 +767,6 @@ After the safety line, use the callback tool so someone calls the caller back ri
     },
     {
       "description": "Ask someone to call the caller back.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/callback",
@@ -837,9 +810,6 @@ After the safety line, use the callback tool so someone calls the caller back ri
     },
     {
       "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
-      "endpoint_headers": {
-        "Authorization": "Bearer {{tool_secret}}",
-      },
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",

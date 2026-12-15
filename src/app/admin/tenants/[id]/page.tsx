@@ -3,12 +3,14 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { AdminFrame } from "@/components/admin/admin-frame";
+import { ConnectAgent } from "@/components/admin/connect-agent";
 import { TenantControls } from "@/components/admin/tenant-controls";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeZoneLabel } from "@/lib/format";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { loadTenant } from "@/modules/platform/queries";
+import { loadConnectState } from "@/modules/receptionist/connect-server";
 
 export const metadata = { title: "Business" };
 
@@ -25,6 +27,7 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
   if (!z.uuid().safeParse(id).success) notFound();
   const tenant = await loadTenant(id);
   if (!tenant) notFound();
+  const connectState = await loadConnectState(tenant.id);
   const { notice } = await searchParams;
   const noticeText = notice ? (NOTICES[notice] ?? null) : null;
   const facts: [string, string][] = [
@@ -58,6 +61,9 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
           Pilot review
         </Link>
       </p>
+      <div className="mt-6">
+        <ConnectAgent tenantId={tenant.id} name={tenant.name} state={connectState} />
+      </div>
       <div className="mt-4">
         <TenantControls tenantId={tenant.id} name={tenant.name} status={tenant.status} hasOwner={tenant.activeOwners > 0} firstOwnerInvitations={tenant.firstOwnerInvitations} />
       </div>

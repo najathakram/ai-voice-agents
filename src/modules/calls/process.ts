@@ -64,6 +64,8 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
     }
     return { agentId: data.agent_id as string | null, tenantId: data.tenant_id as string, deleted: false };
   }
+  // No status filter on purpose (P51): an event that names a known provider agent is stored whatever the agent's status, because
+  // losing a real call is worse than keeping one. Only reconcile (which polls the provider) reads active agents alone.
   const { data, error } = await db
     .from("agents")
     .select("id, tenant_id, provider_project_id")

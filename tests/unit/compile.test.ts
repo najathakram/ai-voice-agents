@@ -192,7 +192,7 @@ describe("compileAgent", () => {
     expect(compileAgent(input()).agent.system_prompt).toMatch(/online booking is not available yet/i);
   });
 
-  it("tool definitions: custom_webhook POST, bearer header, lang on every tool, no reserved names", () => {
+  it("tool definitions: custom_webhook POST, no header, lang on every tool, no reserved names", () => {
     const { tools, agent } = compileAgent(input());
     expect(tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
     expect(agent.tools).toEqual(tools.map((t) => t.name));
@@ -200,7 +200,7 @@ describe("compileAgent", () => {
       expect(t.type).toBe("custom_webhook");
       expect(t.endpoint_method).toBe("POST");
       expect(t.endpoint_url).toBe(`https://app.example.test/api/tools/${t.name}`);
-      expect(t.endpoint_headers).toEqual({ Authorization: "Bearer {{tool_secret}}" });
+      expect(t).not.toHaveProperty("endpoint_headers"); // the secret is written by connect, never compiled
       const lang = t.parameters.find((p) => p.name === "lang");
       expect(lang?.type).toBe("enum");
       expect(lang?.enum_values).toEqual(["en", "es"]);
@@ -278,10 +278,10 @@ describe("compileAgent: booking gate (Q45)", () => {
     expect(out.agent.system_prompt).toContain("online booking is not available yet");
   });
 
-  it("the booking tools pass the same shape rules: bearer header, lang, no reserved names, boolean only on caller_confirmed", () => {
+  it("the booking tools pass the same shape rules: no header, lang, no reserved names, boolean only on caller_confirmed", () => {
     approve();
     for (const t of compileAgent(input()).tools.slice(5)) {
-      expect(t.endpoint_headers).toEqual({ Authorization: "Bearer {{tool_secret}}" });
+      expect(t).not.toHaveProperty("endpoint_headers"); // the secret is written by connect, never compiled
       expect(t.parameters.find((p) => p.name === "lang")?.is_required).toBe(true);
       for (const p of t.parameters) expect((RESERVED_PARAMETER_NAMES as readonly string[]).includes(p.name), `${t.name}.${p.name}`).toBe(false);
     }

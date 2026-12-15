@@ -8,10 +8,9 @@ import { uniqueServiceKey } from "@/modules/pricing/service-key";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
 import { compileForTenant, publishDeps } from "./publish-server";
-import { approveRelease, createRelease, publishRelease } from "./releases";
+import { approveRelease, compileForAgent, createRelease, publishRelease } from "./releases";
 import { createServiceClient } from "@/server/supabase-admin";
 import { isDeepStrictEqual } from "node:util";
-import { compileAgent } from "./compile";
 import { FaqSchema, KnowledgeContentSchema } from "./types";
 
 
@@ -199,10 +198,10 @@ export async function publishReceptionist(): Promise<AgentResult> {
     // Nothing is created for an agent that is not connected yet.
     if (!(await deps.hasToolCredential(m.tenantId, ctx.agentId))) return { ok: false, code: "not_connected" };
     const service = createServiceClient();
-    const compiled = compileAgent(ctx.compile);
+    const { compiled, agent, tools } = compileForAgent(ctx.compile, ctx.agentId);
     // Caught here, before a release is made, with a message that says where to look.
-    if (compiled.agent.system_prompt.includes("{{") || compiled.agent.welcome_message.includes("{{")) return { ok: false, code: "braces" };
-    const want = { agent: compiled.agent, tools: compiled.tools };
+    if (agent.system_prompt.includes("{{") || agent.welcome_message.includes("{{")) return { ok: false, code: "braces" };
+    const want = { agent, tools };
     const { data: pending, error } = await service
       .from("agent_releases")
       .select("id, config, fixed_lines_sha256")
@@ -250,9 +249,13 @@ export async function rollBackReceptionist(): Promise<AgentResult> {
     if (agentError) return { ok: false, code: "failed" };
     if (!agent) return { ok: false, code: "not_found" };
     const marked = (agent.publishing_release_id as string | null) ?? null;
-    const markedStatus = marked
-      ? ((await m.supabase.from("agent_releases").select("status").eq("tenant_id", m.tenantId).eq("agent_id", agent.id).eq("id", marked).maybeSingle()).data?.status as string | undefined)
-      : undefined;
+    let markedStatus: string | undefined;
+    if (marked) {
+      // A failed read must not look like "not superseded": that would send the published release again and clear the marker.
+      const read = await m.supabase.from("agent_releases").select("status").eq("tenant_id", m.tenantId).eq("agent_id", agent.id).eq("id", marked).maybeSingle();
+      if (read.error) return { ok: false, code: "failed" };
+      markedStatus = read.data?.status as string | undefined;
+    }
     const resend = marked !== null && markedStatus !== "superseded";
     const { data, error } =
       marked !== null && !resend

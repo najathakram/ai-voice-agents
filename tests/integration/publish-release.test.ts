@@ -24,6 +24,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }))
 const { createRelease, approveRelease, publishRelease } = await import("@/modules/receptionist/releases");
 const { loadStoredRelease, hasToolCredential } = await import("@/modules/receptionist/publish-server");
 const { KnowledgeContentSchema, SERVICE_RPC } = await import("@/modules/receptionist/types");
+const { allToolDefinitions } = await import("@/modules/receptionist/compile");
+const { providerTool } = await import("@/modules/receptionist/tool-names");
 const A = await import("@/modules/receptionist/agent-actions");
 const { emptyContent } = await import("@/modules/receptionist/agent-screen");
 
@@ -50,15 +52,21 @@ const compileInput = (answer: string) => ({
 /** A fake Phonic that keeps what the last agent update said, so a test can compare it with the database. */
 function fakePhonic(delayMs = 0) {
   const state = { prompt: null as string | null, welcome: null as string | null, tools: [] as string[], agentCalls: 0 };
+  // The tools connect wrote for agent A, as Phonic holds them (with the header publish never sends).
+  const held = new Map(allToolDefinitions("https://app.example.test").map((t) => [providerTool(t, a.agentId).name, { ...providerTool(t, a.agentId), endpoint_headers: { Authorization: "Bearer written-by-connect" } }]));
   return {
     state,
     writer: {
-      async getTool() {
-        return { ok: false as const, reason: "not_found" as const };
+      async getTool(name: string) {
+        if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+        const found = held.get(name);
+        return found ? { ok: true as const, data: { id: `tool_${name}`, fields: found as Record<string, unknown> } } : { ok: false as const, reason: "not_found" as const };
       },
       async createTool() {
-        if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
         return { ok: true as const, data: null };
+      },
+      async createAgent() {
+        return { ok: false as const, reason: "unavailable" as const };
       },
       async updateTool() {
         return { ok: true as const, data: null };
@@ -71,7 +79,7 @@ function fakePhonic(delayMs = 0) {
         return { ok: true as const, data: null };
       },
       async getAgent() {
-        return { ok: true as const, data: { project: "main", generateWelcomeMessage: false, system_prompt: state.prompt, welcome_message: state.welcome, tools: state.tools, toolSecretSet: true } };
+        return { ok: true as const, data: { id: "agent_phonic_1", projectId: "proj_9f0c1d", project: "main", generateWelcomeMessage: false, system_prompt: state.prompt, welcome_message: state.welcome, tools: state.tools } };
       },
     },
   };

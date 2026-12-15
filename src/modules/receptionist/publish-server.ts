@@ -4,8 +4,8 @@ import { createPhonicClient } from "@/integrations/phonic/client";
 import { createClient } from "@/lib/supabase/server";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
-import { compileAgent, type CompileInput } from "./compile";
-import type { PublishDeps, StoredRelease } from "./releases";
+import type { CompileInput } from "./compile";
+import { compileForAgent, type PublishDeps, type StoredRelease } from "./releases";
 import { KnowledgeContentSchema } from "./types";
 
 /**
@@ -94,7 +94,7 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const liveConfig = live?.config as { agent?: unknown; tools?: unknown } | undefined;
     let hasChanges = unfinished !== null;
     if (!ctx.error && !unfinished) {
-      const c = compileAgent(ctx.compile);
+      const c = compileForAgent(ctx.compile, ctx.agent.id);
       hasChanges = !liveConfig || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
     }
     return {
@@ -109,13 +109,6 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
   } catch {
     return null;
   }
-}
-
-/** This business's Phonic agent id (null when there is none). */
-export async function agentIdFor(tenantId: string): Promise<string | null> {
-  const { data, error } = await (await createClient()).from("agents").select("id").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
-  if (error) throw new Error("agent_lookup_failed");
-  return (data?.id as string | undefined) ?? null;
 }
 
 /** The release row and its agent, for one tenant. Null when it is not this tenant's. */
@@ -140,9 +133,13 @@ export async function loadStoredRelease(tenantId: string, releaseId: string): Pr
   };
 }
 
-/** True when the agent has a non-revoked tool credential row. Tenant-scoped, service role, selects no hash. A database error throws (the caller says "could not be loaded", never "not connected"). */
+/** True when the agent is active and has a non-revoked tool credential row (a switched-off agent's tools are refused). Tenant-scoped, service role, selects no hash. A database error throws (the caller says "could not be loaded", never "not connected"). */
 export async function hasToolCredential(tenantId: string, agentId: string): Promise<boolean> {
-  const { data, error } = await createServiceClient()
+  const db = createServiceClient();
+  const agent = await db.from("agents").select("status").eq("tenant_id", tenantId).eq("id", agentId).maybeSingle();
+  if (agent.error) throw new Error("credential_lookup_failed");
+  if (agent.data?.status !== "active") return false;
+  const { data, error } = await db
     .from("tool_credentials")
     .select("id")
     .eq("tenant_id", tenantId)
@@ -154,8 +151,8 @@ export async function hasToolCredential(tenantId: string, agentId: string): Prom
 }
 
 /**
- * The push dependencies. Publishing never handles the tool secret: P51's connect step mints it, stores its hash through
- * tool_credential_rotate_service and sets the agent's template_variables.tool_secret once. Publish only needs that credential to exist.
+ * The push dependencies. Publishing never handles the tool secret: P51's connect step mints it, writes it into this business's
+ * own tools and stores its hash. Publish only needs that credential to be live.
  */
 export async function publishDeps(): Promise<PublishDeps | null> {
   const baseUrl = (await getConfig()).APP_BASE_URL;

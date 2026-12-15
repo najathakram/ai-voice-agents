@@ -28,6 +28,8 @@ export interface CompileInput {
   spanishEvalPassed: boolean;
   /** The tenant's ONE active approved transfer destination. Omitted: no transfer tool is considered. */
   transfer?: TransferInput;
+  /** Rewrites OUR fixed prompt lines (not the business's own words): the provider tool names of one agent (P51). */
+  renameTools?: (fixedText: string) => string;
 }
 
 export interface ToolParameter {
@@ -46,7 +48,6 @@ export interface ToolDefinition {
   execution_mode: "sync";
   endpoint_method: "POST";
   endpoint_url: string;
-  endpoint_headers: { Authorization: string };
   endpoint_timeout_ms: number;
   parameters: ToolParameter[];
 }
@@ -133,7 +134,6 @@ const toolDef =
     execution_mode: "sync",
     endpoint_method: "POST",
     endpoint_url: `${base}/api/tools/${name}`,
-    endpoint_headers: { Authorization: "Bearer {{tool_secret}}" },
     endpoint_timeout_ms: TOOL_TIMEOUT_MS,
     parameters: [...parameters, LANG],
   });
@@ -262,6 +262,7 @@ function factsSummary(k: KnowledgeContent, companyName: string): string {
 
 function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean): string {
   const k = input.knowledge;
+  const fx = input.renameTools ?? ((t: string) => t);
   const never = k.neverSay.length > 0 ? ["Never say:", ...k.neverSay.map((n) => `- ${n}`)].join("\n") : "";
   const emergencyLines = [
     spanish
@@ -281,15 +282,15 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean): 
   if (k.emergency.script) emergencyLines.push(`Extra owner guidance for emergencies, said after the safety line: ${k.emergency.script}`);
   emergencyLines.push(
     k.emergency.escalateTo === "transfer"
-      ? "After the safety line, ask whether the caller wants someone to call them back right away, and use the callback tool."
-      : "After the safety line, use the callback tool so someone calls the caller back right away.",
+      ? fx("After the safety line, ask whether the caller wants someone to call them back right away, and use the callback tool.")
+      : fx("After the safety line, use the callback tool so someone calls the caller back right away."),
   );
   const parts = [
     `You are the virtual receptionist for ${input.tenant.name}. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.`,
     "Approved facts:\n" + factsSummary(k, input.tenant.name),
-    "Skills:\n" + [SKILLS.discovery, SKILLS.priceShopping, SKILLS.constructionIntake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n"),
-    ...(spanish ? [PROMPT_SWITCH, SPANISH_FACTS_RULE] : [ENGLISH_ONLY]),
-    PROMPT_SAFETY,
+    "Skills:\n" + fx([SKILLS.discovery, SKILLS.priceShopping, SKILLS.constructionIntake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n")),
+    ...(spanish ? [fx(PROMPT_SWITCH), fx(SPANISH_FACTS_RULE)] : [fx(ENGLISH_ONLY)]),
+    fx(PROMPT_SAFETY),
     emergencyLines.join("\n"),
   ];
   if (never) parts.push(never);
