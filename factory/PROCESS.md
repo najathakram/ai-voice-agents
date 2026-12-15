@@ -29,10 +29,12 @@ nothing, because the scan reads the repository, not a conversation. Before switc
    reviewed, write model tests (fast-check) from them, and only then build.
 3. Brief from `factory/templates/BRIEF.md`. One builder per set of files, explicit model and effort.
 4. Builders run only affected tests (`pnpm test:changed`, `pnpm test:e2e:changed`) and never commit.
-5. Independent review on Opus. A failed review becomes a fix brief, not a patch by the lead. On money, db,
+5. Independent review on Opus. Start it only after CI is green on that sha. A failed review becomes a fix brief, not a patch by the lead; a builder whose context is over 150K at that point is replaced by a fresh one in the same worktree, briefed with only the findings, head sha, files and rulings. On money, db,
    tenancy and sign-in PRs the reviewer reproduces on a scratch stack and names commands with exit codes (P44).
-6. Lead commits by path, merges, then one full check. CI is the full check once pushing is allowed.
-7. `node scripts/record-run.mjs` with the measured numbers. The Stop hook asks for it after every merge.
+6. Lead commits by path and merges; CI is the full check.
+7. `node scripts/record-run.mjs` with the measured numbers. The Stop hook asks for it after every merge, and also accepts records already on the open branch.
+   Keep one open `chore/records-*` branch on top of main and pushed; one records PR per 5 merges or at session end.
+   The code-map CHANGELOG merges as a union (`.gitattributes`), so the merger trims it back to 30 entries.
 
 ## 4. What enforces it
 | Rule | Enforced by |
@@ -55,7 +57,7 @@ nothing, because the scan reads the repository, not a conversation. Before switc
 One slice per lead session. Reports go to files; chat gets one message when something lands or needs a
 decision. Sonnet builds, Opus rules and reviews, Haiku does mechanics. One local database stack unless two
 builders truly need two. A new worktree installs with `pnpm install --frozen-lockfile`: packages link from the one
-store on this machine, with no download and no extra disk (`.npmrc`). Remove a worktree when its branch merges. Full suites run once per merge, never per builder. Check plan usage at session start
+store on this machine, with no download and no extra disk (`.npmrc`). Remove a worktree when its branch merges. Why the rules above: measured 2026-12-15, 11 of 14 first reviews failed, half of all builder tokens came after the first hand-back, 57 of 76 reminders came after the records were committed. Full suites run once per merge, never per builder. Check plan usage at session start
 and at each merge; at 85% context or 90% weekly: commit, update CURRENT.md, stop.
 
 ## 6. Improve (automatic)

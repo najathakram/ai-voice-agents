@@ -61,10 +61,12 @@ const git = (...args) => {
 if (git("rev-parse", "--is-inside-work-tree") !== "true") process.exit(0);
 if (!existsSync(path.join(root, ".claude", "code-map"))) process.exit(0);
 
+// Records may sit on the open records branch that already contains this commit: read them from there.
+const REF = git("for-each-ref", "--contains", "HEAD", "--sort=-committerdate", "--count=1", "--format=%(refname)", "refs/heads/chore/records-*") || "HEAD";
 const SOURCE = ["src", "supabase", "scripts"];
-const lastTouch = (p) => git("log", "-1", "--format=%H", "--", p) || null;
+const lastTouch = (p) => git("log", "-1", "--format=%H", REF, "--", p) || null;
 const changedSince = (sha, paths = SOURCE) =>
-  sha ? (git("diff", "--name-only", `${sha}`, "HEAD", "--", ...paths) || "").split(/\r?\n/).filter(Boolean) : [];
+  sha ? (git("diff", "--name-only", `${sha}`, REF, "--", ...paths) || "").split(/\r?\n/).filter(Boolean) : [];
 
 const problems = [];
 
@@ -80,7 +82,7 @@ if (mapDrift.length) {
 
 const lessonsSha = lastTouch(".claude/lessons");
 if (lessonsSha) {
-  const fixes = (git("log", "--format=%h %s", `${lessonsSha}..HEAD`) || "")
+  const fixes = (git("log", "--format=%h %s", `${lessonsSha}..${REF}`) || "")
     .split(/\r?\n/)
     .filter((l) => /^\w+ fix(\([^)]*\))?!?:/.test(l));
   if (fixes.length) {
@@ -125,7 +127,7 @@ if (existsSync(path.join(root, metricsPath)) && git("rev-parse", "--abbrev-ref",
   let merges = [];
   try {
     if (mergeCheckError) throw mergeCheckError;
-    merges = unmeasuredMerges(root, metricsPath);
+    merges = unmeasuredMerges(root, metricsPath, undefined, REF);
   } catch (e) {
     problems.push(`The merge check could not run (${e instanceof Error ? e.message : String(e)}); fix scripts/lib/unmeasured-merges.mjs.`);
   }
