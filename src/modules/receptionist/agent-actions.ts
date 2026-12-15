@@ -5,13 +5,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
+import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, parsePriceForm, parseTransferForm, type PriceForm } from "./agent-screen";
 import { compileForTenant, publishDeps } from "./publish-server";
 import { approveRelease, createRelease, publishRelease } from "./releases";
 import { createServiceClient } from "@/server/supabase-admin";
 import { isDeepStrictEqual } from "node:util";
 import { compileAgent } from "./compile";
-import { FaqSchema, KnowledgeContentSchema } from "./types";
+import { FaqSchema, KnowledgeContentSchema, RPC } from "./types";
 
 
 /** The signed-in member's own client and business (never one the caller names). Owner-only actions pass ["owner"]. */
@@ -96,12 +96,12 @@ const PriceFormInput = z.object({
   validFrom: z.string(),
 });
 
-export async function savePriceRule(input: PriceForm): Promise<AgentResult & { field?: string }> {
+export async function savePriceRule(input: PriceForm): Promise<AgentResult> {
   const parsedForm = PriceFormInput.safeParse(input);
   if (!parsedForm.success) return { ok: false, code: "invalid" };
   const form = parsedForm.data;
   const p = parsePriceForm(form);
-  if (!p.ok) return { ok: false, code: "invalid", field: p.field };
+  if (!p.ok) return { ok: false, code: "invalid", field: p.field, message: p.message };
   const id = form.id && z.string().uuid().safeParse(form.id).success ? form.id : undefined;
   if (form.id && !id) return { ok: false, code: "invalid" };
   const m = await member(["owner", "manager"]);
@@ -140,6 +140,21 @@ export async function savePriceRule(input: PriceForm): Promise<AgentResult & { f
   }
 }
 
+/** Withdraws an approved price or deletes a draft one (status retired). Owner only, like approving. The pricing tool reads the table live, so it takes effect on the next call. */
+export async function retirePriceRule(ruleId: string): Promise<AgentResult> {
+  if (!z.string().uuid().safeParse(ruleId).success) return { ok: false, code: "invalid" };
+  const m = await member(["owner"]);
+  if (typeof m === "string") return { ok: false, code: m };
+  try {
+    const r = await m.supabase.rpc(RPC.pricingRuleRetire, { p_tenant_id: m.tenantId, p_rule_id: ruleId });
+    if (r.error) return { ok: false, code: codeFromDbError(r.error) };
+    revalidatePath("/settings/receptionist");
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
 /** Approves a draft price rule: from then on the receptionist may quote it. Owner only. */
 export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
   if (!z.string().uuid().safeParse(ruleId).success) return { ok: false, code: "invalid" };
@@ -155,19 +170,17 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
   }
 }
 
-const TransferInput = z.object({ label: z.string().trim().min(1).max(80), phone: z.string().trim().refine(isTransferNumber) });
-
 /**
  * Saves the one number calls may be transferred to. Owner only. Format, "not one of our numbers" and switching the
  * previous number off all happen inside transfer_destination_save, in one transaction.
  */
 export async function saveTransfer(input: { label: string; phone: string }): Promise<AgentResult> {
-  const parsed = TransferInput.safeParse(input);
-  if (!parsed.success) return { ok: false, code: "invalid" };
+  const parsed = parseTransferForm(input);
+  if (!parsed.ok) return { ok: false, code: "invalid", field: parsed.field, message: parsed.message };
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
-    const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: parsed.data.label, p_phone_e164: parsed.data.phone });
+    const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: parsed.label, p_phone_e164: parsed.phone });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");
     return { ok: true };

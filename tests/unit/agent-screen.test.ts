@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
-import { centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, parsePriceForm, slugId } from "@/modules/receptionist/agent-screen";
+import { centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
 
 describe("agent screen model", () => {
   it("an empty knowledge document passes the same schema the database mirrors", () => {
@@ -16,16 +16,29 @@ describe("agent screen model", () => {
     expect(dollarsToCents("125")).toBe(12500);
     expect(dollarsToCents("$125.5")).toBe(12550);
     expect(dollarsToCents("0.05")).toBe(5);
-    for (const bad of ["", "-1", "1.234", "abc", "1e3", "1,000"]) expect(dollarsToCents(bad)).toBeNull();
+    expect(dollarsToCents("1,200")).toBe(120000);
+    expect(dollarsToCents("$1,200")).toBe(120000);
+    expect(dollarsToCents("1,200.50")).toBe(120050);
+    // A comma is only a thousands separator: a figure that could be read two ways is refused, never guessed.
+    for (const bad of ["", "-1", "1.234", "abc", "1e3", "1.200", "1,20", "1,2000", "12,00", "1,2,3", "10000000"]) expect(dollarsToCents(bad)).toBeNull();
     expect(centsToDollars(12505)).toBe("125.05");
   });
   it("price form: max below min, bad unit and bad date are refused", () => {
     const ok = { label: "Drain clearing", unit: "job", minDollars: "100", maxDollars: "250", assumptions: "", validFrom: "2026-12-15" };
     expect(parsePriceForm(ok)).toMatchObject({ ok: true, minCents: 10000, maxCents: 25000, assumptions: null });
-    expect(parsePriceForm({ ...ok, maxDollars: "99" })).toEqual({ ok: false, field: "max" });
-    expect(parsePriceForm({ ...ok, unit: "week" })).toEqual({ ok: false, field: "unit" });
-    expect(parsePriceForm({ ...ok, validFrom: "12/15/2026" })).toEqual({ ok: false, field: "validFrom" });
-    expect(parsePriceForm({ ...ok, label: " " })).toEqual({ ok: false, field: "label" });
+    expect(parsePriceForm({ ...ok, minDollars: "1,200", maxDollars: "$2,500" })).toMatchObject({ ok: true, minCents: 120000, maxCents: 250000 });
+    expect(parsePriceForm({ ...ok, maxDollars: "99" })).toEqual({ ok: false, field: "max", message: "The highest price cannot be lower than the lowest price." });
+    expect(parsePriceForm({ ...ok, minDollars: "1.200" })).toMatchObject({ ok: false, field: "min", message: expect.stringContaining("lowest price in dollars") });
+    expect(parsePriceForm({ ...ok, maxDollars: "abc" })).toMatchObject({ ok: false, field: "max", message: expect.stringContaining("highest price in dollars") });
+    expect(parsePriceForm({ ...ok, unit: "week" })).toMatchObject({ ok: false, field: "unit" });
+    expect(parsePriceForm({ ...ok, validFrom: "12/15/2026" })).toMatchObject({ ok: false, field: "validFrom" });
+    expect(parsePriceForm({ ...ok, label: " " })).toMatchObject({ ok: false, field: "label", message: "Enter the service name, up to 120 characters." });
+  });
+  it("transfer form reads a number the way Business settings does, and says what is wrong per field", () => {
+    expect(parseTransferForm({ label: " Office ", phone: "(512) 555-0190" })).toEqual({ ok: true, label: "Office", phone: "+15125550190" });
+    expect(parseTransferForm({ label: "Office", phone: "+15550100123" })).toMatchObject({ ok: true, phone: "+15550100123" });
+    expect(parseTransferForm({ label: "Office", phone: "not a number" })).toMatchObject({ ok: false, field: "phone", message: expect.stringContaining("area code") });
+    expect(parseTransferForm({ label: " ", phone: "(512) 555-0190" })).toMatchObject({ ok: false, field: "label" });
   });
   it("transfer numbers must be E.164", () => {
     expect(isTransferNumber(" +15550100123 ")).toBe(true);

@@ -1,14 +1,18 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { SignedOutNotice } from "@/components/session/signed-out-notice";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
+import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
-import { approvePriceRule, publishKnowledge, removeFaq, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
+import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
 import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
@@ -35,38 +39,92 @@ const selectClass =
   "h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring md:text-sm";
 const card = "flex flex-col gap-4 rounded-lg border bg-card p-4";
 const bad = (status: { error: boolean } | null, id: string, on = true) => (status?.error && on ? { "aria-invalid": true as const, "aria-describedby": id } : {});
+type FieldError = { field: string; message: string } | null;
+/** A refused field: marked invalid and tied to its one sentence (see FieldNote). */
+const badField = (fe: FieldError, field: string, id: string) => (fe?.field === field ? { "aria-invalid": true as const, "aria-describedby": id } : {});
+function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
+  return fe?.field === field ? <p id={id} className="text-sm text-destructive">{fe.message}</p> : null;
+}
 const money = (c: number) => `$${centsToDollars(c)}`;
 
-/** Runs one action; the one status line says what happened. */
+type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
+
+/** Runs one action; the one status line says what happened. A refused field says so next to the field instead. */
 function useRun() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
-  async function run(fn: () => Promise<AgentResult & { field?: string }>, done: string, then?: () => void): Promise<boolean> {
+  const [status, setStatus] = useState<StatusLine>(null);
+  const [fieldError, setFieldError] = useState<FieldError>(null);
+  async function run(fn: () => Promise<AgentResult>, done: string, then?: () => void): Promise<boolean> {
     setBusy(true);
+    setFieldError(null);
     try {
-      const r = await fn();
-      setStatus(r.ok ? { text: done, error: false } : { text: agentMessage(r.code), error: true });
+      let r: AgentResult;
+      try {
+        r = await fn();
+      } catch {
+        r = { ok: false, code: "failed" }; // a redirect to sign-in comes back as a thrown error
+      }
+      // An ended session answers "failed" too: ask the browser, keep the typed text and offer the sign-in link (Q65).
+      if (!r.ok && r.code === "failed" && (await sessionEnded())) {
+        setStatus({ text: "", error: true, ended: true });
+        return false;
+      }
+      if (!r.ok && r.field && r.message) {
+        setFieldError({ field: r.field, message: r.message });
+        setStatus(null);
+      } else setStatus(r.ok ? { text: done, error: false } : { text: agentMessage(r.code), error: true });
       if (r.ok) then?.();
       // After a failure too: the page shows what the database holds now (a refused save changed nothing).
       router.refresh();
       return r.ok;
-    } catch {
-      setStatus({ text: agentMessage("failed"), error: true });
-      return false;
     } finally {
       setBusy(false);
     }
   }
-  return { busy, status, run };
+  return { busy, status, fieldError, run };
 }
 
-function Status({ status, id }: { status: { text: string; error: boolean } | null; id: string }) {
+/** The open form of an Edit-in-place list. A switch that would drop typed text asks first; a reload or tab close warns (Q71). */
+function useEditing<T extends object>() {
+  const [editing, setEditing] = useState<T | null>(null);
+  const [start, setStart] = useState<T | null>(null);
+  const [asking, setAsking] = useState<T | null>(null);
+  const dirty = editing !== null && JSON.stringify(editing) !== JSON.stringify(start);
+  useUnsavedGuard(dirty);
+  const begin = (next: T) => {
+    setEditing(next);
+    setStart(next);
+  };
+  return { editing, setEditing: setEditing as Dispatch<SetStateAction<T | null>>, asking, begin, open: (next: T) => (dirty ? setAsking(next) : begin(next)), keep: () => setAsking(null), discard: () => { if (asking) begin(asking); setAsking(null); } };
+}
+
+function DiscardDialog({ asking, keep, discard }: { asking: unknown; keep: () => void; discard: () => void }) {
+  return (
+    <Dialog open={asking !== null} onOpenChange={(o) => !o && keep()}>
+      <DialogContent aria-describedby="discard-desc">
+        <DialogHeader>
+          <DialogTitle>Drop what you typed?</DialogTitle>
+          <DialogDescription id="discard-desc">You have text here that is not saved. Opening another item drops it.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" className="min-h-11" onClick={keep}>Keep editing</Button>
+          <Button type="button" className="min-h-11" onClick={discard}>Drop it and open the other</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Status({ status, id }: { status: StatusLine; id: string }) {
   // One always-mounted live region (L-015).
   return (
-    <p id={id} role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
-      {status?.text ?? ""}
-    </p>
+    <>
+      <p id={id} role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
+        {status?.ended ? "" : (status?.text ?? "")}
+      </p>
+      {status?.ended ? <SignedOutNotice /> : null}
+    </>
   );
 }
 
@@ -100,8 +158,6 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
 function Faqs(p: ReceptionistScreenProps) {
   const ids = useId();
   const { busy, status, run } = useRun();
-  const [editing, setEditing] = useState<{ id: string | null; question: string; answer: string } | null>(null);
-  const canPublish = p.isOwner && p.hasDraft;
 
   if (!p.knowledgeReadable) {
     return (
@@ -114,6 +170,19 @@ function Faqs(p: ReceptionistScreenProps) {
 
   return (
     <section aria-labelledby="faq-heading" className={card} data-testid="faq-section">
+      {/* A new draft revision remounts this part only, so its form never holds an old copy; the message below stays (Q63). */}
+      <FaqBody key={p.revision ?? "none"} {...p} ids={ids} busy={busy} status={status} run={run} />
+      <Status status={status} id={`${ids}-st`} />
+    </section>
+  );
+}
+
+function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
+  const { ids, busy, status, run } = p;
+  const { editing, setEditing, asking, begin, open, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  const canPublish = p.isOwner && p.hasDraft;
+  return (
+    <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="faq-heading" className="text-lg font-semibold">Questions and answers</h2>
         <Badge variant={p.hasDraft ? "outline" : "secondary"} data-testid="faq-state">
@@ -128,7 +197,7 @@ function Faqs(p: ReceptionistScreenProps) {
             <p className="font-medium break-words">{f.question}</p>
             <p className="text-sm break-words">{f.answer}</p>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setEditing({ id: f.id, question: f.question, answer: f.answer })} aria-label={`Edit: ${f.question}`}>
+              <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => open({ id: f.id, question: f.question, answer: f.answer })} aria-label={`Edit: ${f.question}`}>
                 Edit
               </Button>
               <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Remove: ${f.question}`} onClick={() => run(() => removeFaq({ id: f.id, revision: p.revision }), "Question removed from the draft.")}>
@@ -162,7 +231,7 @@ function Faqs(p: ReceptionistScreenProps) {
         </form>
       ) : (
         <div>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => setEditing({ id: null, question: "", answer: "" })}>Add a question</Button>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => begin({ id: null, question: "", answer: "" })}>Add a question</Button>
         </div>
       )}
       <div className="flex flex-col gap-1">
@@ -175,8 +244,8 @@ function Faqs(p: ReceptionistScreenProps) {
           {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft your published questions and answers. Callers hear them after an owner publishes in the section below."}
         </p>
       </div>
-      <Status status={status} id={`${ids}-st`} />
-    </section>
+      <DiscardDialog asking={asking} keep={keep} discard={discard} />
+    </>
   );
 }
 
@@ -192,9 +261,9 @@ interface PriceDraft {
 
 function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow[] | null; today: string }) {
   const ids = useId();
-  const { busy, status, run } = useRun();
-  const [editing, setEditing] = useState<PriceDraft | null>(null);
-  const [field, setField] = useState<string | null>(null);
+  const { busy, status, fieldError: fe, run } = useRun();
+  const { editing, setEditing, asking, begin, open, keep, discard } = useEditing<PriceDraft>();
+  const [retiring, setRetiring] = useState<PriceRow | null>(null);
 
   if (!prices) {
     return (
@@ -231,8 +300,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 disabled={busy}
                 aria-label={`${r.status === "approved" ? "Change" : "Edit"}: ${r.label}`}
                 onClick={() => {
-                  setField(null);
-                  setEditing({ id: r.id, label: r.label, unit: r.unit as PriceUnit, minDollars: centsToDollars(r.minCents), maxDollars: centsToDollars(r.maxCents), assumptions: r.assumptions ?? "", validFrom: r.validFrom });
+                  open({ id: r.id, label: r.label, unit: r.unit as PriceUnit, minDollars: centsToDollars(r.minCents), maxDollars: centsToDollars(r.maxCents), assumptions: r.assumptions ?? "", validFrom: r.validFrom });
                 }}
               >
                 {r.status === "approved" ? "Change" : "Edit"}
@@ -242,7 +310,10 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                   Approve
                 </Button>
               ) : null}
-              {r.status === "draft" && !isOwner ? <span className="text-sm text-muted-foreground">Only an owner can approve.</span> : null}
+              <Button type="button" variant="outline" className="min-h-11" disabled={!isOwner || busy} aria-label={`${r.status === "approved" ? "Withdraw" : "Delete"}: ${r.label}`} onClick={() => setRetiring(r)}>
+                {r.status === "approved" ? "Withdraw" : "Delete"}
+              </Button>
+              {!isOwner ? <span className="text-sm text-muted-foreground">Only an owner can {r.status === "draft" ? "approve or delete" : "withdraw"} it.</span> : null}
               {r.status === "approved" ? <span className="text-sm text-muted-foreground">A change is saved as a new draft; this price stays until an owner approves the new one. With the same start date it replaces this price; with a new start date the newest price in force is quoted.</span> : null}
             </div>
           </li>
@@ -254,11 +325,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
           onSubmit={(e) => {
             e.preventDefault();
             void run(
-              async () => {
-                const r = await savePriceRule(editing);
-                if (!r.ok) setField(r.field ?? null);
-                return r;
-              },
+              () => savePriceRule(editing),
               "Saved as a draft. It is not quoted until an owner approves it.",
               () => setEditing(null),
             );
@@ -266,7 +333,8 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-l`}>Service</Label>
-            <Input id={`${ids}-l`} className="h-11" maxLength={120} required {...bad(status, `${ids}-st`, field === "label")} value={editing.label} onChange={(e) => set({ label: e.target.value })} />
+            <Input id={`${ids}-l`} className="h-11" maxLength={120} required {...badField(fe, "label", `${ids}-e`)} value={editing.label} onChange={(e) => set({ label: e.target.value })} />
+            <FieldNote fe={fe} field="label" id={`${ids}-e`} />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5">
@@ -279,20 +347,24 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-min`}>From ($)</Label>
-              <Input id={`${ids}-min`} className="h-11" inputMode="decimal" required {...bad(status, `${ids}-st`, field === "min")} value={editing.minDollars} onChange={(e) => set({ minDollars: e.target.value })} />
+              <Input id={`${ids}-min`} className="h-11" inputMode="decimal" required {...badField(fe, "min", `${ids}-e`)} value={editing.minDollars} onChange={(e) => set({ minDollars: e.target.value })} />
+            <FieldNote fe={fe} field="min" id={`${ids}-e`} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-max`}>To ($)</Label>
-              <Input id={`${ids}-max`} className="h-11" inputMode="decimal" required {...bad(status, `${ids}-st`, field === "max")} value={editing.maxDollars} onChange={(e) => set({ maxDollars: e.target.value })} />
+              <Input id={`${ids}-max`} className="h-11" inputMode="decimal" required {...badField(fe, "max", `${ids}-e`)} value={editing.maxDollars} onChange={(e) => set({ maxDollars: e.target.value })} />
+            <FieldNote fe={fe} field="max" id={`${ids}-e`} />
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-d`}>Starts on</Label>
-            <Input id={`${ids}-d`} className="h-11" type="date" required {...bad(status, `${ids}-st`, field === "validFrom")} value={editing.validFrom} onChange={(e) => set({ validFrom: e.target.value })} />
+            <Input id={`${ids}-d`} className="h-11" type="date" required {...badField(fe, "validFrom", `${ids}-e`)} value={editing.validFrom} onChange={(e) => set({ validFrom: e.target.value })} />
+            <FieldNote fe={fe} field="validFrom" id={`${ids}-e`} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-as`}>What the price includes (optional)</Label>
-            <Textarea id={`${ids}-as`} maxLength={400} value={editing.assumptions} onChange={(e) => set({ assumptions: e.target.value })} />
+            <Textarea id={`${ids}-as`} maxLength={400} {...badField(fe, "assumptions", `${ids}-e`)} value={editing.assumptions} onChange={(e) => set({ assumptions: e.target.value })} />
+            <FieldNote fe={fe} field="assumptions" id={`${ids}-e`} />
           </div>
           <div className="flex gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>
@@ -301,27 +373,56 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
         </form>
       ) : (
         <div>
-          <Button type="button" variant="outline" className="min-h-11" onClick={() => { setField(null); setEditing({ label: "", unit: "job", minDollars: "", maxDollars: "", assumptions: "", validFrom: today }); }}>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => begin({ label: "", unit: "job", minDollars: "", maxDollars: "", assumptions: "", validFrom: today })}>
             Add a price
           </Button>
         </div>
       )}
       <Status status={status} id={`${ids}-st`} />
+      <DiscardDialog asking={asking} keep={keep} discard={discard} />
+      <Dialog open={retiring !== null} onOpenChange={(o) => !o && setRetiring(null)}>
+        <DialogContent aria-describedby="retire-desc">
+          <DialogHeader>
+            <DialogTitle>{retiring?.status === "approved" ? "Withdraw" : "Delete"} {retiring?.label}?</DialogTitle>
+            <DialogDescription id="retire-desc">
+              {retiring?.status === "approved"
+                ? "Your receptionist stops quoting this price from the next call, with no publish needed. Callers asking about this service get a callback instead."
+                : "This draft is deleted. It was never quoted, so callers hear no change."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setRetiring(null)}>Keep it</Button>
+            <Button
+              type="button"
+              className="min-h-11"
+              disabled={busy}
+              onClick={() => {
+                const r = retiring;
+                setRetiring(null);
+                if (r) void run(() => retirePriceRule(r.id), r.status === "approved" ? "Price withdrawn. Your receptionist no longer quotes it." : "Draft deleted.");
+              }}
+            >
+              {retiring?.status === "approved" ? "Withdraw" : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
 
 function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferView | null | undefined }) {
   const ids = useId();
-  const { busy, status, run } = useRun();
+  const { busy, status, fieldError: fe, run } = useRun();
   const [label, setLabel] = useState(transfer?.label ?? "");
   const [phone, setPhone] = useState(transfer?.phone ?? "");
+  useUnsavedGuard(label !== (transfer?.label ?? "") || phone !== (transfer?.phone ?? ""));
 
   return (
     <section aria-labelledby="transfer-heading" className={card} data-testid="transfer-section">
       <h2 id="transfer-heading" className="text-lg font-semibold">Transfer number</h2>
       <p className="text-sm text-muted-foreground">
-        The one number a caller can be put through to. Use the full number with country code, such as +15550100123. It cannot be one of your oiee numbers.
+        The one number a caller can be put through to. Write it like (512) 555-0190 or with the country code, such as +15125550190. It cannot be one of your oiee numbers.
       </p>
       {transfer === undefined ? (
         <p className="text-sm text-muted-foreground">The saved number could not be loaded. Reload the page to try again.</p>
@@ -335,11 +436,13 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-n`}>Name</Label>
-            <Input id={`${ids}-n`} className="h-11" maxLength={80} required {...bad(status, `${ids}-st`)} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <Input id={`${ids}-n`} className="h-11" maxLength={80} required {...badField(fe, "label", `${ids}-ne`)} value={label} onChange={(e) => setLabel(e.target.value)} />
+            <FieldNote fe={fe} field="label" id={`${ids}-ne`} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-p`}>Phone number</Label>
-            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...bad(status, `${ids}-st`)} placeholder="+15550100123" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...badField(fe, "phone", `${ids}-pe`)} placeholder="+15550100123" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <FieldNote fe={fe} field="phone" id={`${ids}-pe`} />
           </div>
           <div>
             <Button type="submit" className="min-h-11" disabled={busy}>Save number</Button>
