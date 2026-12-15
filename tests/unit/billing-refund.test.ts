@@ -65,6 +65,7 @@ function row(over: Partial<RefundRow> = {}, pay: Partial<RefundRow["payment"]> =
     state: "approved",
     windowEndsAt: WINDOW_END,
     proposedAt: "2026-12-15T12:00:00.000Z",
+    decidedAt: null,
     amountCents: RECORDED,
     amountSource: "setup_line",
     holdReason: null,
@@ -170,13 +171,13 @@ describe("the window is half open", () => {
 });
 
 describe("eligible rows", () => {
-  it("become ended_live the moment the seam says live", async () => {
+  it("never end by themselves, even when the seam says live: only a person names the real call (Q51 test 3)", async () => {
     const s = makeStore([row({ state: "eligible" })], { seam: "live" });
     const { d } = deps(s.store, null, new Date("2026-12-05T00:00:00Z"));
     const summary = emptyRefundSummary();
-    await stepEligible(d, summary);
-    expect(s.transitions.map((t) => [t.from, t.to])).toEqual([["eligible", "ended_live"]]);
-    expect(summary.endedLive).toBe(1);
+    for (let i = 0; i < 10; i++) await stepEligible(d, summary);
+    expect(s.transitions).toHaveLength(0);
+    expect(s.rows[0]!.state).toBe("eligible");
   });
 
   it("stay eligible while the window runs, and until the settle time after it is over", async () => {
@@ -620,6 +621,40 @@ describe("telling people", () => {
     held.updatedAt = "2026-12-17T00:00:00.000Z"; // released, then held again
     await stepAnnounce(a.d, emptyRefundSummary());
     expect(new Set(a.notifier.sent.map((n) => n.dedupeKey)).size).toBe(2);
+  });
+
+  it("a closed refund (ended or canceled) is told to the owner only after an hour, once per decision (Q51 tests 9)", async () => {
+    const decided = "2026-12-15T10:00:00.000Z";
+    const s = makeStore([row({ id: "e", state: "ended_live", decidedAt: decided, updatedAt: decided }), row({ id: "c", state: "canceled", decidedAt: decided, updatedAt: decided })]);
+    const early = deps(s.store, null, new Date("2026-12-15T10:59:59.000Z"));
+    await stepAnnounce(early.d, emptyRefundSummary());
+    expect(early.notifier.sent).toHaveLength(0); // inside the hour: a slip can still be undone
+    const later = deps(s.store, null, new Date("2026-12-15T11:00:01.000Z"));
+    await stepAnnounce(later.d, emptyRefundSummary());
+    await stepAnnounce(later.d, emptyRefundSummary());
+    expect(later.notifier.sent.map((n) => [n.kind, n.dedupeKey])).toEqual([
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:e:${decided}`],
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:c:${decided}`],
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:e:${decided}`],
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:c:${decided}`],
+    ]); // the repeat run sends the same keys, which the receiver keeps once
+  });
+
+  it("ended, reopened within the hour, ended again later: no message for the first, one for the second; ended twice gives two keys", async () => {
+    const first = row({ id: "e", state: "ended_live", decidedAt: "2026-12-15T10:00:00.000Z", updatedAt: "2026-12-15T10:00:00.000Z" });
+    const s = makeStore([first]);
+    const a = deps(s.store, null, new Date("2026-12-15T10:30:00.000Z"));
+    await stepAnnounce(a.d, emptyRefundSummary());
+    first.state = "eligible"; // check again, within the hour
+    first.decidedAt = null;
+    await stepAnnounce(deps(s.store, null, new Date("2026-12-15T12:00:00.000Z")).d, emptyRefundSummary());
+    expect(a.notifier.sent).toHaveLength(0);
+    first.state = "ended_live"; // named again, later
+    first.decidedAt = "2026-12-16T10:00:00.000Z";
+    first.updatedAt = "2026-12-16T10:00:00.000Z";
+    const b = deps(s.store, null, new Date("2026-12-16T12:00:00.000Z"));
+    await stepAnnounce(b.d, emptyRefundSummary());
+    expect(b.notifier.sent.map((n) => n.dedupeKey)).toEqual(["setup_fee_refund_closed:e:2026-12-16T10:00:00.000Z"]);
   });
 
   it("stops announcing a result after a week", async () => {

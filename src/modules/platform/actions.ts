@@ -252,3 +252,60 @@ export async function connectAgent(tenantId: string, number: string): Promise<Co
 export async function repairConnection(tenantId: string): Promise<ConnectActionResult> {
   return runConnectAction(tenantId, null);
 }
+
+// ---------------------------------------------------------------- the setup fee refund (Q51)
+const RefundIds = z.object({ tenantId: z.uuid(), refundId: z.uuid() });
+
+/** One audited database move on the person's own client. `false` from the database is "the screen was stale". */
+async function refundMove(tenantId: string, fn: string, args: Record<string, unknown>): Promise<{ ok: true } | Fail> {
+  if (!(await adminOk())) return fail("forbidden");
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc(fn, args);
+    revalidatePath("/admin");
+    revalidatePath(`/admin/tenants/${tenantId}`);
+    if (error) return fail(error.code === "42501" ? "forbidden" : error.code === "22023" ? "invalid" : "failed");
+    return data === true ? { ok: true } : fail("stale");
+  } catch {
+    return fail("failed");
+  }
+}
+
+/** "No refund: this was a real call." The picked call must be a candidate of this business, the row proposed or held. */
+export async function confirmFirstCall(input: { tenantId: string; refundId: string; from: "proposed" | "held"; callId: string }): Promise<{ ok: true } | Fail> {
+  const ids = RefundIds.safeParse(input);
+  const rest = z.object({ from: z.enum(["proposed", "held"]), callId: z.uuid() }).safeParse(input);
+  if (!ids.success || !rest.success) return fail("invalid");
+  return refundMove(ids.data.tenantId, "billing_confirm_first_call", { p_id: ids.data.refundId, p_from: rest.data.from, p_call_id: rest.data.callId });
+}
+
+/** Approve carries the key of the facts the screen showed; a call that arrived, changed or went, or a changed amount, is "stale". */
+export async function approveRefund(input: { tenantId: string; refundId: string; from: "proposed" | "failed"; factsKey: string }): Promise<{ ok: true } | Fail> {
+  const ids = RefundIds.safeParse(input);
+  const rest = z.object({ from: z.enum(["proposed", "failed"]), factsKey: z.string().min(1).max(64) }).safeParse(input);
+  if (!ids.success || !rest.success) return fail("invalid");
+  return refundMove(ids.data.tenantId, "billing_approve_refund", { p_id: ids.data.refundId, p_from: rest.data.from, p_facts_key: rest.data.factsKey });
+}
+
+/** "Close without refund": only a held row (the screen offers it nowhere else). */
+export async function closeRefund(input: { tenantId: string; refundId: string }): Promise<{ ok: true } | Fail> {
+  const ids = RefundIds.safeParse(input);
+  if (!ids.success) return fail("invalid");
+  return refundMove(ids.data.tenantId, "billing_decline_refund", { p_id: ids.data.refundId, p_from: "held" });
+}
+
+/** "Send back for approval": a held row goes to proposed with the amount the admin states. */
+export async function releaseRefund(input: { tenantId: string; refundId: string; amountCents: number }): Promise<{ ok: true } | Fail> {
+  const ids = RefundIds.safeParse(input);
+  const rest = z.object({ amountCents: z.number().int().min(1).max(100_000_000) }).safeParse(input);
+  if (!ids.success || !rest.success) return fail("invalid");
+  return refundMove(ids.data.tenantId, "billing_release_hold", { p_id: ids.data.refundId, p_amount_cents: rest.data.amountCents });
+}
+
+/** "Check again": a wrong "no refund" or a wrong close is undone until a refund is submitted. */
+export async function reopenRefund(input: { tenantId: string; refundId: string; from: "ended_live" | "canceled" }): Promise<{ ok: true } | Fail> {
+  const ids = RefundIds.safeParse(input);
+  const rest = z.object({ from: z.enum(["ended_live", "canceled"]) }).safeParse(input);
+  if (!ids.success || !rest.success) return fail("invalid");
+  return refundMove(ids.data.tenantId, "billing_reopen_refund", { p_id: ids.data.refundId, p_from: rest.data.from });
+}

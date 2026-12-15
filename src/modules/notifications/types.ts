@@ -22,6 +22,7 @@ export const NOTIFICATION_KINDS = [
   "billing_lapsed",
   "refund_proposed",
   "setup_fee_refunded",
+  "setup_fee_refund_closed",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

@@ -5,6 +5,7 @@ import { getConfig } from "@/server/config";
 import { billingHealthLines, parseBillingHealth, type WaitingAlert } from "./billing-health";
 import { parsePausedSenders, type PausedSender } from "./paused-senders";
 import { parseTenant, parseTenantList, type PlatformTenant } from "./model";
+import { parseRefundReview, type RefundReview } from "./refund-review";
 
 /** Every business, counts only. Each call is recorded by the database. Null when it cannot be read (including a session below aal2). */
 export async function loadTenants(): Promise<PlatformTenant[] | null> {
@@ -46,4 +47,11 @@ export async function loadPausedSenders(): Promise<PausedSender[] | null> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_paused_senders");
   return error ? null : parsePausedSenders(data);
+}
+
+/** The setup fee refund card, read live (today's calls, not the evidence saved at proposal). "absent": no refund row. Null: it could not be read. */
+export async function loadRefundReview(tenantId: string): Promise<RefundReview | "absent" | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_refund_review", { p_tenant_id: tenantId });
+  return error ? null : parseRefundReview(data);
 }

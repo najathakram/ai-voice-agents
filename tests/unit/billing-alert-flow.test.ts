@@ -123,7 +123,7 @@ function world() {
   return { clock, rows, owner, mails, notifier, store, mailAdmin, count, job, stripeSays, db };
 }
 
-const proposed: BillingNotification = { kind: "refund_proposed", tenantId: T, subjectId: D4, dedupeKey: `refund_proposed:${D4}:2026-12-19T00:00:00+00:00` };
+const proposed: BillingNotification = { kind: "billing_lapsed", tenantId: T, subjectId: D4, dedupeKey: `lapsed:${D4}:2026-12-19T00:00:00+00:00` };
 const failedPayment = notificationForAlert("payment_failed", { tenant_id: T, invoice_id: "in_1" });
 
 describe("a kind the owner and the platform admin are both told", () => {
@@ -133,7 +133,7 @@ describe("a kind the owner and the platform admin are both told", () => {
     expect(w.owner.told).toEqual([proposed.dedupeKey]);
     expect(await w.count()).toBe(1); // the admin's row waits for the admin's mail
     expect(await w.mailAdmin()).toMatchObject({ sent: 1, failed: 0 });
-    expect(w.mails.map((m) => m.subject)).toEqual(["oiee billing alert: refund_proposed"]);
+    expect(w.mails.map((m) => m.subject)).toEqual(["oiee billing alert: billing_lapsed"]);
     expect(await w.count()).toBe(0);
     expect(await w.notifier.notify(proposed)).toBe("sent"); // the next job run raises it again while it waits
     expect(await w.mailAdmin()).toMatchObject({ sent: 0 });

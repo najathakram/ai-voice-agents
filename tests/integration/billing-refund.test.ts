@@ -3,17 +3,18 @@
  * (refund_transition and its guards). Stripe is the STRICT FAKE: no network, no keys, test data only, so nothing here is live
  * Stripe evidence. Written for CI (not run on the laptop). Synthetic tenants only (L-008, L-026: each test owns its tenant).
  *
- * Not covered yet, because the seam private.first_real_call answers "unknown" until S8 replaces its body:
- * "a late call inside the window ends eligibility" and "a call before payment means not eligible once the seam is live".
+ * The seam private.first_real_call never answers "live" (Q51): a person names the real call, so no job step ends the promise.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StripeCharge, StripeRefund } from "@/integrations/stripe/billing";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createStrictStripeFake } from "@/integrations/stripe/fake";
 import { createRecordingNotifier } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
 import { createRefundStore, stepAutoApprove, stepEligible, stepSubmit, emptyRefundSummary, type RefundDeps } from "@/modules/billing/refund";
 import { createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
+import { createPlatformAdmin, nextTotpCode, type AdminPerson } from "../support/platform";
 
 const db = serviceClient();
 const run = randomUUID().slice(0, 8);
@@ -251,7 +252,79 @@ describe("what Checkout recorded decides the D4 row, not today's plan row (prici
   });
 });
 
-describe("the seam", () => {
-  it.todo("a late call inside the window ends eligibility within settle_hours (needs the S8 body of private.first_real_call)");
-  it.todo("a real call before payment means not eligible once the seam is live (needs the S8 body of private.first_real_call)");
+describe("a person names the real call (Q51)", () => {
+  let admin: AdminPerson;
+  let adminClient: SupabaseClient;
+
+  beforeAll(async () => {
+    admin = await createPlatformAdmin(db);
+    adminClient = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false, autoRefreshToken: false } });
+    const signed = await adminClient.auth.signInWithPassword({ email: admin.email, password: admin.password });
+    if (signed.error) throw signed.error;
+    const verified = await adminClient.auth.mfa.challengeAndVerify({ factorId: admin.factorId, code: await nextTotpCode(admin) });
+    if (verified.error) throw verified.error;
+  }, 60_000);
+
+  async function snapshot(p: Paid, conv: string, startedAt: Date, seconds: number) {
+    const { data, error } = await db.rpc("apply_call_snapshot", {
+      p_tenant_id: p.tenant.tenantId, p_agent_id: p.tenant.agentId, p_provider_conversation_id: `q51-${conv}-${randomUUID().slice(0, 6)}`,
+      p_call: { caller_e164: "+15550001999", dialed_e164: "+15550009999", status: "completed", started_at: startedAt.toISOString(), duration_seconds: seconds },
+      p_turns: [], p_full: true, p_event_at: new Date().toISOString(),
+    });
+    expect(error).toBeNull();
+    return data as string;
+  }
+  const answer = async (p: Paid) => (await db.rpc("billing_first_real_call", { p_tenant_id: p.tenant.tenantId })).data as { result: string; facts_key: string; candidates: string[] };
+
+  it("a 60 second call on day 1 and ten job runs inside the window: the row stays eligible (the seam never says live)", async () => {
+    const p = await paid("q51a", { paidAgoHours: 24, terms: 59_900, line: 59_900 });
+    await snapshot(p, "day1", new Date(p.paidAt.getTime() + HOUR), 60);
+    const { d } = deps({ now: new Date(Date.now() + 336 * HOUR - 10 * HOUR) });
+    for (let i = 0; i < 10; i++) await stepEligible(d, emptyRefundSummary());
+    expect((await refundRow(p.refundId)).state).toBe("eligible");
+    expect((await answer(p)).result).toBe("unknown");
+  });
+
+  it("confirm, check again, propose again, approve, submit, run again: exactly one Stripe refund", async () => {
+    const p = await paid("q51b", { paidAgoHours: 336 + 24, terms: 59_900, line: 59_900 });
+    const callId = await snapshot(p, "real", new Date(p.paidAt.getTime() + 2 * HOUR), 75);
+    const { d } = deps();
+    await stepEligible(d, emptyRefundSummary());
+    expect((await refundRow(p.refundId)).state).toBe("proposed"); // the job proposes; it never ends the promise
+    const confirmed = await adminClient.rpc("billing_confirm_first_call", { p_id: p.refundId, p_from: "proposed", p_call_id: callId });
+    expect(confirmed).toMatchObject({ data: true, error: null });
+    expect(await refundRow(p.refundId)).toMatchObject({ state: "ended_live", first_real_call_id: callId });
+    const reopened = await adminClient.rpc("billing_reopen_refund", { p_id: p.refundId, p_from: "ended_live" });
+    expect(reopened).toMatchObject({ data: true, error: null });
+    expect(await refundRow(p.refundId)).toMatchObject({ state: "eligible", first_real_call_id: null, decided_at: null });
+    await stepEligible(d, emptyRefundSummary());
+    expect((await refundRow(p.refundId)).state).toBe("proposed");
+    const stale = await adminClient.rpc("billing_approve_refund", { p_id: p.refundId, p_from: "proposed", p_facts_key: "0".repeat(32) });
+    expect(stale).toMatchObject({ data: false, error: null });
+    const key = (await answer(p)).facts_key;
+    expect(await adminClient.rpc("billing_approve_refund", { p_id: p.refundId, p_from: "proposed", p_facts_key: key })).toMatchObject({ data: true, error: null });
+
+    const onStripe: StripeRefund[] = [];
+    const fake = createStrictStripeFake({
+      charges: { retrieve: async () => ({ id: `ch_${p.n}`, amountCents: 89_800, amountCapturedCents: 89_800, amountRefundedCents: onStripe.length ? 59_900 : 0, currency: "usd", disputed: false, paymentIntentId: `pi_${p.n}`, customerId: `cus_${p.n}` }) },
+      refunds: {
+        list: async () => [...onStripe],
+        create: async (params: { amountCents: number; metadata: Record<string, string> }) => {
+          const made: StripeRefund = { id: `re_${p.n}`, status: "pending", amountCents: params.amountCents, currency: "usd", chargeId: `ch_${p.n}`, paymentIntentId: `pi_${p.n}`, metadata: params.metadata, failureReason: null };
+          onStripe.push(made);
+          return made;
+        },
+      },
+    });
+    // Only this business's row: other tests of this file leave approved rows (the dry_run case) that a sweep would submit too.
+    const real = createRefundStore(db);
+    const live = deps({ stripe: fake.stripe, store: { ...real, listRows: async (st, o) => (await real.listRows(st, o)).filter((r) => r.id === p.refundId) } });
+    await stepSubmit(live.d, emptyRefundSummary());
+    await stepSubmit(live.d, emptyRefundSummary());
+    await stepEligible(live.d, emptyRefundSummary());
+    expect(fake.callsOf("refunds.create")).toHaveLength(1);
+    expect(await refundRow(p.refundId)).toMatchObject({ state: "submitted", hold_reason: null });
+    // A submitted refund cannot be reopened.
+    expect(await adminClient.rpc("billing_reopen_refund", { p_id: p.refundId, p_from: "ended_live" })).toMatchObject({ data: false });
+  }, 60_000);
 });

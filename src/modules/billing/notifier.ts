@@ -20,6 +20,7 @@ export const BILLING_NOTIFICATION_KINDS = [
   "payment_failed",
   "refund_proposed",
   "setup_fee_refunded",
+  "setup_fee_refund_closed",
   "refund_failed",
   "billing_job_stale",
   "overage_not_billed",
@@ -32,15 +33,16 @@ export type NotificationAudience = "owner" | "manager" | "platform_admin";
 
 /**
  * Who each kind is for. Usage kinds carry minutes, no money, so owner and manager. Payment and the refund result are for the
- * owner. A refund that waits for a person, a refund that failed and a stopped billing job are for the platform admin
- * (the owner is told "we are reviewing" on the Billing page, and by email once S4 has the kind).
+ * owner, and so is "we finished checking, no new refund" (setup_fee_refund_closed). A refund that waits for a person, a
+ * refund that failed and a stopped billing job are for the platform admin only; the owner reads a calm line on the Billing page.
  */
 const AUDIENCE: Record<BillingNotificationKind, readonly NotificationAudience[]> = {
   usage_80: ["owner", "manager"],
   usage_100: ["owner", "manager"],
   payment_failed: ["owner"],
-  refund_proposed: ["owner", "platform_admin"],
+  refund_proposed: ["platform_admin"],
   setup_fee_refunded: ["owner"],
+  setup_fee_refund_closed: ["owner"],
   refund_failed: ["platform_admin"],
   billing_job_stale: ["platform_admin"],
   overage_not_billed: ["platform_admin"],
@@ -68,7 +70,7 @@ export function adminRowKind(kind: BillingNotificationKind): string {
  * are left out: runUsageAlerts works them out again from the period, and sending a late 80 percent row after the 100
  * percent one would tell the owner the wrong thing.
  */
-export const OWNER_RETRY_KINDS = ["payment_failed", "refund_proposed", "setup_fee_refunded", "billing_lapsed"] as const satisfies readonly BillingNotificationKind[];
+export const OWNER_RETRY_KINDS = ["payment_failed", "setup_fee_refunded", "setup_fee_refund_closed", "billing_lapsed"] as const satisfies readonly BillingNotificationKind[];
 
 export interface BillingNotification {
   kind: BillingNotificationKind;
@@ -103,8 +105,9 @@ function isMissingFunction(error: { code?: string }): boolean {
 async function send(client: SupabaseClient, n: BillingNotification): Promise<NotifyResult> {
   try {
     if (n.tenantId === null) return "not_connected"; // no platform-wide channel exists yet
-    // Kinds S4 does not take (the platform admin's: refund_failed, billing_job_stale, ...) are asked for anyway, so they flow
-    // the day S4 adds them; until then S4 answers {"error":"invalid"}, which is "not connected".
+    // A kind only the platform admin is told (refund_proposed, refund_failed, ...) never reaches the owner's notification call:
+    // its only record is the undelivered row the admin's email works from.
+    if (!audienceFor(n.kind).includes("owner")) return "not_connected";
     const { data, error } = await client.rpc("notify_service", {
       p_tenant_id: n.tenantId,
       p_kind: n.kind,

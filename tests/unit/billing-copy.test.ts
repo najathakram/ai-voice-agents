@@ -10,7 +10,6 @@ import {
   overageItemDescription,
   overageLine,
   planTerms,
-  realCallDefinition,
   refundCopy,
   resetLine,
   roundingRule,
@@ -67,21 +66,19 @@ const everySentence = (): string[] => {
   return out;
 };
 
-describe("refund wording by state (User cross answer)", () => {
-  it("proposed, approved and failed read the same: reviewing, no amount, no refund date", () => {
+describe("refund wording by state (Q51 words)", () => {
+  const review = (day = formatDay(base.windowEndsAt, TZ)) =>
+    `Your 14 days ended on ${day}. A person is checking your setup fee refund. We will email you the result. `;
+
+  it("proposed, approved and failed read the same: a person is checking, no amount, no refund date", () => {
     const sentences = (["proposed", "approved", "failed"] as const).map((s) => text(copy(s)));
     expect(new Set(sentences).size).toBe(1);
-    const s = sentences[0]!;
-    expect(s).toContain("We are reviewing your setup fee refund and will let you know.");
-    expect(s).not.toMatch(/\$|\d+\.\d\d|refund(ed)? (on|by)/);
-    // The only date is the window end the owner already knows; nothing is promised for a refund date.
-    expect(s.replace(formatDay(base.windowEndsAt, TZ), "").match(/\d/)).toBeNull();
+    expect(sentences[0]).toBe(review());
   });
 
-  it("no state before submitted shows the refund amount or the fee amount of the refund", () => {
-    for (const state of ["proposed", "approved", "failed", "held", "canceled", "ended_live"] as const) {
-      expect(text(copy(state))).not.toContain(formatCents(base.refundCents));
-      expect(text(copy(state))).not.toMatch(/\$/);
+  it("no state before submitted shows a dollar figure", () => {
+    for (const state of ["eligible", "proposed", "approved", "failed", "held", "canceled", "ended_live"] as const) {
+      expect(text(copy(state))).not.toMatch(/\$|\d+\.\d\d/);
     }
   });
 
@@ -100,30 +97,31 @@ describe("refund wording by state (User cross answer)", () => {
     expect(copy("succeeded", { cancelAfterRefund: true })!.detail).not.toContain("keeps running");
   });
 
-  it("eligible names the window end and the fee paid; with no recorded fee it still reads whole", () => {
-    expect(copy("eligible")!.summary).toBe(
-      `If no real customer call is answered for you by ${formatDay(base.windowEndsAt, TZ)}, we review your account and refund your $299.50 setup fee.`,
-    );
-    expect(copy("eligible", { setupFeeCents: null })!.summary).toContain("refund your setup fee.");
-    expect(copy("eligible")!.detail).toBe("A person reviews your calls before deciding.");
-  });
-
-  it("ended_live names the first call date, and never claims a date it does not have", () => {
-    expect(copy("ended_live")!.summary).toBe(
-      `Your first real customer call came in on ${formatDay(base.firstCallAt!, TZ)}, so the setup fee refund no longer applies.`,
-    );
-    expect(copy("ended_live", { firstCallAt: null })!.summary).not.toMatch(/came in on|undefined|null/);
-  });
-
-  it("a declined refund is never left blank, with or without a contact", () => {
-    expect(copy("canceled")!.summary).toBe("Your setup fee refund was not approved. Contact us if you have questions.");
-    expect(copy("canceled", { supportContact: "help@example.test" })!.summary).toBe(
-      "Your setup fee refund was not approved. Contact us at help@example.test.",
+  it("eligible: a refund in full by the window end, no figure, and a real call before payment counts", () => {
+    expect(copy("eligible")!.summary).toBe(`If we do not answer a real customer call for you by ${formatDay(base.windowEndsAt, TZ)}, we refund your setup fee in full.`);
+    expect(copy("eligible", { setupFeeCents: null })!.summary).toBe(copy("eligible")!.summary);
+    expect(copy("eligible")!.detail).toBe(
+      "Test calls from you or your team do not count. A real customer call before you paid does count. A person checks before we decide.",
     );
   });
 
-  it("a held refund promises nothing", () => {
-    expect(text(copy("held"))).toBe("We are checking your setup fee refund and will let you know. ");
+  it("ended_live names the call date and how to ask for a second look, and never claims a date it does not have", () => {
+    const c = copy("ended_live", { supportContact: "help@example.test" })!;
+    expect(c.summary).toBe(`We answered a real customer call for you on ${formatDay(base.firstCallAt!, TZ)}, so the setup fee refund no longer applies.`);
+    expect(c.detail).toBe("Was it a test call? Contact us at help@example.test and we will check again.");
+    expect(copy("ended_live", { firstCallAt: null })!.summary).not.toMatch(/ on |undefined|null/);
+    expect(copy("ended_live")!.detail).toBe("Was it a test call? Contact us and we will check again.");
+  });
+
+  it("a closed refund says it was closed and sent no new refund, never 'not approved', with or without a contact", () => {
+    expect(copy("canceled")!.summary).toBe("We closed your setup fee refund and did not send a new refund.");
+    expect(copy("canceled")!.detail).toBe("Questions? Contact us.");
+    expect(copy("canceled", { supportContact: "help@example.test" })!.detail).toBe("Questions? Contact us at help@example.test.");
+    for (const state of REFUND_STATES) expect(text(copy(state)), state).not.toMatch(/not approved/i);
+  });
+
+  it("a held refund says a person is checking and promises the result by email", () => {
+    expect(text(copy("held"))).toBe("Our team needs to check your setup fee refund. You do not need to do anything. We will email you the result. ");
   });
 
   it("no setup fee paid: nothing to show", () => {
@@ -147,7 +145,9 @@ describe("plan state wording", () => {
     expect(c.body).toBe(`Update your card by ${formatDay(input.graceEndIso, TZ)}.`);
   });
   it("none states the price from the plan row, and drops the setup line when the fee is 0", () => {
-    expect(stateCopy({ ...input, state: "none" }).body).toBe("Your plan is $123.00 a month plus a one time $456.00 setup fee.");
+    expect(stateCopy({ ...input, state: "none" }).body).toBe(
+      "Your plan is $123.00 a month plus a one time $456.00 setup fee. Setup fee refunded in full if we do not answer a real customer call for you within 14 days of payment. If we already answered one before you pay, the refund does not apply.",
+    );
     expect(stateCopy({ ...input, state: "none", setupCents: 0 }).body).toBe("Your plan is $123.00 a month.");
   });
   it("incomplete says the payment did not finish", () => {
@@ -178,13 +178,9 @@ describe("what S5 can truthfully say", () => {
       }
     }
   });
-  it("the real call definition states no rule S5 does not apply: no forwarding, no test call, no 'first call' (review n5)", () => {
-    expect(realCallDefinition()).toBe("A person reviews your calls before deciding.");
-    expect(realCallDefinition()).not.toMatch(/forwarding|test|first call|business number/i);
-    expect(copy("eligible")!.detail).toBe("A person reviews your calls before deciding.");
-  });
-  it("no refund sentence promises an email: the channel is the owner's choice", () => {
-    for (const state of REFUND_STATES) expect(text(copy(state)), state).not.toMatch(/e-?mail/i);
+  it("only the states that wait for a person promise an email result; the rest leave the channel to the owner", () => {
+    const promises = new Set(["proposed", "approved", "failed", "held"]);
+    for (const state of REFUND_STATES) if (!promises.has(state)) expect(text(copy(state)), state).not.toMatch(/e-?mail/i);
   });
   it("grace without an end date still reads whole", () => {
     expect(stateCopy({ ...input, graceEndIso: null, state: "grace" }).body).toBe("Update your card as soon as you can.");

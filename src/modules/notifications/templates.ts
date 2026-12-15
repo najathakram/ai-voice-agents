@@ -49,6 +49,10 @@ const LINES: Record<NotificationKind, { subject: string; line: string }> = {
     line: "We are reviewing your setup fee refund. Nothing has been refunded yet. You can see the result on your Billing page.",
   },
   setup_fee_refunded: { subject: "Your setup fee was refunded", line: "We refunded your setup fee. Banks usually show refunds within 5 to 10 business days." },
+  setup_fee_refund_closed: {
+    subject: "The result of your setup fee refund check",
+    line: "We finished checking your setup fee refund. No new refund will be sent. See your Billing page for the reason. If you think this is wrong, contact us.",
+  },
 };
 
 function escapeHtml(s: string): string {
