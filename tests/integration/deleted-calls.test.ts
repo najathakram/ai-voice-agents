@@ -127,6 +127,9 @@ describe("a deleted call stays deleted (Q56)", () => {
     expect((await traces(c.conv, c.phone, c.callId)).calls).toBe(1);
     await deleteIt(c.contactId);
     expect(await traces(c.conv, c.phone, c.callId)).toEqual(NONE);
+    // Its queued recording copy is finished with it, so it cannot wait in front of other businesses' copies.
+    const job = must(await db.from("webhook_inbox").select("state").eq("dedupe_key", `recording.copy:${c.conv}`).single(), "copy job");
+    expect(job.state).toBe("processed");
     // The same event comes back: the queue row is made pending again, as a redelivery or an operator requeue would.
     await replay("conversation.ended", c.conv, c.sent);
     await drain();

@@ -289,6 +289,14 @@ begin
   insert into public.deleted_conversations (tenant_id, provider_conversation_id)
     select p_tenant_id, x from unnest(v_convs) x where x is not null
     on conflict do nothing;
+  -- A recording copy still queued for one of these calls is finished now (ids only in it): it would only find no call, and a
+  -- queue row of a deleted call must never wait in front of the copies of other businesses. One running now ends itself, and
+  -- a file it lands is discarded because the call row is gone or blank.
+  update public.webhook_inbox
+  set state = 'processed', processed_at = now(), locked_until = null, claim_token = null
+  where provider = 'phonic' and lane = 'job' and event_type = 'recording.copy' and state in ('pending', 'failed')
+    and payload ->> 'tenant_id' = p_tenant_id::text
+    and dedupe_key in (select 'recording.copy:' || x from unnest(v_convs) x);
   -- Files to remove: the stored one, or the fixed key of a copy still pending or failed (it may land later).
   select coalesce(array_agg(k order by k), '{}') into v_keys from (
     select coalesce(audio_object_key, case when recording_state in ('pending', 'failed')
