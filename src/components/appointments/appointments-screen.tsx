@@ -8,6 +8,7 @@ import { answerCalendarCard, cancelSlot, confirmSlot, finishSlot, holdSlot, move
 import type { VisitActionResult, VisitOk } from "@/modules/scheduling/result";
 import { AppointmentsSkeleton } from "./screen-states";
 import { appointmentsHref, buildVisits, revokedCounts, type ScreenData, type VisitVM } from "./model";
+import { bookVisit } from "./book-visit";
 import { NewVisitDialog, type NewVisitInput } from "./new-visit-dialog";
 import { NeedsALookToggle, DayAgenda, WeekStrip } from "./phone-views";
 import { OpenItems } from "./open-items";
@@ -16,7 +17,6 @@ import { ToastHost, type ToastState } from "./toast-host";
 import { Toolbar } from "./toolbar";
 import { VisitDrawer } from "./visit-drawer";
 import {
-  bookedToast,
   EMPTY,
   failedToast,
   movedToast,
@@ -178,18 +178,24 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ id: v.row.id })), [act]);
   const onFinish = useCallback((v: VisitVM) => act(v, "finish", () => finishSlot({ id: v.row.id, outcome: "completed" })), [act]);
 
-  /** A new visit is held, then confirmed (the path the voice booking takes). A confirm that fails gives the hold back. */
+  /** A new visit: hold, then confirm (see bookVisit). */
   const book = useCallback(
     async (input: NewVisitInput): Promise<boolean> => {
-      const staffName = data.staff.find((s) => s.id === input.staffId)?.name;
       setActionBusy(true);
-      const held = await safely(() => holdSlot({ ...input, idempotencyKey: crypto.randomUUID() }));
-      const done = held.ok ? await safely(() => confirmSlot({ id: held.id })) : held;
-      if (held.ok && !done.ok) await safely(() => cancelSlot({ id: held.id }));
+      const r = await bookVisit(
+        {
+          hold: (i) => safely(() => holdSlot({ ...i, idempotencyKey: crypto.randomUUID() })),
+          confirm: (id) => safely(() => confirmSlot({ id })),
+          cancel: (id) => safely(() => cancelSlot({ id })),
+        },
+        input,
+        timeZone,
+        data.staff.find((s) => s.id === input.staffId)?.name,
+      );
       setActionBusy(false);
-      say(done.ok ? bookedToast(done, timeZone) : failedToast("book", done.code, staffName), null);
+      say(r.toast, null);
       router.refresh();
-      return done.ok;
+      return r.ok;
     },
     [data.staff, router, say, timeZone],
   );

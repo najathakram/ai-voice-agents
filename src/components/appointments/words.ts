@@ -55,6 +55,9 @@ const REASONS: Record<ScheduleError, string> = {
   failed: "Could not move the visit.",
 };
 
+/** The confirm step before a cancel. */
+export const cancelAsk = (customer: string): string => `Cancel this visit for ${customer}? The time becomes free.`;
+
 export function reasonFor(code: ScheduleError, staffName?: string): string {
   if (code === "staff_unavailable" && staffName) return `${staffName} is not available then.`;
   return REASONS[code];
@@ -98,10 +101,12 @@ export function failedToast(what: keyof typeof COULD_NOT, code: ScheduleError, s
   return COULD_NOT[what];
 }
 
+export const NOT_BOOKED_YET = "Visit saved. It is not booked until Google Calendar has it.";
+
 /** "Booked" only when the visit is confirmed and the outside calendar has it or is not used; anything else is saved, not booked. */
 export function bookedToast(r: VisitOk, timeZone: string): string {
   if (r.calendar === "needs_person" || r.stale) return "Visit saved. Google Calendar needs you: open the visit.";
-  if (r.status !== "confirmed" || r.calendar === "syncing" || r.pending) return "Visit saved. It is not booked until Google Calendar has it.";
+  if (r.status !== "confirmed" || r.calendar === "syncing" || r.pending) return NOT_BOOKED_YET;
   return `Booked for ${whenLabel(r.startsAt, timeZone)}.`;
 }
 
@@ -211,6 +216,8 @@ export const SCREEN: Record<string, string> = {
   cancelThis: "Cancel this visit",
   yesCancel: "Yes, cancel the visit",
   keepIt: "Keep it",
+  customersLoading: "Loading customers",
+  customersCapped: "Only the first 200 customers are listed.",
   cancelledToast: "Visit cancelled.",
   markDone: "Mark done",
   doneToast: "Marked done.",

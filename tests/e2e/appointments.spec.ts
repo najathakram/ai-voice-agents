@@ -394,7 +394,9 @@ test("cancel a visit: a confirm step first, Keep it changes nothing, Yes cancels
   await visitButton(page, "Hana Held").click();
   await drawer(page).getByRole("button", { name: "Cancel this visit" }).click();
   await expect(drawer(page).getByText(/Cancel this visit for Hana Held\?/)).toBeVisible();
+  await expect(drawer(page).getByRole("button", { name: "Keep it" })).toBeFocused();
   await drawer(page).getByRole("button", { name: "Keep it" }).click();
+  await expect(drawer(page).getByRole("button", { name: "Cancel this visit" })).toBeFocused();
   expect((await visitRow(w.visits.held.id)).status).toBe("held");
   await drawer(page).getByRole("button", { name: "Cancel this visit" }).click();
   await drawer(page).getByRole("button", { name: "Yes, cancel the visit" }).click();

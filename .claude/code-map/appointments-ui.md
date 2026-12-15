@@ -16,7 +16,8 @@
 - phone-views.tsx (client): `WeekStrip` (7 buttons, `week-strip`), `DayAgenda` (`day-agenda`), `NeedsALookToggle`
 - toolbar.tsx (client): New visit, Today, previous/next (label per view), range label `aria-live`, view buttons (`aria-pressed`, desktop), people chips
 - visit-drawer.tsx (client): `VisitDrawer` (`visit-drawer`; side sheet at lg, full-screen below), `DrawerActions` (+`onCancel` `onFinish`, resolve true on success, the drawer then closes); Move only when `movable`; `VisitActions`: Cancel this visit (inline confirm, held/pending/confirmed not needing a person) and Mark done (confirmed and started); every role
-- new-visit-dialog.tsx (client): `NewVisitDialog` (`new-visit-dialog`): customer, type, person selects, date, free times, Book visit; screen `book` = holdSlot then confirmSlot, a failed confirm cancels the hold
+- book-visit.ts (pure, injected actions): `bookVisit(a,input,tz,staff)` -> `{ok,toast}`: hold, confirm; `calendar_unavailable` keeps the waiting visit (NOT_BOOKED_YET), a real refusal cancels the hold, a failed cancel says check the calendar. Unit: tests/unit/appointments-book.test.ts
+- new-visit-dialog.tsx (client): `NewVisitDialog` (`new-visit-dialog`): customer, type, person selects, date, free times, Book visit; screen `book` runs `bookVisit`; merged customers left out
 - move-dialog.tsx (client): `MoveDialog` (`move-dialog`): "Pick a date", radios by clock time from `freeTimes`, Move here, Cancel, Google note
 - calendar-card.tsx (client): needs-a-person card; buttons for owner/manager only, staff get the ask line
 - open-items.tsx (client): `OpenItems` (`open-items`) rows of time, customer, label, line

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { MemberRole } from "@/modules/tenancy/model";
@@ -8,7 +8,7 @@ import { CalendarCard } from "./calendar-card";
 import { MoveDialog } from "./move-dialog";
 import { eventButtonId, MOVE_BUTTON_ID, type VisitVM } from "./model";
 import { StatusIcon } from "./visit-style";
-import { cardWords, SCREEN, spanLabel, type CardAction } from "./words";
+import { cancelAsk, cardWords, SCREEN, spanLabel, type CardAction } from "./words";
 
 export interface DrawerActions {
   busy: boolean;
@@ -50,6 +50,15 @@ function VisitActions({
   actions: DrawerActions;
   onDone: () => void;
 }) {
+  // Keyboard users follow the step: into the question, and back to the button that asked it.
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const was = useRef(false);
+  useEffect(() => {
+    if (confirming) keepRef.current?.focus();
+    else if (was.current) cancelRef.current?.focus();
+    was.current = confirming;
+  }, [confirming]);
   const { status, startsAt } = visit.row;
   const canCancel = (status === "held" || status === "pending_external" || status === "confirmed") && visit.p.group !== "needs_person";
   const canFinish = status === "confirmed" && visit.p.group !== "needs_person" && Date.parse(startsAt) <= now.getTime();
@@ -62,12 +71,12 @@ function VisitActions({
     <div className="flex flex-col gap-3 px-4 pb-4">
       {confirming ? (
         <div role="group" aria-label={SCREEN.cancelThis} className="flex flex-col gap-2 rounded-lg border border-warning bg-warning-soft p-3">
-          <p className="text-sm">{`Cancel this visit for ${visit.customerName ?? SCREEN.customerNotNamed}? The time becomes free.`}</p>
+          <p className="text-sm">{cancelAsk(visit.customerName ?? SCREEN.customerNotNamed!)}</p>
           <div className="flex flex-wrap gap-2">
             <Button className="min-h-11" disabled={busy} onClick={() => void run(actions.onCancel)}>
               {SCREEN.yesCancel}
             </Button>
-            <Button variant="outline" className="min-h-11" onClick={() => setConfirming(false)}>
+            <Button ref={keepRef} variant="outline" className="min-h-11" onClick={() => setConfirming(false)}>
               {SCREEN.keepIt}
             </Button>
           </div>
@@ -80,7 +89,7 @@ function VisitActions({
             </Button>
           )}
           {canCancel && (
-            <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
+            <Button ref={cancelRef} variant="outline" className="min-h-11" disabled={busy} onClick={() => setConfirming(true)}>
               {SCREEN.cancelThis}
             </Button>
           )}

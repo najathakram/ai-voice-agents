@@ -95,10 +95,12 @@ export function NewVisitDialog({
           <label htmlFor={`${id}-customer`} className="text-sm font-medium">
             {SCREEN.customerLabel}
           </label>
-          <select id={`${id}-customer`} className={SELECT} value={contactId} onChange={(e) => setContactId(e.target.value)} disabled={customers.kind !== "ready"}>
+          <select id={`${id}-customer`} className={SELECT} value={contactId} onChange={(e) => setContactId(e.target.value)} disabled={customers.kind !== "ready"} aria-busy={customers.kind === "loading"}>
             <option value="">{SCREEN.chooseOne}</option>
             {customers.kind === "ready" && customers.list.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
+          {customers.kind === "loading" && <p role="status" className="text-sm text-muted-foreground">{SCREEN.customersLoading}</p>}
+          {customers.kind === "ready" && customers.list.length >= 200 && <p className="text-sm text-muted-foreground">{SCREEN.customersCapped}</p>}
           {customers.kind === "error" && <p className="text-sm text-danger">{SCREEN.customersError}</p>}
           {customers.kind === "ready" && customers.list.length === 0 && <p className="text-sm text-muted-foreground">{SCREEN.noCustomers}</p>}
         </div>
