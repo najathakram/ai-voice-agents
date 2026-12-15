@@ -1,5 +1,6 @@
 import type { NotificationKind } from "./types";
 import { formatPhone } from "@/lib/format";
+import { CALL_ALERT_LINE, type CallAlertReason } from "./present";
 
 /**
  * Fixed email bodies (S4 brief P1): subject and body come from this file, never from stored text. They carry no
@@ -16,6 +17,8 @@ export interface EmailContext {
   firstName?: string | null;
   /** Urgent call only. */
   callbackE164?: string | null;
+  /** Call alert only: why it was raised. Null or missing keeps the general words. */
+  callReason?: CallAlertReason | null;
 }
 
 export interface RenderedEmail {
@@ -25,7 +28,7 @@ export interface RenderedEmail {
 }
 
 const LINES: Record<NotificationKind, { subject: string; line: string }> = {
-  call_needs_you: { subject: "A caller wants a call back", line: "A call needs a person. Open it to see what the caller asked for." },
+  call_needs_you: { subject: "A call needs you", line: "A call needs a person. Open it to see what the caller asked for." },
   new_job: { subject: "A new job came in from a call", line: "A caller became a new job. Open it to see the details." },
   visit_booked: { subject: "A visit was booked", line: "A visit was booked for your business." },
   visit_changed: { subject: "A visit was changed", line: "A visit was moved. Open it to see the new time." },
@@ -53,7 +56,8 @@ function escapeHtml(s: string): string {
 }
 
 export function renderEmail(kind: NotificationKind, ctx: EmailContext): RenderedEmail {
-  const { subject, line } = LINES[kind];
+  const reason = kind === "call_needs_you" ? ctx.callReason : null;
+  const { subject, line } = reason ? { subject: CALL_ALERT_LINE[reason], line: `${CALL_ALERT_LINE[reason]}. Open it to see the details.` } : LINES[kind];
   const first = ctx.firstName?.trim() ? ` from ${ctx.firstName.trim().slice(0, 40)}` : "";
   const lead = kind === "call_needs_you" || kind === "urgent_call" || kind === "customer_replied" ? `${line}${first ? ` The call is${first}.` : ""}` : line;
   const callback = kind === "urgent_call" && ctx.callbackE164 ? formatPhone(ctx.callbackE164) : null;

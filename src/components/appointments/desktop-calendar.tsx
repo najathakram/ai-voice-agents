@@ -29,6 +29,7 @@ export default function DesktopCalendar({
   date,
   timeZone,
   busy,
+  frozen,
   onOpen,
   onDrop,
 }: {
@@ -37,6 +38,8 @@ export default function DesktopCalendar({
   date: string;
   timeZone: string;
   busy: ReadonlySet<string>;
+  /** The screen is waiting for fresh data: no drag, or it would send the old start time. Applied per event (startEditable). */
+  frozen: boolean;
   onOpen: (v: VisitVM, openerId: string) => void;
   onDrop: (v: VisitVM, startsAt: string) => Promise<boolean>;
 }) {
@@ -49,10 +52,11 @@ export default function DesktopCalendar({
         title: v.name,
         start: v.row.startsAt,
         end: v.row.endsAt,
-        startEditable: v.p.movable,
+        // Per event: an event's own flag overrides the calendar-wide `editable`. No drag while the screen waits for fresh data, and only in Day and Week.
+        startEditable: v.p.movable && !frozen && (view === "day" || view === "week"),
         durationEditable: false,
       })),
-    [visits],
+    [visits, frozen, view],
   );
 
   // A drag ends with a click on the button under the pointer: ignore that one.
@@ -74,7 +78,7 @@ export default function DesktopCalendar({
         const s = surfaceFor(v.p, v.staffColor);
         const compact = info.view.type === "dayGridMonth";
         const moving = busy.has(v.row.id);
-        // Week columns are narrow: the time and a status icon only. The full status is in the accessible name.
+        // Week columns are narrow: the time, a status icon and the customer's name, cut off with an ellipsis. The full status is in the accessible name.
         const week = info.view.type === "timeGridWeek";
         return (
           <button
@@ -92,22 +96,23 @@ export default function DesktopCalendar({
             style={s.style}
           >
             {week ? (
-              <span className="flex items-center gap-1">
+              <span className="flex w-full min-w-0 items-center gap-1">
                 <StatusIcon p={v.p} />
-                <span className="tabular font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
+                <span className="tabular shrink-0 font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
+                <span dir="auto" className="truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 {moving && <span>{SCREEN.moving}…</span>}
               </span>
             ) : compact ? (
               <>
                 <StatusIcon p={v.p} />
                 <span className="truncate">
-                  <span className="tabular">{clockLabel(v.row.startsAt, timeZone)}</span> {v.customerName ?? SCREEN.customerNotNamed}
+                  <span className="tabular">{clockLabel(v.row.startsAt, timeZone)}</span> <span dir="auto">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 </span>
               </>
             ) : (
               <>
                 <span className="tabular font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
-                <span className="w-full truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
+                <span dir="auto" className="w-full truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 <span className="flex w-full items-center gap-1">
                   <StatusIcon p={v.p} />
                   <span className="truncate font-medium">{moving ? SCREEN.moving : v.p.label}</span>
@@ -133,7 +138,7 @@ export default function DesktopCalendar({
       eventContent={eventContent}
       eventClass="bg-transparent! border-0! shadow-none! p-0!"
       eventInteractive={false}
-      editable={view === "day" || view === "week"}
+      editable={!frozen && (view === "day" || view === "week")}
       eventDurationEditable={false}
       eventResizableFromStart={false}
       allDaySlot={false}

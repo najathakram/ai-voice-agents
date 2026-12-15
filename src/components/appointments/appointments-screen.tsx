@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { TriangleAlert } from "lucide-react";
 import { answerCalendarCard, cancelSlot, confirmSlot, finishSlot, holdSlot, moveSlot, resolveSlot } from "@/modules/scheduling/actions";
 import type { VisitActionResult, VisitOk } from "@/modules/scheduling/result";
@@ -67,6 +67,10 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   const toastKey = useRef(0);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [actionBusy, setActionBusy] = useState(false);
+  // The screen stays busy until router.refresh() has delivered the new data: until then the old visit (a cancelled one,
+  // one at its old time) is still on screen and must not take another action.
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
   const [needsOpen, setNeedsOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(query.visitId);
@@ -117,9 +121,9 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
     async (v: VisitVM, done: VisitOk) => {
       const res = await safely(() => moveSlot({ id: v.row.id, startsAt: v.row.startsAt, expectedStartsAt: done.startsAt, expectedStaffId: done.staffId }));
       say(res.ok ? undoneToast(res, timeZone) : undoRefusedToast(res.code, v.staffName), null);
-      router.refresh();
+      refresh();
     },
-    [router, say, timeZone],
+    [refresh, say, timeZone],
   );
 
   /** One move, from the dialog, a card or a drag. Shows what the server answered, never what was hoped for. */
@@ -134,10 +138,10 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       });
       if (res.ok) say(movedToast(res, timeZone), () => void undoMove(v, res), focusUndo);
       else say(refusedToast(res.code, v.row.startsAt, timeZone, v.staffName), null);
-      router.refresh();
+      refresh();
       return res.ok;
     },
-    [router, say, timeZone, undoMove],
+    [refresh, say, timeZone, undoMove],
   );
 
   const answer = useCallback(
@@ -146,9 +150,9 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       const res = await safely(call);
       setActionBusy(false);
       if (!res.ok) say(reasonFor(res.code, v.staffName), null);
-      router.refresh();
+      refresh();
     },
-    [router, say],
+    [refresh, say],
   );
   const onCard = useCallback(
     (v: VisitVM, a: CardAction) => {
@@ -170,10 +174,10 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
         return next;
       });
       say(res.ok ? (what === "cancel" ? SCREEN.cancelledToast! : SCREEN.doneToast!) : failedToast(what, res.code, v.staffName), null);
-      router.refresh();
+      refresh();
       return res.ok;
     },
-    [router, say],
+    [refresh, say],
   );
   const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ id: v.row.id })), [act]);
   const onFinish = useCallback((v: VisitVM) => act(v, "finish", () => finishSlot({ id: v.row.id, outcome: "completed" })), [act]);
@@ -194,15 +198,15 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       );
       setActionBusy(false);
       say(r.toast, null);
-      router.refresh();
+      refresh();
       return r.ok;
     },
-    [data.staff, router, say, timeZone],
+    [data.staff, refresh, say, timeZone],
   );
 
   const drawerActions = useMemo(
-    () => ({ busy: actionBusy, busyIds, onMove: move, onCard, onResolve, onCancel, onFinish }),
-    [actionBusy, busyIds, move, onCard, onResolve, onCancel, onFinish],
+    () => ({ busy: actionBusy || refreshing, busyIds, onMove: move, onCard, onResolve, onCancel, onFinish }),
+    [actionBusy, refreshing, busyIds, move, onCard, onResolve, onCancel, onFinish],
   );
 
   if (wide === null) return <AppointmentsSkeleton />;
@@ -249,7 +253,7 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
             <div className="grid grid-cols-[minmax(0,1fr)_18rem] items-start gap-4">
               <div className="flex min-w-0 flex-col gap-2">
                 {shownVisits.length === 0 && <p className="text-sm text-muted-foreground">{EMPTY[query.view]}</p>}
-                <DesktopCalendar visits={shownVisits} view={query.view} date={query.date} timeZone={timeZone} busy={busyIds} onOpen={open} onDrop={move} />
+                <DesktopCalendar visits={shownVisits} view={query.view} date={query.date} timeZone={timeZone} busy={busyIds} frozen={actionBusy || refreshing} onOpen={open} onDrop={move} />
               </div>
               <OpenItems id={needsId} items={openItems} timeZone={timeZone} onOpen={open} />
             </div>
