@@ -3,9 +3,10 @@
 import "server-only";
 import { z } from "zod";
 import { rangeFor } from "@/components/appointments/range";
-import { formatPhone } from "@/lib/format";
+import { formatPhone, normalizePhone } from "@/lib/format";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { createClient } from "@/lib/supabase/server";
+import { saveContact } from "@/modules/customers/actions";
 import { freeSlots } from "@/modules/scheduling/queries";
 import { googleResolver } from "@/modules/scheduling/resolver";
 import { requireMembership } from "@/modules/tenancy/context";
@@ -64,5 +65,24 @@ export async function customerChoices(): Promise<{ ok: true; customers: Array<{ 
     return { ok: true, customers };
   } catch {
     return { ok: false };
+  }
+}
+
+/**
+ * The customer for a visit booked for someone who is not in the list: the live customer who already has this number
+ * (RLS read), else a new one saved through the Customers action (role check and audit are there). Never a raw error.
+ */
+export async function customerForVisit(input: { name: string; phone: string }): Promise<{ ok: true; contactId: string } | { ok: false; code: "invalid_phone" | "failed" }> {
+  const phone = normalizePhone(input.phone);
+  if (!phone) return { ok: false, code: "invalid_phone" };
+  const ctx = await requireMembership();
+  try {
+    const found = await (await createClient()).from("contacts").select("id").eq("tenant_id", ctx.active.tenantId).eq("phone_e164", phone).is("merged_into_id", null).limit(1).maybeSingle();
+    if (found.error) return { ok: false, code: "failed" };
+    if (found.data) return { ok: true, contactId: found.data.id as string };
+    const saved = await saveContact({ name: input.name, phone });
+    return saved.ok ? { ok: true, contactId: saved.contactId } : { ok: false, code: "failed" };
+  } catch {
+    return { ok: false, code: "failed" };
   }
 }

@@ -5,12 +5,19 @@ import { customerChoices, freeTimes } from "@/app/(app)/appointments/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { normalizePhone } from "@/lib/format";
 import type { AppointmentTypeRow, StaffRow } from "@/modules/scheduling/types";
 import { clockLabel, NEW_VISIT_BUTTON_ID } from "./model";
 import { SCREEN } from "./words";
 
+/** `contactId` is "new" for someone who is not a customer yet: the screen saves `name` and `phone` first. */
 export interface NewVisitInput {
   contactId: string;
+  name: string;
+  phone: string;
+  siteAddress: string;
+  notes: string;
   staffId: string;
   appointmentTypeId: string;
   startsAt: string;
@@ -19,6 +26,7 @@ export interface NewVisitInput {
 type Customers = { kind: "loading" } | { kind: "error" } | { kind: "ready"; list: Array<{ id: string; label: string }> };
 type Times = { kind: "loading" } | { kind: "error" } | { kind: "ready"; slots: string[]; externalUnavailable: boolean };
 
+const NEW = "new";
 const SELECT = "h-11 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring sm:max-w-xs";
 
 /** "New visit": a customer, a type, a person and a free time. The screen holds then confirms; this only collects the four choices. */
@@ -47,6 +55,12 @@ export function NewVisitDialog({
   const [day, setDay] = useState(defaultDay);
   const [times, setTimes] = useState<Times>({ kind: "loading" });
   const [picked, setPicked] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [notes, setNotes] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
+  const isNew = contactId === NEW;
 
   useEffect(() => {
     let live = true;
@@ -76,7 +90,7 @@ export function NewVisitDialog({
     setTimes({ kind: "loading" });
   };
   const asking = typeId !== "" && staffId !== "";
-  const ready = contactId !== "" && typeId !== "" && staffId !== "" && picked !== null;
+  const ready = contactId !== "" && (!isNew || phone.trim() !== "") && typeId !== "" && staffId !== "" && picked !== null;
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -95,8 +109,9 @@ export function NewVisitDialog({
           <label htmlFor={`${id}-customer`} className="text-sm font-medium">
             {SCREEN.customerLabel}
           </label>
-          <select id={`${id}-customer`} className={SELECT} value={contactId} onChange={(e) => setContactId(e.target.value)} disabled={customers.kind !== "ready"} aria-busy={customers.kind === "loading"}>
+          <select id={`${id}-customer`} className={SELECT} value={contactId} onChange={(e) => setContactId(e.target.value)} aria-busy={customers.kind === "loading"}>
             <option value="">{SCREEN.chooseOne}</option>
+            <option value={NEW}>{SCREEN.someoneNew}</option>
             {customers.kind === "ready" && customers.list.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
           {customers.kind === "loading" && <p role="status" className="text-sm text-muted-foreground">{SCREEN.customersLoading}</p>}
@@ -104,6 +119,40 @@ export function NewVisitDialog({
           {customers.kind === "error" && <p className="text-sm text-danger">{SCREEN.customersError}</p>}
           {customers.kind === "ready" && customers.list.length === 0 && <p className="text-sm text-muted-foreground">{SCREEN.noCustomers}</p>}
         </div>
+        {isNew && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${id}-name`} className="text-sm font-medium">
+                {SCREEN.nameLabel}
+              </label>
+              <Input id={`${id}-name`} value={name} maxLength={120} autoComplete="off" className="h-11" onChange={(e) => setName(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${id}-phone`} className="text-sm font-medium">
+                {SCREEN.phoneLabel}
+              </label>
+              <Input
+                id={`${id}-phone`}
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                value={phone}
+                aria-invalid={phoneError}
+                aria-describedby={phoneError ? `${id}-phone-error` : undefined}
+                className="h-11"
+                onChange={(e) => {
+                  setPhone(e.target.value);
+                  setPhoneError(false);
+                }}
+              />
+              {phoneError && (
+                <p id={`${id}-phone-error`} role="alert" className="text-sm text-danger">
+                  {SCREEN.invalidPhone}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-type`} className="text-sm font-medium">
@@ -135,6 +184,20 @@ export function NewVisitDialog({
             className="h-11 sm:max-w-xs"
             onChange={(e) => e.target.value && changed(() => setDay(e.target.value))}
           />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${id}-address`} className="text-sm font-medium">
+              {SCREEN.addressLabel}
+            </label>
+            <Input id={`${id}-address`} value={address} maxLength={300} autoComplete="off" className="h-11" onChange={(e) => setAddress(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={`${id}-notes`} className="text-sm font-medium">
+              {SCREEN.notesLabel}
+            </label>
+            <Textarea id={`${id}-notes`} value={notes} maxLength={1000} rows={2} onChange={(e) => setNotes(e.target.value)} />
+          </div>
         </div>
         <fieldset className="flex min-h-24 flex-col gap-2" aria-busy={asking && times.kind === "loading"}>
           <legend className="mb-1 text-sm font-medium">{SCREEN.freeTimes}</legend>
@@ -171,7 +234,11 @@ export function NewVisitDialog({
             className="min-h-11"
             disabled={!ready || busy}
             aria-describedby={ready ? undefined : `${id}-hint`}
-            onClick={() => picked && onBook({ contactId, staffId, appointmentTypeId: typeId, startsAt: picked })}
+            onClick={() => {
+              if (!picked) return;
+              if (isNew && !normalizePhone(phone)) return setPhoneError(true);
+              onBook({ contactId, name, phone, siteAddress: address, notes, staffId, appointmentTypeId: typeId, startsAt: picked });
+            }}
           >
             {SCREEN.bookVisit}
           </Button>

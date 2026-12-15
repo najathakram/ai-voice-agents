@@ -2,7 +2,7 @@ import type { VisitActionResult } from "@/modules/scheduling/result";
 import { bookedToast, failedToast, NOT_BOOKED_YET } from "./words";
 
 export interface BookActions {
-  hold: (input: { contactId: string; staffId: string; appointmentTypeId: string; startsAt: string }) => Promise<VisitActionResult>;
+  hold: (input: { contactId: string; staffId: string; appointmentTypeId: string; startsAt: string; siteAddress?: string | null; notes?: string | null }) => Promise<VisitActionResult>;
   confirm: (id: string) => Promise<VisitActionResult>;
   cancel: (id: string) => Promise<VisitActionResult>;
 }

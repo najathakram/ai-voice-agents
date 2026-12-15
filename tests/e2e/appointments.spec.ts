@@ -223,6 +223,7 @@ test("desktop: while the page waits for fresh data, a second drag moves nothing"
   });
   await drag("Mo Mover");
   await expect.poll(async () => (await visitRow(w.visits.move.id)).starts_at).not.toBe(w.visits.move.startsAt);
+  await expect(toast(page)).toContainText(/^Moved to /);
   await drag("Sol Synced");
   await page.waitForTimeout(1500);
   expect((await visitRow(w.visits.move.id)).starts_at).not.toBe(w.visits.move.startsAt);
@@ -511,4 +512,111 @@ test("new visit: pick a customer and a free time; it reads Booked only after the
   const { data, error } = await db.from("appointments").select("status").eq("contact_id", held.data!.contact_id as string).neq("id", w.visits.held.id);
   if (error) throw new Error(error.message);
   expect(data).toEqual([{ status: "confirmed" }]);
+});
+
+/** Fills the open New visit dialog down to a free time (not yet booked). */
+async function fillNewVisit(page: Page, w: ApptWorld) {
+  const d = newVisit(page);
+  await d.getByLabel("Visit type").selectOption({ label: w.typeName });
+  await d.getByLabel("With").selectOption({ label: w.people.alice.name });
+  await d.getByLabel("Pick a date").fill(w.day);
+  await d.getByRole("radio").first().check();
+  return d;
+}
+
+test("new visit: address and notes are saved and the drawer shows them with the phone and a link to the customer", async ({ page }, info) => {
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=day&date={day}");
+  await page.getByRole("button", { name: "New visit" }).click();
+  const d = newVisit(page);
+  await d.getByLabel("Customer").selectOption({ label: "Hana Held" });
+  await d.getByLabel("Address").fill("12 Test Lane");
+  await d.getByLabel("Notes").fill("Gate code is synthetic");
+  await fillNewVisit(page, w);
+  await d.getByRole("button", { name: "Book visit" }).click();
+  await expect(toast(page)).toContainText(/^Booked for /);
+  const db = serviceClient();
+  const held = await db.from("appointments").select("contact_id").eq("id", w.visits.held.id).single();
+  const made = await db.from("appointments").select("id, site_address, notes").eq("contact_id", held.data!.contact_id as string).neq("id", w.visits.held.id).single();
+  expect(made.data).toMatchObject({ site_address: "12 Test Lane", notes: "Gate code is synthetic" });
+  await page.goto(`/appointments?view=day&date=${w.day}&v=${made.data!.id}`);
+  await expect(drawer(page)).toBeVisible();
+  await expect(drawer(page)).toContainText("12 Test Lane");
+  await expect(drawer(page)).toContainText("Gate code is synthetic");
+  await expect(drawer(page)).toContainText(/\(555\) 010-\d{4}/);
+  await expect(drawer(page).getByRole("link", { name: /Hana Held/ })).toHaveAttribute("href", `/customers?c=${held.data!.contact_id}`);
+});
+
+test("new visit: someone who is not a customer yet is saved by name and number, and an existing number is reused", async ({ page }, info) => {
+  const w = await worldFor(info);
+  const db = serviceClient();
+  await open(page, w.owner, w, "view=day&date={day}");
+  const count = async () => (await db.from("contacts").select("id", { count: "exact", head: true }).eq("tenant_id", w.tenantId)).count;
+  const before = await count();
+  await page.getByRole("button", { name: "New visit" }).click();
+  const d = newVisit(page);
+  await d.getByLabel("Customer").selectOption({ label: "Someone new" });
+  await d.getByLabel("Name").fill("Walk In Wanda");
+  await d.getByLabel("Phone").fill("(555) 010-9411");
+  await fillNewVisit(page, w);
+  await d.getByRole("button", { name: "Book visit" }).click();
+  await expect(toast(page)).toContainText(/^Booked for /);
+  expect(await count()).toBe(before! + 1);
+  const wanda = await db.from("contacts").select("id, name").eq("tenant_id", w.tenantId).eq("phone_e164", "+15550109411").single();
+  expect(wanda.data?.name).toBe("Walk In Wanda");
+  // The same number again, with another name, makes no second customer.
+  await page.getByRole("button", { name: "New visit" }).click();
+  const again = newVisit(page);
+  await again.getByLabel("Customer").selectOption({ label: "Someone new" });
+  await again.getByLabel("Name").fill("Wanda Again");
+  await again.getByLabel("Phone").fill("555-010-9411");
+  await fillNewVisit(page, w);
+  await again.getByRole("button", { name: "Book visit" }).click();
+  await expect(toast(page)).toContainText(/^(Booked for|Visit saved)/);
+  expect(await count()).toBe(before! + 1);
+});
+
+test("new visit: a phone number that is not a number says so and books nothing", async ({ page }, info) => {
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=day&date={day}");
+  await page.getByRole("button", { name: "New visit" }).click();
+  const d = newVisit(page);
+  await d.getByLabel("Customer").selectOption({ label: "Someone new" });
+  await d.getByLabel("Phone").fill("12");
+  await fillNewVisit(page, w);
+  await d.getByRole("button", { name: "Book visit" }).click();
+  await expect(d.getByRole("alert")).toContainText("phone number");
+});
+
+test("mark done can be undone from the message, and No show is its own choice", async ({ page }, info) => {
+  const w = await worldFor(info);
+  const day = tenantDay(-2);
+  const db = serviceClient();
+  const mk = async (name: string, phone: string, from: string, to: string) => {
+    const c = await db.from("contacts").insert({ tenant_id: w.tenantId, name, phone_e164: phone }).select("id").single();
+    const r = await db
+      .from("appointments")
+      .insert({ tenant_id: w.tenantId, staff_id: w.people.alice.id, appointment_type_id: w.typeId, contact_id: c.data!.id, starts_at: at(day, from), ends_at: at(day, to), block_start: at(day, from), block_end: at(day, to), status: "confirmed", created_by_kind: "user" })
+      .select("id")
+      .single();
+    if (r.error) throw new Error(r.error.message);
+    return r.data.id as string;
+  };
+  const doneId = await mk("Una Undo", "+15550109911", "09:00", "10:00");
+  const noShowId = await mk("Nora Noshow", "+15550109912", "11:00", "12:00");
+  await open(page, w.owner, w, `view=day&date=${day}`);
+  await visitButton(page, "Una Undo").click();
+  await drawer(page).getByRole("button", { name: "Mark done" }).click();
+  await expect(toast(page)).toContainText("Marked done.");
+  expect((await visitRow(doneId)).status).toBe("completed");
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await visitRow(doneId)).status).toBe("confirmed");
+  // On a phone the toast sits over the agenda: open the visit by keyboard.
+  await visitButton(page, "Nora Noshow").focus();
+  await page.keyboard.press("Enter");
+  await drawer(page).getByRole("button", { name: "No show" }).click();
+  await expect(toast(page)).toContainText("Marked no show.");
+  expect((await visitRow(noShowId)).status).toBe("no_show");
+  await toast(page).getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await visitRow(noShowId)).status).toBe("confirmed");
 });
