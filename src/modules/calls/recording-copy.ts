@@ -361,7 +361,7 @@ async function copyClaimed(
     }
     const done = await db.rpc("inbox_complete", { p_id: row.id, p_tenant_id: parsed.data.tenant_id, p_claim_token: row.claim_token });
     // A business deleted since the job was queued cannot be named on the row (foreign key): settle it with no business, not by lease expiry and retries.
-    if (done.error) await db.rpc("inbox_complete", { p_id: row.id, p_tenant_id: null, p_claim_token: row.claim_token });
+    if (done.error?.code === "23503") await db.rpc("inbox_complete", { p_id: row.id, p_tenant_id: null, p_claim_token: row.claim_token });
     if (outcome.kind === "stored") result.stored += 1;
     else if (outcome.kind === "discarded") result.discarded += 1;
     else if (outcome.kind === "skipped") result.skipped += 1;

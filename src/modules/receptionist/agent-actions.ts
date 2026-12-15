@@ -189,7 +189,7 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
 /**
  * Saves the one number calls may be transferred to. Owner only. Format, "not one of our numbers" and switching the
  * previous number off all happen inside transfer_destination_save, in one transaction. A page that loaded another number than
- * the saved one is refused as stale (the same wording as every other receptionist save).
+ * the saved one is refused as stale (the knowledge save's wording). shortcut: checked here, not under the row lock, so two saves in the same moment can both pass; move the check into transfer_destination_save if businesses get several owners.
  */
 export async function saveTransfer(input: { label: string; phone: string; expectedPhone: string | null }): Promise<AgentResult> {
   if (typeof input?.label !== "string" || typeof input.phone !== "string") return { ok: false, code: "invalid" };
