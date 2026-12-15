@@ -1,0 +1,48 @@
+import { Suspense } from "react";
+import { ReceptionistScreen } from "@/components/settings/receptionist/receptionist-screen";
+import { SettingsPermissionState } from "@/components/settings/permission-state";
+import { Skeleton } from "@/components/ui/skeleton";
+import { localDate } from "@/modules/pause/present";
+import { loadKnowledge, loadPriceRules, loadTransfer } from "@/modules/receptionist/agent-queries";
+import { requireMembership } from "@/modules/tenancy/context";
+import { canOpenSection } from "../../sections";
+
+export const metadata = { title: "Receptionist" };
+
+async function ReceptionistContent() {
+  const { active } = await requireMembership();
+  // Owners and managers use this page; staff get the permission state. The layout checks too, this page does not rely on it.
+  if (!canOpenSection(active.role, "receptionist")) return <SettingsPermissionState />;
+  const [knowledge, prices, transfer] = await Promise.all([loadKnowledge(active.tenantId), loadPriceRules(active.tenantId), loadTransfer(active.tenantId)]);
+  return (
+    <ReceptionistScreen
+      // A new draft revision remounts the forms, so they never hold an old copy.
+      key={knowledge?.revision ?? "none"}
+      isOwner={active.role === "owner"}
+      faqs={knowledge?.content?.faqs ?? []}
+      revision={knowledge?.revision ?? null}
+      hasDraft={knowledge?.hasDraft ?? false}
+      isLive={knowledge?.isLive ?? false}
+      knowledgeReadable={knowledge !== null}
+      prices={prices}
+      transfer={transfer}
+      today={localDate(new Date().toISOString(), active.tenant.timezone)}
+    />
+  );
+}
+
+export default function ReceptionistPage() {
+  return (
+    <Suspense
+      fallback={
+        <div role="group" className="flex max-w-2xl flex-col gap-4" aria-busy="true" aria-label="Loading receptionist settings">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-48 w-full" />
+        </div>
+      }
+    >
+      <ReceptionistContent />
+    </Suspense>
+  );
+}

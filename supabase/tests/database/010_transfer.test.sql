@@ -36,8 +36,9 @@ select throws_ok($$select public.transfer_destination_save('33333333-3333-4333-8
   '22023', 'invalid_destination', 'a seven digit number is not accepted (same E.164 rule as the TypeScript side)');
 insert into ids select 'y1', public.transfer_destination_save('33333333-3333-4333-8333-333333333333', 'Front desk', '+15550180100');
 select isnt((select v from ids where k = 'y1'), null, 'the owner saves one destination');
-select throws_ok($$select public.transfer_destination_save('33333333-3333-4333-8333-333333333333', 'Second', '+15550180101')$$,
-  '23505', 'one_active_destination', 'second active destination is refused');
+insert into ids select 'y3', public.transfer_destination_save('33333333-3333-4333-8333-333333333333', 'Second', '+15550180101');
+select is((select array_agg(id) from public.transfer_destinations where tenant_id = '33333333-3333-4333-8333-333333333333' and active),
+  array[(select v from ids where k = 'y3')], 'saving a different number switches the old one off: exactly one active (P49)');
 select is(public.transfer_destination_save('33333333-3333-4333-8333-333333333333', 'Front desk 2', '+15550180100'),
   (select v from ids where k = 'y1'), 'saving the same number again updates it');
 select is(public.transfer_destination_set_active('33333333-3333-4333-8333-333333333333', (select v from ids where k = 'y1'), false), true,

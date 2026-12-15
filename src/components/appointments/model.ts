@@ -83,6 +83,7 @@ export function appointmentsHref(q: { view: View; date: string; visitId: string 
 export const eventButtonId = (visitId: string): string => `appt-event-${visitId}`;
 export const openItemButtonId = (visitId: string): string => `appt-open-${visitId}`;
 export const MOVE_BUTTON_ID = "appt-move-button";
+export const NEW_VISIT_BUTTON_ID = "appt-new-visit-button";
 
 /** The FullCalendar view name for each of ours. */
 export const FC_VIEW: Record<View, string> = { day: "timeGridDay", week: "timeGridWeek", month: "dayGridMonth", list: "listWeek" };
