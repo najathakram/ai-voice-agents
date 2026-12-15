@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
 import { createMemberSessionCreds, serviceClient } from "./world";
@@ -10,7 +10,7 @@ import { createMemberSessionCreds, serviceClient } from "./world";
  */
 type Role = "owner" | "manager";
 type Cookies = Parameters<BrowserContext["addCookies"]>[0];
-const world: { tenantId: string; suffix: string; cookies: Record<Role, Cookies> } = { tenantId: "", suffix: "", cookies: { owner: [], manager: [] } };
+const world: { tenantId: string; agentId: string; suffix: string; cookies: Record<Role, Cookies> } = { tenantId: "", agentId: "", suffix: "", cookies: { owner: [], manager: [] } };
 
 function db() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
@@ -54,7 +54,7 @@ test("not connected: a plain sentence says the platform admin connects it, and t
   await expectNoSeriousA11yViolations(page);
 });
 
-test("connected: the owner sees what is live, confirms with a plain warning, and the unwired secret is refused plainly; a manager sees status only", async ({ page }) => {
+test("an agent without a tool credential reads as not connected, with the same sentence and no button", async ({ page }) => {
   const client = db();
   const agent = await client
     .from("agents")
@@ -62,6 +62,18 @@ test("connected: the owner sees what is live, confirms with a plain warning, and
     .select("id")
     .single();
   if (agent.error) throw new Error(agent.error.message);
+  world.agentId = agent.data.id as string;
+  await open(page, "owner");
+  const section = page.getByTestId("publish-section");
+  await expect(section.getByTestId("publish-missing")).toContainText("not connected to the phone service yet");
+  await expect(section.getByRole("button")).toHaveCount(0);
+});
+
+test("connected: the owner sees what is live and a plain confirm step; roll back is refused on changed safety wording; a manager sees status only", async ({ page }) => {
+  const client = db();
+  const agent = { data: { id: world.agentId } };
+  const cred = await client.rpc("tool_credential_rotate_service", { p_tenant_id: world.tenantId, p_agent_id: world.agentId, p_secret_hash: randomBytes(32).toString("hex"), p_actor: null });
+  if (cred.error) throw new Error(cred.error.message);
   const kv = await client
     .from("knowledge_versions")
     .insert({
@@ -105,10 +117,10 @@ test("connected: the owner sees what is live, confirms with a plain warning, and
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(publish).toBeFocused();
-
+  // Cancel works too. Confirming would call Phonic, so no spec does.
   await publish.click();
-  await page.getByRole("dialog").getByRole("button", { name: "Publish", exact: true }).click();
-  await expect(section.getByRole("status")).toContainText("not switched on yet");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 
   await section.getByRole("button", { name: "Roll back to the previous version" }).click();
   await expect(page.getByRole("dialog", { name: "Roll back to the previous version?" })).toContainText("Your later changes stop reaching callers");

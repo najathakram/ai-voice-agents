@@ -3,6 +3,7 @@
  * Only this file's own rows are asserted on (L-008).
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@supabase/supabase-js";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
@@ -21,8 +22,7 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }));
 
 const { createRelease, approveRelease, publishRelease } = await import("@/modules/receptionist/releases");
-const { loadStoredRelease } = await import("@/modules/receptionist/publish-server");
-const { compileAgent } = await import("@/modules/receptionist/compile");
+const { loadStoredRelease, hasToolCredential } = await import("@/modules/receptionist/publish-server");
 const { KnowledgeContentSchema, SERVICE_RPC } = await import("@/modules/receptionist/types");
 const A = await import("@/modules/receptionist/agent-actions");
 const { emptyContent } = await import("@/modules/receptionist/agent-screen");
@@ -65,7 +65,7 @@ function fakePhonic(delayMs = 0) {
         return { ok: true as const, data: null };
       },
       async getAgent() {
-        return { ok: true as const, data: { system_prompt: state.prompt, welcome_message: state.welcome, tools: state.tools } };
+        return { ok: true as const, data: { system_prompt: state.prompt, welcome_message: state.welcome, tools: state.tools, toolSecretSet: true } };
       },
     },
   };
@@ -75,7 +75,7 @@ const depsFor = (phonic: ReturnType<typeof fakePhonic>) => ({
   phonic: phonic.writer,
   load: loadStoredRelease,
   toolsBaseUrl: "https://app.example.test",
-  toolSecret: async () => "agent-id.test-secret-not-real",
+  hasToolCredential,
 });
 
 async function newRelease(t: SyntheticTenant, answer: string): Promise<string> {
@@ -111,6 +111,9 @@ beforeAll(async () => {
     .single();
   if (kv.error) throw kv.error;
   kvA = kv.data.id as string;
+  // P51's connect step does this for a real agent; here the hash is random.
+  const cred = await db.rpc(SERVICE_RPC.toolCredentialRotate, { p_tenant_id: a.tenantId, p_agent_id: a.agentId, p_secret_hash: randomBytes(32).toString("hex"), p_actor: null });
+  if (cred.error) throw cred.error;
 });
 afterAll(async () => {
   for (const t of [a, b]) await deleteTenant(db, t.tenantId);
@@ -196,6 +199,36 @@ describe("publishRelease on the real database", () => {
   });
 });
 
+describe("the credential gate", () => {
+  const rotate = (t: SyntheticTenant) => db.rpc(SERVICE_RPC.toolCredentialRotate, { p_tenant_id: t.tenantId, p_agent_id: t.agentId, p_secret_hash: randomBytes(32).toString("hex"), p_actor: null });
+
+  it("a live credential row opens it; none, a revoked one, or another business's row does not", async () => {
+    expect(await hasToolCredential(a.tenantId, a.agentId)).toBe(true);
+    // b's agent has no row yet; a's row does not count for it, and b's id with a's agent finds nothing.
+    expect(await hasToolCredential(b.tenantId, b.agentId)).toBe(false);
+    expect(await hasToolCredential(b.tenantId, a.agentId)).toBe(false);
+    expect(await hasToolCredential(a.tenantId, b.agentId)).toBe(false);
+    expect((await rotate(b)).error).toBeNull();
+    expect(await hasToolCredential(b.tenantId, b.agentId)).toBe(true);
+    await db.from("tool_credentials").update({ revoked: true }).eq("tenant_id", b.tenantId);
+    expect(await hasToolCredential(b.tenantId, b.agentId)).toBe(false);
+  });
+
+  it("an agent without a live credential: publishRelease refuses before any push, and the screen reads it as not connected", async () => {
+    const id = await newRelease(a, "Gate check.");
+    const phonic = fakePhonic();
+    expect(await publishRelease({ ...depsFor(phonic), hasToolCredential: (_t, ag) => hasToolCredential(b.tenantId, ag) }, a.tenantId, id)).toEqual({ ok: false, reason: "not_connected" });
+    expect(phonic.state.agentCalls).toBe(0);
+    expect(await statusOf(id)).toBe("approved");
+    // The owner action, for business B whose only credential is revoked, creates no release.
+    as(otherOwner, b);
+    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "no_knowledge" });
+    await db.from("knowledge_versions").insert({ tenant_id: b.tenantId, version: 1, status: "published", content: emptyContent("B"), published_at: new Date().toISOString() });
+    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "not_connected" });
+    expect((await db.from("agent_releases").select("id").eq("tenant_id", b.tenantId)).data).toEqual([]);
+  });
+});
+
 describe("the owner actions", () => {
   it("only an owner publishes or rolls back; staff and managers are refused", async () => {
     for (const who of [manager, staff]) {
@@ -203,25 +236,6 @@ describe("the owner actions", () => {
       expect(await A.publishReceptionist()).toEqual({ ok: false, code: "forbidden" });
       expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "forbidden" });
     }
-  });
-
-  it("with no published facts it asks for them first; with them, the unset tool secret refuses before any call to Phonic", async () => {
-    as(otherOwner, b);
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "no_knowledge" });
-    as(owner, a);
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const before = await db.from("agent_releases").select("id").eq("tenant_id", a.tenantId).eq("status", "approved");
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "publish_unavailable" });
-    // The approved release it made is reused by the next try (no pile-up).
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "publish_unavailable" });
-    const after = await db.from("agent_releases").select("id").eq("tenant_id", a.tenantId).eq("status", "approved");
-    expect(after.data!.length - before.data!.length).toBeLessThanOrEqual(1);
-    expect(fetchSpy.mock.calls.filter((c) => String(c[0]).includes("phonic.ai"))).toEqual([]);
-    fetchSpy.mockRestore();
-    // The release it stored matches what compileAgent makes for these facts, transfer-free.
-    const stored = await db.from("agent_releases").select("config").eq("tenant_id", a.tenantId).eq("status", "approved").order("created_at", { ascending: false }).limit(1).single();
-    expect(Object.keys(stored.data!.config as object).sort()).toEqual(["agent", "tools"]);
-    expect(compileAgent(compileInput("x")).transfer).toBeUndefined();
   });
 
   it("roll back with nothing replaced is not_found", async () => {

@@ -48,8 +48,8 @@ export default defineConfig({
       GOOGLE_CLIENT_SECRET: "e2e-synthetic-secret-not-real",
       TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
       APP_BASE_URL: baseURL,
-      // P50: a SYNTHETIC Phonic key so the receptionist screen shows its connected state. No spec presses a button that would
-      // use it: publishing refuses before any call (the tool secret is not wired) and nothing here reaches api.phonic.ai.
+      // P50: a SYNTHETIC Phonic key so the receptionist screen shows its connected state. No spec confirms a publish (that
+      // would call Phonic), so nothing here reaches api.phonic.ai.
       PHONIC_API_KEY: "e2e-synthetic-phonic-key-not-real",
     },
   },

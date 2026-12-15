@@ -60,7 +60,8 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     if ("error" in ctx && ctx.error === "failed") return null;
     const agentRow = await supabase.from("agents").select("id, published_version").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
     if (agentRow.error) return null;
-    const missing = !agentRow.data ? "agent" : !key ? "key" : null;
+    const connected = agentRow.data ? await hasToolCredential(tenantId, agentRow.data.id as string) : false;
+    const missing = !agentRow.data || !connected ? "agent" : !key ? "key" : null;
     const hasKnowledge = !("error" in ctx);
     if (!agentRow.data) return { missing, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
     const rels = await supabase
@@ -114,10 +115,21 @@ export async function loadStoredRelease(tenantId: string, releaseId: string): Pr
   };
 }
 
+/** True when the agent has a non-revoked tool credential row. Tenant-scoped, service role, selects no hash. */
+export async function hasToolCredential(tenantId: string, agentId: string): Promise<boolean> {
+  const { data, error } = await createServiceClient()
+    .from("tool_credentials")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .eq("agent_id", agentId)
+    .eq("revoked", false)
+    .limit(1);
+  return !error && data.length > 0;
+}
+
 /**
- * The push dependencies. The tool secret is NOT wired: we keep only a hash of each agent's secret, and the docs say a header
- * variable is "filled in per conversation" without saying that an agent's saved default reaches a tool header. Until the owner
- * decides how the value is made and delivered, publishing refuses before any call (`tool_secret_unset`).
+ * The push dependencies. Publishing never handles the tool secret: P51's connect step mints it, stores its hash through
+ * tool_credential_rotate_service and sets the agent's template_variables.tool_secret once. Publish only needs that credential to exist.
  */
 export async function publishDeps(): Promise<PublishDeps | null> {
   const baseUrl = (await getConfig()).APP_BASE_URL;
@@ -127,6 +139,6 @@ export async function publishDeps(): Promise<PublishDeps | null> {
     phonic: createPhonicClient(),
     load: loadStoredRelease,
     toolsBaseUrl: baseUrl.replace(/\/+$/, ""),
-    toolSecret: async () => null,
+    hasToolCredential,
   };
 }

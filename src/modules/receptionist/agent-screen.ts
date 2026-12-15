@@ -17,7 +17,6 @@ export type AgentCode =
   | "no_knowledge"
   | "publish_busy"
   | "publish_failed"
-  | "publish_unavailable"
   | "fixed_lines_changed";
 
 export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode };
@@ -34,7 +33,6 @@ const MESSAGES: Record<AgentCode, string> = {
   no_knowledge: "Publish your questions and answers first. Only published facts go to callers.",
   publish_busy: "Someone else is updating the receptionist right now. Try again in a minute.",
   publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",
-  publish_unavailable: "Updating the live receptionist is not switched on yet. The platform admin has to finish setting it up.",
   fixed_lines_changed: "The safety wording has changed since that version, so it cannot be restored. Publish the current version instead.",
 };
 export const agentMessage = (code: AgentCode): string => MESSAGES[code];
@@ -53,7 +51,7 @@ export function codeFromDbError(e: { code?: string; message?: string } | null | 
 export function codeFromPublishReason(reason: string): AgentCode {
   if (reason === "not_found" || reason === "not_publishable") return "not_found";
   if (reason === "fixed_lines_changed") return "fixed_lines_changed";
-  if (reason === "tool_secret_unset") return "publish_unavailable";
+  if (reason === "not_connected") return "not_connected";
   if (reason === "publish_in_progress") return "publish_busy";
   return "publish_failed";
 }

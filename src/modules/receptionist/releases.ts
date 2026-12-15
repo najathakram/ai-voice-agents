@@ -97,8 +97,11 @@ export interface PublishDeps {
   load(tenantId: string, releaseId: string): Promise<StoredRelease | null>;
   /** Our own https origin; the stored tool definitions must match the ones built for it exactly. */
   toolsBaseUrl: string;
-  /** The per-agent tool secret `<agentId>.<secret>` for the agent's template_variables, or null when it cannot be given (refused). */
-  toolSecret(agentId: string): Promise<string | null>;
+  /**
+   * Whether the agent has a non-revoked tool credential (P51's connect step minted it and set the agent's tool_secret once).
+   * Publishing never handles the secret: the PATCH leaves template_variables out.
+   */
+  hasToolCredential(tenantId: string, agentId: string): Promise<boolean>;
 }
 
 export type PublishReason =
@@ -107,7 +110,7 @@ export type PublishReason =
   | "fixed_lines_changed"
   | "invalid_config"
   | "transfer_not_allowed"
-  | "tool_secret_unset"
+  | "not_connected"
   | "publish_in_progress"
   | "push_failed"
   | "mismatch"
@@ -154,7 +157,7 @@ export function checkStoredConfig(config: unknown, toolsBaseUrl: string): Releas
 
 /**
  * Publishes (or rolls back to) a stored release: approved, or superseded for a roll back. Tools first, then the agent,
- * then the agent is read back and compared; only then does the database say published. One publisher per agent at a time
+ * then the agent is read back and compared (prompt, welcome message, tool names, and that the tool secret is still set); only then does the database say published. One publisher per agent at a time
  * (a lease); the mark needs the live lease. A retry after a crash between the push and the mark pushes the same bytes
  * again and converges. A failure or mismatch never marks anything published.
  */
@@ -170,8 +173,7 @@ export async function publishRelease(
   if (!guard.ok) return guard;
   const checked = checkStoredConfig(first.config, deps.toolsBaseUrl);
   if (!checked.ok) return checked;
-  const secret = await deps.toolSecret(first.agentId);
-  if (!secret) return { ok: false, reason: "tool_secret_unset" };
+  if (!(await deps.hasToolCredential(tenantId, first.agentId))) return { ok: false, reason: "not_connected" };
 
   const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: `agent-publish:${first.agentId}`, p_seconds: LEASE_SECONDS });
   if (lease.error || typeof lease.data !== "string") return { ok: false, reason: "publish_in_progress" };
@@ -189,15 +191,16 @@ export async function publishRelease(
       const r = await deps.phonic.upsertTool(rel.providerProject, tool as { name: string });
       if (!r.ok) return fail("push_failed");
     }
-    const body = { ...agent, template_variables: { tool_secret: { default_value: secret } } };
-    const patched = await deps.phonic.updateAgent(rel.providerProject, rel.providerAgentId, body);
+    const patched = await deps.phonic.updateAgent(rel.providerProject, rel.providerAgentId, agent);
     if (!patched.ok) return fail("push_failed");
     const back = await deps.phonic.getAgent(rel.providerProject, rel.providerAgentId);
     if (!back.ok) return fail("push_failed");
     const same =
       back.data.system_prompt === agent.system_prompt &&
       back.data.welcome_message === agent.welcome_message &&
-      isDeepStrictEqual([...back.data.tools].sort(), [...agent.tools].sort());
+      isDeepStrictEqual([...back.data.tools].sort(), [...agent.tools].sort()) &&
+      // Phonic returned template_variables without the tool secret (a field that is absent is not a failure).
+      back.data.toolSecretSet !== false;
     if (!same) return fail("mismatch");
     const mark = await deps.service.rpc(SERVICE_RPC.agentReleaseMarkPublished, { p_tenant_id: tenantId, p_release_id: releaseId, p_lease: token });
     if (mark.error || typeof mark.data !== "number") return fail("mark_failed");

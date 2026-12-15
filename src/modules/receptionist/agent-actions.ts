@@ -187,6 +187,8 @@ export async function publishReceptionist(): Promise<AgentResult> {
     if ("error" in ctx) return { ok: false, code: ctx.error };
     const deps = await publishDeps();
     if (!deps) return { ok: false, code: "failed" };
+    // Nothing is created for an agent that is not connected yet.
+    if (!(await deps.hasToolCredential(m.tenantId, ctx.agentId))) return { ok: false, code: "not_connected" };
     const service = createServiceClient();
     const compiled = compileAgent(ctx.compile);
     const want = { agent: compiled.agent, tools: compiled.tools };

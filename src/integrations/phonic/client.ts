@@ -87,6 +87,8 @@ export interface PhonicAgentReadBack {
   system_prompt: string | null;
   welcome_message: string | null;
   tools: string[];
+  /** Whether the agent's template_variables carry a `tool_secret` key; null when the response has no template_variables. The value is never read out. */
+  toolSecretSet: boolean | null;
 }
 
 /** The write side, separate so a publish can be tested with a fake. Bodies are plain JSON; nothing is echoed back on failure. */
@@ -153,7 +155,7 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
 
   const project = (name: string) => new URLSearchParams({ project: name });
   const AgentReadBack = z.object({
-    agent: z.object({ system_prompt: z.string().nullish(), welcome_message: z.string().nullish(), tools: z.array(z.string()).default([]) }).passthrough(),
+    agent: z.object({ system_prompt: z.string().nullish(), welcome_message: z.string().nullish(), tools: z.array(z.string()).default([]), template_variables: z.record(z.string(), z.unknown()).nullish() }).passthrough(),
   });
 
   return {
@@ -176,7 +178,8 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
       const parsed = AgentReadBack.safeParse(r.data);
       if (!parsed.success) return { ok: false, reason: "invalid_response" };
       const a = parsed.data.agent;
-      return { ok: true, data: { system_prompt: a.system_prompt ?? null, welcome_message: a.welcome_message ?? null, tools: a.tools } };
+      const toolSecretSet = a.template_variables ? "tool_secret" in a.template_variables : null;
+      return { ok: true, data: { system_prompt: a.system_prompt ?? null, welcome_message: a.welcome_message ?? null, tools: a.tools, toolSecretSet } };
     },
 
     async getConversation(id, opts = {}) {

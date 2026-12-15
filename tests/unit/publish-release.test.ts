@@ -9,7 +9,6 @@ const TENANT = "00000000-0000-4000-8000-000000000001";
 const AGENT = "00000000-0000-4000-8000-000000000002";
 const REL = "00000000-0000-4000-8000-000000000004";
 const BASE = "https://app.example.test";
-const SECRET = `${AGENT}.s3cr3t-value-for-tests`;
 const TOKEN = "00000000-0000-4000-8000-0000000000aa";
 
 const compileInput = (name: string, faq = "Yes."): CompileInput => ({
@@ -37,8 +36,9 @@ const storedConfig = (input = compileInput("Example Plumbing")) => {
 };
 
 type Call = { op: string; arg?: unknown };
-function world(opts: { status?: string; config?: unknown; sha?: string; secret?: string | null; lease?: unknown; failAt?: string; readBack?: Partial<{ system_prompt: string; welcome_message: string; tools: string[] }>; markError?: boolean } = {}) {
+function world(opts: { status?: string; config?: unknown; sha?: string; credential?: boolean; lease?: unknown; failAt?: string; readBack?: Partial<{ system_prompt: string; welcome_message: string; tools: string[]; toolSecretSet: boolean | null }>; markError?: boolean } = {}) {
   const calls: Call[] = [];
+  const creds: unknown[] = [];
   const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
   const config = (opts.config ?? storedConfig()) as { agent: { system_prompt: string; welcome_message: string; tools: string[] } };
   const rel: StoredRelease = {
@@ -65,7 +65,7 @@ function world(opts: { status?: string; config?: unknown; sha?: string; secret?:
       if (opts.failAt === "get") return { ok: false, reason: "unavailable" };
       return {
         ok: true,
-        data: { system_prompt: config.agent.system_prompt, welcome_message: config.agent.welcome_message, tools: config.agent.tools, ...opts.readBack },
+        data: { system_prompt: config.agent.system_prompt, welcome_message: config.agent.welcome_message, tools: config.agent.tools, toolSecretSet: true, ...opts.readBack },
       };
     },
   };
@@ -81,9 +81,12 @@ function world(opts: { status?: string; config?: unknown; sha?: string; secret?:
     phonic,
     load: async () => rel,
     toolsBaseUrl: BASE,
-    toolSecret: async () => (opts.secret === undefined ? SECRET : opts.secret),
+    hasToolCredential: async (t, a) => {
+      creds.push({ t, a });
+      return opts.credential ?? true;
+    },
   };
-  return { deps, calls, rpcs, rel };
+  return { deps, calls, rpcs, rel, creds };
 }
 const ops = (w: { calls: Call[] }) => w.calls.map((c) => c.op);
 const failedReason = (w: { rpcs: { fn: string; args: Record<string, unknown> }[] }) =>
@@ -99,27 +102,18 @@ describe("publishRelease", () => {
     const agent = w.calls.find((c) => c.op === "agent")!.arg as { project: string; id: string; body: Record<string, unknown> };
     expect(agent.id).toBe("agent_phonic_1");
     expect(agent.body.system_prompt).toBe((w.rel.config as { agent: { system_prompt: string } }).agent.system_prompt);
-    expect(agent.body.template_variables).toEqual({ tool_secret: { default_value: SECRET } });
+    // Publishing never touches the tool secret: PATCH is partial, so template_variables is left out entirely.
+    expect(agent.body).toEqual((w.rel.config as { agent: unknown }).agent);
+    expect(Object.keys(agent.body)).not.toContain("template_variables");
     const fns = w.rpcs.map((r) => r.fn);
     expect(fns).toEqual([SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentReleaseMarkPublished, SERVICE_RPC.jobLeaseRelease]);
     expect(w.rpcs[1]!.args).toEqual({ p_tenant_id: TENANT, p_release_id: REL, p_lease: TOKEN });
   });
 
-  it("never lets the tool secret into a tool body, a database call or the result", async () => {
-    const w = world();
-    const out = await publishRelease(w.deps, TENANT, REL);
-    const tools = w.calls.filter((c) => c.op.startsWith("tool:"));
-    expect(JSON.stringify(tools)).not.toContain("s3cr3t");
-    expect(JSON.stringify(w.rpcs)).not.toContain("s3cr3t");
-    expect(JSON.stringify(out)).not.toContain("s3cr3t");
-    const bad = world({ failAt: "agent" });
-    expect(JSON.stringify(await publishRelease(bad.deps, TENANT, REL))).not.toContain("s3cr3t");
-    expect(JSON.stringify(bad.rpcs)).not.toContain("s3cr3t");
-  });
-
-  it("with no tool secret it refuses before any call, takes no lease and writes nothing", async () => {
-    const w = world({ secret: null });
-    expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_secret_unset" });
+  it("the credential gate comes first: no live tool credential means one plain refusal, no lease, no call, nothing written", async () => {
+    const w = world({ credential: false });
+    expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "not_connected" });
+    expect(w.creds).toEqual([{ t: TENANT, a: AGENT }]);
     expect(w.calls).toEqual([]);
     expect(w.rpcs).toEqual([]);
   });
@@ -142,12 +136,17 @@ describe("publishRelease", () => {
   });
 
   it("a read-back that differs in prompt, welcome message or tool names is a mismatch, never published", async () => {
-    for (const readBack of [{ system_prompt: "other" }, { welcome_message: "Hello" }, { tools: ["knowledge"] }]) {
+    for (const readBack of [{ system_prompt: "other" }, { welcome_message: "Hello" }, { tools: ["knowledge"] }, { toolSecretSet: false }]) {
       const w = world({ readBack });
       expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "mismatch" });
       expect(w.rpcs.map((r) => r.fn)).not.toContain(SERVICE_RPC.agentReleaseMarkPublished);
       expect(failedReason(w)).toEqual(["mismatch"]);
     }
+  });
+
+  it("a read-back that has no template_variables at all is not a failure", async () => {
+    const w = world({ readBack: { toolSecretSet: null } });
+    expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
   });
 
   it("a crash between the push and the database mark converges: the retry pushes the same bytes and marks", async () => {
@@ -295,8 +294,17 @@ describe("Phonic client writes (fetch seam)", () => {
     await make([200], seen).updateAgent("proj x", "agent 1", { welcome_message: "hi" });
     expect(seen[0]).toMatchObject({ method: "PATCH", url: "https://api.phonic.ai/v1/agents/agent%201?project=proj+x", body: { welcome_message: "hi" } });
     const got = await make([200], [], { agent: { system_prompt: "p", welcome_message: "w", tools: ["a"], extra: 1 } }).getAgent("main", "a1");
-    expect(got).toEqual({ ok: true, data: { system_prompt: "p", welcome_message: "w", tools: ["a"] } });
+    expect(got).toEqual({ ok: true, data: { system_prompt: "p", welcome_message: "w", tools: ["a"], toolSecretSet: null } });
     expect(await make([200], [], { nope: 1 }).getAgent("main", "a1")).toEqual({ ok: false, reason: "invalid_response" });
+  });
+
+  it("getAgent says only whether tool_secret is among the template variables, never its value", async () => {
+    const withSecret = await make([200], [], { agent: { tools: [], template_variables: { tool_secret: { default_value: "s3cr3t-value" }, other: { default_value: "x" } } } }).getAgent("main", "a1");
+    expect(withSecret).toMatchObject({ ok: true, data: { toolSecretSet: true } });
+    expect(JSON.stringify(withSecret)).not.toContain("s3cr3t-value");
+    expect(await make([200], [], { agent: { tools: [], template_variables: { other: { default_value: "x" } } } }).getAgent("main", "a1")).toMatchObject({ data: { toolSecretSet: false } });
+    expect(await make([200], [], { agent: { tools: [], template_variables: {} } }).getAgent("main", "a1")).toMatchObject({ data: { toolSecretSet: false } });
+    expect(await make([200], [], { agent: { tools: [] } }).getAgent("main", "a1")).toMatchObject({ data: { toolSecretSet: null } });
   });
 
   it("never logs a body, a key or a header", async () => {
