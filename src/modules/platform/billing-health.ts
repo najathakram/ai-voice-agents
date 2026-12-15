@@ -5,7 +5,7 @@ import { BILLING_JOB_INTERVAL_MINUTES, BILLING_RECONCILE_INTERVAL_MINUTES, isHea
 /** What the platform admin start page says about billing: alerts nobody has been told about and the two billing jobs' heartbeats. */
 
 const Beat = z.object({ last_run_at: z.string().nullable(), last_result: z.string().nullable() }).nullable();
-const Answer = z.object({ ok: z.literal(true), undelivered: z.number().int().min(0), billing_job: Beat, reconcile_job: Beat });
+const Answer = z.object({ ok: z.literal(true), undelivered: z.number().int().min(0), refunds_waiting: z.number().int().min(0), billing_job: Beat, reconcile_job: Beat });
 export type BillingHealth = z.infer<typeof Answer>;
 
 /** Null for anything but the database's own answer (a refusal, an error, an unreadable shape). */
@@ -43,10 +43,13 @@ export function billingHealthLines(health: BillingHealth, set: { alerts: boolean
     jobLine("The billing job", health.billing_job, BILLING_JOB_INTERVAL_MINUTES, nowMs),
     jobLine("The Stripe reconcile job", health.reconcile_job, BILLING_RECONCILE_INTERVAL_MINUTES, nowMs),
   ];
-  if (health.undelivered === 0 && set.alerts && set.stripe && jobs.every((j) => j.well)) {
+  if (health.undelivered === 0 && health.refunds_waiting === 0 && set.alerts && set.stripe && jobs.every((j) => j.well)) {
     return { quiet: true, lines: ["No billing alerts are waiting, and both billing jobs ended well."] };
   }
   const lines: string[] = [];
+  if (health.refunds_waiting > 0) {
+    lines.push(`${health.refunds_waiting} ${health.refunds_waiting === 1 ? "refund needs" : "refunds need"} a decision.`);
+  }
   if (health.undelivered > 0) {
     lines.push(`${health.undelivered} billing ${health.undelivered === 1 ? "alert has" : "alerts have"} not been sent.`);
   }

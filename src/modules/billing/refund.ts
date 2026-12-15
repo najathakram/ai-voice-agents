@@ -9,10 +9,10 @@ import type { BillingPlan, FirstRealCall, HoldReason, RefundState } from "./type
  * The D4 setup fee refund steps of the billing job (decision: D4 refund). One forward-only state machine; every move is
  * the SQL function refund_transition (compare-and-set, parent row locked, guards in SQL). This file decides WHEN to ask
  * for a move and does the Stripe work; the amount is never computed from configuration:
- *   eligible  -> ended_live   the moment the seam says the receptionist is live (S8; "unknown" today)
- *   eligible  -> proposed     at window end plus settle time, with evidence from the tenant's WHOLE call history
- *   proposed  -> approved     automatic only when refund_mode is auto, the seam says "none" and the wait is over;
- *                             "unknown" never approves. Otherwise a platform admin approves (billing_approve_refund)
+ *   eligible  -> proposed     at window end plus settle time, with evidence from the tenant's WHOLE call history. Nothing
+ *                             here ends the promise: only a platform admin naming a real call does (billing_confirm_first_call),
+ *                             and "Check again" (billing_reopen_refund) undoes it. The job never makes those moves.
+ *   proposed  -> approved     only a platform admin (billing_approve_refund); the job never approves, whatever refund_mode says
  *   approved  -> submitted    re-fetch the charge, hold on a refund, a dispute or a too large amount, adopt a refund
  *                             that already carries our row id, else create exactly the recorded setup line plus tax
  *   failed                    alert; no automatic retry (a person moves it back to approved)
@@ -38,6 +38,8 @@ export interface RefundRow {
   state: RefundState;
   windowEndsAt: string;
   proposedAt: string | null;
+  /** When a person last decided the row (names the real call, closes it); null after "Check again". */
+  decidedAt: string | null;
   /** Recorded from the invoice: setup line after discount plus its tax. */
   amountCents: number;
   /**
@@ -69,7 +71,6 @@ export interface TransitionArgs {
   from: RefundState;
   to: RefundState;
   evidence?: Record<string, unknown>;
-  firstRealCallId?: string | null;
   stripeRefundId?: string | null;
   holdReason?: HoldReason | null;
 }
@@ -89,6 +90,8 @@ export interface RefundStore {
 export const CALL_SAMPLE_SIZE = 200;
 /** Succeeded, failed and held rows are announced for this long after they last moved. */
 export const ANNOUNCE_DAYS = 7;
+/** A closed refund (ended or canceled) is told to the owner this long after the decision, so a slip can be undone first. */
+export const CLOSED_NOTICE_DELAY_HOURS = 1;
 
 interface RefundDbRow {
   id: string;
@@ -96,6 +99,7 @@ interface RefundDbRow {
   state: RefundState;
   window_ends_at: string;
   proposed_at: string | null;
+  decided_at: string | null;
   amount_cents: number;
   amount_source: "setup_line" | "admin";
   hold_reason: HoldReason | null;
@@ -122,7 +126,7 @@ export function createRefundStore(client: SupabaseClient = createServiceClient()
     async listRows(states, options) {
       let query = client
         .from("setup_fee_refunds")
-        .select("id, tenant_id, state, window_ends_at, proposed_at, amount_cents, amount_source, hold_reason, stripe_refund_id, updated_at, payment_id")
+        .select("id, tenant_id, state, window_ends_at, proposed_at, decided_at, amount_cents, amount_source, hold_reason, stripe_refund_id, updated_at, payment_id")
         .in("state", [...states]);
       query = options?.updatedSince
         ? query.gte("updated_at", options.updatedSince).order("updated_at", { ascending: false })
@@ -149,6 +153,7 @@ export function createRefundStore(client: SupabaseClient = createServiceClient()
           state: r.state,
           windowEndsAt: r.window_ends_at,
           proposedAt: r.proposed_at,
+          decidedAt: r.decided_at,
           amountCents: r.amount_cents,
           amountSource: r.amount_source === "admin" ? "admin" : "setup_line",
           holdReason: r.hold_reason,
@@ -205,7 +210,6 @@ export function createRefundStore(client: SupabaseClient = createServiceClient()
         p_from: a.from,
         p_to: a.to,
         p_evidence: a.evidence ?? null,
-        p_first_real_call_id: a.firstRealCallId ?? null,
         p_stripe_refund_id: a.stripeRefundId ?? null,
         p_hold_reason: a.holdReason ?? null,
       });
@@ -255,9 +259,7 @@ export interface RefundDeps {
 }
 
 export interface RefundSummary {
-  endedLive: number;
   proposed: number;
-  autoApproved: number;
   submitted: number;
   adopted: number;
   held: number;
@@ -269,9 +271,7 @@ export interface RefundSummary {
 
 export function emptyRefundSummary(): RefundSummary {
   return {
-    endedLive: 0,
     proposed: 0,
-    autoApproved: 0,
     submitted: 0,
     adopted: 0,
     held: 0,
@@ -282,24 +282,11 @@ export function emptyRefundSummary(): RefundSummary {
   };
 }
 
-/** eligible -> ended_live, or -> proposed once the window and the settle time are over. */
+/** eligible -> proposed once the window and the settle time are over. Never ends the promise by itself (a person names the real call). */
 export async function stepEligible(deps: RefundDeps, summary: RefundSummary): Promise<void> {
   const rows = await deps.store.listRows(["eligible"]);
   for (const row of rows) {
     try {
-      const seam = await deps.store.seam(row.tenantId);
-      if (seam === "live") {
-        const facts = await deps.store.callFacts(row.tenantId);
-        const evidence = buildEvidence(facts, {
-          paidAt: row.payment.paidAt,
-          windowEndsAt: row.windowEndsAt,
-          minRealCallSeconds: deps.plan.minRealCallSeconds,
-        });
-        const firstId = typeof evidence.first_call_in_window_id === "string" ? evidence.first_call_in_window_id : null;
-        const moved = await deps.store.transition({ id: row.id, from: "eligible", to: "ended_live", evidence, firstRealCallId: firstId });
-        if (moved) summary.endedLive += 1;
-        continue;
-      }
       const ready = Date.parse(row.windowEndsAt) + deps.plan.settleHours * 3_600_000;
       if (deps.now.getTime() < ready) continue;
       const facts = await deps.store.callFacts(row.tenantId);
@@ -310,23 +297,6 @@ export async function stepEligible(deps: RefundDeps, summary: RefundSummary): Pr
       });
       const moved = await deps.store.transition({ id: row.id, from: "eligible", to: "proposed", evidence });
       if (moved) summary.proposed += 1;
-    } catch {
-      summary.errors += 1;
-    }
-  }
-}
-
-/** proposed -> approved without a person: only in auto mode, only when the seam says "none", only after the wait. */
-export async function stepAutoApprove(deps: RefundDeps, summary: RefundSummary): Promise<void> {
-  if (deps.plan.refundMode !== "auto") return;
-  const rows = await deps.store.listRows(["proposed"]);
-  for (const row of rows) {
-    try {
-      if (row.proposedAt === null) continue;
-      if (deps.now.getTime() < Date.parse(row.proposedAt) + deps.plan.autoApproveAfterHours * 3_600_000) continue;
-      const seam = await deps.store.seam(row.tenantId);
-      if (seam !== "none") continue; // "unknown" never approves; "live" is a person's call
-      if (await deps.store.transition({ id: row.id, from: "proposed", to: "approved" })) summary.autoApproved += 1;
     } catch {
       summary.errors += 1;
     }
@@ -348,8 +318,10 @@ async function hold(deps: RefundDeps, row: RefundRow, reason: HoldReason, summar
 export const refundAlertKeys = {
   proposed: (row: { id: string; proposedAt: string | null; updatedAt: string }) => `refund_proposed:${row.id}:${row.proposedAt ?? row.updatedAt}`,
   held: (row: { id: string; holdReason: string | null; updatedAt: string }) => `refund_held:${row.id}:${row.holdReason ?? "none"}:${row.updatedAt}`,
-  failed: (row: { id: string; stripeRefundId: string | null; updatedAt: string }) => `refund_failed:${row.id}:${row.stripeRefundId ?? row.updatedAt}`,
+  failed: (row: { id: string; stripeRefundId: string | null; updatedAt: string }) => `refund_failed:${row.id}:${row.stripeRefundId}`,
   succeeded: (row: { id: string }) => `setup_fee_refunded:${row.id}`,
+  /** Names the decision, so a case that is reopened and closed again is told again, and a repeat of one decision is not. */
+  closed: (row: { id: string; decidedAt: string | null; updatedAt: string }) => `setup_fee_refund_closed:${row.id}:${row.decidedAt ?? row.updatedAt}`,
 };
 
 /** A refund in one of these states is alive: adopting it is right. Anything else (failed, canceled) is over and never adopted. */
@@ -466,19 +438,30 @@ export async function stepAnnounce(deps: RefundDeps, summary: RefundSummary): Pr
   // A proposed row waits for a person however old it is. The finished states are announced for a week after they moved, newest
   // first, so a pile of old finished rows can never push a new proposed row out of the page.
   const proposed = await deps.store.listRows(["proposed"]);
-  const finished = await deps.store.listRows(["succeeded", "failed", "held"], { updatedSince: new Date(recent).toISOString() });
+  const finished = await deps.store.listRows(["succeeded", "failed", "held", "ended_live", "canceled"], { updatedSince: new Date(recent).toISOString() });
+  const closeAfter = deps.now.getTime() - CLOSED_NOTICE_DELAY_HOURS * 3_600_000;
   for (const row of [...proposed, ...finished]) {
     try {
+      const closed = row.state === "ended_live" || row.state === "canceled";
+      if (closed && (row.decidedAt === null || Date.parse(row.decidedAt) > closeAfter)) continue;
       const kind =
-        row.state === "proposed" ? "refund_proposed" : row.state === "succeeded" ? "setup_fee_refunded" : "refund_failed";
+        row.state === "proposed"
+          ? "refund_proposed"
+          : row.state === "succeeded"
+            ? "setup_fee_refunded"
+            : closed
+              ? "setup_fee_refund_closed"
+              : "refund_failed";
       const dedupeKey =
         row.state === "proposed"
           ? refundAlertKeys.proposed(row)
           : row.state === "succeeded"
             ? refundAlertKeys.succeeded(row)
-            : row.state === "held"
-              ? refundAlertKeys.held(row)
-              : refundAlertKeys.failed(row);
+            : closed
+              ? refundAlertKeys.closed(row)
+              : row.state === "held"
+                ? refundAlertKeys.held(row)
+                : refundAlertKeys.failed(row);
       const result = await deps.notifier.notify({ kind, tenantId: row.tenantId, subjectId: row.id, dedupeKey });
       if (result === "sent") summary.announced += 1;
     } catch {
@@ -490,7 +473,7 @@ export async function stepAnnounce(deps: RefundDeps, summary: RefundSummary): Pr
 /** The whole D4 step of the job. A step that throws is counted and does not stop the next one. */
 export async function runRefundSteps(deps: RefundDeps): Promise<RefundSummary> {
   const summary = emptyRefundSummary();
-  for (const step of [stepEligible, stepAutoApprove, stepSubmit, stepAnnounce]) {
+  for (const step of [stepEligible, stepSubmit, stepAnnounce]) {
     try {
       await step(deps, summary);
     } catch {

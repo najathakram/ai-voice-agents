@@ -11,7 +11,6 @@ import {
   refundIdempotencyKey,
   runRefundSteps,
   stepAnnounce,
-  stepAutoApprove,
   stepEligible,
   stepSubmit,
   type CallFacts,
@@ -65,6 +64,7 @@ function row(over: Partial<RefundRow> = {}, pay: Partial<RefundRow["payment"]> =
     state: "approved",
     windowEndsAt: WINDOW_END,
     proposedAt: "2026-12-15T12:00:00.000Z",
+    decidedAt: null,
     amountCents: RECORDED,
     amountSource: "setup_line",
     holdReason: null,
@@ -170,13 +170,13 @@ describe("the window is half open", () => {
 });
 
 describe("eligible rows", () => {
-  it("become ended_live the moment the seam says live", async () => {
+  it("never end by themselves, even when the seam says live: only a person names the real call (Q51 test 3)", async () => {
     const s = makeStore([row({ state: "eligible" })], { seam: "live" });
     const { d } = deps(s.store, null, new Date("2026-12-05T00:00:00Z"));
     const summary = emptyRefundSummary();
-    await stepEligible(d, summary);
-    expect(s.transitions.map((t) => [t.from, t.to])).toEqual([["eligible", "ended_live"]]);
-    expect(summary.endedLive).toBe(1);
+    for (let i = 0; i < 10; i++) await stepEligible(d, summary);
+    expect(s.transitions).toHaveLength(0);
+    expect(s.rows[0]!.state).toBe("eligible");
   });
 
   it("stay eligible while the window runs, and until the settle time after it is over", async () => {
@@ -208,46 +208,13 @@ describe("eligible rows", () => {
   });
 });
 
-describe("automatic approval", () => {
-  const proposed = () => row({ state: "proposed", proposedAt: "2026-12-15T12:00:00.000Z" });
-  const later = new Date("2026-12-18T12:00:00.001Z"); // 72 h after proposed_at, just past
-
-  it("unknown never auto-approves in auto mode (the row stays proposed)", async () => {
-    const s = makeStore([proposed()], { seam: "unknown" });
-    const { d } = deps(s.store, null, later, { refund_mode: "auto" });
-    await stepAutoApprove(d, emptyRefundSummary());
+describe("approval is never automatic", () => {
+  it.each(["none", "unknown", "live"] as const)("auto mode with the seam saying %s leaves a long-proposed row proposed", async (seam) => {
+    const s = makeStore([row({ state: "proposed", proposedAt: "2026-12-15T12:00:00.000Z" })], { seam });
+    const { d } = deps(s.store, null, new Date("2026-12-30T12:00:00.000Z"), { refund_mode: "auto" });
+    await runRefundSteps(d);
     expect(s.transitions).toHaveLength(0);
     expect(s.rows[0]?.state).toBe("proposed");
-  });
-
-  it("a live receptionist is a person's call, never an automatic approval", async () => {
-    const s = makeStore([proposed()], { seam: "live" });
-    const { d } = deps(s.store, null, later, { refund_mode: "auto" });
-    await stepAutoApprove(d, emptyRefundSummary());
-    expect(s.transitions).toHaveLength(0);
-  });
-
-  it("none in auto mode after the wait approves", async () => {
-    const s = makeStore([proposed()], { seam: "none" });
-    const { d } = deps(s.store, null, later, { refund_mode: "auto" });
-    const summary = emptyRefundSummary();
-    await stepAutoApprove(d, summary);
-    expect(s.transitions.map((t) => [t.from, t.to])).toEqual([["proposed", "approved"]]);
-    expect(summary.autoApproved).toBe(1);
-  });
-
-  it("none in auto mode before the wait ends does not", async () => {
-    const s = makeStore([proposed()], { seam: "none" });
-    const { d } = deps(s.store, null, new Date("2026-12-18T11:59:59.999Z"), { refund_mode: "auto" });
-    await stepAutoApprove(d, emptyRefundSummary());
-    expect(s.transitions).toHaveLength(0);
-  });
-
-  it.each(["approve", "dry_run"])("%s mode never approves without a person", async (mode) => {
-    const s = makeStore([proposed()], { seam: "none" });
-    const { d } = deps(s.store, null, later, { refund_mode: mode });
-    await stepAutoApprove(d, emptyRefundSummary());
-    expect(s.transitions).toHaveLength(0);
   });
 });
 
@@ -555,14 +522,14 @@ describe("telling people", () => {
   it("announces a proposal, a failure and a recent success, once per dedupe key", async () => {
     const s = makeStore([
       row({ id: "p", state: "proposed" }),
-      row({ id: "f", state: "failed" }),
+      row({ id: "f", state: "failed", stripeRefundId: "re_f" }),
       row({ id: "s", state: "succeeded", updatedAt: SETTLED.toISOString() }),
     ]);
     const { d, notifier } = deps(s.store, null, SETTLED);
     await stepAnnounce(d, emptyRefundSummary());
     expect(notifier.sent.map((n) => [n.kind, n.dedupeKey])).toEqual([
       ["refund_proposed", "refund_proposed:p:2026-12-15T12:00:00.000Z"],
-      ["refund_failed", "refund_failed:f:2026-12-16T00:00:00.000Z"],
+      ["refund_failed", "refund_failed:f:re_f"],
       ["setup_fee_refunded", "setup_fee_refunded:s"],
     ]);
   });
@@ -581,7 +548,7 @@ describe("telling people", () => {
   it("recent finished rows are announced newest first, and a proposed row is announced however old it is", async () => {
     const s = makeStore([
       row({ id: "ancient", state: "proposed", windowEndsAt: "2026-01-01T00:00:00.000Z" }),
-      row({ id: "older", state: "failed", updatedAt: "2026-12-14T00:00:00.000Z" }),
+      row({ id: "older", state: "failed", stripeRefundId: "re_o", updatedAt: "2026-12-14T00:00:00.000Z" }),
       row({ id: "newer", state: "succeeded", updatedAt: "2026-12-15T10:00:00.000Z" }),
     ]);
     const { d, notifier } = deps(s.store, null, SETTLED);
@@ -589,7 +556,7 @@ describe("telling people", () => {
     expect(notifier.sent.map((n) => n.dedupeKey)).toEqual([
       "refund_proposed:ancient:2026-12-15T12:00:00.000Z",
       "setup_fee_refunded:newer",
-      "refund_failed:older:2026-12-14T00:00:00.000Z",
+      "refund_failed:older:re_o",
     ]);
   });
 
@@ -620,6 +587,42 @@ describe("telling people", () => {
     held.updatedAt = "2026-12-17T00:00:00.000Z"; // released, then held again
     await stepAnnounce(a.d, emptyRefundSummary());
     expect(new Set(a.notifier.sent.map((n) => n.dedupeKey)).size).toBe(2);
+  });
+
+  it("a closed refund (ended or canceled) is told to the owner only after an hour, once per decision (Q51 tests 9)", async () => {
+    const decided = "2026-12-15T10:00:00.000Z";
+    const s = makeStore([row({ id: "e", state: "ended_live", decidedAt: decided, updatedAt: decided }), row({ id: "c", state: "canceled", decidedAt: decided, updatedAt: decided })]);
+    const early = deps(s.store, null, new Date("2026-12-15T10:59:59.000Z"));
+    await stepAnnounce(early.d, emptyRefundSummary());
+    expect(early.notifier.sent).toHaveLength(0); // inside the hour: a slip can still be undone
+    const later = deps(s.store, null, new Date("2026-12-15T11:00:01.000Z"));
+    await stepAnnounce(later.d, emptyRefundSummary());
+    await stepAnnounce(later.d, emptyRefundSummary());
+    expect(later.notifier.sent.map((n) => [n.kind, n.dedupeKey])).toEqual([
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:e:${decided}`],
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:c:${decided}`],
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:e:${decided}`],
+      ["setup_fee_refund_closed", `setup_fee_refund_closed:c:${decided}`],
+    ]); // the repeat run sends the same keys, which the receiver keeps once
+  });
+
+  it("ended, reopened within the hour, ended again later: no message for the first, one for the second; ended twice gives two keys", async () => {
+    const first = row({ id: "e", state: "ended_live", decidedAt: "2026-12-15T10:00:00.000Z", updatedAt: "2026-12-15T10:00:00.000Z" });
+    const s = makeStore([first]);
+    const a = deps(s.store, null, new Date("2026-12-15T10:30:00.000Z"));
+    await stepAnnounce(a.d, emptyRefundSummary());
+    first.state = "eligible"; // check again, within the hour
+    first.decidedAt = null;
+    const mid = deps(s.store, null, new Date("2026-12-15T12:00:00.000Z"));
+    await stepAnnounce(mid.d, emptyRefundSummary());
+    expect(a.notifier.sent).toHaveLength(0);
+    expect(mid.notifier.sent).toHaveLength(0);
+    first.state = "ended_live"; // named again, later
+    first.decidedAt = "2026-12-16T10:00:00.000Z";
+    first.updatedAt = "2026-12-16T10:00:00.000Z";
+    const b = deps(s.store, null, new Date("2026-12-16T12:00:00.000Z"));
+    await stepAnnounce(b.d, emptyRefundSummary());
+    expect(b.notifier.sent.map((n) => n.dedupeKey)).toEqual(["setup_fee_refund_closed:e:2026-12-16T10:00:00.000Z"]);
   });
 
   it("stops announcing a result after a week", async () => {

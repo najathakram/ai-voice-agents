@@ -150,13 +150,14 @@ test("the setup fee refund shows the right sentence for each state, and amounts 
 
   await signInWithForm(page, owner);
   const cases: Array<{ state: string; contains: string[]; absent: string[] }> = [
-    { state: "eligible", contains: ["refund your"], absent: [] },
-    { state: "proposed", contains: ["We are reviewing your setup fee refund and will let you know."], absent: ["$314.50", "$299.50"] },
-    { state: "approved", contains: ["We are reviewing your setup fee refund and will let you know."], absent: ["$314.50"] },
-    { state: "held", contains: ["We are checking your setup fee refund and will let you know."], absent: ["$314.50"] },
+    { state: "eligible", contains: ["we refund your setup fee in full."], absent: ["$314.50", "$299.50"] },
+    { state: "proposed", contains: ["A person is checking your setup fee refund. We will email you the result."], absent: ["$314.50", "$299.50"] },
+    { state: "approved", contains: ["A person is checking your setup fee refund. We will email you the result."], absent: ["$314.50"] },
+    { state: "held", contains: ["Our team needs to check your setup fee refund."], absent: ["$314.50"] },
+    { state: "ended_live", contains: ["We answered a real customer call for you", "Was it a test call?"], absent: ["$314.50"] },
     { state: "submitted", contains: ["$314.50"], absent: [] },
     { state: "succeeded", contains: ["$314.50"], absent: [] },
-    { state: "canceled", contains: ["Your setup fee refund was not approved."], absent: ["$314.50"] },
+    { state: "canceled", contains: ["We closed your setup fee refund and did not send a new refund."], absent: ["$314.50", "not approved"] },
   ];
   for (const c of cases) {
     await setState(c.state);

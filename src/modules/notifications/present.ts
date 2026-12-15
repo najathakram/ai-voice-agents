@@ -117,6 +117,11 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
     line: "We are reviewing your setup fee refund",
   },
   setup_fee_refunded: { name: "Your setup fee was refunded", sentence: "We refunded your setup fee.", line: "We refunded your setup fee" },
+  setup_fee_refund_closed: {
+    name: "The result of your setup fee refund check",
+    sentence: "We finished checking your setup fee refund. No new refund will be sent. See your Billing page for the reason. If you think this is wrong, contact us.",
+    line: "The result of your setup fee refund check",
+  },
 };
 
 export function kindName(kind: NotificationKind): string {
