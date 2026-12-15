@@ -286,8 +286,9 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
   const { busy, status, fieldError: fe, run, clearFieldError } = useRun();
   const { editing, setEditing, asking, begin, open, close, keep, discard } = useEditing<PriceDraft>(clearFieldError);
   const [retiring, setRetiring] = useState<PriceRow | null>(null);
-  // Another approved price for the same service is what callers hear once this one is gone (or when its own start date comes).
-  const others = retiring ? (prices?.filter((o) => o.status === "approved" && o.serviceKey === retiring.serviceKey && o.id !== retiring.id) ?? []) : [];
+  // Another approved price with the same name (the pricing tool matches by name) is what callers hear once this one is gone, or when its own start date comes.
+  const sameName = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
+  const others = retiring ? (prices?.filter((o) => o.status === "approved" && sameName(o.label, retiring.label) && o.id !== retiring.id) ?? []) : [];
 
   if (!prices) {
     return (

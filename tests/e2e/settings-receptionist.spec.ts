@@ -272,8 +272,8 @@ test("Q64 follow-up: the withdraw dialog names the other approved price for the 
   const older = page.getByTestId("price-row").filter({ hasText: "$100.00 to $200.00" }).filter({ hasText: name });
   await older.getByRole("button", { name: /^Approve/ }).click();
   await expect(older.getByText("Approved: can be quoted")).toBeVisible();
-  await addPrice(page, name, "300", "400", "2099-01-01");
-  const newer = page.getByTestId("price-row").filter({ hasText: "$300.00 to $400.00" }).filter({ hasText: name });
+  await addPrice(page, `  ${name.toUpperCase()} `, "300", "400", "2099-01-01");
+  const newer = page.getByTestId("price-row").filter({ hasText: "$300.00 to $400.00" });
   await newer.getByRole("button", { name: /^Approve/ }).click();
   await expect(newer.getByText("Approved: can be quoted")).toBeVisible();
   // Withdrawing the older one: the later-dated price is the one callers will hear once its date comes.
@@ -283,7 +283,7 @@ test("Q64 follow-up: the withdraw dialog names the other approved price for the 
   await expect(page.getByRole("dialog")).toContainText("withdraw it too");
   await page.getByRole("dialog").getByRole("button", { name: "Keep it" }).click();
   // Withdrawing the newer one: callers hear the earlier price.
-  await newer.getByRole("button", { name: `Withdraw: ${name}` }).click();
+  await newer.getByRole("button", { name: /^Withdraw:/ }).click();
   await expect(page.getByRole("dialog")).toContainText("$100.00 to $200.00");
   await page.getByRole("dialog").getByRole("button", { name: "Keep it" }).click();
 });
