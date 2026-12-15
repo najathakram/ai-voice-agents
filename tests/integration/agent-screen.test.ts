@@ -158,7 +158,10 @@ describe("transfer number", () => {
     as(manager, a);
     expect(await A.saveTransfer({ label: "Office", phone: "+14155550101" })).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
-    expect(await A.saveTransfer({ label: "Office", phone: "555-0101" })).toEqual({ ok: false, code: "invalid" });
+    const refused = { ok: false, code: "invalid", field: "phone", message: "Enter a US or Canada phone number, such as (512) 555-0190. Premium-rate numbers (900 and 976) cannot be used." };
+    for (const phone of ["555-0101", "(900) 555-0190", "+442071838750", "+12129760190"]) expect(await A.saveTransfer({ label: "Office", phone })).toEqual(refused);
+    expect(await A.saveTransfer({ label: " ", phone: "+14155550101" })).toEqual({ ok: false, code: "invalid", field: "label", message: "Enter a name, up to 80 characters." });
+    expect(await Q.loadTransfer(a.tenantId)).toBeNull();
     expect(await A.saveTransfer({ label: "Office", phone: "+14155550101" })).toEqual({ ok: true });
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Office", phone: "+14155550101" });
     expect(await A.saveTransfer({ label: "Mobile", phone: "+14155550102" })).toEqual({ ok: true });
