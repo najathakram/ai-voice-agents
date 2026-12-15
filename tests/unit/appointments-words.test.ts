@@ -14,6 +14,7 @@ import {
   refusedToast,
   revokedBannerText,
   SCREEN,
+  setupMissing,
   spanLabel,
   undoneToast,
   undoRefusedToast,
@@ -199,7 +200,6 @@ describe("banner, empty and screen words", () => {
     expect(EMPTY.day).toBe("No visits on this day.");
     expect(EMPTY.month).toBe("No visits this month.");
     expect(EMPTY.noSetupManager).toBe("No one is set up to do visits yet.");
-    expect(EMPTY.noSetupStaff).toBe("Ask an owner to finish scheduling setup.");
     expect(EMPTY.openItems).toBe("Nothing needs a look.");
   });
   it("screen keys the UI needs", () => {
@@ -254,5 +254,17 @@ describe("P53 visit action words", () => {
   });
   it("gives every code a sentence that does not talk about moving", () => {
     for (const what of ["cancel", "finish", "book"] as const) for (const code of SCHEDULE_ERRORS) expect(failedToast(what, code, "Alice"), `${what} ${code}`).not.toMatch(/move/i);
+  });
+});
+
+describe("setupMissing (an unfinished setup says what is missing)", () => {
+  it("names the visit type, the person, or both", () => {
+    expect(setupMissing("owner", true, false)).toEqual({ text: "No visit type is set up yet.", link: true });
+    expect(setupMissing("manager", false, true)).toEqual({ text: "No one is set up to do visits yet.", link: true });
+    expect(setupMissing("owner", false, false)).toEqual({ text: "No one is set up to do visits yet, and there is no visit type.", link: true });
+  });
+  it("tells staff in plain words and offers no link", () => {
+    expect(setupMissing("staff", true, false)).toEqual({ text: "No visit type is set up yet. Ask an owner or manager to add one.", link: false });
+    expect(setupMissing("staff", false, false).link).toBe(false);
   });
 });

@@ -17,8 +17,9 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 const CHUNK = 100;
 
 /** Customer names for the visible visits: one RLS read per hundred ids (a long list of ids would not fit in the request). */
-async function customerNames(db: Awaited<ReturnType<typeof createClient>>, tenantId: string, ids: string[]): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
+async function customerNames(db: Awaited<ReturnType<typeof createClient>>, tenantId: string, ids: string[]): Promise<{ names: Record<string, string>; phones: Record<string, string> }> {
+  const names: Record<string, string> = {};
+  const phones: Record<string, string> = {};
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
   const answers = await Promise.all(chunks.map((c) => db.from("contacts").select("id, name, phone_e164").eq("tenant_id", tenantId).in("id", c)));
@@ -26,10 +27,11 @@ async function customerNames(db: Awaited<ReturnType<typeof createClient>>, tenan
     if (a.error) throw new Error("customer names read failed");
     for (const r of (a.data ?? []) as Array<{ id: string; name: string | null; phone_e164: string | null }>) {
       const label = r.name ?? (r.phone_e164 ? formatPhone(r.phone_e164) : null);
-      if (label) out[r.id] = label;
+      if (label) names[r.id] = label;
+      if (r.phone_e164) phones[r.id] = formatPhone(r.phone_e164);
     }
   }
-  return out;
+  return { names, phones };
 }
 
 async function AppointmentsContent({ searchParams }: { searchParams: Search }) {
@@ -50,7 +52,7 @@ async function AppointmentsContent({ searchParams }: { searchParams: Search }) {
       listCalendarLeftovers(db, tenantId),
     ]);
     const ids = [...new Set([...visits.items, ...openRows].map((a) => a.contactId).filter((x): x is string => x !== null))];
-    const customers = await customerNames(db, tenantId, ids);
+    const { names: customers, phones } = await customerNames(db, tenantId, ids);
     data = {
       role,
       nowIso: now.toISOString(),
@@ -63,6 +65,7 @@ async function AppointmentsContent({ searchParams }: { searchParams: Search }) {
       staff: setup.staff,
       types: setup.types,
       customers,
+      phones,
     };
   } catch {
     return <LoadError />;

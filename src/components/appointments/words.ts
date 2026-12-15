@@ -1,3 +1,4 @@
+import type { MemberRole } from "@/modules/tenancy/model";
 import type { VisitOk } from "@/modules/scheduling/book";
 import type { CalendarLeftover, ScheduleError } from "@/modules/scheduling/types";
 import { dayOf } from "./range";
@@ -180,9 +181,16 @@ export const EMPTY = {
   month: "No visits this month.",
   list: "No visits this week.",
   noSetupManager: "No one is set up to do visits yet.",
-  noSetupStaff: "Ask an owner to finish scheduling setup.",
   openItems: "Nothing needs a look.",
 };
+
+/** What an unfinished setup lacks, in true words; `link` is whether this role may open Scheduling to fix it. */
+export function setupMissing(role: MemberRole, hasPeople: boolean, hasTypes: boolean): { text: string; link: boolean } {
+  const link = role === "owner" || role === "manager";
+  const what = hasPeople ? "No visit type is set up yet." : hasTypes ? EMPTY.noSetupManager : "No one is set up to do visits yet, and there is no visit type.";
+  const ask = hasPeople ? "add one" : hasTypes ? "add someone" : "finish setup";
+  return { text: link ? what : `${what} Ask an owner or manager to ${ask}.`, link };
+}
 
 export function needsALookLabel(n: number): string {
   return SCREEN.needsALook!.replace("{n}", String(n));
@@ -221,6 +229,21 @@ export const SCREEN: Record<string, string> = {
   cancelledToast: "Visit cancelled.",
   markDone: "Mark done",
   doneToast: "Marked done.",
+  noShow: "No show",
+  noShowToast: "Marked no show.",
+  backToBooked: "Back to booked.",
+  couldNotUndo: "Could not undo that.",
+  scheduling: "Open Scheduling",
+  drawerAddress: "Address",
+  drawerNotes: "Notes",
+  drawerPhone: "Phone",
+  addressLabel: "Address",
+  notesLabel: "Notes",
+  someoneNew: "Someone new",
+  nameLabel: "Name",
+  phoneLabel: "Phone",
+  invalidPhone: "That does not look like a phone number. Use ten digits, like 555 010 1234.",
+  couldNotSaveCustomer: "Could not save the customer. Try again.",
   newVisit: "New visit",
   newVisitTitle: "New visit",
   newVisitHelp: "Held, then booked once the calendar has it.",
