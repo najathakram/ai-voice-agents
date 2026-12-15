@@ -26,7 +26,7 @@ test("an owner confirms what goes, cancels once, then deletes; the customer is g
   await expect(dialog).toContainText("their calls, transcripts and recordings, text messages, jobs, visits and notes");
   await expect(dialog).toContainText("It cannot be undone.");
   await expect(dialog).toContainText("Google Calendar");
-  await expect(dialog).toContainText("Calls tied to billing records stay as blank entries");
+  await expect(dialog).toContainText("Calls tied to billing, text opt-in or another customer's records stay as blank entries");
   await expect(dialog).toContainText("Copies held by the phone and voice provider are not deleted here.");
   await expectNoSeriousA11yViolations(page);
 

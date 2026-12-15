@@ -101,6 +101,11 @@ begin
     from public.calls where tenant_id = p_tenant_id and id = any (v_calls);
   select v_convs || coalesce(array_agg(source_conversation_id) filter (where source_conversation_id is not null), '{}') into v_convs
     from public.appointments where tenant_id = p_tenant_id and id = any (v_appts);
+  -- A conversation named by a job or visit is theirs only when it has no call, or its call is one of theirs: a call of
+  -- another customer that a visit points at (after a merge, a booking and an unmerge) keeps its conversation records.
+  select coalesce(array_agg(x), '{}') into v_convs from unnest(v_convs) x
+    where not exists (select 1 from public.calls c
+                      where c.tenant_id = p_tenant_id and c.provider_conversation_id = x and not (c.id = any (v_calls)));
   -- Files to remove: the stored one, or the fixed key of a copy still pending or failed (it may land later).
   select coalesce(array_agg(k order by k), '{}') into v_keys from (
     select coalesce(audio_object_key, case when recording_state in ('pending', 'failed')
@@ -126,12 +131,18 @@ begin
            or (subject_type = 'lead' and subject_id = any (v_leads))
            or (subject_type = 'appointment' and subject_id = any (v_appts))
            or (kind = 'customer_replied' and phone_e164 in (
-                 select c.phone_e164 from public.contacts c where c.tenant_id = p_tenant_id and c.id = any (v_contacts))));
+                 select c.phone_e164 from public.contacts c where c.tenant_id = p_tenant_id and c.id = any (v_contacts))
+               -- unless a customer who stays has that number now
+               and not exists (select 1 from public.contacts k
+                               where k.tenant_id = p_tenant_id and k.phone_e164 = notification_events.phone_e164
+                                 and not (k.id = any (v_contacts)))));
   delete from public.contact_events where tenant_id = p_tenant_id and contact_id = any (v_contacts);
   get diagnostics v_notes = row_count;
-  -- Another customer's visit that names one of these jobs keeps its place and loses only that link.
+  -- Another customer's visit or note that names one of these jobs keeps its place and loses only that link.
   update public.appointments set lead_id = null
     where tenant_id = p_tenant_id and lead_id = any (v_leads) and not (id = any (v_appts));
+  update public.contact_events set lead_id = null
+    where tenant_id = p_tenant_id and lead_id = any (v_leads) and not (contact_id = any (v_contacts));
   delete from public.appointments where tenant_id = p_tenant_id and id = any (v_appts);
   get diagnostics v_visits = row_count;
   delete from public.leads where tenant_id = p_tenant_id and id = any (v_leads);

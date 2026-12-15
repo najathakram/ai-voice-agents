@@ -14,7 +14,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** One toast after a deletion: what happened, and what the owner still has to do themselves. */
 function doneMessage(title: string, callsKeptBlank: number, calendarEventsLeft: number, recordingsNotRemoved: number): string {
   let m = `Deleted the records of ${title}.`;
-  if (callsKeptBlank > 0) m += ` ${plural(callsKeptBlank, "call tied to a billing record stays", "calls tied to billing records stay")} as ${callsKeptBlank === 1 ? "a blank entry" : "blank entries"}.`;
+  if (callsKeptBlank > 0) m += ` ${plural(callsKeptBlank, "call tied to billing, text opt-in or another customer's records stays", "calls tied to billing, text opt-in or another customer's records stay")} as ${callsKeptBlank === 1 ? "a blank entry" : "blank entries"}.`;
   if (calendarEventsLeft > 0) m += ` ${plural(calendarEventsLeft, "visit is", "visits are")} still on your Google Calendar. Remove ${calendarEventsLeft === 1 ? "it" : "them"} there.`;
   if (recordingsNotRemoved > 0) m += ` ${plural(recordingsNotRemoved, "recording was", "recordings were")} not removed. Ask support to remove ${recordingsNotRemoved === 1 ? "it" : "them"}.`;
   return `${m} Copies held by the phone and voice provider are not deleted here.`;
@@ -57,7 +57,7 @@ export function DeleteDialog({ open, onOpenChange, contactId, title }: { open: b
           </DialogDescription>
         </DialogHeader>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>Calls tied to billing records stay as blank entries, with no number, summary or recording. The billing usage entries stay, and so do text opt-in and opt-out records (the opt-out record keeps the phone number, so an opt-out is still honoured).</li>
+          <li>Calls tied to billing, text opt-in or another customer&apos;s records stay as blank entries, with no number, summary or recording. The billing usage entries stay, and so do text opt-in and opt-out records (the opt-out record keeps the phone number, so an opt-out is still honoured).</li>
           <li>Visits already on your Google Calendar stay there. You remove those in Google Calendar.</li>
           <li>Copies held by the phone and voice provider are not deleted here.</li>
         </ul>

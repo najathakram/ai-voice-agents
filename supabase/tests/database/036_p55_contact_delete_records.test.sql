@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(50);
+select plan(60);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -126,6 +126,19 @@ insert into public.billing_payments (id, tenant_id, subscription_id, stripe_invo
 insert into public.setup_fee_refunds (id, tenant_id, payment_id, state, window_ends_at, first_real_call_id, amount_cents, idempotency_key) values
   ('b1000000-0000-4000-8000-000000000006', '11111111-1111-4111-8111-111111111111', 'b1000000-0000-4000-8000-000000000005', 'eligible', now() + interval '5 days', 'ca000000-0000-4000-8000-0000000000f6', 500, 'del-refund-1');
 
+-- Rae and Sol: the same shape, but Sol is the one deleted. Rae's call, conversation records, note and bell entry must stay.
+insert into public.contacts (id, tenant_id, name, phone_e164) values
+  ('c0000000-0000-4000-8000-0000000000d9', '11111111-1111-4111-8111-111111111111', 'Rae Rowan', '+15550190009'),
+  ('c0000000-0000-4000-8000-0000000000da', '11111111-1111-4111-8111-111111111111', 'Sol Sorrel', '+15550190010');
+insert into public.calls (id, tenant_id, provider_conversation_id, status, caller_e164, summary, contact_id) values
+  ('ca000000-0000-4000-8000-0000000000f8', '11111111-1111-4111-8111-111111111111', 'conv_del_r1', 'completed', '+15550190009', 'Rae call', 'c0000000-0000-4000-8000-0000000000d9');
+insert into public.conversation_intents (tenant_id, provider_conversation_id, kind, phone_e164, granted) values ('11111111-1111-4111-8111-111111111111', 'conv_del_r1', 'text_consent', '+15550190009', true);
+insert into public.tool_calls (tenant_id, provider_conversation_id, tool, request_key, lang, result) values ('11111111-1111-4111-8111-111111111111', 'conv_del_r1', 'callback', 'rk-r1', 'en', '{"callback":"+15550190009"}');
+insert into public.notification_events (tenant_id, kind, subject_type, subject_id, urgent, dedupe_key, provider_conversation_id, phone_e164) values
+  ('11111111-1111-4111-8111-111111111111', 'urgent_call', 'call', 'ca000000-0000-4000-8000-0000000000f8', true, 'del-urgent-r1', 'conv_del_r1', '+15550190009');
+insert into public.contact_events (id, tenant_id, contact_id, kind, body) values
+  ('ce000000-0000-4000-8000-0000000000a1', '11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d9', 'note', 'Rae note');
+
 create function pg_temp.as_user(p text) returns void language plpgsql as $f$
 begin
   execute 'set local role authenticated';
@@ -152,7 +165,7 @@ select is(public.contact_delete_records('11111111-1111-4111-8111-111111111111', 
 select is(public.contact_delete_records('22222222-2222-4222-8222-222222222222', 'c0000000-0000-4000-8000-0000000000d1'), null,
   'an owner naming another business''s customer under their own business finds nothing');
 reset role;
-select is((select count(*)::int from public.contacts where tenant_id = '11111111-1111-4111-8111-111111111111'), 7, 'after the refusals every Alpha customer is still there');
+select is((select count(*)::int from public.contacts where tenant_id = '11111111-1111-4111-8111-111111111111'), 9, 'after the refusals every Alpha customer is still there');
 select is((select count(*)::int from public.audit_log where action = 'contact.records_deleted' and tenant_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')), 0, 'a refusal writes no audit row');
 set local role anon;
 select throws_ok($$select public.contact_delete_records('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d1')$$,
@@ -180,7 +193,7 @@ select is(current_setting('p55.res')::jsonb -> 'recording_keys',
   '["11111111-1111-4111-8111-111111111111/ca000000-0000-4000-8000-0000000000e1/audio.wav"]'::jsonb,
   'the recording keys of the deleted calls come back for the file removal');
 
-select is((select count(*)::int from public.contacts where tenant_id = '11111111-1111-4111-8111-111111111111'), 5, 'Alpha keeps the other customers (Olu and the four of the later scenarios)');
+select is((select count(*)::int from public.contacts where tenant_id = '11111111-1111-4111-8111-111111111111'), 7, 'Alpha keeps the other customers (Olu and the six of the later scenarios)');
 select is((select count(*)::int from public.contacts where id = 'c0000000-0000-4000-8000-0000000000d4'), 1, 'the other business''s customer survives');
 select is((select count(*)::int from public.calls where id in ('ca000000-0000-4000-8000-0000000000e1', 'ca000000-0000-4000-8000-0000000000e2')), 0, 'the plain calls are gone');
 select is((select count(*)::int from public.calls where id in ('ca000000-0000-4000-8000-0000000000e3', 'ca000000-0000-4000-8000-0000000000e4') and summary is not null), 2,
@@ -193,8 +206,8 @@ select is((select count(*)::int from public.leads where id in ('1e000000-0000-40
 select is((select count(*)::int from public.appointments where id in ('a9000000-0000-4000-8000-0000000000b1', 'a9000000-0000-4000-8000-0000000000b3')), 1, 'her visit is gone, the other customer''s visit stays');
 select is((select array_agg(id)::text[] from public.caller_texts where tenant_id = '11111111-1111-4111-8111-111111111111'), array['7e000000-0000-4000-8000-0000000000c3'],
   'her texts are gone, the other customer''s text stays');
-select is((select count(*)::int from public.contact_events where tenant_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')), 2, 'only the other customers'' notes survive');
-select is((select array_agg(provider_conversation_id order by provider_conversation_id) from public.conversation_intents where tenant_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')), array['conv_del_3', 'conv_del_none', 'conv_del_w1'], 'her call-time records are gone, the other customer''s stay');
+select is((select count(*)::int from public.contact_events where tenant_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')), 3, 'only the other customers'' notes survive (Rae''s is the third)');
+select is((select array_agg(provider_conversation_id order by provider_conversation_id) from public.conversation_intents where tenant_id in ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')), array['conv_del_3', 'conv_del_none', 'conv_del_r1', 'conv_del_w1'], 'her call-time records are gone, the other customer''s stay');
 select is((select count(*)::int from public.call_feedback where call_id = 'ca000000-0000-4000-8000-0000000000e1'), 0, 'her call feedback is gone');
 select is((select count(*)::int from public.text_consents where phone_e164 = '+15550190001'), 1, 'the text opt-in record is kept (consent evidence)');
 
@@ -231,13 +244,15 @@ select is((select count(*)::int from public.notification_events where dedupe_key
 select pg_temp.as_user('a0000000-0000-4000-8000-0000000000a1');
 select is(public.contact_merge('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d6', 'c0000000-0000-4000-8000-0000000000d7'), true, 'Pat is merged into Quinn');
 reset role;
-insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, contact_id, lead_id, source_call_id, starts_at, ends_at, block_start, block_end, status, created_by_kind) values
+insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, contact_id, lead_id, source_call_id, source_conversation_id, starts_at, ends_at, block_start, block_end, status, created_by_kind) values
   ('a9000000-0000-4000-8000-0000000000b6', '11111111-1111-4111-8111-111111111111', '5a000000-0000-4000-8000-0000000000a1', '7e000000-0000-4000-8000-0000000000a1',
-   'c0000000-0000-4000-8000-0000000000d7', '1e000000-0000-4000-8000-0000000000f7', 'ca000000-0000-4000-8000-0000000000f3', now() + interval '11 days', now() + interval '11 days 1 hour', now() + interval '11 days', now() + interval '11 days 1 hour', 'confirmed', 'user'),
+   'c0000000-0000-4000-8000-0000000000d7', '1e000000-0000-4000-8000-0000000000f7', 'ca000000-0000-4000-8000-0000000000f3', 'conv_del_p1', now() + interval '11 days', now() + interval '11 days 1 hour', now() + interval '11 days', now() + interval '11 days 1 hour', 'confirmed', 'user'),
   ('a9000000-0000-4000-8000-0000000000b7', '11111111-1111-4111-8111-111111111111', '5a000000-0000-4000-8000-0000000000a1', '7e000000-0000-4000-8000-0000000000a1',
-   'c0000000-0000-4000-8000-0000000000d7', '1e000000-0000-4000-8000-0000000000f6', null, now() + interval '12 days', now() + interval '12 days 1 hour', now() + interval '12 days', now() + interval '12 days 1 hour', 'confirmed', 'user');
+   'c0000000-0000-4000-8000-0000000000d7', '1e000000-0000-4000-8000-0000000000f6', null, null, now() + interval '12 days', now() + interval '12 days 1 hour', now() + interval '12 days', now() + interval '12 days 1 hour', 'confirmed', 'user');
 select pg_temp.as_user('a0000000-0000-4000-8000-0000000000a1');
 select is(public.contact_unmerge('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d6'), true, 'Pat is unmerged: her calls go back, Quinn''s visit stays on Quinn');
+select ok((public.appointment_cancel('11111111-1111-4111-8111-111111111111', 'a9000000-0000-4000-8000-0000000000b7', 'changed mind') ->> 'error') is null,
+  'Quinn''s visit, booked under Pat''s job, is cancelled through the real function');
 select set_config('p55.p', public.contact_delete_records('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d6')::text, false);
 reset role;
 select is((select count(*)::int from public.appointments where id in ('a9000000-0000-4000-8000-0000000000b6', 'a9000000-0000-4000-8000-0000000000b7')), 2,
@@ -246,6 +261,9 @@ select is((select lead_id::text from public.appointments where id = 'a9000000-00
 select is((select source_call_id::text from public.appointments where id = 'a9000000-0000-4000-8000-0000000000b6'), 'ca000000-0000-4000-8000-0000000000f3',
   'M2: the visit''s own call link is untouched');
 select is((select count(*)::int from public.contacts where id = 'c0000000-0000-4000-8000-0000000000d7'), 1, 'M2: Quinn is still there');
+select ok((select count(*) >= 1 and bool_and(lead_id is null) from public.contact_events
+           where contact_id = 'c0000000-0000-4000-8000-0000000000d7' and kind = 'visit_cancelled'),
+  'Quinn''s cancel note names Pat''s job; deleting Pat succeeded and the note stayed, with that link cleared');
 select ok((select caller_e164 is null and summary is null and contact_id is null from public.calls where id in ('ca000000-0000-4000-8000-0000000000f3')),
   'M2: the call Quinn''s visit points at is kept as an empty entry');
 select ok((select count(*) = 1 and bool_and(caller_e164 is null and summary is null) from public.calls where id = 'ca000000-0000-4000-8000-0000000000f4'),
@@ -266,6 +284,25 @@ select ok((select bool_and(caller_e164 is null and summary is null and contact_i
            from public.calls where id in ('ca000000-0000-4000-8000-0000000000f5', 'ca000000-0000-4000-8000-0000000000f6')),
   'm3, m4: kept calls are blank, handled (out of the needs-you queue) and marked complete so a repair pass leaves them');
 select is((select count(*)::int from public.calls where id = 'ca000000-0000-4000-8000-0000000000f7'), 0, 'm7: the plain call is gone');
+
+-- Delete Sol (merged Rae in, booked on Rae's call and conversation, unmerged Rae): Rae's things stay.
+select pg_temp.as_user('a0000000-0000-4000-8000-0000000000a1');
+select is(public.contact_merge('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d9', 'c0000000-0000-4000-8000-0000000000da'), true, 'Rae is merged into Sol');
+reset role;
+insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, contact_id, source_call_id, source_conversation_id, starts_at, ends_at, block_start, block_end, status, created_by_kind) values
+  ('a9000000-0000-4000-8000-0000000000b8', '11111111-1111-4111-8111-111111111111', '5a000000-0000-4000-8000-0000000000a1', '7e000000-0000-4000-8000-0000000000a1',
+   'c0000000-0000-4000-8000-0000000000da', 'ca000000-0000-4000-8000-0000000000f8', 'conv_del_r1', now() + interval '13 days', now() + interval '13 days 1 hour', now() + interval '13 days', now() + interval '13 days 1 hour', 'confirmed', 'user');
+select pg_temp.as_user('a0000000-0000-4000-8000-0000000000a1');
+select is(public.contact_unmerge('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000d9'), true, 'Rae is unmerged');
+select ok(public.contact_delete_records('11111111-1111-4111-8111-111111111111', 'c0000000-0000-4000-8000-0000000000da') is not null, 'Sol''s records are deleted');
+reset role;
+select is((select count(*)::int from public.contacts where id = 'c0000000-0000-4000-8000-0000000000da')
+        + (select count(*)::int from public.appointments where id = 'a9000000-0000-4000-8000-0000000000b8'), 0, 'Sol and the visit booked for Sol are gone');
+select is((select summary from public.calls where id = 'ca000000-0000-4000-8000-0000000000f8'), 'Rae call', 'Rae''s call stays whole');
+select is((select count(*)::int from public.conversation_intents where provider_conversation_id = 'conv_del_r1')
+        + (select count(*)::int from public.tool_calls where provider_conversation_id = 'conv_del_r1'), 2, 'Rae''s conversation records stay');
+select is((select count(*)::int from public.notification_events where dedupe_key = 'del-urgent-r1'), 1, 'Rae''s urgent bell entry stays');
+select is((select count(*)::int from public.contact_events where id = 'ce000000-0000-4000-8000-0000000000a1'), 1, 'Rae''s note stays');
 
 select * from finish();
 rollback;
