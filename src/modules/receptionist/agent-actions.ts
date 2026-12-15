@@ -8,7 +8,6 @@ import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
 import { FaqSchema, KnowledgeContentSchema } from "./types";
 
-const PATH = "/settings/receptionist";
 
 /** The signed-in member's own client and business (never one the caller names). Owner-only actions pass ["owner"]. */
 async function member(roles: readonly ("owner" | "manager")[]) {
@@ -46,7 +45,7 @@ async function writeFaqs(
     if (!next.success) return { ok: false, code: "invalid" };
     const r = await m.supabase.rpc("knowledge_draft_save", { p_tenant_id: m.tenantId, p_content: next.data, p_expected_revision: revision });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
-    revalidatePath(PATH);
+    revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
     return { ok: false, code: "failed" };
@@ -71,7 +70,7 @@ export async function publishKnowledge(): Promise<AgentResult> {
   try {
     const r = await m.supabase.rpc("knowledge_publish", { p_tenant_id: m.tenantId });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
-    revalidatePath(PATH);
+    revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
     return { ok: false, code: "failed" };
@@ -113,7 +112,7 @@ export async function savePriceRule(form: PriceForm): Promise<AgentResult & { fi
     };
     const r = await m.supabase.rpc("pricing_rule_save", { p_tenant_id: m.tenantId, p_rule: rule });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
-    revalidatePath(PATH);
+    revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
     return { ok: false, code: "failed" };
@@ -128,7 +127,7 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
   try {
     const r = await m.supabase.rpc("pricing_rule_approve", { p_tenant_id: m.tenantId, p_rule_id: ruleId });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
-    revalidatePath(PATH);
+    revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
     return { ok: false, code: "failed" };
@@ -157,7 +156,7 @@ export async function saveTransfer(input: { label: string; phone: string }): Pro
       if (switchOff) await m.supabase.rpc("transfer_destination_set_active", { p_tenant_id: m.tenantId, p_id: switchOff, p_active: true });
       return { ok: false, code: codeFromDbError(r.error) };
     }
-    revalidatePath(PATH);
+    revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
     return { ok: false, code: "failed" };
