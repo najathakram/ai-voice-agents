@@ -3,6 +3,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js/min";
 import { formatPhone } from "@/lib/format";
 import { outcomeLabel } from "@/modules/calls/outcome-filter";
 import type { CallListItem } from "@/modules/calls/queries";
+import { STAGE_LABEL, type CustomerListItem } from "@/modules/customers/types";
 
 /**
  * The calls CSV (UC20, UC21). Pure: rows in, text out. Three rules live here and nowhere else:
@@ -69,4 +70,27 @@ export function callsToCsv(items: readonly CallListItem[], timeZone: string): st
 /** "calls-2026-12-11.csv": the day in the business's zone. */
 export function callsCsvFileName(now: number, timeZone: string): string {
   return `calls-${csvTime(new Date(now).toISOString(), timeZone).slice(0, 10)}.csv`;
+}
+
+/**
+ * The customers CSV: only what the Customers screen shows (name, number, email, address, last activity, the current
+ * job's stage, next step and due day). Same escaping and formatting rules as the calls CSV.
+ */
+export function customersToCsv(items: readonly CustomerListItem[], timeZone: string): string {
+  const data = items.map((c) => [
+    c.name ?? "",
+    csvPhone(c.phoneE164, false),
+    c.email ?? "",
+    c.address ?? "",
+    csvTime(c.lastActivityAt, timeZone),
+    c.current ? STAGE_LABEL[c.current.stage] : "",
+    c.current?.nextStep ?? "",
+    c.current?.nextStepDue ?? "",
+  ]);
+  const fields = ["Name", "Phone", "Email", "Address", `Last activity (${timeZone})`, "Job stage", "Next step", "Next step due"];
+  return Papa.unparse({ fields, data }, { escapeFormulae: true, newline: "\r\n" });
+}
+
+export function customersCsvFileName(now: number, timeZone: string): string {
+  return `customers-${csvTime(new Date(now).toISOString(), timeZone).slice(0, 10)}.csv`;
 }

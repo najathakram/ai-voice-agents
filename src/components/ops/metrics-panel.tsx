@@ -23,7 +23,7 @@ function Row({ label, value, warn = false }: { label: string; value: React.React
 
 /**
  * Staff metrics for the platform admin: queue lag, lanes, reconcile, recordings. Aggregates only (the function
- * behind it returns no tenant, call or caller data). Mounted by the admin area in a later slice; this slice adds no page.
+ * behind it returns no tenant, call or caller data). Mounted on the /admin console page.
  */
 export function MetricsPanel({ metrics }: { metrics: OpsMetrics }) {
   const lanes = Object.entries(metrics.lanes).sort(([a], [b]) => a.localeCompare(b));

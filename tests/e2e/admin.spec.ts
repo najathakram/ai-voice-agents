@@ -125,6 +125,8 @@ test("the code check refuses a wrong code and opens the console with the right o
   await expect(billing.getByRole("heading", { name: "Billing" })).toBeVisible();
   await expect(billing).toContainText("The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.");
   await expect(billing).toContainText("The billing job");
+  // The staff metrics panel sits on the start page, for this admin only.
+  await expect(page.getByTestId("admin-metrics").filter({ visible: true }).getByRole("heading", { name: "Operations" })).toBeVisible();
   world.aal2 = (await page.context().storageState()).cookies;
   await expectNoSeriousA11yViolations(page);
   // The visit was recorded.

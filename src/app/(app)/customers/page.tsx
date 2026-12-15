@@ -7,6 +7,7 @@ import { buildDetail, buildRows } from "@/components/customers/build";
 import { CustomerDetail } from "@/components/customers/customer-detail";
 import { CustomersScreen } from "@/components/customers/customers-screen";
 import { customersHref, parseFilter, type CustomerFilter } from "@/components/customers/href";
+import { zoneWords } from "@/modules/calls/outcome-filter";
 import { tenantToday } from "@/modules/customers/present";
 import { contactLabelsForUser, getCustomerForUser, listCustomersForUser, listMembersForUser } from "@/modules/customers/queries";
 import { requireMembership } from "@/modules/tenancy/context";
@@ -62,7 +63,7 @@ function DetailSkeleton() {
 
 async function CustomersContent({ searchParams }: { searchParams: Search }) {
   const ctx = await requireMembership();
-  const { tenantId, tenant } = ctx.active;
+  const { tenantId, tenant, role } = ctx.active;
   const sp = await searchParams;
   const filter = parseFilter(sp.filter);
   const q = first(sp.q).slice(0, 60);
@@ -93,6 +94,8 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
       truncated={data.truncated}
       selectedId={selectedId}
       explicit={explicitId !== null}
+      canExport={role === "owner" || role === "manager"}
+      zoneLabel={zoneWords(tenant.timezone)}
     >
       {selectedId && (
         <Suspense key={selectedId} fallback={<DetailSkeleton />}>
