@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { uniqueServiceKey } from "@/modules/pricing/service-key";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, parsePriceForm, parseTransferForm, type PriceForm } from "./agent-screen";
+import { loadTransfer } from "./agent-queries";
 import { compileForTenant, publishDeps } from "./publish-server";
 import { approveRelease, compileForAgent, createRelease, publishRelease } from "./releases";
 import { createServiceClient } from "@/server/supabase-admin";
@@ -187,15 +188,21 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
 
 /**
  * Saves the one number calls may be transferred to. Owner only. Format, "not one of our numbers" and switching the
- * previous number off all happen inside transfer_destination_save, in one transaction.
+ * previous number off all happen inside transfer_destination_save, in one transaction. A page that loaded another number than
+ * the saved one is refused as stale (the same wording as every other receptionist save).
  */
-export async function saveTransfer(input: { label: string; phone: string }): Promise<AgentResult> {
+export async function saveTransfer(input: { label: string; phone: string; expectedPhone: string | null }): Promise<AgentResult> {
   if (typeof input?.label !== "string" || typeof input.phone !== "string") return { ok: false, code: "invalid" };
+  if (input.expectedPhone !== null && typeof input.expectedPhone !== "string") return { ok: false, code: "invalid" };
   const parsed = parseTransferForm(input);
   if (!parsed.ok) return { ok: false, code: "invalid", field: parsed.field, message: parsed.message };
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
+    // `expectedPhone` is the number this page loaded. If the saved number is another one now, this save would put the old one back.
+    const current = await loadTransfer(m.tenantId);
+    if (current === undefined) return { ok: false, code: "failed" };
+    if ((current?.phone ?? null) !== input.expectedPhone) return { ok: false, code: "stale" };
     const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: parsed.label, p_phone_e164: parsed.phone });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");

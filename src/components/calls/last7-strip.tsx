@@ -22,7 +22,7 @@ export function Last7Strip({ data, windowText }: { data: Last7; windowText: stri
     { key: "needs", count: data.needsYou, label: "need you", href: outcomeHref("needs", "", null, "7d") },
     { key: "done", count: data.done, label: "done", href: outcomeHref("done", "", null, "7d") },
     { key: "jobs", count: data.jobs, label: "jobs from calls", href: null },
-    { key: "visits", count: data.visits, label: "confirmed visits", href: null },
+    { key: "visits", count: data.visits, label: "visits booked", href: null },
   ];
   const body = (t: Tile) => (
     <>

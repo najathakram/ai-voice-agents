@@ -46,6 +46,15 @@ describe("uniqueServiceKey", () => {
       expect(uniqueServiceKey(y, rows([uniqueServiceKey(x, []), x]))).not.toBe(uniqueServiceKey(x, []));
     }
   });
+  it("P58-c: names that differ only by < > + or # keep four different keys, in any order", () => {
+    const names = ["A+B", "A#B", "A<B", "A>B"];
+    const used: { service_key: string; label: string }[] = [];
+    for (const name of names) used.push({ service_key: uniqueServiceKey(name, used), label: name });
+    expect(new Set(used.map((u) => u.service_key)).size).toBe(4);
+    // Each name finds its own key again, and the tool's loose name match (nameKey) is the very reason the keys must differ.
+    for (const u of used) expect(uniqueServiceKey(u.label, used)).toBe(u.service_key);
+    expect(new Set(names.map(nameKey)).size).toBe(1);
+  });
   it("gives two names equal in their first 40 characters two keys", () => {
     const front = "Standard residential exterior window cleaning, front";
     const back = "Standard residential exterior window cleaning, back";

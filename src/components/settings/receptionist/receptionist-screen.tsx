@@ -466,7 +466,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => saveTransfer({ label, phone }), "Transfer number saved.", () => {
+            void run(() => saveTransfer({ label, phone, expectedPhone: transfer?.phone ?? null }), "Transfer number saved.", () => {
               setTypedLabel(null);
               setTypedPhone(null);
             });
