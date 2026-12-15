@@ -52,7 +52,7 @@ const LINE = {
   usage_80: "You have used most of this month's plan",
   usage_100: "You have used all of this month's plan",
   payment_failed: "A payment did not go through",
-  call_needs_you: "A caller wants a call back",
+  call_needs_you: "A call needs you",
 } as const;
 
 async function setPlatformSender(state: "ready" | "not_set_up") {
