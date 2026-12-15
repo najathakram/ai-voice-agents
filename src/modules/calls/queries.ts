@@ -387,7 +387,7 @@ export interface Last7 {
   done: number;
   /** Jobs (leads) made from a call in the window. No list has this filter, so no link. */
   jobs: number;
-  /** Visits made from a call and confirmed, completed or no show (still booked by the call), created in the window. No list has this filter, so no link. */
+  /** Visits the receptionist booked (ever confirmed, whatever became of them) in the window: public.visits_booked, the pilot review's rule. No list has this filter, so no link. */
   visits: number;
   /** The clock reading every count used (milliseconds). */
   now: number;
@@ -409,7 +409,7 @@ export async function queryLast7(supabase: SupabaseClient, tenantId: string, now
     head("calls").or(needsOwnerFilter(now)).gte("sort_at", since),
     head("calls").or(HANDLED_FILTER).gte("sort_at", since),
     head("leads").not("source_call_id", "is", null).gte("created_at", since),
-    head("appointments").not("source_call_id", "is", null).in("status", ["confirmed", "completed", "no_show"]).gte("created_at", since),
+    supabase.rpc("visits_booked", { p_tenant_id: tenantId, p_from: since, p_to: new Date(now).toISOString() }),
   ]);
   for (const r of [answeredRes, needsRes, doneRes, jobsRes, visitsRes]) if (r.error) throw new Error("last7_failed");
   return {
@@ -417,7 +417,7 @@ export async function queryLast7(supabase: SupabaseClient, tenantId: string, now
     needsYou: needsRes.count ?? 0,
     done: doneRes.count ?? 0,
     jobs: jobsRes.count ?? 0,
-    visits: visitsRes.count ?? 0,
+    visits: Number(visitsRes.data ?? 0),
     now,
   };
 }

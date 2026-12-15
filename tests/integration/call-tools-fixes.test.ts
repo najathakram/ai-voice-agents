@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
 import { queryCallsPage, queryLast7, queryToday } from "@/modules/calls/queries";
+import { uniqueServiceKey } from "@/modules/pricing/service-key";
 import { needReason } from "@/modules/calls/triage";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { RPC, SERVICE_RPC } from "@/modules/receptionist/types";
@@ -327,6 +328,18 @@ describe("Q52: approved prices are found by the name the caller says", () => {
     expect(r).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en });
     expect([...(r.data!.services as string[])].sort()).toEqual(["Tree removal < 30 ft", "Tree removal > 30 ft"]);
     expect(JSON.stringify(r)).not.toMatch(/100|900/);
+  });
+
+  it("P58-c: services named A+B and A#B, saved as new rules, keep their own keys and each is quoted its own price", async () => {
+    const o = await makeOrg("p58-price-sym");
+    for (const [label, cents] of [["A+B", 10000], ["A#B", 90000]] as const) {
+      const used = (await db.from("pricing_rules").select("service_key, label").eq("tenant_id", o.tenant.tenantId)).data ?? [];
+      await rule(o, { service_key: uniqueServiceKey(label, used), label, min_cents: cents, max_cents: cents });
+    }
+    const { data } = await db.from("pricing_rules").select("service_key, label").eq("tenant_id", o.tenant.tenantId).eq("status", "approved");
+    expect(new Set((data ?? []).map((r) => r.service_key)).size).toBe(2);
+    expect((await ask(o, "A+B")).say).toContain("100 dollars");
+    expect((await ask(o, "A#B")).say).toContain("900 dollars");
   });
 
   it("a name that fits two different services gets no figure and the list", async () => {

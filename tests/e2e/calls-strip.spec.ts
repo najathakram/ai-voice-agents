@@ -81,8 +81,11 @@ test.beforeAll(async () => {
     status: "confirmed",
     created_by_kind: "receptionist",
     source_call_id: booked1,
-  });
+  }).select("id").single();
   if (visit.error) throw new Error(`could not seed a visit: ${visit.error.message}`);
+  // "Visits booked" counts visits the receptionist confirmed: the audit row the confirm step writes is the proof.
+  const proof = await db.from("audit_log").insert({ tenant_id: t.tenantId, actor_kind: "service", action: "appointment.confirmed", resource_type: "appointment", resource_id: visit.data.id });
+  if (proof.error) throw new Error(`could not seed the booking proof: ${proof.error.message}`);
   seeds.set(info.project.name, { tenantId: t.tenantId, owner, manager, staff });
 });
 
@@ -116,7 +119,7 @@ test("the strip counts, each link opens a list with the same number, and the exp
   expect(await tileCount(page, "jobs")).toBe(2);
   expect(await tileCount(page, "visits")).toBe(1);
   await expect(strip.getByText("jobs from calls")).toBeVisible();
-  await expect(strip.getByText("confirmed visits")).toBeVisible();
+  await expect(strip.getByText("visits booked")).toBeVisible();
   // Jobs and visits are plain numbers: there is no list with the same filter, so there is nothing to click.
   await expect(strip.getByRole("link")).toHaveCount(3);
   await expectNoSeriousA11yViolations(page);

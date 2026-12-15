@@ -110,4 +110,18 @@ describe("ops status from a dead event", () => {
     await db.from("billing_alerts").delete().eq("dedupe_key", key);
     await db.from("webhook_inbox").delete().in("id", [...ids, stripe!.id as number]);
   });
+  it("P58-g: a dead row in the reconcile lane raises the same one-per-day platform alert", async () => {
+    const dedupe = `reconcile.repair:p58g_${conversationId()}`;
+    const { data: row, error } = await db.from("webhook_inbox")
+      .insert({ provider: "phonic", dedupe_key: dedupe, event_type: "reconcile.repair", lane: "reconcile", state: "dead", last_error: "p58_reconcile_dead", payload: { scrubbed: true } })
+      .select("id, received_at").single();
+    if (error) throw error;
+    const key = `inbox_dead:phonic:p58_reconcile_dead:${new Date(String(row.received_at)).toISOString().slice(0, 10)}`;
+    await db.from("billing_alerts").delete().eq("dedupe_key", key);
+    for (let i = 0; i < 2; i += 1) expect((await db.rpc("ops_status_refresh_service")).error).toBeNull();
+    const { data: alerts } = await db.from("billing_alerts").select("kind, tenant_id, result").eq("dedupe_key", key);
+    expect(alerts).toEqual([{ kind: "billing_attention", tenant_id: null, result: "p58_reconcile_dead" }]);
+    await db.from("billing_alerts").delete().eq("dedupe_key", key);
+    await db.from("webhook_inbox").delete().eq("id", row.id as number);
+  });
 });

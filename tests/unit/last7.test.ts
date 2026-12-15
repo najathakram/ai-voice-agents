@@ -45,7 +45,7 @@ describe("the strip", () => {
   const data = { answered: 12, needsYou: 3, done: 7, jobs: 4, visits: 2, now: Date.parse("2026-12-11T19:00:00Z") };
   const html = renderToStaticMarkup(createElement(Last7Strip, { data, windowText: windowLine(data.now, "America/New_York") }));
   it("shows five counts with their words and the window line", () => {
-    for (const label of ["answered", "need you", "done", "jobs from calls", "confirmed visits"]) expect(html).toContain(label);
+    for (const label of ["answered", "need you", "done", "jobs from calls", "visits booked"]) expect(html).toContain(label);
     expect(html).toContain("Dec 4 to Dec 11, Eastern time.");
     expect(html).toContain("Last 7 days");
   });

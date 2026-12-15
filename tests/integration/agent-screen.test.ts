@@ -156,19 +156,19 @@ describe("price rules", () => {
 describe("transfer number", () => {
   it("owner saves, then changes it; bad formats and our own numbers are refused; manager cannot", async () => {
     as(manager, a);
-    expect(await A.saveTransfer({ label: "Office", phone: "+14155550101" })).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.saveTransfer({ label: "Office", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
     const refused = { ok: false, code: "invalid", field: "phone", message: "Enter a US or Canada phone number, such as (512) 555-0190. Premium-rate numbers (900 and 976) cannot be used." };
-    for (const phone of ["555-0101", "(900) 555-0190", "+442071838750", "+12129760190"]) expect(await A.saveTransfer({ label: "Office", phone })).toEqual(refused);
-    expect(await A.saveTransfer({ label: " ", phone: "+14155550101" })).toEqual({ ok: false, code: "invalid", field: "label", message: "Enter a name, up to 80 characters." });
+    for (const phone of ["555-0101", "(900) 555-0190", "+442071838750", "+12129760190"]) expect(await A.saveTransfer({ label: "Office", phone, expectedPhone: null })).toEqual(refused);
+    expect(await A.saveTransfer({ label: " ", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: false, code: "invalid", field: "label", message: "Enter a name, up to 80 characters." });
     expect(await Q.loadTransfer(a.tenantId)).toBeNull();
-    expect(await A.saveTransfer({ label: "Office", phone: "+14155550101" })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ label: "Office", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: true });
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Office", phone: "+14155550101" });
-    expect(await A.saveTransfer({ label: "Mobile", phone: "+14155550102" })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ label: "Mobile", phone: "+14155550102", expectedPhone: "+14155550101" })).toEqual({ ok: true });
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Mobile", phone: "+14155550102" });
 
     await db.from("phone_numbers").insert({ tenant_id: a.tenantId, public_number: "+14155550131", forwarding_did: "+14155550132" });
-    expect(await A.saveTransfer({ label: "Loop", phone: "+14155550132" })).toEqual({ ok: false, code: "number_unavailable" });
+    expect(await A.saveTransfer({ label: "Loop", phone: "+14155550132", expectedPhone: "+14155550102" })).toEqual({ ok: false, code: "number_unavailable" });
     // The failed change did not leave the business without a number.
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ phone: "+14155550102" });
     const { data } = await db.from("transfer_destinations").select("phone_e164").eq("tenant_id", a.tenantId).eq("active", true);
@@ -176,5 +176,21 @@ describe("transfer number", () => {
     // Wrong types are refused, not a 500.
     expect(await A.saveTransfer({ label: 5, phone: null } as never)).toEqual({ ok: false, code: "invalid" });
     expect(await A.savePriceRule({ label: 5 } as never)).toMatchObject({ ok: false, code: "invalid" });
+  });
+
+  it("P58-b: a save from a stale page is refused, so renaming the number never puts an older number back", async () => {
+    as(owner, a);
+    // Another owner changes the number while this person's page still shows +14155550102.
+    expect(await A.saveTransfer({ label: "Cell", phone: "+14155550103", expectedPhone: "+14155550102" })).toEqual({ ok: true });
+    // The stale page saves only a new name: it sends back the old number it loaded.
+    expect(await A.saveTransfer({ label: "Renamed", phone: "+14155550102", expectedPhone: "+14155550102" })).toEqual({ ok: false, code: "stale" });
+    // A page that saw no number at all is just as stale.
+    expect(await A.saveTransfer({ label: "First", phone: "+14155550104", expectedPhone: null })).toEqual({ ok: false, code: "stale" });
+    expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Cell", phone: "+14155550103" });
+    const { data } = await db.from("transfer_destinations").select("phone_e164").eq("tenant_id", a.tenantId).eq("active", true);
+    expect(data).toEqual([{ phone_e164: "+14155550103" }]);
+    // The current page saves a new name fine.
+    expect(await A.saveTransfer({ label: "Renamed", phone: "+14155550103", expectedPhone: "+14155550103" })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ label: "Odd", phone: "+14155550103", expectedPhone: 5 } as never)).toEqual({ ok: false, code: "invalid" });
   });
 });

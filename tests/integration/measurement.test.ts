@@ -321,14 +321,23 @@ describe("the last 7 days strip", () => {
       const end = new Date(start.getTime() + 3600_000);
       return { starts_at: start.toISOString(), ends_at: end.toISOString(), block_start: start.toISOString(), block_end: end.toISOString() };
     };
-    const visits = await db.from("appointments").insert([
+    // The proof of a booking is the audit row the confirm step writes (see public.visits_booked), not the status it has now.
+    const confirmedOnce = await db.from("appointments").insert([
       visit("confirmed"), // counted
       visit("completed", { ...past(1), finished_at: new Date(now - 19 * DAY).toISOString() }), // counted
-      visit("cancelled"), // not a confirmed visit
-      visit("confirmed", { source_call_id: null }), // made by hand
+      visit("no_show", { ...past(2), finished_at: new Date(now - 18 * DAY).toISOString() }), // counted: booked, whatever became of it
+      visit("cancelled"), // counted: it was booked, then cancelled
+      visit("confirmed", { source_call_id: null }), // counted: the call row was not linked to it yet
+      visit("confirmed", { created_by_kind: "user", source_call_id: null }), // made by hand
       visit("confirmed", { created_at: outsideWindow }), // before the window
-    ]);
-    if (visits.error) throw visits.error;
+    ]).select("id");
+    if (confirmedOnce.error) throw confirmedOnce.error;
+    const proof = await db.from("audit_log").insert(
+      confirmedOnce.data.map((v) => ({ tenant_id: t.tenantId, actor_kind: "service", action: "appointment.confirmed", resource_type: "appointment", resource_id: v.id as string })),
+    );
+    if (proof.error) throw proof.error;
+    const neverConfirmed = await db.from("appointments").insert([visit("cancelled")]); // no audit row: not counted
+    if (neverConfirmed.error) throw neverConfirmed.error;
   }
 
   beforeAll(async () => {
@@ -365,7 +374,7 @@ describe("the last 7 days strip", () => {
     const mine = await queryLast7(ownOwner.client, own.tenantId, now);
     // The other business has the same rows in the same window; none of them are counted here.
     const expectedNeeds = [...inWindowCombos.values()].filter((c) => needsOwner(c, now)).length;
-    expect(mine).toMatchObject({ needsYou: expectedNeeds, jobs: 2, visits: 2 });
+    expect(mine).toMatchObject({ needsYou: expectedNeeds, jobs: 2, visits: 5 });
     // Reading the other business's id through this person's session counts nothing (RLS), not even a leak of zero rows with a number.
     expect(await queryLast7(ownOwner.client, other.tenantId, now)).toMatchObject({ answered: 0, needsYou: 0, done: 0, jobs: 0, visits: 0 });
     // The export of the other business through this session is empty too.
@@ -412,10 +421,10 @@ describe("the last 7 days strip", () => {
     expect(walked).toBe(strip.needsYou);
   });
 
-  it("jobs and visits count only those made from a call in the window, and visits only confirmed or completed", async () => {
+  it("jobs count only those made from a call in the window; visits only those the receptionist booked (ever confirmed) in the window", async () => {
     const strip = await queryLast7(ownOwner.client, own.tenantId, now);
     expect(strip.jobs).toBe(2);
-    expect(strip.visits).toBe(2);
+    expect(strip.visits).toBe(5);
   });
 
   it("the export reads page after page, newest first, and says when it was cut at the cap", async () => {

@@ -199,6 +199,36 @@ describe("recording copy", () => {
     expect(await objectExists(callId)).toBe(false);
   });
 
+  it("P58-f: a copy job whose business was deleted ends at once, processed on the first attempt", async () => {
+    const gone = await createTenant(db, "recording-gone");
+    const conv = conversationId();
+    const ended = new Date(Date.now() - 20 * 60_000);
+    const snap = await db.rpc("apply_call_snapshot", {
+      p_tenant_id: gone.tenantId,
+      p_agent_id: gone.agentId,
+      p_provider_conversation_id: conv,
+      p_call: { started_at: new Date(ended.getTime() - 120_000).toISOString(), ended_at: ended.toISOString(), status: "completed", recording_state: "pending" },
+      p_turns: [],
+      p_full: true,
+      p_event_at: ended.toISOString(),
+    });
+    if (snap.error) throw snap.error;
+    const queued = await db.rpc("inbox_enqueue_if_absent", {
+      p_provider: "phonic", p_dedupe_key: `recording.copy:${conv}`, p_delivery_id: null, p_event_type: "recording.copy",
+      p_payload: { tenant_id: gone.tenantId, call_id: snap.data as string, conversation_id: conv }, p_lane: "job",
+    });
+    expect(queued.data).toBe("inserted");
+    // Not deleteTenant: that helper also removes the queued job, and the job is the thing under test.
+    expect((await db.from("tenants").delete().eq("id", gone.tenantId)).error).toBeNull();
+    for (let i = 0; i < 30; i += 1) {
+      const r = await runRecordingCopyBatch(db, depsFor(new FakePhonic()), { leaseSeconds: 330 });
+      const { data: job } = await db.from("webhook_inbox").select("state").eq("dedupe_key", `recording.copy:${conv}`).single();
+      if (job?.state === "processed" || r.claimed === 0) break;
+    }
+    const { data: job } = await db.from("webhook_inbox").select("attempts, state, last_error").eq("dedupe_key", `recording.copy:${conv}`).single();
+    expect(job).toEqual({ attempts: 1, state: "processed", last_error: null });
+  });
+
   it("refused consent: no copy is made", async () => {
     const { conv, callId } = await seedCall();
     await db.from("calls").update({ consent_state: "refused" }).eq("id", callId);

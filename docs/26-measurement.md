@@ -80,7 +80,7 @@ data; cannot be faked on fixtures), **No** (not measurable; say so on screen).
 | Undo and error counts | Blame people | Aggregate only, never per person |
 
 ## Where it is shown
-- **Owners**: Calls page "Last 7 days" strip (S6): answered, needed you, done, jobs from calls, confirmed visits, each
+- **Owners**: Calls page "Last 7 days" strip (S6): answered, needed you, done, jobs from calls, visits booked, each
   a link to the filtered list; plus "Questions it could not answer" on the Receptionist page (S3). No scores, no
   rankings, no percentages under 20 cases.
 - **Platform admin**: weekly pilot review per business (S6) with every metric above, its definition, n, and links.
