@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { REFUND_STATES } from "@/modules/billing/types";
+import { platformMessage, type PlatformFailCode } from "./model";
 
 /** What the platform admin card knows about one setup fee refund: the database's own answer (platform_refund_review). No caller number, summary or transcript. */
 
@@ -50,7 +51,16 @@ export function parseRefundReview(data: unknown): RefundReview | "absent" | null
 }
 
 export const STALE_REFUND_TEXT = "Something changed while this page was open. Nothing was saved. Check the latest calls below and decide again.";
+/** The words under the card after a refused move. "Check the latest calls" is only true where the move depended on the list. */
+export function refundFailText(code: PlatformFailCode, dependsOnList: boolean): string {
+  return code === "stale" && dependsOnList ? STALE_REFUND_TEXT : platformMessage(code);
+}
 export const MISSING_CALLS_TEXT = "Calls may be missing. Compare with the phone service's own call list before you decide.";
+
+/** The 14 days are over (half open: a call at exactly the end is outside), so the card speaks of them in the past. */
+export function windowIsOver(r: Pick<RefundReview, "window_ends_at">, now: number = Date.now()): boolean {
+  return Date.parse(r.window_ends_at) <= now;
+}
 
 /** "1 m 30 s", "45 s". */
 export function lengthText(seconds: number): string {
@@ -58,7 +68,7 @@ export function lengthText(seconds: number): string {
 }
 
 /** The line above the list when it is empty or incomplete. Null when the list speaks for itself. */
-export function emptyListText(r: Pick<RefundReview, "result" | "candidates" | "undecided" | "deleted">): string | null {
+export function emptyListText(r: Pick<RefundReview, "result" | "candidates">): string | null {
   if (r.candidates.length > 0) return null;
   return r.result === "none" ? "No calls found in our records." : "No calls to pick, but some calls could not be checked.";
 }

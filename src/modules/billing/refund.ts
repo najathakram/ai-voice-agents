@@ -12,8 +12,7 @@ import type { BillingPlan, FirstRealCall, HoldReason, RefundState } from "./type
  *   eligible  -> proposed     at window end plus settle time, with evidence from the tenant's WHOLE call history. Nothing
  *                             here ends the promise: only a platform admin naming a real call does (billing_confirm_first_call),
  *                             and "Check again" (billing_reopen_refund) undoes it. The job never makes those moves.
- *   proposed  -> approved     automatic only when refund_mode is auto, the seam says "none" and the wait is over;
- *                             "unknown" never approves. Otherwise a platform admin approves (billing_approve_refund)
+ *   proposed  -> approved     only a platform admin (billing_approve_refund); the job never approves, whatever refund_mode says
  *   approved  -> submitted    re-fetch the charge, hold on a refund, a dispute or a too large amount, adopt a refund
  *                             that already carries our row id, else create exactly the recorded setup line plus tax
  *   failed                    alert; no automatic retry (a person moves it back to approved)
@@ -211,7 +210,6 @@ export function createRefundStore(client: SupabaseClient = createServiceClient()
         p_from: a.from,
         p_to: a.to,
         p_evidence: a.evidence ?? null,
-        p_first_real_call_id: null,
         p_stripe_refund_id: a.stripeRefundId ?? null,
         p_hold_reason: a.holdReason ?? null,
       });
@@ -262,7 +260,6 @@ export interface RefundDeps {
 
 export interface RefundSummary {
   proposed: number;
-  autoApproved: number;
   submitted: number;
   adopted: number;
   held: number;
@@ -275,7 +272,6 @@ export interface RefundSummary {
 export function emptyRefundSummary(): RefundSummary {
   return {
     proposed: 0,
-    autoApproved: 0,
     submitted: 0,
     adopted: 0,
     held: 0,
@@ -307,23 +303,6 @@ export async function stepEligible(deps: RefundDeps, summary: RefundSummary): Pr
   }
 }
 
-/** proposed -> approved without a person: only in auto mode, only when the seam says "none", only after the wait. */
-export async function stepAutoApprove(deps: RefundDeps, summary: RefundSummary): Promise<void> {
-  if (deps.plan.refundMode !== "auto") return;
-  const rows = await deps.store.listRows(["proposed"]);
-  for (const row of rows) {
-    try {
-      if (row.proposedAt === null) continue;
-      if (deps.now.getTime() < Date.parse(row.proposedAt) + deps.plan.autoApproveAfterHours * 3_600_000) continue;
-      const seam = await deps.store.seam(row.tenantId);
-      if (seam !== "none") continue; // "unknown" never approves; "live" is a person's call
-      if (await deps.store.transition({ id: row.id, from: "proposed", to: "approved" })) summary.autoApproved += 1;
-    } catch {
-      summary.errors += 1;
-    }
-  }
-}
-
 async function hold(deps: RefundDeps, row: RefundRow, reason: HoldReason, summary: RefundSummary): Promise<void> {
   const moved = await deps.store.transition({ id: row.id, from: "approved", to: "held", holdReason: reason });
   if (!moved) return;
@@ -339,7 +318,7 @@ async function hold(deps: RefundDeps, row: RefundRow, reason: HoldReason, summar
 export const refundAlertKeys = {
   proposed: (row: { id: string; proposedAt: string | null; updatedAt: string }) => `refund_proposed:${row.id}:${row.proposedAt ?? row.updatedAt}`,
   held: (row: { id: string; holdReason: string | null; updatedAt: string }) => `refund_held:${row.id}:${row.holdReason ?? "none"}:${row.updatedAt}`,
-  failed: (row: { id: string; stripeRefundId: string | null; updatedAt: string }) => `refund_failed:${row.id}:${row.stripeRefundId ?? row.updatedAt}`,
+  failed: (row: { id: string; stripeRefundId: string | null; updatedAt: string }) => `refund_failed:${row.id}:${row.stripeRefundId}`,
   succeeded: (row: { id: string }) => `setup_fee_refunded:${row.id}`,
   /** Names the decision, so a case that is reopened and closed again is told again, and a repeat of one decision is not. */
   closed: (row: { id: string; decidedAt: string | null; updatedAt: string }) => `setup_fee_refund_closed:${row.id}:${row.decidedAt ?? row.updatedAt}`,
@@ -494,7 +473,7 @@ export async function stepAnnounce(deps: RefundDeps, summary: RefundSummary): Pr
 /** The whole D4 step of the job. A step that throws is counted and does not stop the next one. */
 export async function runRefundSteps(deps: RefundDeps): Promise<RefundSummary> {
   const summary = emptyRefundSummary();
-  for (const step of [stepEligible, stepAutoApprove, stepSubmit, stepAnnounce]) {
+  for (const step of [stepEligible, stepSubmit, stepAnnounce]) {
     try {
       await step(deps, summary);
     } catch {

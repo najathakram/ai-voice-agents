@@ -12,7 +12,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createStrictStripeFake } from "@/integrations/stripe/fake";
 import { createRecordingNotifier } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
-import { createRefundStore, stepAutoApprove, stepEligible, stepSubmit, emptyRefundSummary, type RefundDeps } from "@/modules/billing/refund";
+import { createRefundStore, runRefundSteps, stepEligible, stepSubmit, emptyRefundSummary, type RefundDeps } from "@/modules/billing/refund";
 import { createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
 import { createPlatformAdmin, nextTotpCode, type AdminPerson } from "../support/platform";
 
@@ -134,14 +134,14 @@ describe("eligible -> proposed", () => {
   });
 });
 
-describe("proposed -> approved without a person", () => {
-  it("unknown never auto-approves, even in auto mode after the wait", async () => {
+describe("proposed -> approved is never the job's", () => {
+  it("auto mode, long after the proposal: the job leaves the row proposed", async () => {
     const p = await paid("d4c", { paidAgoHours: 336 + 24, terms: 59_900, line: 59_900 });
     const { d } = deps({ plan: plan({ refund_mode: "auto", auto_approve_after_hours: 1 }) });
     await stepEligible(d, emptyRefundSummary());
     expect((await refundRow(p.refundId)).state).toBe("proposed");
     await db.from("setup_fee_refunds").update({ proposed_at: new Date(Date.now() - 200 * HOUR).toISOString() }).eq("id", p.refundId);
-    await stepAutoApprove(d, emptyRefundSummary());
+    await runRefundSteps(d);
     expect((await refundRow(p.refundId)).state).toBe("proposed");
   });
 });

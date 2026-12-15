@@ -10,7 +10,7 @@ import { formatDateTime } from "@/lib/format";
 import { formatCents } from "@/modules/billing/money";
 import { approveRefund, closeRefund, confirmFirstCall, releaseRefund, reopenRefund } from "@/modules/platform/actions";
 import { platformMessage } from "@/modules/platform/model";
-import { LABEL_TEXT, MISSING_CALLS_TEXT, STALE_REFUND_TEXT, emptyListText, lengthText, type RefundReview } from "@/modules/platform/refund-review";
+import { LABEL_TEXT, MISSING_CALLS_TEXT, emptyListText, lengthText, refundFailText, type RefundReview } from "@/modules/platform/refund-review";
 
 type Ask = "approve" | "confirm" | "close" | "release" | "reopen";
 
@@ -19,7 +19,7 @@ type Ask = "approve" | "confirm" | "close" | "release" | "reopen";
  * dialog each). The database decides every move; `false` from it is a stale screen, which clears the pick and reloads.
  * Lists no caller number, summary or transcript.
  */
-export function RefundCard({ tenantId, name, timeZone, review }: { tenantId: string; name: string; timeZone: string; review: RefundReview | null }) {
+export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { tenantId: string; name: string; timeZone: string; review: RefundReview | null; windowOver: boolean }) {
   const router = useRouter();
   const [picked, setPicked] = useState<string | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -68,7 +68,7 @@ export function RefundCard({ tenantId, name, timeZone, review }: { tenantId: str
                 : await reopenRefund({ tenantId, refundId: review!.id, from: state === "canceled" ? "canceled" : "ended_live" });
       setAsk(null);
       if (!r.ok) {
-        say(r.code === "stale" ? STALE_REFUND_TEXT : platformMessage(r.code), true);
+        say(refundFailText(r.code, showList && (ask === "approve" || ask === "confirm")), true);
         setPicked(null);
         router.refresh();
         return;
@@ -124,7 +124,7 @@ export function RefundCard({ tenantId, name, timeZone, review }: { tenantId: str
         {state === "proposed" || state === "failed"
           ? `${state === "failed" ? "The last refund attempt failed. " : ""}Waiting for your decision. ${amount} with tax. Paid ${formatDateTime(review.paid_at, timeZone)}. 14 days ended ${formatDateTime(review.window_ends_at, timeZone)}.`
           : state === "eligible"
-            ? `Nothing to decide yet. 14 days end ${formatDateTime(review.window_ends_at, timeZone)}. ${amount} with tax.`
+            ? `Nothing to decide yet. 14 days ${windowOver ? "ended" : "end"} ${formatDateTime(review.window_ends_at, timeZone)}. ${amount} with tax.`
             : state === "held"
               ? `On hold (${(review.hold_reason ?? "needs a look").replaceAll("_", " ")}). ${amount} with tax.`
               : state === "ended_live"

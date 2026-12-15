@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyListText, lengthText, parseRefundReview } from "@/modules/platform/refund-review";
+import { STALE_REFUND_TEXT, emptyListText, lengthText, parseRefundReview, refundFailText, windowIsOver } from "@/modules/platform/refund-review";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const base = {
@@ -10,6 +10,19 @@ const base = {
 };
 
 describe("the refund card's read (Q51)", () => {
+  it("the 14 days are over at exactly window_ends_at (half open), so the card says ended", () => {
+    const end = Date.parse(base.window_ends_at);
+    expect(windowIsOver(base, end - 1)).toBe(false);
+    expect(windowIsOver(base, end)).toBe(true);
+  });
+
+  it("the stale text names a list only where the move depends on the list; any other refusal says its own words", () => {
+    expect(refundFailText("stale", true)).toBe(STALE_REFUND_TEXT);
+    expect(refundFailText("stale", false)).not.toBe(STALE_REFUND_TEXT);
+    expect(refundFailText("stale", false)).not.toContain("calls below");
+    expect(refundFailText("failed", true)).not.toBe(STALE_REFUND_TEXT);
+  });
+
   it("accepts the database answer, calls the refusal absent and anything else unreadable", () => {
     expect(parseRefundReview(base)).toMatchObject({ state: "proposed", facts_key: "abc" });
     expect(parseRefundReview({ error: "not_found" })).toBe("absent");
@@ -19,9 +32,9 @@ describe("the refund card's read (Q51)", () => {
   });
 
   it("says why a list is empty: nothing found, or some calls could not be checked", () => {
-    expect(emptyListText({ result: "none", candidates: [], undecided: 0, deleted: 0 })).toBe("No calls found in our records.");
-    expect(emptyListText({ result: "unknown", candidates: [], undecided: 2, deleted: 0 })).toBe("No calls to pick, but some calls could not be checked.");
-    expect(emptyListText({ result: "unknown", candidates: base.candidates as never, undecided: 0, deleted: 0 })).toBeNull();
+    expect(emptyListText({ result: "none", candidates: [] })).toBe("No calls found in our records.");
+    expect(emptyListText({ result: "unknown", candidates: [] })).toBe("No calls to pick, but some calls could not be checked.");
+    expect(emptyListText({ result: "unknown", candidates: base.candidates as never })).toBeNull();
   });
 
   it("writes a call length in plain words", () => {

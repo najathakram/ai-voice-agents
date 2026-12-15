@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { alertKindLabel } from "@/modules/platform/billing-health";
 
 const state: { rows: unknown[] | null; error: unknown } = { rows: [], error: null };
-const health = { ok: true, undelivered: 2, billing_job: null, reconcile_job: null };
+const health = { ok: true, undelivered: 2, refunds_waiting: 0, billing_job: null, reconcile_job: null };
 vi.mock("@/server/env", () => ({ serverEnv: () => ({}) }));
 vi.mock("@/server/config", () => ({ getConfig: async () => ({}) })); // no stored values
 vi.mock("@/integrations/stripe/client", () => ({ getStripeBilling: () => ({ ok: false }) }));

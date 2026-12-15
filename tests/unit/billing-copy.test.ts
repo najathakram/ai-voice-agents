@@ -30,6 +30,7 @@ const TZ = "America/New_York";
 const base: RefundCopyInput = {
   state: "eligible",
   timeZone: TZ,
+  now: new Date("2026-12-10T00:00:00.000Z"),
   windowEndsAt: "2026-12-15T15:00:00.000Z",
   setupFeeCents: 29_950,
   refundCents: 31_450,
@@ -103,6 +104,11 @@ describe("refund wording by state (Q51 words)", () => {
     expect(copy("eligible")!.detail).toBe(
       "Test calls from you or your team do not count. A real customer call before you paid does count. A person checks before we decide.",
     );
+  });
+
+  it("eligible with the window already over reads like a review, never 'by {past date}' (the job has not run yet)", () => {
+    expect(text(copy("eligible", { now: new Date("2026-12-15T15:00:00.000Z") }))).toBe(review());
+    expect(text(copy("eligible", { now: new Date("2026-12-15T14:59:59.999Z") }))).toContain("If we do not answer a real customer call for you by");
   });
 
   it("ended_live names the call date and how to ask for a second look, and never claims a date it does not have", () => {

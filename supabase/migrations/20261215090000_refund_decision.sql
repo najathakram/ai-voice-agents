@@ -304,6 +304,24 @@ $$;
 revoke all on function public.platform_refund_review(uuid) from public, anon;
 grant execute on function public.platform_refund_review(uuid) to authenticated;
 
+-- ---------------------------------------------------------------- approving is never automatic (ruling 10)
+-- The copy of 20261212050000 without proposed -> approved: refund_transition raises for it whatever the plan's refund_mode says, so
+-- no job can approve. Only billing_approve_refund (a platform admin) moves a row to approved.
+create or replace function private.refund_transition_allowed(p_from text, p_to text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select (p_from, p_to) in (
+    ('eligible', 'ended_live'), ('eligible', 'proposed'), ('eligible', 'held'),
+    ('proposed', 'canceled'), ('proposed', 'held'),
+    ('approved', 'proposed'), ('approved', 'submitted'), ('approved', 'held'),
+    ('submitted', 'submitted'), ('submitted', 'succeeded'), ('submitted', 'failed'), ('submitted', 'held'),
+    ('failed', 'approved'), ('failed', 'held'),
+    ('held', 'canceled'));
+$$;
+
 -- ---------------------------------------------------------------- the start page count
 -- Same body as 20261213090000 plus refunds_waiting (proposed, held, failed).
 create or replace function public.platform_billing_health()
@@ -529,8 +547,9 @@ begin
     from unnest(private.notification_kinds()) as k(kind)
     left join public.notification_prefs p
       on p.tenant_id = p_tenant_id and p.user_id = v_uid and p.kind = k.kind
-    -- Payment and refund notices are the owner's: a manager is not offered a switch for them.
-    where v_role = 'owner' or k.kind not in ('payment_failed', 'billing_lapsed', 'refund_proposed', 'setup_fee_refunded', 'setup_fee_refund_closed')
+    -- Payment and refund notices are the owner's: a manager is not offered a switch for them. refund_proposed goes to the
+    -- platform admin only (the owner is told when it is decided), so nobody is offered a switch that never sends.
+    where k.kind <> 'refund_proposed' and (v_role = 'owner' or k.kind not in ('payment_failed', 'billing_lapsed', 'refund_proposed', 'setup_fee_refunded', 'setup_fee_refund_closed'))
     order by k.kind;
 end;
 $$;

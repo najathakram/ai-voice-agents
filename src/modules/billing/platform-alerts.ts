@@ -11,7 +11,7 @@ import { adminRowKind, audienceFor, BILLING_NOTIFICATION_KINDS } from "./notifie
  * the reconcile job (which raises billing_job_stale, so a dead billing job is mailed from there) email each such row to one
  * configured address (PLATFORM_ALERT_EMAIL) and mark it delivered on a definite "sent". Only the kinds the platform admin is
  * an audience for are sent: the owner's kinds are not (the billing job hands those to the owner and marks them). A kind both
- * are told (refund_proposed, billing_lapsed) has an admin row of its own (adminRowKind), so this mail never marks the owner's. The row id is the idempotency key, so a
+ * are told (billing_lapsed; refund_proposed goes to the platform admin only) has an admin row of its own (adminRowKind), so this mail never marks the owner's. The row id is the idempotency key, so a
  * crash between sending and marking sends nothing twice for as long as the provider keeps the key (24 hours with Resend).
  * The mail holds the kind, the business id, the dedupe key and the time. The dedupe key is built only from kind words, our
  * own ids, Stripe ids and times (every builder was read), never a name, number, address or amount.

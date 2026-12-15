@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(133);
+select plan(134);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-0000000050a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated'),
@@ -350,8 +350,14 @@ update public.setup_fee_refunds set window_ends_at = now() - interval '3 hours'
   where tenant_id = '11111111-1111-4111-8111-1111111150a1';
 select is(public.refund_transition((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1'),
   'eligible', 'proposed', '{"completed_calls": 0}'::jsonb), true, 'refund: after the window and settle time it is proposed with evidence');
-select is(public.refund_transition((select id from public.setup_fee_refunds where tenant_id = '11111111-1111-4111-8111-1111111150a1'),
-  'proposed', 'approved'), false, 'refund: the service cannot approve in approve mode; a person must');
+select throws_ok($$select public.refund_transition((select id from public.setup_fee_refunds
+    where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'approved')$$, '22023', null,
+  'refund: the service cannot approve in approve mode; a person must');
+update public.billing_plans set refund_mode = 'auto' where code = 'standard';
+select throws_ok($$select public.refund_transition((select id from public.setup_fee_refunds
+    where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'approved')$$, '22023', null,
+  'refund: nor in auto mode (Q51 ruling 10: approving is never automatic)');
+update public.billing_plans set refund_mode = 'approve' where code = 'standard';
 select throws_ok($$select public.refund_transition((select id from public.setup_fee_refunds
     where tenant_id = '11111111-1111-4111-8111-1111111150a1'), 'proposed', 'canceled')$$, '22023', null,
   'refund: declining is for a platform admin, not the service function');

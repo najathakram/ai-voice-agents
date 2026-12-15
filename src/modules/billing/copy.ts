@@ -175,6 +175,7 @@ function stateGrace(graceEnd: string | null): StateCopy {
 export interface RefundCopyInput {
   state: RefundState;
   timeZone: string;
+  now: Date;
   windowEndsAt: string;
   /** The setup fee paid, as recorded on the first payment (no tax). Null when the invoice had no setup line. */
   setupFeeCents: number | null;
@@ -198,7 +199,8 @@ export function refundCopy(i: RefundCopyInput): RefundCopy | null {
     case "not_offered":
       return null;
     case "eligible":
-      return refundEligible(i);
+      // The job proposes a settle time after the window ends; until then the window is over and a person will check.
+      return i.now.getTime() >= Date.parse(i.windowEndsAt) ? refundReview(i) : refundEligible(i);
     case "ended_live":
       return refundEndedLive(i);
     case "proposed":

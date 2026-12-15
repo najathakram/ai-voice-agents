@@ -20,6 +20,7 @@ export function RefundPanel({
   const text = refundCopy({
     state: refund.state,
     timeZone,
+    now: new Date(),
     windowEndsAt: refund.windowEndsAt,
     setupFeeCents: refund.setupFeeCents,
     refundCents: refund.refundCents,

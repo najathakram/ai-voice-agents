@@ -11,6 +11,7 @@ import { timeZoneLabel } from "@/lib/format";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { loadRefundReview, loadTenant } from "@/modules/platform/queries";
+import { windowIsOver } from "@/modules/platform/refund-review";
 import { loadConnectState } from "@/modules/receptionist/connect-server";
 
 export const metadata = { title: "Business" };
@@ -60,7 +61,7 @@ async function TenantContent({ params, searchParams }: { params: Promise<{ id: s
       </dl>
       {refund !== "absent" && (
         <div className="mt-6 max-w-xl">
-          <RefundCard tenantId={tenant.id} name={tenant.name} timeZone={tenant.timezone} review={refund} />
+          <RefundCard tenantId={tenant.id} name={tenant.name} timeZone={tenant.timezone} review={refund} windowOver={refund !== null && windowIsOver(refund)} />
         </div>
       )}
       <p className="mt-6 text-sm">

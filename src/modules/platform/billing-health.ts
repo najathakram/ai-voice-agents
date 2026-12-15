@@ -5,7 +5,7 @@ import { BILLING_JOB_INTERVAL_MINUTES, BILLING_RECONCILE_INTERVAL_MINUTES, isHea
 /** What the platform admin start page says about billing: alerts nobody has been told about and the two billing jobs' heartbeats. */
 
 const Beat = z.object({ last_run_at: z.string().nullable(), last_result: z.string().nullable() }).nullable();
-const Answer = z.object({ ok: z.literal(true), undelivered: z.number().int().min(0), refunds_waiting: z.number().int().min(0).default(0), billing_job: Beat, reconcile_job: Beat });
+const Answer = z.object({ ok: z.literal(true), undelivered: z.number().int().min(0), refunds_waiting: z.number().int().min(0), billing_job: Beat, reconcile_job: Beat });
 export type BillingHealth = z.infer<typeof Answer>;
 
 /** Null for anything but the database's own answer (a refusal, an error, an unreadable shape). */

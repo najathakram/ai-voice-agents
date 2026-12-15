@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(32);
+select plan(33);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a7000000-0000-4000-8000-0000000000a1', 'owner@launch-g.synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -82,10 +82,11 @@ select is((select count(*)::int from public.notification_prefs_effective(pg_temp
            where kind in ('payment_failed', 'billing_lapsed', 'refund_proposed', 'setup_fee_refunded')), 0,
   'none of them a payment or refund notice, so no switch is offered');
 set local request.jwt.claims = '{"sub":"a7000000-0000-4000-8000-0000000000a1","role":"authenticated"}';
-select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 19, 'the owner lists 19 kinds');
+select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 18, 'the owner lists 18 kinds (refund_proposed goes to the platform admin; it has no switch)');
 select is((select string_agg(kind || ':' || email::text, ',' order by kind) from public.notification_prefs_effective(pg_temp.ta())
            where kind in ('billing_lapsed', 'refund_proposed', 'setup_fee_refunded')),
-  'billing_lapsed:true,refund_proposed:true,setup_fee_refunded:true', 'with the email switch on for each');
+  'billing_lapsed:true,setup_fee_refunded:true', 'with the email switch on for each, and none offered for refund_proposed');
+select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta()) where kind = 'refund_proposed'), 0, 'the owner is not offered a switch that never sends');
 select is(public.notification_pref_set(pg_temp.ta(), 'billing_lapsed', false) ->> 'ok', 'true', 'the owner can turn one off');
 select is(public.notification_pref_set(pg_temp.ta(), 'setup_fee_refunded', false) ->> 'ok', 'true', 'and another');
 select is(public.notification_pref_set(pg_temp.ta(), 'refund_proposed', true) ->> 'ok', 'true', 'and set the third on');
