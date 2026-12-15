@@ -150,6 +150,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: PR 26 skipped queued texts to removed team members, and the same claim then emailed them.
 - Root cause: a trigger on the table turns a skipped urgent text into a new waiting email; the skip rule ran once, before the pick, and the new row was never checked.
 - Lesson: before a function sets a status, read every trigger on that table and follow the rows it creates; run the steps that create rows first, and repeat the rule in the final pick, so a row that slipped in is still refused.
+- Again (PR 109, 2026-12-15): a new "No show" button was the first to write a status that an older function did not count, so a booked call went back to "Needs you". Before a button writes a status, search every list of statuses in the SQL and the code.
 - Guard: supabase/tests/database/026_launch_c_claim_skips.test.sql (removed person and two-week-old text, both with a fallback email).
 
 ## L-068 security: a role check must ignore sessions issued before the role was granted
