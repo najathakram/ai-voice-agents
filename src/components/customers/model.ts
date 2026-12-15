@@ -92,4 +92,6 @@ export interface DetailVM {
   history: HistoryVM[];
   members: MemberVM[];
   canMerge: boolean;
+  /** Owner only: the "Delete this customer's records" action (UC20). */
+  canDelete: boolean;
 }

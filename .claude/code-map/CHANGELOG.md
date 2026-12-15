@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-15** P55 delete on request (UC20): owner-only `contact_delete_records` (20261215030000, pgTAP 036) + `deleteCustomerRecords` (files removed after, one storage call) + customer detail DeleteDialog. Takes the customer's calls and visits and customer-less ones their job or call reaches; never another customer's visit or job (link cleared only); calls that billing, consent or surviving rows point at stay blank (handled, complete). Calendar events never touched. Review fixes: customer-less calls, other customers' visits, notes and conversations spared.
 - **2026-12-15** P57: demo business for staging, supabase/demo/seed-demo.sql (idempotent, fixed tenant demo-roofing, owner email literal at top) + tests/integration/demo-seed.test.ts + docs/demo-walk.md.
 - **2026-12-15** P53: visit actions on /appointments. Drawer Cancel (confirm step) and Mark done; toolbar New visit (hold then confirm, Booked only when confirmed and the calendar has it); `freeTimes` visitId optional, `customerChoices` action. appointments.spec.ts +3, words unit +3.
 - **2026-12-15** P49: Receptionist settings section `/settings/receptionist` (FAQ facts draft/publish, price rules draft/approve, transfer number, link to hours); agent-screen/-queries/-actions in src/modules/receptionist; rows in receptionist.md and settings.md.
@@ -29,4 +30,3 @@
 - **2026-12-11** S7 schedules: 20261212060000_job_schedules.sql (`job_invoke`, Vault-wired pg_cron plus pg_net, `oiee-*` jobs incl. scheduling); ops.md Schedules line; provider-contracts section 18 (S6 holds 17).
 - **2026-12-11** P32: scheduling-ledger T2 flaked on the 0-4 minute first-listing jitter of a new calendar (not an engine bug); `w.listIn` in scheduling-world.ts, T2 pinned, T2b worst case; scheduling.md note; L-058.
 - **2026-12-11** P2 calendar screen: new area appointments-ui.md (route /appointments with freeTimes action; components/appointments range, present, words, model and the screen parts); nav gains Appointments; FullCalendar v7 is one package, @fullcalendar/react with sub-path plugins. L-057.
-- **2026-12-11** S3: new area file receptionist.md (knowledge, fixed lines, prices, voice tools, compile, releases, transfer); INDEX rows for receptionist, tools API, server tool-auth/handler, migrations 20261212010000/010100.
