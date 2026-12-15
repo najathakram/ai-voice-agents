@@ -1,0 +1,80 @@
+{
+  "seat": "red",
+  "scores": {
+    "A0": {"score": 0, "evidence": "Proposed rows stop for good: no screen calls approve or decline, yet the owner is told 'We are reviewing ... and will let you know' (src/modules/billing/copy.ts refundReview; 20261212050000_billing.sql:1238,1339)"},
+    "A1": {"score": 3, "evidence": "Nothing ends by itself (billing.sql:397 stays unknown), but the admin decides on counts frozen at proposal time; a late call or our own test call is invisible (src/modules/billing/refund.ts:228-246, 311)"},
+    "A2a": {"score": 0, "evidence": "Job reads the seam on every run and 'live' moves at once to a terminal state (refund.ts:290-301; billing.sql:365-381): a test from a partner's mobile or a 12 s robocall on day 1 ends the promise"},
+    "A2b": {"score": 4, "evidence": "A machine only sorts and a person names the call; 'none' still cannot pay out alone while refund_mode is 'approve' (billing.sql:1145-1235). Scored with the amendments in answersA"},
+    "A3": {"score": 1, "evidence": "Still automatic and terminal; a 12 s robocall passes min_real_call_seconds 10, and no spam mark can exist within the 15 minute job interval (refund.ts:286-301)"},
+    "B0": {"score": 1, "evidence": "Deletes nothing wrongly, but caller numbers, transcripts and audio stay for ever here and at Phonic; only the false sentence at src/modules/calls/recording.ts:9 is cured"},
+    "B1": {"score": 4, "evidence": "No changed setting can cause a deletion; row is kept so billing and FKs survive (billing.sql:189,240). Needs the Q56 marker, because a replay refills blanks (20261212030200_recordings.sql:187-209)"},
+    "B2": {"score": 2, "evidence": "A wrong or hijacked owner choice becomes an irreversible mass delete; grace lowers the risk but adds setting, pending change and notice states with no customer asking yet (factory/BLOCKERS.md:7 default only)"},
+    "B3": {"score": 0, "evidence": "Free number entry allows 0 or 1 day; removed rows hit NO ACTION FKs or, with no marker, are inserted again by a replay (recordings.sql:165-200)"}
+  },
+  "topA": "A2b",
+  "topB": "B1",
+  "answersA": {
+    "amendments": "(1) The 'confirm first real call' button exists only on a proposed row, never during the window. Until then nothing ends. (2) The admin panel reads calls live when opened; it does not trust the frozen evidence. (3) Approve, decline and confirm carry the candidate call id and the facts version the admin saw; a change returns 'stale'. (4) One admin function reopens canceled or ended_live to proposed.",
+    "live": "Never returned by the function. Only a person makes it, by naming one call: same business, completed, at least 10 s, before window_ends_at. Server checks all four.",
+    "none": "Only when all hold: no call row in any state other than failed with 0 s or null duration and no start; no contact.records_deleted audit row since signup; no unprocessed or dead Phonic inbox row since payment. Any read failure is unknown.",
+    "unknown": "Everything else, with up to 5 candidate calls (start, length, dialled number matches forwarding_did, caller withheld or blanked). Longest first, not oldest first.",
+    "callsBeforePayment": "Are candidates and are labelled 'before payment' (S5 M6 counts them). Note: the stored evidence samples the 200 oldest calls, so a busy pilot shows 0 calls in the window (refund.ts:79,191). Query the window directly.",
+    "pausedTime": "Does not extend the window (M6). Panel shows paused days as a fact only.",
+    "blankedOrDeleted": "Blanked call stays a candidate (time and length remain). A deletion in the period forces unknown: an owner could delete the customers behind the real calls and then claim no call was taken.",
+    "withheldCaller": "Unknown, candidate, never excluded and never proof.",
+    "spam": "No writer, so no automatic exclusion. Admin simply does not confirm that call. No spam button now.",
+    "inProgressOrNoDuration": "Unknown at window end. Row is proposed as today; panel says 'one call has no length yet'.",
+    "providerOutage": "Calls saved after the proposal appear because the panel reads live; a call counts by started_at, not by arrival. Panel shows when Phonic was last reconciled; approve is refused if that is older than 24 hours or the state is missing.",
+    "neverForwards": "D4 as written pays them: no real call was taken. Panel shows 'no forwarding number set'. The plan keeps running (M5). Not a reason to decline; changing that is an owner matter.",
+    "wrongButtonOrTwoAdmins": "Row lock plus p_from already lets one win (billing.sql:1238-1372); the loser sees 'already decided'. Each button has its own dialog with business name and amount. An approval can be sent within 15 minutes and is not undoable; dialog says so.",
+    "undo": "Wrong decline or wrong live: yes, reopen to proposed, admin only, reason needed, audited. Wrong approval: no, once submitted.",
+    "toldAtDay14": "No email or bell to the owner at proposed. Billing page: 'Your 14 days ended on {date}. A person is checking whether we took a real call for you.' Message only on the decision. After confirm: 'We took a customer call for you on {date}, so the setup fee is not refunded.'",
+    "refundMode": "Stays 'approve'. 'auto' must not be switched on by this work."
+  },
+  "answersB": {
+    "days": "Recording 90; transcript, summary and caller number 365, in one second step. The Phonic copy goes at day 90 because its delete removes audio and transcript together. A lawyer must confirm the periods.",
+    "floorAndCeiling": "No setting. SQL itself refuses any call saved less than 90 days ago, whatever the job passes.",
+    "clock": "calls.created_at (our clock, UTC), not started_at, which the provider feeds. A 1970 start date or a time zone slip cannot make a new call look old.",
+    "whoMayChange": "Nobody in the app; a code change with review. Second tenant with other habits: ask us; build B2 only when a real customer needs it.",
+    "holds": "Skip: follow-up needs_action; lead or visit from the call still open; refund row not in a final state (hold all calls of that business); completed call with no duration or not yet booked while billing is active; open payment dispute; call not completed or failed. Any hold read that fails means skip. Report held calls over 400 days old as a count, so a hold cannot hide for ever.",
+    "replay": "Q56 marker first, hard dependency. One column on calls, content_purged_at; apply_call_snapshot skips caller, summary, transfer number and turns when it is set. recording_state 'deleted' is already sticky (recordings.sql:195-196). Pending, failed or dead inbox rows also hold content and are never purged (ops_purge_inbox_service): purge those over 30 days old for purged calls.",
+    "order": "1 claim in the database under the row lock, re-checking holds. 2 Phonic delete: 200 or 404 is done; 409 or other error stops this call until next run. 3 storage remove of the fixed key <tenant>/<call>/audio.wav; missing is done, error stops. 4 database blank and marker, last. Screen says deleted only after step 4. Each step can be repeated.",
+    "failure": "The claimed row stays listed and is retried hourly; after 24 failed runs it shows on the admin health panel. One bad call never stops the batch. A hold that appears after the claim does not cancel it.",
+    "firstRun": "Mode is report unless set exactly to 'delete'; any other value is report. Report gives counts per business and oldest and newest date, deletes nothing. Run 7 days, admin reads it, then switch. At most 50 calls per run, oldest first. Stop the whole run if any selected call is under the floor.",
+    "screen": "Business settings, read only: 'We delete recordings about 90 days after the call, and transcripts, summaries and caller numbers after about one year. Open follow-ups are kept longer. Customer and job records stay until you delete them.' Show only once mode is delete. recording.ts: 'This recording was deleted.'",
+    "scope": "Out now: leads, visits, customers, notifications, texts, consents. conversation_intents of the call (callback number, reason) is IN at day 365, otherwise the caller number survives there."
+  },
+  "giveUp": "Speed for live customers: the promise stays open until day 14 even when real calls came on day 2.",
+  "veto": [
+    {"option": "A2a", "reason": "Owner's own test from an unlisted phone, or a 12 s robocall, ends D4 for good and tells the customer 'Your first real customer call came in'. Wrong money decision and unproven claim. memberships has no phone column, so known numbers are incomplete. Cure: a person confirms."},
+    {"option": "A3", "reason": "Same harm for an unmarked robocall, because the automatic end comes within 15 minutes, before anyone can mark it. Cure: no automatic ended_live."},
+    {"option": "B3", "reason": "Irreversible deletion on a free typed number with no floor or dry run; removed rows come back on replay."},
+    {"option": "B1 or B2 without the Q56 marker, report mode and SQL floor", "reason": "Conditional: irreversible step without a safeguard, and a screen promise that a replay makes false."}
+  ],
+  "risks": [
+    "Owner deletes the real callers' records, then claims the refund",
+    "Admin approves on evidence frozen before a provider outage was repaired",
+    "ended_live today stores the first completed call of any length as the first real call (refund.ts:298), so the date shown can be wrong",
+    "Reopen after a decline tells the customer two different things; the decision message must be sent again",
+    "Phonic delete is asynchronous: success means scheduled, not gone. Backup retention there is unverified",
+    "Our own database and storage backups keep deleted data for their own period; the screen must not say 'everywhere'",
+    "A hold that never clears keeps data for ever",
+    "Deleting the Phonic copy at day 90 ends any later repair of a call that never got a full snapshot"
+  ],
+  "failingTests": [
+    "40 calls of 60 s in the window: seam gives unknown with candidates; nothing ends; confirm by a person gives ended_live with that call id",
+    "12 s call on day 1 and 10 job runs: row is still eligible",
+    "Only call is deleted through contact_delete_records: seam is unknown, not none",
+    "Call with start inside the window saved after proposed: panel shows it; approve with the old facts version returns stale",
+    "250 calls before payment and 3 inside the window: panel shows 3",
+    "Confirm with a call of another business, of 9 s, or after the window: refused",
+    "Two admins, approve and decline at once: one wins, one audit row, at most one Stripe refund",
+    "Reopen from canceled works for a platform admin only; refused from submitted and succeeded",
+    "Call with started_at 1970 saved today: never selected; SQL refuses it when passed directly",
+    "Mode unset, misspelt or 'report': zero Phonic, storage and database deletes",
+    "Phonic 500, then storage error, then database error: the next run finishes; no row says deleted early",
+    "Replay conversation.ended on a purged call: caller, summary and turns stay empty; booked usage is unchanged",
+    "Hold read fails: call is skipped",
+    "51 due calls in two businesses: 50 done, the rest next run, no row of the other business touched"
+  ]
+}

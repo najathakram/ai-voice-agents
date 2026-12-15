@@ -1,0 +1,68 @@
+{
+"seat": "business",
+"scores": {
+"A0": {"score": 0, "evidence": "20261212050000_billing.sql:397-404 always answers unknown, and no screen calls approve or decline, so a refund we sold waits for a hand-run database call. About 15-30 min of a technical person per customer (my estimate)."},
+"A1": {"score": 2, "evidence": "refund.ts stepEligible ends a row only on 'live', so every healthy customer reaches proposed and must be declined, then reads 'Your setup fee refund was not approved' (copy.ts refundCanceled). About 5-10 min each (estimate)."},
+"A2a": {"score": 1, "evidence": "No list of test or member numbers exists (pack A1), so an owner's test from an unlisted cell ends the promise for good: billing.sql:365-381 has no way out of ended_live. 0 min normally, a long dispute when wrong."},
+"A2b": {"score": 4, "evidence": "A person confirms the one fact the code cannot know; the customer then reads 'Your first real customer call came in', not a refusal (copy.ts refundEndedLive). About 2-3 min per customer, once (estimate)."},
+"A3": {"score": 2, "evidence": "Right direction later (billing.sql:394-396 names the missing facts), but forwarding check, test callers and spam have no writer today. Under 1 min per customer after a large build, with no customer yet to repay it."},
+"B0": {"score": 1, "evidence": "Honest once recording.ts:9 changes, but docs/13-srs.md:30 asks for an agreed policy and verified deletion; 'we keep it forever' is a weak answer to a buyer."},
+"B1": {"score": 4, "evidence": "One rule, one sentence for support to repeat; the blanked row keeps billing proof (contact_delete_records.sql:152-166)."},
+"B2": {"score": 2, "evidence": "BLOCKERS.md:7 says 'retention configurable', but no customer has named a period; two settings, grace time and limits add support questions and a way to lose a recording by mistake. Add when a customer asks."},
+"B3": {"score": 0, "evidence": "Removes the call row that a billing or 'what did you tell my customer' dispute needs; usage_entries.call_id has no cascade (billing.sql:189), and free entry allows a ruinous number."}
+},
+"topA": "A2b, amended: (1) Confirm works from eligible AND proposed; (2) a platform admin can undo a confirm or a decline back to proposed while no refund was sent; (3) no 'under review' email or bell to the owner at proposed",
+"topB": "B1, amended: two periods instead of three, 180 days for the recording and 730 days for transcript, summary and caller details",
+"answersA": {
+"live": "Only a person's confirmation of one named call. The function never answers live by itself. The screen shows the oldest candidate: start time, length, number called, caller number and a link-free summary of the counts already in evidence.",
+"none": "No call row of any kind for the business that started before the window end. Anything else is unknown. None still needs the Approve button: refund_mode stays 'approve'.",
+"unknown": "Any call exists and nobody has confirmed it. Calls under 10 seconds (min_real_call_seconds) are listed as weak, not hidden.",
+"callsBeforePayment": "Shown and labelled 'before payment'. They can be confirmed, as ruling M6 says a business already live before paying gets no refund (s5/decision.md M6). Say this before payment, or it reads as a trick.",
+"pausedTime": "Does not extend the 14 days (M6). Show 'paused N days' to the person if cheap; not needed for launch.",
+"blankedOrDeleted": "A blanked call is still a candidate with 'caller details removed'. A fully deleted call leaves nothing, so the screen must say deleted calls are not counted until the Q56 marker exists.",
+"withheldCaller": "Candidate, never automatic proof. Real customers do hide their number.",
+"spam": "Nothing writes spam today, so the person judges it. No spam feature for this.",
+"inProgressOrNoDuration": "Counts as unknown, shown as 'length not known'. The existing 2 hour settle time covers a call running at the window end.",
+"undo": "Yes, both. One platform-admin action from ended_live or canceled to proposed, audited, refused if a refund id exists or the payment is disputed. Today both are terminal.",
+"day14": "No email or bell while we look. Billing page: 'Your 14 days ended on {date}. We are checking whether a real customer call came in. Nothing has been refunded yet.' Then exactly one result: the fee was refunded, or the first real call came in on {date}. Replace the bare 'not approved' with the reason and the support contact.",
+"wrongRefundVsWrongRefusal": "A wrong refund costs one setup fee, $599 at seed prices, once. A wrong refusal costs the same $599, plus a likely chargeback and its fee, the $299 a month and a bad reference. So when the person cannot tell, refund.",
+"personMinutesPerCustomer": "Estimates, not measured: A0 15-30, A1 5-10, A2a 0-1 plus rare long disputes, A2b 2-3, A3 under 1."
+},
+"answersB": {
+"days": "Recording 180 from call end. Transcript and summary 730. Caller number, transfer number and the copies on conversation_intents and call notifications 730, in the same step. Blank call row (time, length, result) kept.",
+"whyTheseDays": "Judgement, not research: the recording settles complaints that surface in weeks or months; the transcript answers 'what did you tell my customer' through a one-year workmanship warranty that starts after the visit. Repeat customers are known from the customer record, which stays.",
+"similarProducts": "General knowledge, not checked: call products often keep recordings from 30 days to a year or more, sometimes by plan, and text longer than audio. Card disputes usually arrive within about 120 days, so 180 covers the common case.",
+"storageCost": "Not a reason to delete early. WAV at roughly 1-2 MB a minute and 600 minutes a month is about 4-7 GB per customer at 180 days, likely well under $1 a month (general knowledge price, not checked).",
+"floorCeiling": "No customer setting now. Guard in the function: recording never under 90 days, text never under 365. Ceiling not needed until a setting exists.",
+"whoMayChange": "Nobody on a screen. We change the two numbers in a reviewed migration. Tell existing customers before any shortening.",
+"holds": "Unbilled or open usage period, a refund row not finished, a disputed payment, an open job or a future visit that came from the call. An open follow-up holds the recording and text for at most 90 extra days, because small teams leave follow-ups open for ever.",
+"replay": "Same marker and skip rule as Q56, used by apply_call_snapshot, the recording copy and reconcile. Do not switch retention on before Q56 lands.",
+"deleteOrder": "Phonic, then storage, then database. Keep the storage key until the file is gone. A 404 at Phonic counts as done. Any other failure leaves the call for the next hour and is counted in the job report. Deleting the Phonic conversation removes its transcript too, so do it at 180 days only after our own transcript is confirmed stored.",
+"firstRun": "Count-only mode first, on by default. A platform admin reads the counts per business, then we switch deleting on. Small batch each hour (100 calls). Before launch nothing real is old enough, so launch does not wait for it.",
+"screenSays": "Once it runs: 'We delete call recordings after 180 days, and transcripts, summaries and caller numbers after 2 years. Open jobs or billing questions can hold a call longer. The call's date, length and result stay. Customers, jobs and visits stay until you delete them.' Until then claim no period. Deleted recording text: 'This recording was deleted.' It must not say 'under your retention policy', because a customer-records deletion sets the same state.",
+"mayNotSay": "Not 'all data is deleted', not 'deleted everywhere', not 'compliant'. Phonic backups are unverified (provider-contracts.md:252), text opt-in and opt-out records stay, and failed webhook payloads are never purged (20261212030300:263-276).",
+"scopeNow": "In: calls, transcript turns, recordings, and the caller's number on intents and call notifications; also dead or failed webhook payloads at 730 days, or the sentence is false. Out: leads, visits, customers, notes, texts and consent records; the owner's Delete records button covers customers.",
+"lawyer": "A lawyer must confirm both periods, recording consent by state, any duty to keep or delete, and the customer agreement wording."
+},
+"giveUp": "Automatic refunds, and letting an owner choose the periods, until a paying customer asks.",
+"veto": [
+{"option": "A2a", "reason": "As written it can end a paid promise on the owner's own test call and state 'Your first real customer call came in', which the code does not prove, with no undo."},
+{"option": "B3", "reason": "Irreversible removal of call rows that billing points to, with free number entry and no safeguard."}
+],
+"risks": [
+"If nobody confirms or approves, the customer waits in silence. The refund_proposed alert must still reach the platform admin, and /admin should show a count of waiting refunds.",
+"The owner may dispute a confirmed call. Keep its id and time on the refund row, and hold that call from retention while the refund is open.",
+"No download button for a recording was found, so an owner with a dispute older than 180 days has only the transcript.",
+"Whether data goes when a business leaves us is not answered by either option; it needs its own line in the customer agreement."
+],
+"failingTests": [
+"An owner test call on day 1 from an unlisted number leaves the refund eligible.",
+"Confirm from proposed ends in ended_live, and the Billing page names the call's date, not 'not approved'.",
+"Undo of a wrong confirm or decline returns to proposed; it is refused once a refund id exists.",
+"At proposed the platform admin is alerted and the owner gets no email or bell.",
+"A 181-day recording is gone from Phonic and storage while its transcript still reads; a 179-day one still plays.",
+"A 731-day call has no number, summary or transcript in any in-scope table, its billed minutes are unchanged, and a replayed event brings nothing back.",
+"A storage failure leaves the call due again next hour, and the screen does not say deleted.",
+"A recording removed by Delete records does not say 'retention policy'."
+]
+}
