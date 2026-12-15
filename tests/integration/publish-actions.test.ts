@@ -134,7 +134,7 @@ async function say(): Promise<string> {
 async function setFacts(answer: string) {
   const draft = (await db.from("knowledge_versions").select("revision").eq("tenant_id", t.tenantId).eq("status", "draft").maybeSingle()).data;
   expect(await A.saveFaq({ id: "estimates", question: "Do you give free estimates?", answer, revision: (draft?.revision as number | undefined) ?? null })).toEqual({ ok: true });
-  expect(await A.publishKnowledge()).toEqual({ ok: true });
+  expect(await A.publishKnowledge((await db.from("knowledge_versions").select("revision").eq("tenant_id", t.tenantId).eq("status", "draft").single()).data!.revision as number)).toEqual({ ok: true });
 }
 const marker = async () => (await db.from("agents").select("publishing_release_id").eq("id", t.agentId).single()).data!.publishing_release_id as string | null;
 const published = async () => {

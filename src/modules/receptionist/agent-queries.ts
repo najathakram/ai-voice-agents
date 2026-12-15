@@ -22,6 +22,8 @@ export interface PriceRow {
   validFrom: string;
   validTo: string | null;
   status: "draft" | "approved";
+  /** As the database holds it (microseconds kept): sent back with an approval, never shown. */
+  updatedAt: string;
 }
 
 export interface TransferView {
@@ -47,7 +49,7 @@ export async function loadKnowledge(tenantId: string): Promise<KnowledgeView | n
 export async function loadPriceRules(tenantId: string): Promise<PriceRow[] | null> {
   const { data, error } = await (await createClient())
     .from("pricing_rules")
-    .select("id, service_key, label, unit, min_cents, max_cents, assumptions, valid_from, valid_to, status")
+    .select("id, service_key, label, unit, min_cents, max_cents, assumptions, valid_from, valid_to, status, updated_at")
     .eq("tenant_id", tenantId)
     .in("status", ["draft", "approved"])
     .order("label");
@@ -63,6 +65,7 @@ export async function loadPriceRules(tenantId: string): Promise<PriceRow[] | nul
     validFrom: r.valid_from as string,
     validTo: (r.valid_to as string | null) ?? null,
     status: r.status as "draft" | "approved",
+    updatedAt: r.updated_at as string,
   }));
 }
 

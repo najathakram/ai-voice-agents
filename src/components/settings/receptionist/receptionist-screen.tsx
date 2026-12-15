@@ -258,7 +258,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(), "Published."))}>
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(p.revision), "Published."))}>
             Publish
           </Button>
         </div>
@@ -331,7 +331,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 {r.status === "approved" ? "Change" : "Edit"}
               </Button>
               {r.status === "draft" ? (
-                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(r.id), "Approved. Your receptionist can quote it.")}>
+                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(r.id, r.updatedAt), "Approved. Your receptionist can quote it.")}>
                   Approve
                 </Button>
               ) : null}

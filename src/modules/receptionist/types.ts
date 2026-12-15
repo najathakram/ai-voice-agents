@@ -190,11 +190,11 @@ export const LangParam = z.string().max(10).optional();
 export const RPC = {
   knowledgeDraftSave: "knowledge_draft_save", // (p_tenant_id uuid, p_content jsonb) -> knowledge_versions.id
   knowledgeDraftDiscard: "knowledge_draft_discard", // (p_tenant_id uuid)
-  knowledgePublish: "knowledge_publish", // (p_tenant_id uuid) owner only -> version int
+  knowledgePublish: "knowledge_publish", // (p_tenant_id uuid, p_expected_revision int) owner only -> version int
   knowledgeRestore: "knowledge_restore", // (p_tenant_id uuid, p_version int) -> new draft id
   knowledgeTranslationReview: "knowledge_translation_review", // (p_tenant_id uuid, p_path text, p_en_sha256 text, p_es_text text) owner or manager
   pricingRuleSave: "pricing_rule_save", // (p_tenant_id uuid, p_rule jsonb) -> id (always a draft)
-  pricingRuleApprove: "pricing_rule_approve", // (p_tenant_id uuid, p_rule_id uuid) owner only
+  pricingRuleApprove: "pricing_rule_approve", // (p_tenant_id uuid, p_rule_id uuid, p_expected_updated_at timestamptz) owner only
   pricingRuleRetire: "pricing_rule_retire", // (p_tenant_id uuid, p_rule_id uuid)
   transferDestinationSave: "transfer_destination_save", // (p_tenant_id uuid, p_label text, p_phone_e164 text) -> id
   transferDestinationSetActive: "transfer_destination_set_active", // (p_tenant_id uuid, p_id uuid, p_active boolean)

@@ -169,12 +169,12 @@ select is((select count(*)::int from public.knowledge_translations where tenant_
 -- ------------------------------------------------------------ publish (owner only)
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a02","role":"authenticated"}';
-select throws_ok($$select public.knowledge_publish('11111111-1111-4111-8111-111111111111')$$, '42501', 'not_allowed', 'a manager cannot publish');
+select throws_ok($$select public.knowledge_publish('11111111-1111-4111-8111-111111111111', 1)$$, '42501', 'not_allowed', 'a manager cannot publish');
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-000000000b01","role":"authenticated"}';
-select throws_ok($$select public.knowledge_publish('11111111-1111-4111-8111-111111111111')$$, '42501', 'not_allowed', 'another tenant owner cannot publish');
+select throws_ok($$select public.knowledge_publish('11111111-1111-4111-8111-111111111111', 1)$$, '42501', 'not_allowed', 'another tenant owner cannot publish');
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a01","role":"authenticated"}';
-select is(public.knowledge_publish('11111111-1111-4111-8111-111111111111'), 1, 'the owner publishes version 1');
-select throws_ok($$select public.knowledge_publish('11111111-1111-4111-8111-111111111111')$$, 'P0002', 'no_draft', 'publishing with no draft is refused');
+select is(public.knowledge_publish('11111111-1111-4111-8111-111111111111', (select revision from public.knowledge_versions where tenant_id = '11111111-1111-4111-8111-111111111111' and status = 'draft')), 1, 'the owner publishes version 1');
+select throws_ok($$select public.knowledge_publish('11111111-1111-4111-8111-111111111111', 1)$$, 'P0002', 'no_draft', 'publishing with no draft is refused');
 reset role;
 select is((select published_at is not null from public.knowledge_versions where tenant_id = '11111111-1111-4111-8111-111111111111' and version = 1), true,
   'publish sets published_at');
@@ -212,7 +212,7 @@ set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a02","r
 select throws_ok($$select public.knowledge_translation_review('11111111-1111-4111-8111-111111111111', 'about', 'f6609f46fd396b41042620956e4ccade2b2fc2e0b8ade59b044ad1c5a6bb6825', 'Texto viejo')$$,
   'P0002', 'not_found', 'a review with a superseded English hash is refused, the same answer as an unknown path');
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a01","role":"authenticated"}';
-select is(public.knowledge_publish('11111111-1111-4111-8111-111111111111'), 2, 'the owner publishes version 2');
+select is(public.knowledge_publish('11111111-1111-4111-8111-111111111111', (select revision from public.knowledge_versions where tenant_id = '11111111-1111-4111-8111-111111111111' and status = 'draft')), 2, 'the owner publishes version 2');
 reset role;
 select is((select status from public.knowledge_versions where tenant_id = '11111111-1111-4111-8111-111111111111' and version = 1), 'archived',
   'the old published row is archived');
@@ -230,7 +230,7 @@ insert into ids select 'd3', public.knowledge_restore('11111111-1111-4111-8111-1
 select isnt((select v from ids where k = 'd3'), null, 'restore copies version 1 into a new draft');
 select is((select content ->> 'about' from public.knowledge_versions where id = (select v from ids where k = 'd3')), 'Año ñandú', 'the draft holds the old English');
 select throws_ok($$select public.knowledge_restore('11111111-1111-4111-8111-111111111111', 1)$$, '55000', 'draft_exists', 'restore never replaces a draft');
-select is(public.knowledge_publish('11111111-1111-4111-8111-111111111111'), 3, 'the restored draft publishes as version 3');
+select is(public.knowledge_publish('11111111-1111-4111-8111-111111111111', (select revision from public.knowledge_versions where tenant_id = '11111111-1111-4111-8111-111111111111' and status = 'draft')), 3, 'the restored draft publishes as version 3');
 reset role;
 select is((select published_at is not null from public.knowledge_versions where tenant_id = '11111111-1111-4111-8111-111111111111' and version = 3), true,
   'the restored version publishes with a published_at');
@@ -270,15 +270,15 @@ select throws_ok($$select public.pricing_rule_save('11111111-1111-4111-8111-1111
 select throws_ok($$select public.pricing_rule_save('11111111-1111-4111-8111-111111111111',
   '{"service_key":"roof-repair","label":"Bad","unit":"visit","min_cents":10.5,"max_cents":500,"valid_from":"2026-01-01"}')$$,
   '22023', 'invalid_rule', 'a price that is not whole cents is invalid');
-select throws_ok($$select public.pricing_rule_approve('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'p1'))$$,
+select throws_ok($$select public.pricing_rule_approve('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'p1'), now())$$,
   '42501', 'not_allowed', 'a manager cannot approve a price');
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-000000000b01","role":"authenticated"}';
-select throws_ok($$select public.pricing_rule_approve('22222222-2222-4222-8222-222222222222', (select v from ids where k = 'p1'))$$,
+select throws_ok($$select public.pricing_rule_approve('22222222-2222-4222-8222-222222222222', (select v from ids where k = 'p1'), now())$$,
   'P0002', 'not_found', 'another tenant owner using the id of this rule gets not_found');
-select throws_ok($$select public.pricing_rule_approve('22222222-2222-4222-8222-222222222222', '99999999-9999-4999-8999-999999999999')$$,
+select throws_ok($$select public.pricing_rule_approve('22222222-2222-4222-8222-222222222222', '99999999-9999-4999-8999-999999999999', now())$$,
   'P0002', 'not_found', 'an unknown id gets the same answer');
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a01","role":"authenticated"}';
-select is(public.pricing_rule_approve('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'p1')), true, 'the owner approves');
+select is(public.pricing_rule_approve('11111111-1111-4111-8111-111111111111', (select v from ids where k = 'p1'), (select updated_at from public.pricing_rules where id = (select v from ids where k = 'p1'))), true, 'the owner approves');
 select is((select status || '|' || (approved_by = 'a0000000-0000-4000-8000-000000000a01')::text from public.pricing_rules where id = (select v from ids where k = 'p1')),
   'approved|true', 'the rule is approved by the owner');
 insert into ids select 'p2', public.pricing_rule_save('11111111-1111-4111-8111-111111111111',
