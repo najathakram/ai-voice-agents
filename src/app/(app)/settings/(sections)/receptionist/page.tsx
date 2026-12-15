@@ -3,17 +3,26 @@ import { ReceptionistScreen } from "@/components/settings/receptionist/reception
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { localDate } from "@/modules/pause/present";
+import { loadPublishView } from "@/modules/receptionist/publish-server";
 import { loadKnowledge, loadPriceRules, loadTransfer } from "@/modules/receptionist/agent-queries";
 import { requireMembership } from "@/modules/tenancy/context";
 import { canOpenSection } from "../../sections";
 
 export const metadata = { title: "Receptionist" };
+// Publish and roll back run as actions of this page: up to ~20 provider calls of 8 s each. If the platform stops one early, the
+// "update started" marker stays set and the screen says the last update did not finish; the next Publish completes it.
+export const maxDuration = 300;
 
 async function ReceptionistContent() {
   const { active } = await requireMembership();
   // Owners and managers use this page; staff get the permission state. The layout checks too, this page does not rely on it.
   if (!canOpenSection(active.role, "receptionist")) return <SettingsPermissionState />;
-  const [knowledge, prices, transfer] = await Promise.all([loadKnowledge(active.tenantId), loadPriceRules(active.tenantId), loadTransfer(active.tenantId)]);
+  const [knowledge, prices, transfer, publish] = await Promise.all([
+    loadKnowledge(active.tenantId),
+    loadPriceRules(active.tenantId),
+    loadTransfer(active.tenantId),
+    loadPublishView(active.tenantId, { name: active.tenant.name, timezone: active.tenant.timezone }),
+  ]);
   return (
     <ReceptionistScreen
       // A new draft revision remounts the forms, so they never hold an old copy.
@@ -26,6 +35,8 @@ async function ReceptionistContent() {
       knowledgeReadable={knowledge !== null}
       prices={prices}
       transfer={transfer}
+      publish={publish}
+      timezone={active.tenant.timezone}
       today={localDate(new Date().toISOString(), active.tenant.timezone)}
     />
   );

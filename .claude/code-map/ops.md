@@ -13,7 +13,7 @@ Decision: factory/briefs/2026-12-11-s7/decision.md. ADR: docs/adr/ADR-005-durabl
 - `ops_status_refresh_service` also records one `billing_attention` platform alert (`inbox_dead:<provider>:<id>`, result = the error code or `dead`) per dead lane-event row with no tenant that is not Stripe (unmapped agent, bad payload, call never followed, refused text). `process.ts` `resolveAgent` returns `deleted` for an agentless event whose conversation is in `deleted_conversations`; `reconcile.ts` `hasFullCall` is true for it. Test: ops-status.test.ts, pgTAP 040.
 
 ## Reconcile
-- `src/integrations/phonic/client.ts` `createPhonicClient()` -> `PhonicClient` (getConversation, listConversations; fetch, `not_configured` without key). `reconciled.ts`: `RECONCILED_EVENT_TYPE`, `buildReconciledPayload` (audio URL replaced by a marker), `isFullReconciledSnapshot`.
+- `src/integrations/phonic/client.ts` `createPhonicClient()` -> `PhonicClient & PhonicWriter` (getConversation, listConversations; P50 writes getTool, createTool, updateTool, updateAgent, getAgent, see receptionist.md; optional `PHONIC_BASE_URL`; fetch, `not_configured` without key). `reconciled.ts`: `RECONCILED_EVENT_TYPE`, `buildReconciledPayload` (audio URL replaced by a marker), `isFullReconciledSnapshot`.
 - `src/modules/calls/reconcile.ts` `runReconcile(deps, options)`, `supabaseReconcileStore(db)`: lease `reconcile`, 15 min slices per project (2 min overlap), stored page cursor, settle 15 min, keys `reconcile.ended:` / `reconcile.recheck:` / `reconcile.repair:`, 25 inserted per run, `heldInSlice` guard, fails closed (`listing_mismatch`, `held_check_failed`, `listing_mismatch_gone`). Route `src/app/api/jobs/reconcile/route.ts`.
 - Fake: `tests/support/fake-phonic.ts`.
 
