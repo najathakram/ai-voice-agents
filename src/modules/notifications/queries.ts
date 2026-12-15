@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { NotificationKind, SubjectType, TextProgress, UrgentReasonCode } from "./present";
-import { showsCallBack } from "./present";
+import type { CallAlertReason, NotificationKind, SubjectType, TextProgress, UrgentReasonCode } from "./present";
+import { callAlertReason, showsCallBack } from "./present";
 import { isNotificationKind } from "./types";
 
 /**
@@ -21,6 +21,8 @@ export interface NotificationItem {
   subjectId: string | null;
   urgent: boolean;
   reason: UrgentReasonCode | null;
+  /** Call alerts only: why the call needs you, read from the call itself. Null keeps the general words. */
+  callReason: CallAlertReason | null;
   occurrences: number;
   /** The number to call back. Filled for owners and managers only, and only on kinds that say to call. */
   phoneE164: string | null;
@@ -55,6 +57,15 @@ async function withEvents(client: SupabaseClient, tenantId: string, notes: NoteR
     .in("id", ids);
   if (error) throw new Error("notification events lookup failed");
   const byId = new Map((data as EventRow[] | null ?? []).map((e) => [e.id, e]));
+  // One batched read, only when a call alert is on the page. A failed read keeps the general words.
+  const callIds = [...new Set([...byId.values()].filter((e) => e.kind === "call_needs_you" && e.subject_type === "call" && e.subject_id).map((e) => e.subject_id as string))];
+  const callReasons = new Map<string, CallAlertReason | null>();
+  if (callIds.length > 0) {
+    const calls = await client.from("calls").select("id, status, disposition, follow_up_status").eq("tenant_id", tenantId).in("id", callIds);
+    for (const c of (calls.error ? [] : calls.data ?? []) as { id: string; status: string; disposition: string; follow_up_status: string }[]) {
+      callReasons.set(c.id, callAlertReason({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status }));
+    }
+  }
   const items: NotificationItem[] = [];
   for (const n of notes) {
     const e = byId.get(n.event_id);
@@ -67,6 +78,7 @@ async function withEvents(client: SupabaseClient, tenantId: string, notes: NoteR
       subjectId: e.subject_id,
       urgent: e.urgent,
       reason: (e.reason as UrgentReasonCode | null) ?? null,
+      callReason: (e.subject_id && callReasons.get(e.subject_id)) || null,
       occurrences: e.occurrences,
       phoneE164: lead && showsCallBack(e.kind, e.phone_e164) ? e.phone_e164 : null,
       read: n.read_at !== null,

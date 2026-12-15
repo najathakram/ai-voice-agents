@@ -85,6 +85,16 @@ test("desktop: day, week, month and list show the visits with their words", asyn
   await expect(page.getByRole("button", { name: "Month", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
+test("desktop: a week tile shows the customer's name next to the time and is cut off, not wrapped", async ({ page }, info) => {
+  test.skip(projectOf(info) !== "desktop", "the week calendar is the desktop layout"); // tamper-ok: phones show the week strip
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=week&date={day}");
+  const tile = visitButton(page, "Sol Synced");
+  await expect(tile).toContainText("Sol Synced");
+  await expect(tile).toHaveAccessibleName(/Sol Synced.*Booked/);
+  await expect(tile.getByText("Sol Synced")).toHaveCSS("text-overflow", "ellipsis");
+});
+
 test("a bad address falls back to this week and the page still works", async ({ page }, info) => {
   const w = await worldFor(info);
   await signIn(page, w.owner);

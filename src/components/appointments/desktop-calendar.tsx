@@ -74,7 +74,7 @@ export default function DesktopCalendar({
         const s = surfaceFor(v.p, v.staffColor);
         const compact = info.view.type === "dayGridMonth";
         const moving = busy.has(v.row.id);
-        // Week columns are narrow: the time and a status icon only. The full status is in the accessible name.
+        // Week columns are narrow: the time, a status icon and the customer's name, cut off with an ellipsis. The full status is in the accessible name.
         const week = info.view.type === "timeGridWeek";
         return (
           <button
@@ -92,9 +92,10 @@ export default function DesktopCalendar({
             style={s.style}
           >
             {week ? (
-              <span className="flex items-center gap-1">
+              <span className="flex w-full min-w-0 items-center gap-1">
                 <StatusIcon p={v.p} />
-                <span className="tabular font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
+                <span className="tabular shrink-0 font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
+                <span className="truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 {moving && <span>{SCREEN.moving}…</span>}
               </span>
             ) : compact ? (
