@@ -564,7 +564,9 @@ test("new visit: someone who is not a customer yet is saved by name and number, 
   expect(await count()).toBe(before! + 1);
   const wanda = await db.from("contacts").select("id, name").eq("tenant_id", w.tenantId).eq("phone_e164", "+15550109411").single();
   expect(wanda.data?.name).toBe("Walk In Wanda");
-  // The same number again, with another name, makes no second customer.
+  // The same number again, with another name: asked first, nothing booked, no second customer; the second press books.
+  const visits = async () => (await db.from("appointments").select("id", { count: "exact", head: true }).eq("tenant_id", w.tenantId)).count;
+  const visitsBefore = await visits();
   await page.getByRole("button", { name: "New visit" }).click();
   const again = newVisit(page);
   await again.getByLabel("Customer").selectOption({ label: "Someone new" });
@@ -572,12 +574,19 @@ test("new visit: someone who is not a customer yet is saved by name and number, 
   await again.getByLabel("Phone").fill("555-010-9411");
   await fillNewVisit(page, w);
   await again.getByRole("button", { name: "Book visit" }).click();
+  await expect(again.getByRole("status").filter({ hasText: "That number is saved as Walk In Wanda. Book for Walk In Wanda?" })).toBeVisible();
+  expect(await visits()).toBe(visitsBefore);
+  await again.getByRole("button", { name: "Book visit" }).click();
   await expect(toast(page)).toContainText(/^(Booked for|Visit saved)/);
   expect(await count()).toBe(before! + 1);
+  expect(await visits()).toBe(visitsBefore! + 1);
 });
 
 test("new visit: a phone number that is not a number says so and books nothing", async ({ page }, info) => {
   const w = await worldFor(info);
+  const db = serviceClient();
+  const total = async (table: "contacts" | "appointments") => (await db.from(table).select("id", { count: "exact", head: true }).eq("tenant_id", w.tenantId)).count;
+  const [contactsBefore, visitsBefore] = [await total("contacts"), await total("appointments")];
   await open(page, w.owner, w, "view=day&date={day}");
   await page.getByRole("button", { name: "New visit" }).click();
   const d = newVisit(page);
@@ -586,6 +595,9 @@ test("new visit: a phone number that is not a number says so and books nothing",
   await fillNewVisit(page, w);
   await d.getByRole("button", { name: "Book visit" }).click();
   await expect(d.getByRole("alert")).toContainText("phone number");
+  await expect(d.getByLabel("Phone")).toBeFocused();
+  expect(await total("contacts")).toBe(contactsBefore);
+  expect(await total("appointments")).toBe(visitsBefore);
 });
 
 test("mark done can be undone from the message, and No show is its own choice", async ({ page }, info) => {

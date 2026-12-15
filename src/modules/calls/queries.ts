@@ -385,7 +385,7 @@ export interface Last7 {
   done: number;
   /** Jobs (leads) made from a call in the window. No list has this filter, so no link. */
   jobs: number;
-  /** Visits made from a call and confirmed or completed, created in the window. No list has this filter, so no link. */
+  /** Visits made from a call and confirmed, completed or no show (still booked by the call), created in the window. No list has this filter, so no link. */
   visits: number;
   /** The clock reading every count used (milliseconds). */
   now: number;
@@ -407,7 +407,7 @@ export async function queryLast7(supabase: SupabaseClient, tenantId: string, now
     head("calls").or(needsOwnerFilter(now)).gte("sort_at", since),
     head("calls").or(HANDLED_FILTER).gte("sort_at", since),
     head("leads").not("source_call_id", "is", null).gte("created_at", since),
-    head("appointments").not("source_call_id", "is", null).in("status", ["confirmed", "completed"]).gte("created_at", since),
+    head("appointments").not("source_call_id", "is", null).in("status", ["confirmed", "completed", "no_show"]).gte("created_at", since),
   ]);
   for (const r of [answeredRes, needsRes, doneRes, jobsRes, visitsRes]) if (r.error) throw new Error("last7_failed");
   return {

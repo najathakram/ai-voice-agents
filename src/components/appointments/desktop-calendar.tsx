@@ -52,7 +52,7 @@ export default function DesktopCalendar({
         title: v.name,
         start: v.row.startsAt,
         end: v.row.endsAt,
-        // Per event: an event's own flag overrides the calendar-wide `editable`. No drag while the screen waits for fresh data, and only in Day and Week.
+        // Per event: an event's own flag overrides the calendar-wide `editable`. Only in Day and Week.
         startEditable: v.p.movable && (view === "day" || view === "week"),
         durationEditable: false,
       })),
