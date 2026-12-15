@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { formatCents } from "@/modules/billing/money";
 import { REFUND_STATES } from "@/modules/billing/types";
+import { dollarsToCents } from "@/modules/receptionist/agent-screen";
 import { platformMessage, type PlatformFailCode } from "./model";
 
 /** What the platform admin card knows about one setup fee refund: the database's own answer (platform_refund_review). No caller number, summary or transcript. */
@@ -55,6 +57,18 @@ export const STALE_REFUND_TEXT = "Something changed while this page was open. No
 export function refundFailText(code: PlatformFailCode, dependsOnList: boolean): string {
   return code === "stale" && dependsOnList ? STALE_REFUND_TEXT : platformMessage(code);
 }
+/** The most the release action accepts (its own schema: 100,000,000 cents). The database's own limit, what the payment still holds, is checked there. */
+const RELEASE_MAX_CENTS = 100_000_000;
+
+/** The Amount to refund field: the same forms the rest of the app takes ("599", "$599", "1,000.50"), or one sentence saying why not. */
+export function releaseAmount(text: string): { cents: number; issue: null } | { cents: null; issue: string } {
+  const cents = dollarsToCents(text);
+  if (cents === null) return { cents: null, issue: "Enter the amount in dollars, such as 599 or 1,000.50." };
+  if (cents === 0) return { cents: null, issue: "Enter an amount above $0." };
+  if (cents > RELEASE_MAX_CENTS) return { cents: null, issue: `The most you can send back is ${formatCents(RELEASE_MAX_CENTS)}.` };
+  return { cents, issue: null };
+}
+
 export const MISSING_CALLS_TEXT = "Calls may be missing. Compare with the phone service's own call list before you decide.";
 
 /** The 14 days are over (half open: a call at exactly the end is outside), so the card speaks of them in the past. */

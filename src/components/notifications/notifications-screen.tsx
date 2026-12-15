@@ -161,7 +161,7 @@ export function NotificationsScreen({
                   return (
                     <li key={n.id} data-testid="alert-row" className="flex min-w-0 flex-wrap items-center gap-x-1 border-b last:border-b-0">
                       <Link
-                        href={subjectHref(n.subjectType, n.subjectId) ?? "/notifications"}
+                        href={subjectHref(n.subjectType, n.subjectId, { contactId: n.contactId, visitAt: n.visitAt, timeZone: timeZone }) ?? "/notifications"}
                         onClick={() => opened(n.id, isRead)}
                         className="flex min-h-14 min-w-0 flex-1 basis-0 items-start gap-3 px-4 py-3 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >

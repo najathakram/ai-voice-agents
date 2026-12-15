@@ -43,7 +43,8 @@ describe("seed-demo.sql", () => {
     // A walk leaves append-only rows behind (audit_log refuses deletes); the second run must keep them and still succeed.
     ownerSql(`insert into public.audit_log (tenant_id, actor_kind, action, resource_type) values ('${DEMO}', 'service', 'demo.walk', 'tenant')`);
     ownerSql(sql);
-    expect(await count("audit_log")).toBe((audits ?? 0) + 1);
+    // + the walk's row, + one "confirmed" row for each of the two receptionist visits the second run made again (the old ones stay).
+    expect(await count("audit_log")).toBe((audits ?? 0) + 1 + 2);
     expect(await Promise.all([count("calls", bystander.tenantId), count("contacts", bystander.tenantId)])).toEqual(before);
 
     expect(await Promise.all(["calls", "transcript_turns", "contacts", "leads", "appointments", "pricing_rules", "knowledge_versions", "notification_deliveries"].map((t) => count(t)))).toEqual([12, 60, 8, 5, 6, 4, 1, 0]);
@@ -51,6 +52,9 @@ describe("seed-demo.sql", () => {
     expect(tenant).toEqual({ slug: "demo-roofing", status: "active" });
     const { data: member } = await db.from("memberships").select("role").eq("tenant_id", DEMO).eq("user_id", userId).single();
     expect(member?.role).toBe("owner");
+    // The Calls strip counts a receptionist visit only with its audit row: the two Booked calls show two visits (Q86).
+    const week = await db.rpc("visits_booked", { p_tenant_id: DEMO, p_from: new Date(Date.now() - 7 * 86_400_000).toISOString(), p_to: new Date(Date.now() + 60_000).toISOString() });
+    expect(week.data).toBe(2);
     const { count: confirmed } = await db.from("appointments").select("*", { count: "exact", head: true }).eq("tenant_id", DEMO).eq("status", "confirmed").gt("starts_at", new Date().toISOString());
     expect(confirmed).toBe(3);
     const { count: recordings } = await db.from("calls").select("*", { count: "exact", head: true }).eq("tenant_id", DEMO).not("audio_object_key", "is", null);

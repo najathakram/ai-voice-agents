@@ -13,6 +13,7 @@ import {
   INVITE_SAVED,
   ROLE_OPTIONS,
   roleLabel,
+  roleWithArticle,
   sendStateText,
   soleOwnerId,
   teamMessage,
@@ -297,7 +298,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
           <DialogHeader>
             <DialogTitle>Step down as owner?</DialogTitle>
             <DialogDescription id="team-step-desc">
-              {stepping ? `You will be a ${roleLabel(stepping.role).toLowerCase()} from now on, and you cannot undo this yourself. Another owner would have to make you an owner again.` : ""}
+              {stepping ? `You will be ${roleWithArticle(stepping.role)} from now on, and you cannot undo this yourself. Another owner would have to make you an owner again.` : ""}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

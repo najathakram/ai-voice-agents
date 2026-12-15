@@ -2,16 +2,24 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AuthSignOut } from "@/components/auth-sign-out";
 import { NewLinkOffer } from "@/components/team/new-link-offer";
+import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { errorMessage } from "./messages";
 import { invitationIsOpen } from "@/modules/team/queries";
 
-const MESSAGES: Record<string, string> = {
-  link_invalid:
-    "This sign-in link is invalid or has expired. Ask your administrator to send a new invitation, or reset your password.",
-  link_missing: "This sign-in link is incomplete. Open the link from your email again.",
-  no_membership:
-    "Your account is not linked to an active business. Contact your administrator if you think this is a mistake.",
-};
+/** True when the signed-in person's own active memberships are all in suspended businesses. Anything unreadable is false (the general words). */
+async function onlySuspended(): Promise<boolean> {
+  try {
+    const supabase = await createClient();
+    const userId = (await supabase.auth.getClaims()).data?.claims?.sub;
+    if (!userId) return false;
+    const { data, error } = await supabase.from("memberships").select("tenants!inner(status)").eq("user_id", userId).eq("active", true);
+    if (error || !data?.length) return false;
+    return data.every((r) => (Array.isArray(r.tenants) ? r.tenants[0] : r.tenants)?.status === "suspended");
+  } catch {
+    return false;
+  }
+}
 
 async function ErrorCard({
   searchParams,
@@ -19,10 +27,9 @@ async function ErrorCard({
   searchParams: Promise<{ reason?: string; inv?: string }>;
 }) {
   const { reason, inv } = await searchParams;
-  const message =
-    (reason && MESSAGES[reason]) ?? "Something went wrong while signing you in.";
   // A signed-in person with no business gets Sign out, not a link back to a sign-in page that sends them here again.
   const noAccess = reason === "no_membership";
+  const message = errorMessage(reason, noAccess && (await onlySuspended()));
   // An expired invitation link: offer a new one when the invitation is still open. It goes only to the invitation's own address.
   const offerNewLink = reason === "link_invalid" && inv ? await invitationIsOpen(inv) : false;
   return (

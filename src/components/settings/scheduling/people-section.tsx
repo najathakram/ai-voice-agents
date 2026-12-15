@@ -10,7 +10,7 @@ import { othersOnSameAccount } from "@/modules/scheduling/google-account";
 import { STAFF_COLORS, type AppointmentTypeRow, type CalendarLeftover, type ConnectionRow, type StaffColor, type StaffRow } from "@/modules/scheduling/types";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Field, describedBy, focusReturn, selectClass } from "./fields";
-import { SCHEDULING_FOOTNOTE } from "./google-model";
+import { schedulingFootnote } from "./google-model";
 import { GoogleRow } from "./google-row";
 import {
   COLOR_CLASS,
@@ -69,6 +69,7 @@ export function PeopleSection({ people, types, staffTypes, members, google, show
   const [busy, setBusy] = useState<string | null>(null);
   const returnTo = useRef("");
 
+  const footnote = schedulingFootnote(google.connections);
   const sorted = [...people].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
   const editing = dialog?.kind === "edit" ? (people.find((p) => p.id === dialog.id) ?? null) : null;
   const memberName = (userId: string | null) => members?.find((m) => m.userId === userId)?.name ?? null;
@@ -205,9 +206,11 @@ export function PeopleSection({ people, types, staffTypes, members, google, show
           })}
         </ul>
       )}
-      <p className="text-sm text-muted-foreground" data-testid="google-footnote">
-        {SCHEDULING_FOOTNOTE}
-      </p>
+      {footnote && (
+        <p className="text-sm text-muted-foreground" data-testid="google-footnote">
+          {footnote}
+        </p>
+      )}
 
       {dialog && (
         <PersonDialog

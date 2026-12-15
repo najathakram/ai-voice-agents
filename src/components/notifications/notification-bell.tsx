@@ -129,7 +129,7 @@ export function NotificationBell() {
                 {bell.items.slice(0, BELL_LIST_SIZE).map((n) => (
                   <li key={n.id} className="border-b last:border-b-0">
                     <Link
-                      href={subjectHref(n.subjectType, n.subjectId) ?? "/notifications"}
+                      href={subjectHref(n.subjectType, n.subjectId, { contactId: n.contactId, visitAt: n.visitAt, timeZone: bell.timeZone }) ?? "/notifications"}
                       onClick={() => void openRow(n.id, n.read)}
                       className="flex min-h-11 min-w-0 items-start gap-3 px-4 py-2.5 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     >

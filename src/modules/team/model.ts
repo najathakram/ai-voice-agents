@@ -13,6 +13,11 @@ export function roleLabel(role: MemberRole): string {
   return ROLE_OPTIONS.find((r) => r.value === role)?.label ?? role;
 }
 
+/** "an owner", "a manager", "a staff member": the role as a person says it after "join as". */
+export function roleWithArticle(role: MemberRole): string {
+  return role === "owner" ? "an owner" : role === "staff" ? "a staff member" : `a ${roleLabel(role).toLowerCase()}`;
+}
+
 export type SendState = "sent" | "failed" | "unknown" | "sending" | "not_sent";
 export type SendErrorCode = "send_failed" | "rate_limited" | "not_configured" | "invalid_address";
 

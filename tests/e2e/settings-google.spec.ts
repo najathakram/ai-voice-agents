@@ -203,6 +203,8 @@ test.describe("owner", () => {
     await expect(g.getByTestId("google-text")).toHaveText("Not connected yet");
     await expect(g.getByRole("button", { name: "Connect Google Calendar for Alice " + world.suffix })).toBeVisible();
     await expect(g.getByRole("button", { name: /^(Check now|Disconnect)/ })).toHaveCount(0);
+    // Nothing is connected, so nothing syncs: the footnote that says it does stays out (Q83).
+    await expect(page.getByTestId("google-footnote")).toHaveCount(0);
     await expectNoSeriousA11yViolations(page);
   });
 

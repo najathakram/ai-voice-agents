@@ -10,6 +10,7 @@
 -- 2. Safe to re-run, also after a walk: it keeps the demo business row (fixed id and slug demo-roofing), deletes that
 --    business's child rows by tenant_id and creates them again with times relative to now(). It leaves the append-only
 --    tables (audit_log, text_consents, knowledge_translations) and billing_* rows alone and disables no trigger.
+--    Each run adds one appointment.confirmed audit row per receptionist visit (the Calls strip counts visits by it); old rows stay.
 --    No other tenant is touched.
 -- Calendar mode is "none" (no calendar_connections row), so no visit waits on Google. No recordings, no Stripe rows.
 -- Rows are written straight into the tables the app's RPCs write, honouring every constraint and trigger; the
@@ -226,6 +227,12 @@ begin
     (v_sam,   v_type2, 8, 0, 0, 'no_show',   45, d0 - interval '6 days' + interval '11 hours', 'Nobody home at the visit.', null),
     (v_sam,   v_type1, 7, 0, 0, 'cancelled', 60, d0 - interval '2 days' + interval '9 hours', null, 'Customer moved the visit')
   ) as a(staff, typ, who, lead, call, status, mins, s, note, reason);
+
+  -- The Calls "Last 7 days" strip counts a receptionist visit only with the audit row that says it was confirmed (public.visits_booked),
+  -- so write that row for each receptionist visit that was ever confirmed. Rows of earlier runs stay (the audit log is append-only).
+  perform private.write_audit(t, null, 'service', 'appointment.confirmed', 'appointment', a.id, jsonb_build_object('from', 'demo_seed'))
+  from public.appointments a
+  where a.tenant_id = t and a.created_by_kind = 'receptionist' and a.status in ('confirmed', 'completed');
 
   -- Notes on customers.
   insert into public.contact_events (tenant_id, contact_id, lead_id, kind, body, actor_user_id, created_at)
