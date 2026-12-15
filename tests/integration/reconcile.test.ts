@@ -85,6 +85,21 @@ function conversation(id: string, opts: { startedMinutesAgo: number; endedMinute
 }
 
 describe("Phonic reconciliation (integration)", () => {
+  it("only ACTIVE agents are polled: a draft agent with a made-up project is skipped, and the project name rides along (P51)", async () => {
+    const draft = await createTenant(db, "reconcile-draft");
+    try {
+      await db.from("agents").update({ status: "draft" }).eq("id", draft.agentId);
+      await db.from("agents").update({ provider_project_name: "main" }).eq("id", alpha.agentId);
+      const mapped = await supabaseReconcileStore(db).mappedAgents();
+      expect(mapped.map((a) => a.providerAgentId)).not.toContain(draft.providerAgentId);
+      expect(mapped).toContainEqual({ projectId: alpha.providerProjectId, projectName: "main", providerAgentId: alpha.providerAgentId });
+    } finally {
+      await db.from("agents").update({ provider_project_name: null }).eq("id", alpha.agentId);
+      await deleteTenant(db, draft.tenantId);
+    }
+  });
+
+
   it("a late real ended webhook after reconcile fills the caller number", async () => {
     const id = conversationId();
     const phonic = new FakePhonic().add(conversation(id, { startedMinutesAgo: 40, endedMinutesAgo: 20, from: null }));

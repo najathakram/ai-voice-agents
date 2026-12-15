@@ -32,7 +32,7 @@ None of these are in the seed. Add them in `/admin/keys` (or the Vercel environm
 
 | Provider | Needed for | What to add |
 |---|---|---|
-| Phonic | The voice agent answering a call | API key and webhook secret. Then map the real Phonic agent to Demo Roofing in Admin (the seeded agent id is a placeholder; re-running the seed resets it). Publish the agent from the receptionist screen once PRs 92-93 are in. |
+| Phonic | The voice agent answering a call | API key and webhook secret. Then connect it in Admin: open Demo Roofing under `/admin`, use "Phone and agent" (type the test number with a plus sign, Connect, confirm). That creates a holding agent in Phonic that tells callers the business cannot take the call, links the number and sets the agent's private key. The seeded agent row is a placeholder and keeps its id. Re-running the seed resets the agent and number link (the Phonic agent stays, and a later Connect finds it again by its name and gives it a new key). Then point the Twilio number at Phonic by hand and publish from the receptionist screen (Settings, Receptionist). |
 | Twilio | A test phone number that forwards to the agent, caller and owner texts | Account SID, auth token, a test number, and a messaging service for texts (`TEXTS_LIVE` stays off until you approve). |
 | Google | Calendar sync for visits | OAuth client id and secret, then connect a calendar in Settings. Until then calendar mode stays none. |
 | Stripe (test mode) | Subscribe, portal, invoices | Test secret key (`sk_test_`) and webhook secret. Live keys are refused outside production. |

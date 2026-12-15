@@ -67,7 +67,8 @@ export interface RecheckJob {
 export interface ReconcileStore {
   acquireLease(seconds: number): Promise<string | null>;
   releaseLease(token: string): Promise<void>;
-  mappedAgents(): Promise<Array<{ projectId: string; providerAgentId: string }>>;
+  /** Active agents only. `projectName` is what the list call sends as `project` (Phonic's parameter is a name); null sends the id. */
+  mappedAgents(): Promise<Array<{ projectId: string; projectName?: string | null; providerAgentId: string }>>;
   getState(projectId: string): Promise<SyncState | null>;
   saveState(projectId: string, state: SyncState, result: string, unmapped?: number): Promise<void>;
   /** One call we already hold for this project's agents that started in the window, or null (a sanity check on a listing). */
@@ -147,7 +148,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
     const budget = { left: options.insertBudget ?? INSERT_BUDGET };
     const outOfTime = () => clock().getTime() - startedAt > overallMs;
 
-    let agents: Array<{ projectId: string; providerAgentId: string }>;
+    let agents: Array<{ projectId: string; projectName?: string | null; providerAgentId: string }>;
     try {
       agents = await store.mappedAgents();
     } catch {
@@ -155,7 +156,9 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
       return result;
     }
     const byProject = new Map<string, Set<string>>();
+    const nameOf = new Map<string, string>();
     for (const a of agents) {
+      if (a.projectName) nameOf.set(a.projectId, a.projectName);
       const set = byProject.get(a.projectId) ?? new Set<string>();
       set.add(a.providerAgentId);
       byProject.set(a.projectId, set);
@@ -273,7 +276,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
         if (sliceEnd.getTime() > clock().getTime()) break; // the slice is still open: read it once it is over
         pages += 1;
         const page = await phonic.listConversations({
-          project: projectId,
+          project: nameOf.get(projectId) ?? projectId,
           startedAtMin: new Date(sliceStart.getTime() - OVERLAP_MS),
           startedAtMax: sliceEnd,
           after: pageCursor,
@@ -394,11 +397,11 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
     async mappedAgents() {
       const { data, error } = await db
         .from("agents")
-        .select("provider_project_id, provider_agent_id")
+        .select("provider_project_id, provider_project_name, provider_agent_id")
         .eq("provider", "phonic")
-        .not("provider_project_id", "is", null);
+        .eq("status", "active");
       if (error) throw new Error("agents_lookup_failed");
-      return (data ?? []).map((a) => ({ projectId: String(a.provider_project_id), providerAgentId: String(a.provider_agent_id) }));
+      return (data ?? []).map((a) => ({ projectId: String(a.provider_project_id), projectName: (a.provider_project_name as string | null) ?? null, providerAgentId: String(a.provider_agent_id) }));
     },
     async getState(projectId) {
       const { data, error } = await db

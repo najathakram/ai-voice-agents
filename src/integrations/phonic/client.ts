@@ -3,8 +3,8 @@ import { z } from "zod";
 import { getConfig } from "@/server/config";
 
 /**
- * Phonic REST client: get one conversation, list conversations; and (P50) the writes a release push needs: create or update a
- * tool, update an agent, read an agent. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
+ * Phonic REST client: get one conversation, list conversations; and the writes a release push needs (P50): create or update a
+ * tool, update an agent, read an agent; and (P51) create an agent and find one by slug. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
  * Never logs a URL, a body or a key; the audio link in a conversation is a bearer link to caller audio and is passed on to the
  * one caller that needs it, nothing else. A write body may hold the tool secret: it goes to Phonic and nowhere else.
  */
@@ -100,6 +100,17 @@ export interface PhonicWriter {
   getAgent(project: string, agentId: string): Promise<PhonicResult<PhonicAgentReadBack>>;
 }
 
+/** P51: create an agent and find one. Kept apart from PhonicWriter so a release push can never be handed these. */
+export interface PhonicAgentAdmin {
+  /** POST /agents (P51): 201 {id, name}. 400 means the body was refused (for example a number), 409 that the slug exists. */
+  createAgent(project: string, body: Record<string, unknown>): Promise<PhonicResult<{ id: string }>>;
+  /**
+   * GET /agents/{nameOrId} (an agent's name always equals its slug): its id and its project's id, or `not_found`. Finds an agent a
+   * crashed connect created, and reads back the project id that conversations carry (the `project` parameter takes the NAME).
+   */
+  findAgent(project: string, nameOrId: string): Promise<PhonicResult<{ id: string; projectId: string }>>;
+}
+
 export interface PhonicClient {
   getConversation(id: string, options?: { audioContainer?: PhonicAudioContainer }): Promise<PhonicResult<PhonicConversation>>;
   listConversations(query: ListConversationsQuery): Promise<PhonicResult<ConversationPage>>;
@@ -128,7 +139,7 @@ function failureFor(status: number): PhonicFailure {
   return "unavailable";
 }
 
-export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient & PhonicWriter {
+export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient & PhonicWriter & PhonicAgentAdmin {
   const baseUrl = options.baseUrl ?? BASE_URL;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? fetch;
@@ -170,6 +181,23 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
     async updateAgent(projectName, agentId, body) {
       const r = await request(`/agents/${encodeURIComponent(agentId)}`, project(projectName), { method: "PATCH", body });
       return r.ok ? { ok: true, data: null } : r;
+    },
+
+    async createAgent(projectName, body) {
+      const r = await request("/agents", project(projectName), { method: "POST", body });
+      const parsed = r.ok ? z.object({ id: z.string().min(1) }).passthrough().safeParse(r.data) : null;
+      if (!r.ok) return r;
+      return parsed?.success ? { ok: true, data: { id: parsed.data.id } } : { ok: false, reason: "invalid_response" };
+    },
+
+    async findAgent(projectName, nameOrId) {
+      const r = await request(`/agents/${encodeURIComponent(nameOrId)}`, project(projectName));
+      if (!r.ok) return r;
+      const Project = z.union([z.string().min(1), z.object({ id: z.string().min(1) }).passthrough()]);
+      const parsed = z.object({ agent: z.object({ id: z.string().min(1), project: Project }).passthrough() }).safeParse(r.data);
+      if (!parsed.success) return { ok: false, reason: "invalid_response" };
+      const p = parsed.data.agent.project;
+      return { ok: true, data: { id: parsed.data.agent.id, projectId: typeof p === "string" ? p : p.id } };
     },
 
     async getAgent(projectName, agentId) {

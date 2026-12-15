@@ -17,7 +17,7 @@
 | Team | src/modules/team/, src/app/join/, settings/team | Invitations, roster, roles, /join, expired-link offer. Detail: team.md |
 | Platform admin | src/app/admin/, src/modules/platform/ | Businesses, code check, pilot review, provider keys (/admin/keys), sign-in codes. Detail: platform.md |
 | Pause | src/modules/pause/, src/integrations/voice-routing/, settings/pause | Manual and scheduled pause, routing tick (provider seam: not connected until S3/S8), Today banner. Detail: pause.md |
-| Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix), client (get/list), reconciled (ops.md) |
+| Phonic adapter | src/integrations/phonic/ | webhook-schema (Zod), normalize, verify (svix), client (get/list, P50 writes, P51 createAgent/findAgent), reconciled (ops.md) |
 | Server-only | src/server/ | config (`getConfig`, platform.md), env (Zod, sk_live_ guard), supabase-admin (service role), bearer, tool-auth, tool-handler |
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |
 | Appointments UI | src/app/(app)/appointments/, src/components/appointments/ | P2 calendar: FullCalendar v7 desktop, phone agenda, drawer, moves. Detail: .claude/code-map/appointments-ui.md |
