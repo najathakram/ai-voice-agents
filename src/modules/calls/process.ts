@@ -50,8 +50,19 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
       .eq("provider_conversation_id", ev.providerConversationId)
       .maybeSingle();
     if (error) throw new Error("call_lookup_failed");
-    if (!data) throw new Error("call_not_yet_known");
-    return { agentId: data.agent_id as string | null, tenantId: data.tenant_id as string };
+    if (!data) {
+      // A conversation the owner had deleted is finished for good: no row will ever follow, so no retry and no dead row.
+      const { data: gone, error: goneError } = await db
+        .from("deleted_conversations")
+        .select("tenant_id")
+        .eq("provider", "phonic")
+        .eq("provider_conversation_id", ev.providerConversationId)
+        .maybeSingle();
+      if (goneError) throw new Error("call_lookup_failed");
+      if (gone) return { agentId: null, tenantId: gone.tenant_id as string, deleted: true };
+      throw new Error("call_not_yet_known");
+    }
+    return { agentId: data.agent_id as string | null, tenantId: data.tenant_id as string, deleted: false };
   }
   const { data, error } = await db
     .from("agents")
@@ -64,7 +75,7 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
   if (ev.providerProjectId && data.provider_project_id !== ev.providerProjectId) {
     throw new PermanentError("project_mismatch");
   }
-  return { agentId: data.id as string, tenantId: data.tenant_id as string };
+  return { agentId: data.id as string, tenantId: data.tenant_id as string, deleted: false };
 }
 
 /** Applies a Stripe row through the billing handlers; returns the tenant (or null for an event that is not ours). */
@@ -100,8 +111,9 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
 
 async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string> {
   const ev = parseEvent(row);
-  const { agentId, tenantId } = await resolveAgent(db, ev);
+  const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
+  if (deleted) return tenantId;
 
   const { data: callId, error } = await db.rpc("apply_call_snapshot", {
     p_tenant_id: tenantId,
@@ -137,20 +149,12 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
     throw new Error("snapshot_failed");
   }
 
+  // No id back: the conversation was deleted on request (apply_call_snapshot wrote nothing). The event is finished.
+  if (callId === null) return tenantId;
+
   // Link the call to a customer (and open a job for a lead or callback). A failure here is transient:
   // the inbox row is retried, and the snapshot above is idempotent, so no call is lost.
-  let linkedCallId: string | null = typeof callId === "string" ? callId : null;
-  if (!linkedCallId) {
-    const { data: found, error: findError } = await db
-      .from("calls")
-      .select("id")
-      .eq("provider", "phonic")
-      .eq("provider_conversation_id", ev.providerConversationId)
-      .eq("tenant_id", tenantId)
-      .maybeSingle();
-    if (findError || !found) throw new Error("link_lookup_failed");
-    linkedCallId = found.id as string;
-  }
+  const linkedCallId = callId as string;
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });

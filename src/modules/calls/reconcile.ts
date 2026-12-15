@@ -450,6 +450,15 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
       if (error) throw new Error("state_save_failed");
     },
     async hasFullCall(conversationId) {
+      // A conversation deleted on request counts as held: it is never read from the provider or queued again.
+      const { data: gone, error: goneError } = await db
+        .from("deleted_conversations")
+        .select("provider_conversation_id")
+        .eq("provider", "phonic")
+        .eq("provider_conversation_id", conversationId)
+        .maybeSingle();
+      if (goneError) throw new Error("call_lookup_failed");
+      if (gone) return true;
       const { data, error } = await db
         .from("calls")
         .select("id")
