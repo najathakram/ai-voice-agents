@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { ArrowLeft } from "lucide-react";
+import { ExportDialog } from "@/components/calls/export-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { gsap, prefersReducedMotion, useGSAP } from "@/components/today/motion";
@@ -30,6 +31,10 @@ export interface CustomersScreenProps {
   selectedId: string | null;
   /** The URL names a customer (as opposed to defaulting to the first row). */
   explicit: boolean;
+  /** Owners and managers get the Export button; the route checks the role again. */
+  canExport: boolean;
+  /** For the export dialog's "Times are in ..." line. */
+  zoneLabel: string;
   /** The detail pane content, rendered on the server. */
   children: React.ReactNode;
 }
@@ -42,7 +47,7 @@ const link =
   "inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 export function CustomersScreen(props: CustomersScreenProps) {
-  const { filter, q, searching, needsCount, today, rows, truncated, selectedId, explicit, children } = props;
+  const { filter, q, searching, needsCount, today, rows, truncated, selectedId, explicit, canExport, zoneLabel, children } = props;
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [optimisticSelected, setOptimisticSelected] = useOptimistic(selectedId);
@@ -276,6 +281,14 @@ export function CustomersScreen(props: CustomersScreenProps) {
                 <Input key={q} id="customers-q" name="q" defaultValue={q} maxLength={60} placeholder="e.g. Sam or 555 0100" className="h-11 xl:w-64" />
               </div>
               <Button type="submit" variant="outline" className="min-h-11">Search</Button>
+              {canExport && (
+                <ExportDialog
+                  kind="customers"
+                  href={`/api/exports/customers?${new URLSearchParams({ filter, ...(q ? { q } : {}) })}`}
+                  viewLabel={searching ? `matching "${q.trim()}"` : filter === "needs" ? "Needs you today" : "All"}
+                  zoneLabel={zoneLabel}
+                />
+              )}
             </form>
           </div>
 
