@@ -83,6 +83,8 @@ expect "stop hook: no records branch blocks" "$(stop)" 2
 git branch -q chore/records-e; expect "stop hook: an empty records branch blocks" "$(stop)" 2; git branch -q -D chore/records-e
 rec chore/records-b HEAD~1; expect "stop hook: a records branch behind main blocks" "$(stop)" 2; git branch -q -D chore/records-b
 rec chore/records-t HEAD; expect "stop hook: records on the open records branch are quiet" "$(stop)" 0; git branch -q -D chore/records-t
+# A rebase keeps the author date: old records moved on top of a new merge must not count for it.
+export GIT_AUTHOR_DATE="2020-01-01T00:00:00Z"; rec chore/records-r HEAD; unset GIT_AUTHOR_DATE; expect "stop hook: rebased old records block" "$(stop)" 2; git branch -q -D chore/records-r
 
 echo z > zz-untracked.txt; i=0; while [ $i -lt 10 ]; do node scripts/record-run.mjs --task A01 --what "r$i" >/dev/null; i=$((i + 1)); done
 node scripts/resume.mjs > .out 2>&1
