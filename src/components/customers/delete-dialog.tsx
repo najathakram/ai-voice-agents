@@ -41,7 +41,8 @@ export function DeleteDialog({ open, onOpenChange, contactId, title }: { open: b
         onOpenChange(false);
         router.replace("/customers", { scroll: false });
       } else {
-        setFailed(failureMessage(r.code));
+        // Nothing is deleted when the database ends the delete (a call being saved at the same moment can do that): press it again.
+        setFailed(r.code === "failed" ? "The records were not deleted. Try again." : failureMessage(r.code));
       }
     });
   }
@@ -60,6 +61,7 @@ export function DeleteDialog({ open, onOpenChange, contactId, title }: { open: b
           <li>Calls tied to billing, text opt-in or another customer&apos;s records stay as blank entries, with no number, summary or recording. The billing usage entries stay, and so do text opt-in and opt-out records (the opt-out record keeps the phone number, so an opt-out is still honoured).</li>
           <li>Visits already on your Google Calendar stay there. You remove those in Google Calendar.</li>
           <li>Copies held by the phone and voice provider are not deleted here.</li>
+          <li>A call in progress or just ended may not be covered, so check again afterwards.</li>
         </ul>
         {failed && <p role="alert" className="text-sm text-danger">{failed}</p>}
         <DialogFooter>

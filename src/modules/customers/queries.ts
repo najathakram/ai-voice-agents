@@ -18,6 +18,8 @@ import type {
 } from "./types";
 
 export const CUSTOMER_LIMIT = 50;
+/** Rows per request: under the API's own 1,000-row answer limit, so a short page always means the end. */
+const PAGE_SIZE = 500;
 const HISTORY_LIMIT = 200;
 const CALLS_LIMIT = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -76,22 +78,39 @@ export async function listCustomers(
   const search = searchClauses(opts.q ?? "");
   const searching = search !== null;
 
-  let list = client
-    .from("customer_list")
-    .select(VIEW_COLUMNS)
-    .eq("tenant_id", tenantId)
-    .order("last_activity_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(limit + 1);
-  if (searching) list = list.or(search);
-  else if (opts.filter === "needs") list = list.or(needs);
+  // One request holds at most PAGE rows (the API answers at most 1,000), so a long export reads page after page. Each page
+  // starts after the last row of the one before in (last_activity_at, id) order: id is unique, so no customer is skipped or
+  // repeated even when many share one time.
+  const page = (after: ViewRow | null, size: number) => {
+    let q = client
+      .from("customer_list")
+      .select(VIEW_COLUMNS)
+      .eq("tenant_id", tenantId)
+      .order("last_activity_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(size);
+    if (search !== null) q = q.or(search);
+    else if (opts.filter === "needs") q = q.or(needs);
+    if (after) q = q.or(`last_activity_at.lt.${after.last_activity_at},and(last_activity_at.eq.${after.last_activity_at},id.lt.${after.id})`);
+    return q;
+  };
+  const readRows = async (): Promise<ViewRow[]> => {
+    const rows: ViewRow[] = [];
+    while (rows.length < limit + 1) {
+      const size = Math.min(PAGE_SIZE, limit + 1 - rows.length);
+      const { data, error } = await page(rows.at(-1) ?? null, size);
+      if (error) throw new Error("customers_list_failed");
+      rows.push(...((data ?? []) as ViewRow[]));
+      if ((data ?? []).length < size) break;
+    }
+    return rows;
+  };
 
-  const [rows, count] = await Promise.all([
-    list,
+  const [data, count] = await Promise.all([
+    readRows(),
     client.from("customer_list").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).or(needs),
   ]);
-  if (rows.error || count.error) throw new Error("customers_list_failed");
-  const data = (rows.data ?? []) as ViewRow[];
+  if (count.error) throw new Error("customers_list_failed");
   return {
     items: data.slice(0, limit).map(toItem),
     truncated: data.length > limit,
