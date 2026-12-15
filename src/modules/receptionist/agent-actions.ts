@@ -6,15 +6,20 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { serviceKeyOf } from "@/modules/pricing/service-key";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import { type AgentResult, codeFromDbError, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
+import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
+import { compileForTenant, publishDeps } from "./publish-server";
+import { approveRelease, createRelease, publishRelease } from "./releases";
+import { createServiceClient } from "@/server/supabase-admin";
+import { isDeepStrictEqual } from "node:util";
+import { compileAgent } from "./compile";
 import { FaqSchema, KnowledgeContentSchema } from "./types";
 
 
 /** The signed-in member's own client and business (never one the caller names). Owner-only actions pass ["owner"]. */
 async function member(roles: readonly ("owner" | "manager")[]) {
   try {
-    const { active } = await requireRole(roles);
-    return { tenantId: active.tenantId, name: active.tenant.name, supabase: await createClient() };
+    const { active, userId } = await requireRole(roles);
+    return { userId, tenantId: active.tenantId, name: active.tenant.name, timezone: active.tenant.timezone, supabase: await createClient() };
   } catch (e) {
     return e instanceof AuthorizationError ? ("forbidden" as const) : ("failed" as const);
   }
@@ -58,6 +63,8 @@ async function writeFaqs(
 export async function saveFaq(input: { id: string; question: string; answer: string; revision: number | null }): Promise<AgentResult> {
   const faq = FaqSchema.safeParse({ id: input.id, question: input.question, answer: input.answer });
   if (!faq.success) return { ok: false, code: "invalid" };
+  // Phonic fills "{{name}}" in a prompt as a template variable, so it is refused here, early (and again at publish).
+  if (faq.data.question.includes("{{") || faq.data.answer.includes("{{")) return { ok: false, code: "braces" };
   return writeFaqs(input.revision, (all) => (all.some((f) => f.id === faq.data.id) ? all.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...all, faq.data]));
 }
 
@@ -163,6 +170,105 @@ export async function saveTransfer(input: { label: string; phone: string }): Pro
   try {
     const r = await m.supabase.rpc("transfer_destination_save", { p_tenant_id: m.tenantId, p_label: parsed.data.label, p_phone_e164: parsed.data.phone });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
+    revalidatePath("/settings/receptionist");
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+/**
+ * Publish: a release from the business's PUBLISHED facts (transfer never included), approved by this owner, pushed to Phonic.
+ * An approved release with the very same content from an earlier attempt is reused, so a retry after a crash pushes the same
+ * bytes and does not pile up releases. Owner only.
+ */
+export async function publishReceptionist(): Promise<AgentResult> {
+  const m = await member(["owner"]);
+  if (typeof m === "string") return { ok: false, code: m };
+  try {
+    const ctx = await compileForTenant(m.tenantId, { name: m.name, timezone: m.timezone });
+    if (ctx.error) return { ok: false, code: ctx.error };
+    const deps = await publishDeps();
+    if (!deps) return { ok: false, code: "failed" };
+    // Nothing is created for an agent that is not connected yet.
+    if (!(await deps.hasToolCredential(m.tenantId, ctx.agentId))) return { ok: false, code: "not_connected" };
+    const service = createServiceClient();
+    const compiled = compileAgent(ctx.compile);
+    // Caught here, before a release is made, with a message that says where to look.
+    if (compiled.agent.system_prompt.includes("{{") || compiled.agent.welcome_message.includes("{{")) return { ok: false, code: "braces" };
+    const want = { agent: compiled.agent, tools: compiled.tools };
+    const { data: pending, error } = await service
+      .from("agent_releases")
+      .select("id, config, fixed_lines_sha256")
+      .eq("tenant_id", m.tenantId)
+      .eq("agent_id", ctx.agentId)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return { ok: false, code: "failed" };
+    let releaseId = pending && pending.fixed_lines_sha256 === compiled.fixedLinesSha256 && isDeepStrictEqual(pending.config, want) ? (pending.id as string) : null;
+    if (!releaseId) {
+      const created = await createRelease({ service }, { tenantId: m.tenantId, agentId: ctx.agentId, knowledgeVersionId: ctx.knowledgeVersionId, compile: ctx.compile });
+      if (!created.ok) return { ok: false, code: "failed" };
+      const approved = await approveRelease({ member: m.supabase }, m.tenantId, created.value.id);
+      if (!approved.ok) return { ok: false, code: "forbidden" };
+      releaseId = created.value.id;
+    }
+    const out = await publishRelease(deps, m.tenantId, releaseId, m.userId);
+    if (!out.ok) return { ok: false, code: codeFromPublishReason(out.reason) };
+    revalidatePath("/settings/receptionist");
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+/**
+ * Roll back, owner only. Normally the most recently replaced release goes out again from its stored config. The marker
+ * decides otherwise: after an unfinished roll back the same marked release goes out again; after an unfinished publish the
+ * release still published in our records goes out again (the older superseded one is not what callers last heard).
+ */
+export async function rollBackReceptionist(): Promise<AgentResult> {
+  const m = await member(["owner"]);
+  if (typeof m === "string") return { ok: false, code: m };
+  try {
+    const { data: agent, error: agentError } = await m.supabase
+      .from("agents")
+      .select("id, publishing_release_id")
+      .eq("tenant_id", m.tenantId)
+      .eq("provider", "phonic")
+      .order("created_at")
+      .limit(1)
+      .maybeSingle();
+    if (agentError) return { ok: false, code: "failed" };
+    if (!agent) return { ok: false, code: "not_found" };
+    const marked = (agent.publishing_release_id as string | null) ?? null;
+    const markedStatus = marked
+      ? ((await m.supabase.from("agent_releases").select("status").eq("tenant_id", m.tenantId).eq("agent_id", agent.id).eq("id", marked).maybeSingle()).data?.status as string | undefined)
+      : undefined;
+    const resend = marked !== null && markedStatus !== "superseded";
+    const { data, error } =
+      marked !== null && !resend
+        ? { data: { id: marked }, error: null }
+        : await m.supabase
+            .from("agent_releases")
+            .select("id")
+            .eq("tenant_id", m.tenantId)
+            .eq("agent_id", agent.id)
+            .eq("status", resend ? "published" : "superseded")
+            .order("updated_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+    if (error) return { ok: false, code: "failed" };
+    if (!data) return { ok: false, code: "not_found" };
+    const deps = await publishDeps();
+    if (!deps) return { ok: false, code: "failed" };
+    const out = await publishRelease(deps, m.tenantId, data.id as string, m.userId, resend);
+    if (!out.ok) {
+      const code = codeFromPublishReason(out.reason);
+      return { ok: false, code: code === "publish_failed" ? "rollback_failed" : code };
+    }
     revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
