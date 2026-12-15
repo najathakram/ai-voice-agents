@@ -37,6 +37,12 @@ describe("bookVisit", () => {
     const r = await bookVisit(a, input, "America/New_York", "Alice");
     expect(r).toMatchObject({ ok: false, toast: "The visit may still be held; check the calendar." });
   });
+  it("does not cancel when confirm threw (the server may have booked it)", async () => {
+    const a = fake({ ok: false, code: "failed" });
+    const r = await bookVisit(a, input, "America/New_York", "Alice");
+    expect(r).toMatchObject({ ok: false, toast: "We could not tell if the visit was booked; check the calendar." });
+    expect(a.cancel).not.toHaveBeenCalled();
+  });
   it("stops at a refused hold", async () => {
     const a = fake({ ...held, status: "confirmed" });
     a.hold.mockResolvedValueOnce({ ok: false, code: "outside_hours" });

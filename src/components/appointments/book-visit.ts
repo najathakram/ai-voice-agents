@@ -18,6 +18,8 @@ export async function bookVisit(a: BookActions, input: Parameters<BookActions["h
   const done = await a.confirm(held.id);
   if (done.ok) return { ok: true, toast: bookedToast(done, timeZone) };
   if (done.code === "calendar_unavailable") return { ok: true, toast: NOT_BOOKED_YET };
+  // A thrown confirm is unknown, not a refusal: the server may already have booked it.
+  if (done.code === "failed") return { ok: false, toast: "We could not tell if the visit was booked; check the calendar." };
   const gone = await a.cancel(held.id);
   return { ok: false, toast: gone.ok ? failedToast("book", done.code, staffName) : "The visit may still be held; check the calendar." };
 }
