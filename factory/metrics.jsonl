@@ -31,3 +31,4 @@
 {"type":"retro","date":"2026-12-15","note":"2026-12-15 inspection: fresh builder over 150K, review after green CI, one records branch, combined PRs when more than two wait (PR 110, PR 111)","sha":"ddc016a"}
 {"type":"run","date":"2026-12-15","task":"P51","what":"PR 112 connect follow-ups: builder, Opus review FAIL, lead fix, e2e fixture","agents":2,"tokens":256000,"minutes":60,"reviewRounds":1,"result":"merged","sha":"2e141f1"}
 {"type":"run","date":"2026-12-15","task":"Q51","what":"PR 113 refund decision A2b: builder, Opus review PASS with minors, fresh fix builder","agents":3,"tokens":707000,"minutes":120,"reviewRounds":1,"result":"merged","sha":"2e141f1"}
+{"type":"run","date":"2026-12-15","task":"P58","what":"PR 114 trimmed follow-ups: builder, Opus review PASS, lead narrowed retry","agents":2,"tokens":346000,"minutes":90,"reviewRounds":1,"result":"merged","sha":"966357f"}

@@ -31,4 +31,3 @@
 - **2026-12-13** PRs 47 to 49: pre-push keeps remote guard + typecheck (P45); unlisted Resend errors and a thrown send retry (S4-F1); focus moves into the page after navigation, Invite in 12 presses (C01-UXFIX2).
 - **2026-12-13** C01-UXFIX (PR 45): skip link in (app)/layout.tsx; caller names in Calls (list only); job card next step first; calls page one-row search and chips; Last 7 tiles 3+2; move dialog hint; team email error under field; week cells icon+time; admin waiting alerts with business links. L-074.
 - **2026-12-13** D01 part a (PR 43): scripts/release-check.mjs + .d.mts (`judge`, `gather`, `JOB_INTERVALS`), package script release:check; docs/09 and docs/18 Gate B/C lines. apple-ux adapter .claude/apple-ux.md. L-073.
-- **2026-12-13** Q33 (PR 41): the two Google sync writers write each visit once (20261213120000), so they no longer lock a customer late; concurrency tests (viii) to (x). L-072.
