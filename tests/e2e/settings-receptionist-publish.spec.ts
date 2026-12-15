@@ -69,6 +69,13 @@ test("an agent without a tool credential reads as not connected, with the same s
   const section = publishSection(page);
   await expect(section.getByTestId("publish-missing")).toContainText("not connected to the phone service yet");
   await expect(section.getByRole("button")).toHaveCount(0);
+  // An update that did not finish is still shown while the key or credential is missing.
+  const marked = await client.from("agents").update({ publishing_release_id: randomUUID() }).eq("id", world.agentId);
+  if (marked.error) throw new Error(marked.error.message);
+  await open(page, "owner");
+  await expect(publishSection(page).getByTestId("publish-summary")).toHaveText("The last update did not finish. Callers may hear either version.");
+  await expect(publishSection(page).getByRole("button")).toHaveCount(0);
+  await client.from("agents").update({ publishing_release_id: null }).eq("id", world.agentId);
 });
 
 test("connected: the owner sees what is live and a plain confirm step; roll back is refused on changed safety wording; a manager sees status only", async ({ page }) => {
@@ -154,4 +161,19 @@ test("an update that did not finish says so, makes no claim about what is live, 
   await expect(section.getByTestId("publish-summary")).toHaveText("The last update did not finish. Callers may hear either version.");
   await expect(section.getByRole("button", { name: "Publish", exact: true })).toBeEnabled();
   await expect(section).not.toContainText("Callers hear version");
+  // The marked release is the live one, so this is an unfinished publish: Roll back sends the live version again.
+  await expect(section.getByRole("button", { name: "Send the last published version again" })).toBeVisible();
+});
+
+test("an update that was a roll back says so and offers Roll back again; Publish is never described as finishing it", async ({ page }) => {
+  const client = db();
+  const older = await client.from("agent_releases").select("id").eq("tenant_id", world.tenantId).eq("status", "superseded").limit(1).single();
+  if (older.error) throw new Error(older.error.message);
+  const marked = await client.from("agents").update({ publishing_release_id: older.data.id }).eq("id", world.agentId);
+  if (marked.error) throw new Error(marked.error.message);
+  await open(page, "owner");
+  const section = publishSection(page);
+  await expect(section.getByTestId("publish-summary")).toHaveText("The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.");
+  await expect(section.getByRole("button", { name: "Roll back again" })).toBeVisible();
+  await expect(section).not.toContainText("Finishes the update that did not complete");
 });

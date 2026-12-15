@@ -201,10 +201,13 @@ export async function publishRelease(
   tenantId: string,
   releaseId: string,
   actorId: string | null = null,
+  /** The owner's roll back after an unfinished publish: the release that is still published is sent again. */
+  resend = false,
 ): Promise<ReleaseResult<{ version: number }>> {
   const first = await deps.load(tenantId, releaseId);
   if (!first) return { ok: false, reason: "not_found" };
-  if (first.status !== "approved" && first.status !== "superseded") return { ok: false, reason: "not_publishable" };
+  const sendable = (status: string) => status === "approved" || status === "superseded" || (resend && status === "published");
+  if (!sendable(first.status)) return { ok: false, reason: "not_publishable" };
   const guard = rollbackGuard(first, { fixedLinesSha256: currentFixedLinesSha256() });
   if (!guard.ok) return guard;
   const checked = checkStoredConfig(first.config, deps.toolsBaseUrl, first.agentId);
@@ -223,16 +226,18 @@ export async function publishRelease(
   try {
     // Another publisher may have finished while this one waited for the lease: look again (L-017).
     const rel = await deps.load(tenantId, releaseId);
-    if (!rel || (rel.status !== "approved" && rel.status !== "superseded")) return { ok: false, reason: "not_publishable" };
+    if (!rel || !sendable(rel.status)) return { ok: false, reason: "not_publishable" };
     const { agent, tools } = checked.value;
 
     // Reads only: the agent, then every tool. A publish updates the connection's tools by id and never creates one: a missing
     // tool means the connection is broken, and only a platform admin's repair (which also writes the headers) fixes that.
     const before = await deps.phonic.getAgent(rel.providerAgentId);
     if (!before.ok) return fail("push_failed", `push_${before.reason}`);
+    if (!before.data.project) return fail("push_failed", "push_no_project");
+    const project = before.data.project;
     const writes: { tool: Record<string, unknown>; id: string }[] = [];
     for (const tool of tools) {
-      const got = await deps.phonic.getTool(tool.name as string);
+      const got = await deps.phonic.getTool(tool.name as string, project);
       if (!got.ok && got.reason === "not_found") return fail("tool_missing");
       if (!got.ok) return fail("push_failed", `push_${got.reason}`);
       const ours = originOf(tool.endpoint_url);
@@ -245,7 +250,7 @@ export async function publishRelease(
     for (const w of writes) {
       // PATCH is partial: the stored tool has no endpoint_headers, so the secret the connect step wrote stays as it is.
       const r = await deps.phonic.updateTool(w.id, w.tool);
-      if (!r.ok) return fail("push_failed", `push_${r.reason}`);
+      if (!r.ok) return r.reason === "conflict" ? fail("tool_conflict", "push_conflict") : fail("push_failed", `push_${r.reason}`);
     }
     const patched = await deps.phonic.updateAgent(rel.providerAgentId, agent);
     if (!patched.ok) return fail("push_failed", `push_${patched.reason}`);

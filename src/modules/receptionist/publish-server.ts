@@ -16,8 +16,8 @@ import { KnowledgeContentSchema } from "./types";
 export interface PublishView {
   /** `agent`: no Phonic agent for this business yet, or it has no tool credential; `key`: the platform has no Phonic key. Both are the platform admin's job. */
   missing: "agent" | "key" | null;
-  /** An update started and did not finish (failed, crashed or timed out): no claim is made about what callers hear. */
-  unfinished: boolean;
+  /** An update started and did not finish (failed, crashed or timed out): no claim is made about what callers hear. `rollback`: the marked release is an older one being restored. */
+  unfinished: "publish" | "rollback" | null;
   /** The release callers hear now: its version and when it went out. Null while an update is unfinished. */
   live: { version: number; publishedAt: string } | null;
   /** Published facts differ from what is live (or nothing is live yet and there are published facts). */
@@ -76,22 +76,23 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const [ctx, key] = await Promise.all([compileForTenant(tenantId, tenant), getConfig().then((c) => Boolean(c.PHONIC_API_KEY))]);
     if (ctx.error === "failed") return null;
     const hasKnowledge = !ctx.error;
-    if (!ctx.agent) return { missing: "agent", unfinished: false, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
+    if (!ctx.agent) return { missing: "agent", unfinished: null, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
     const connected = await hasToolCredential(tenantId, ctx.agent.id);
     const missing = !connected ? "agent" : !key ? "key" : null;
     const rels = await supabase
       .from("agent_releases")
-      .select("status, config, updated_at")
+      .select("id, status, config, updated_at")
       .eq("tenant_id", tenantId)
       .eq("agent_id", ctx.agent.id)
       .in("status", ["published", "superseded"])
       .order("updated_at", { ascending: false })
       .limit(10);
     if (rels.error) return null;
-    const unfinished = ctx.agent.publishingReleaseId !== null;
+    const marked = ctx.agent.publishingReleaseId;
+    const unfinished = marked === null ? null : rels.data.some((r) => r.id === marked && r.status === "superseded") ? "rollback" : "publish";
     const live = rels.data.find((r) => r.status === "published");
     const liveConfig = live?.config as { agent?: unknown; tools?: unknown } | undefined;
-    let hasChanges = unfinished;
+    let hasChanges = unfinished !== null;
     if (!ctx.error && !unfinished) {
       const c = compileForAgent(ctx.compile, ctx.agent.id);
       hasChanges = !liveConfig || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
@@ -102,18 +103,12 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
       live: live && !unfinished ? { version: ctx.agent.publishedVersion ?? 1, publishedAt: live.updated_at as string } : null,
       hasChanges,
       hasKnowledge,
-      canRollBack: rels.data.some((r) => r.status === "superseded"),
+      // After an unfinished publish, Roll back sends the release that is still published again.
+      canRollBack: unfinished === "publish" ? live !== undefined : rels.data.some((r) => r.status === "superseded"),
     };
   } catch {
     return null;
   }
-}
-
-/** This business's Phonic agent id (null when there is none). */
-export async function agentIdFor(tenantId: string): Promise<string | null> {
-  const { data, error } = await (await createClient()).from("agents").select("id").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
-  if (error) throw new Error("agent_lookup_failed");
-  return (data?.id as string | undefined) ?? null;
 }
 
 /** The release row and its agent, for one tenant. Null when it is not this tenant's. */

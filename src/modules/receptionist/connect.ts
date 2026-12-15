@@ -152,7 +152,7 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, number: 
     const headers = { Authorization: `Bearer ${agentId}.${secret}` };
     for (const def of allToolDefinitions(deps.toolsBaseUrl)) {
       const tool = { ...providerTool(def, agentId), endpoint_headers: headers };
-      const got = await deps.phonic.getTool(tool.name);
+      const got = await deps.phonic.getTool(tool.name, deps.project);
       if (got.ok) {
         if (originOf(got.data.fields.endpoint_url) !== originOf(tool.endpoint_url)) return fail("tool_conflict");
         const patch: Record<string, unknown> = { ...tool };

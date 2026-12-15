@@ -11,6 +11,9 @@
 --    number (this agent's row, else the business's oldest unlinked row, whatever it held), stores the tool secret's hash through
 --    tool_credential_rotate_service, and writes an audit row holding ids only. Both functions need the live per-business lease
 --    'agent-connect:<tenant id>' (fencing, as the publish functions do): a stalled first connect cannot finish after a second one.
+--  * agent_release_mark_published_service (from 20261215040000, which is already applied elsewhere and must not change) is replaced
+--    here: marking a release that is already published (the owner's roll back after an unfinished publish) now writes an
+--    'agent_release.resend_finished' audit row (ids and the version only). Everything else in it is unchanged.
 --  * tool_credential_lookup_service now reports a credential of a DISABLED agent as revoked, so tool calls to it are refused.
 alter table public.agents add column provider_project_name text check (provider_project_name is null or char_length(provider_project_name) between 1 and 200);
 alter table public.phone_numbers alter column public_number drop not null;
@@ -168,3 +171,60 @@ revoke all on function public.agent_connect_service(uuid, uuid, text, text, text
 grant execute on function public.agent_connect_service(uuid, uuid, text, text, text, text, text, uuid, uuid) to service_role;
 revoke all on function public.agent_connect_revoke_service(uuid, uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.agent_connect_revoke_service(uuid, uuid, uuid, uuid) to service_role;
+
+create or replace function public.agent_release_mark_published_service(p_tenant_id uuid, p_release_id uuid, p_lease uuid, p_actor uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_agent uuid;
+  v_status text;
+  v_version integer;
+begin
+  select r.agent_id into v_agent from public.agent_releases r where r.id = p_release_id and r.tenant_id = p_tenant_id;
+  if not found then
+    raise exception 'not_found' using errcode = 'P0002';
+  end if;
+  if p_actor is not null and not exists (
+    select 1 from public.memberships m where m.tenant_id = p_tenant_id and m.user_id = p_actor and m.role = 'owner' and m.active
+  ) then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  -- Lock the parent first, then re-read the release (L-017).
+  perform 1 from public.agents a where a.id = v_agent and a.tenant_id = p_tenant_id for update;
+  select r.status into v_status from public.agent_releases r
+  where r.id = p_release_id and r.tenant_id = p_tenant_id and r.agent_id = v_agent for update;
+  if not found then
+    raise exception 'not_found' using errcode = 'P0002';
+  end if;
+  if p_lease is null or not exists (
+    select 1 from public.job_leases l where l.name = 'agent-publish:' || v_agent::text and l.token = p_lease and l.until > now()
+  ) then
+    raise exception 'lease_lost' using errcode = '55P03';
+  end if;
+  if v_status = 'published' then
+    -- Sent again (the owner's roll back after an unfinished publish): the same release stays published, the marker clears.
+    update public.agents set publishing_release_id = null where id = v_agent and tenant_id = p_tenant_id
+    returning published_version into v_version;
+    perform private.write_audit(p_tenant_id, p_actor, case when p_actor is null then 'service' else 'user' end,
+      'agent_release.resend_finished', 'agent_release', p_release_id,
+      jsonb_build_object('agent_id', v_agent, 'version', v_version));
+    return v_version;
+  end if;
+  if v_status not in ('approved', 'superseded') then
+    raise exception 'not_publishable' using errcode = '55000';
+  end if;
+  update public.agent_releases set status = 'superseded'
+  where tenant_id = p_tenant_id and agent_id = v_agent and status = 'published' and id <> p_release_id;
+  update public.agent_releases set status = 'published' where id = p_release_id and tenant_id = p_tenant_id;
+  update public.agents set published_version = coalesce(published_version, 0) + 1, publishing_release_id = null
+  where id = v_agent and tenant_id = p_tenant_id
+  returning published_version into v_version;
+  perform private.write_audit(p_tenant_id, p_actor, case when p_actor is null then 'service' else 'user' end,
+    'agent_release.published', 'agent_release', p_release_id,
+    jsonb_build_object('agent_id', v_agent, 'version', v_version, 'from_status', v_status));
+  return v_version;
+end;
+$$;

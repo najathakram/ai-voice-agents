@@ -103,11 +103,11 @@ export interface PhonicToolRead {
 
 /** The write side, separate so a publish can be tested with a fake. Bodies are plain JSON; nothing is echoed back on failure. */
 export interface PhonicWriter {
-  /** GET /tools/{name}. Tool names are unique per organisation; `not_found` when there is none. */
-  getTool(name: string): Promise<PhonicResult<PhonicToolRead>>;
+  /** GET /tools/{name}?project=<name>. Tool names are unique per organisation; `not_found` when there is none (or it is in another project). */
+  getTool(name: string, project: string): Promise<PhonicResult<PhonicToolRead>>;
   /** POST /tools?project=<name>. 409 (name taken) comes back as `conflict`. */
   createTool(project: string, tool: { name: string } & Record<string, unknown>): Promise<PhonicResult<null>>;
-  /** PATCH /tools/{id}: by id, never by name. */
+  /** PATCH /tools/{id}: by id, never by name. `type` is not part of Phonic's update contract and is never sent. */
   updateTool(toolId: string, tool: Record<string, unknown>): Promise<PhonicResult<null>>;
   /** PATCH /agents/{id} (partial); 409 means the agent is disabled. */
   updateAgent(agentId: string, body: Record<string, unknown>): Promise<PhonicResult<null>>;
@@ -188,8 +188,8 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
   const ToolRead = z.object({ tool: z.object({ id: z.string().min(1) }).passthrough() });
 
   return {
-    async getTool(name) {
-      const r = await request(`/tools/${encodeURIComponent(name)}`, new URLSearchParams());
+    async getTool(name, projectName) {
+      const r = await request(`/tools/${encodeURIComponent(name)}`, project(projectName));
       if (!r.ok) return r;
       const parsed = ToolRead.safeParse(r.data);
       return parsed.success ? { ok: true, data: { id: parsed.data.tool.id, fields: parsed.data.tool } } : { ok: false, reason: "invalid_response" };
@@ -201,7 +201,9 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
     },
 
     async updateTool(toolId, tool) {
-      const r = await request(`/tools/${encodeURIComponent(toolId)}`, new URLSearchParams(), { method: "PATCH", body: tool });
+      const body = { ...tool };
+      delete body.type;
+      const r = await request(`/tools/${encodeURIComponent(toolId)}`, new URLSearchParams(), { method: "PATCH", body });
       return r.ok ? { ok: true, data: null } : r;
     },
 

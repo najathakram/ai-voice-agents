@@ -50,8 +50,8 @@ function world(
   const tools = new Map<string, Record<string, unknown>>(Object.entries(o.existingTools ?? {}));
   const readBack = (id: string): PhonicAgentReadBack => ({ id, projectId: PROJECT_ID, project: PROJECT_NAME, generateWelcomeMessage: false, system_prompt: "", welcome_message: "", tools: [] });
   const phonic: PhonicWriter = {
-    async getTool(name) {
-      calls.push({ op: "getTool", arg: name });
+    async getTool(name, project) {
+      calls.push({ op: "getTool", arg: { name, project } });
       if (o.getTool) return o.getTool;
       const t = tools.get(name);
       return t ? { ok: true, data: { id: `tool_${name}`, fields: t } } : { ok: false, reason: "not_found" };
@@ -134,6 +134,8 @@ describe("connectAgent", () => {
       tools: [],
     });
     // Every tool of this business carries the literal bearer and a name made from our agent id; none is sent with a type on a PATCH.
+    // A tool is looked up in the project NAME (an id would read as "not found" there).
+    expect(w.calls.filter((c) => c.op === "getTool").every((c) => (c.arg as { project: string }).project === "main")).toBe(true);
     const created = w.calls.filter((c) => c.op === "createTool").map((c) => (c.arg as { project: string; tool: Record<string, unknown> }));
     expect(created.map((c) => c.tool.name).sort()).toEqual(TOOLS.map((n) => providerToolName(n, NEW_ID)).sort());
     for (const c of created) {

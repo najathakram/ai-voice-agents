@@ -6,7 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
-import { agentIdFor, compileForTenant, publishDeps } from "./publish-server";
+import { compileForTenant, publishDeps } from "./publish-server";
 import { approveRelease, compileForAgent, createRelease, publishRelease } from "./releases";
 import { createServiceClient } from "@/server/supabase-admin";
 import { isDeepStrictEqual } from "node:util";
@@ -192,6 +192,8 @@ export async function publishReceptionist(): Promise<AgentResult> {
     if (!(await deps.hasToolCredential(m.tenantId, ctx.agentId))) return { ok: false, code: "not_connected" };
     const service = createServiceClient();
     const { compiled, agent, tools } = compileForAgent(ctx.compile, ctx.agentId);
+    // Caught here, before a release is made, with a message that says where to look.
+    if (agent.system_prompt.includes("{{") || agent.welcome_message.includes("{{")) return { ok: false, code: "braces" };
     const want = { agent, tools };
     const { data: pending, error } = await service
       .from("agent_releases")
@@ -220,28 +222,55 @@ export async function publishReceptionist(): Promise<AgentResult> {
   }
 }
 
-/** Roll back: the most recently replaced release goes out again from its stored config. Owner only. */
+/**
+ * Roll back, owner only. Normally the most recently replaced release goes out again from its stored config. The marker
+ * decides otherwise: after an unfinished roll back the same marked release goes out again; after an unfinished publish the
+ * release still published in our records goes out again (the older superseded one is not what callers last heard).
+ */
 export async function rollBackReceptionist(): Promise<AgentResult> {
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
-    const agentId = await agentIdFor(m.tenantId);
-    if (!agentId) return { ok: false, code: "not_found" };
-    const { data, error } = await m.supabase
-      .from("agent_releases")
-      .select("id")
+    const { data: agent, error: agentError } = await m.supabase
+      .from("agents")
+      .select("id, publishing_release_id")
       .eq("tenant_id", m.tenantId)
-      .eq("agent_id", agentId)
-      .eq("status", "superseded")
-      .order("updated_at", { ascending: false })
+      .eq("provider", "phonic")
+      .order("created_at")
       .limit(1)
       .maybeSingle();
+    if (agentError) return { ok: false, code: "failed" };
+    if (!agent) return { ok: false, code: "not_found" };
+    const marked = (agent.publishing_release_id as string | null) ?? null;
+    let markedStatus: string | undefined;
+    if (marked) {
+      // A failed read must not look like "not superseded": that would send the published release again and clear the marker.
+      const read = await m.supabase.from("agent_releases").select("status").eq("tenant_id", m.tenantId).eq("agent_id", agent.id).eq("id", marked).maybeSingle();
+      if (read.error) return { ok: false, code: "failed" };
+      markedStatus = read.data?.status as string | undefined;
+    }
+    const resend = marked !== null && markedStatus !== "superseded";
+    const { data, error } =
+      marked !== null && !resend
+        ? { data: { id: marked }, error: null }
+        : await m.supabase
+            .from("agent_releases")
+            .select("id")
+            .eq("tenant_id", m.tenantId)
+            .eq("agent_id", agent.id)
+            .eq("status", resend ? "published" : "superseded")
+            .order("updated_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
     if (error) return { ok: false, code: "failed" };
     if (!data) return { ok: false, code: "not_found" };
     const deps = await publishDeps();
     if (!deps) return { ok: false, code: "failed" };
-    const out = await publishRelease(deps, m.tenantId, data.id as string, m.userId);
-    if (!out.ok) return { ok: false, code: codeFromPublishReason(out.reason) };
+    const out = await publishRelease(deps, m.tenantId, data.id as string, m.userId, resend);
+    if (!out.ok) {
+      const code = codeFromPublishReason(out.reason);
+      return { ok: false, code: code === "publish_failed" ? "rollback_failed" : code };
+    }
     revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {

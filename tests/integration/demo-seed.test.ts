@@ -76,5 +76,5 @@ describe("seed-demo.sql", () => {
     expect(file).toContain("v_reset_active_agent constant boolean := false;");
     ownerSql(sql.replace("v_reset_active_agent constant boolean := false;", "v_reset_active_agent constant boolean := true;"));
     expect((await db.from("agents").select("status").eq("tenant_id", DEMO)).data).toEqual([{ status: "draft" }]);
-  });
+  }, 120_000); // two full seed runs
 });
