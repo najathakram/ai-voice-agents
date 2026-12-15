@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AdminFrame } from "@/components/admin/admin-frame";
+import { MetricsPanel } from "@/components/ops/metrics-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { createClient } from "@/lib/supabase/server";
+import { fetchOpsMetricsAdmin } from "@/modules/ops/metrics";
 import { requirePlatformAdmin } from "@/modules/platform/context";
 import { STATUS_LABEL, createdLabel } from "@/modules/platform/model";
 import { alertKindLabel } from "@/modules/platform/billing-health";
@@ -13,7 +16,13 @@ export const metadata = { title: "Businesses" };
 
 async function TenantsContent() {
   await requirePlatformAdmin();
-  const [tenants, billing, paused] = await Promise.all([loadTenants(), loadBillingLines(), loadPausedSenders()]);
+  const [tenants, billing, paused, metrics] = await Promise.all([
+    loadTenants(),
+    loadBillingLines(),
+    loadPausedSenders(),
+    // The function behind it refuses anyone who is not a platform admin at aal2; a failure shows a line, not a broken page.
+    createClient().then(fetchOpsMetricsAdmin).catch(() => null),
+  ]);
   return (
     <AdminFrame>
       <div className="flex flex-wrap items-center gap-4">
@@ -21,6 +30,13 @@ async function TenantsContent() {
         <Button asChild className="ml-auto min-h-11">
           <Link href="/admin/tenants/new">New business</Link>
         </Button>
+      </div>
+      <div className="mt-6" data-testid="admin-metrics">
+        {metrics ? (
+          <MetricsPanel metrics={metrics} />
+        ) : (
+          <p className="text-sm text-muted-foreground">Operations metrics could not be loaded. Reload the page to try again.</p>
+        )}
       </div>
       <section aria-labelledby="billing-health" className="mt-6" data-testid="admin-billing-health">
         <h2 id="billing-health" className="text-base font-semibold">
