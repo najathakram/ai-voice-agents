@@ -7,7 +7,7 @@ Staging: https://oiee-staging.vercel.app. Everything below is invented (names, 5
 1. Open `supabase/demo/seed-demo.sql` and replace `REPLACE_WITH_OWNER_EMAIL` (top of the file) with the email you sign in with. The script stops with a clear error if that email is not a user.
 2. From the repo root, with the CLI linked to the staging project:
    `corepack pnpm exec supabase db query --remote --yes --file supabase/demo/seed-demo.sql`
-3. Run it again whenever you like. It resets only the business `demo-roofing` (Demo Roofing Co.): it keeps the business row and the append-only audit and consent history, replaces everything else, and uses times relative to now, so "today" is always today. No other business is touched, and it queues no email.
+3. Run it again whenever you like. It resets only the business `demo-roofing` (Demo Roofing Co.): it keeps the business row and the append-only audit and consent history, replaces everything else, and uses times relative to now, so "today" is always today. No other business is touched, and it queues no email. One limit: after a live test call records a texting consent on this business, the script stops with an error and changes nothing, because consent history cannot be deleted.
 4. Reload the app. You are now the owner of Demo Roofing. If you also belong to other businesses, use the business switcher in the header.
 
 What it holds: hours (Mon-Fri 8-5, Sat 9-1), 6 published FAQs, 4 approved prices, a transfer number, 8 customers, 12 calls over 10 days with transcripts, 5 jobs, 6 visits (3 upcoming and confirmed, 3 past), customer notes, and alerts. Calendar mode is none, so no visit waits on Google.

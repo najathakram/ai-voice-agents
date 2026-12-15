@@ -136,7 +136,7 @@ begin
   end loop;
 
   -- Calls: k, ago (minutes), dur (s), who (customer 1-8, 0 = unknown), disp, st, fu, need, urg, lang, sum, turns (C = caller, A = assistant).
-  for r in select value from jsonb_array_elements($j$[
+  for r in select value from jsonb_array_elements(replace(replace($j$[
     {"k":"01","ago":40,"dur":142,"who":2,"disp":"callback_requested","st":"completed","fu":"none","sum":"Jordan asked for a call back about shingle colors and a rough price for a 1,800 sq ft roof. Prefers afternoons.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Hi, I'm thinking about new shingles and want to talk to someone about colors.","A|Happy to pass that on. Can I get your name and the best number to reach you?","C|Jordan Sampleton, same number I'm calling from.","A|Thanks Jordan. About how big is the roof?","C|Around eighteen hundred square feet. Afternoons are best for a call.","A|Got it. I will ask the owner to call you this afternoon. Anything else?","C|No, that's it. Thanks."]},
     {"k":"02","ago":200,"dur":236,"who":1,"disp":"lead_captured","st":"completed","fu":"none","urg":"urgent","sum":"Maya has an active leak near the chimney after last night's storm. Wants an inspection as soon as possible. Existing customer.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Water is coming in near my chimney, it started during the storm.","A|I am sorry to hear that. Is water coming through the ceiling right now?","C|A slow drip into a bucket. I moved the furniture.","A|Good. I will mark this as urgent for the owner. Can I confirm the address is 100 Example Avenue?","C|Yes, that's right.","A|Thank you, Maya. Someone will call you back shortly to set up an inspection.","C|Please do. Thank you."]},
     {"k":"03","ago":300,"dur":188,"who":5,"disp":"booking_pending","st":"completed","fu":"none","need":"booking_pending","sum":"Casey wants a gutter and soffit check this week. The booking was not confirmed on the call, so the owner needs to confirm a time.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|I'd like someone to look at my gutters and soffits this week.","A|I can take your details and ask the team to confirm a time. What days work?","C|Wednesday or Thursday, mornings.","A|Thanks, Casey. I have noted Wednesday or Thursday morning. We will confirm by phone, it is not booked yet.","C|Okay, that works."]},
@@ -149,7 +149,7 @@ begin
     {"k":"10","ago":8600,"dur":176,"who":6,"disp":"lead_captured","st":"completed","fu":"done","sum":"Tom wanted 12 damaged shingles replaced. Quoted and accepted; job won.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|A tree branch took out about a dozen shingles on my garage.","A|I can have the owner call you with a price. What is the address?","C|915 Dummy Drive.","A|Thanks Tom. The owner will call you back.","C|Sounds good."]},
     {"k":"11","ago":11500,"dur":68,"who":3,"disp":"info_only","st":"completed","fu":"none","sum":"Priya asked whether estimates are free and how soon someone can come. Answered from the published facts.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?","C|Are your estimates free, and how fast can you come out?","A|Repair estimates are free. A full roof inspection with a written report is a flat fee. Most inspections are booked within three business days.","C|Thanks, I'll call back when I'm ready."]},
     {"k":"12","ago":13000,"dur":6,"who":2,"disp":"unknown","st":"failed","fu":"done","sum":"The call dropped before the caller could say why. Owner reviewed it.","t":["A|Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?"]}
-  ]$j$::jsonb) loop
+  ]$j$, '{V1}', to_char(today + 1, 'FMDay, FMMonth FMDD')), '{V4}', to_char(today - 4, 'FMDD/FMMM'))::jsonb) loop
     st := now() - ((r->>'ago')::int * interval '1 minute');
     i := (r->>'who')::int;
     insert into public.calls (tenant_id, agent_id, provider_conversation_id, caller_e164, caller_withheld, dialed_e164,
@@ -171,7 +171,7 @@ begin
       insert into public.transcript_turns (tenant_id, call_id, seq, speaker, started_at, duration_ms, text)
       values (t, c, i - 1, case split_part(x, '|', 1) when 'C' then 'caller' else 'assistant' end,
         st + ((i - 1) * interval '12 seconds'), 2000 + length(x) * 45,
-        replace(replace(substr(x, 3), '{V1}', to_char(today + 1, 'FMDay, FMMonth FMDD')), '{V4}', to_char(today - 4, 'FMDD/FMMM')));
+        substr(x, 3));
     end loop;
   end loop;
 

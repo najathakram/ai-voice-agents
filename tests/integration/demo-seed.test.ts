@@ -56,6 +56,12 @@ describe("seed-demo.sql", () => {
     const { count: recordings } = await db.from("calls").select("*", { count: "exact", head: true }).eq("tenant_id", DEMO).not("audio_object_key", "is", null);
     expect(recordings).toBe(0);
 
+    // No raw {V1}-style date token reaches a screen.
+    for (const [table, column] of [["calls", "summary"], ["transcript_turns", "text"]] as const) {
+      const { count: raw, error } = await db.from(table).select("*", { count: "exact", head: true }).eq("tenant_id", DEMO).like(column, "%{%");
+      expect({ table, raw, error }).toEqual({ table, raw: 0, error: null });
+    }
+
     const { data: calls } = await db.from("calls").select("status, disposition, follow_up_status, sort_at").eq("tenant_id", DEMO);
     const open = (calls ?? []).filter((c) => needsOwner({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status, sortAt: c.sort_at }));
     expect(open).toHaveLength(4); // Today has work: callback, lead, booking pending, transfer check
