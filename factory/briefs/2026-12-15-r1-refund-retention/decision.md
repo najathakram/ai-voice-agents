@@ -1,5 +1,7 @@
 # Q51 setup fee refund and Q58 call data retention: panel decision 2026-12-15T04:25Z @ 4ec34c4 (tier: Full, one run)
 
+**Recommendation only for Q51.** It is money: do not build it until the owner says yes, including ruling 1.7 (calls before payment). "Owner boxes: 0" below is the panel's own count, not an approval. Q58 deletion stays switched off until the owner says so.
+
 Items: Q51 (risk: money, db), Q58 (risk: db, irreversible deletion). Run: run 1, one cross round. Chair: Opus. Nothing was run; every fact is read from code.
 Agents: 6 (1 pack on Sonnet low, 5 seats on Opus medium, each used twice: blind, then cross round or red team attack). Wall clock: about 30 minutes of 60.
 Evidence: `pack.md`, `options.md`, `seat-*.json`, `leading.md`, `cross-*.md`, `red-team.md`.
