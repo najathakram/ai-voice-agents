@@ -28,7 +28,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Recording | src/modules/calls/recording.ts, recording-actions.ts | honest state (none / unavailable / ready); `renewRecordingLink` server action, tenant and role scoped, 300 s links |
 | Follow-up many | src/modules/calls/actions.ts | `setFollowUpMany`, `undoFollowUpMany` over RPC `set_follow_up_status_many` (migration 0300; all-or-nothing, returns changed ids) |
 | Refresh | src/components/refresh/screen-refresh.tsx | refresh on tab visible and every 60 s while visible; "Updated <time>" |
-| Session | src/lib/session.ts | `sessionEnded()` (true only when auth says no session) |
+| Session | src/lib/session.ts | `sessionEnded()` (true on 400, 401 or 403 from `getUser`; a network error is false) |
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
 | Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
 | Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs, scripts/lib/unmeasured-merges.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status; unmeasuredMerges(root, file): merges after the last metrics change that added no row (one git log, numstat); every git child runs without GIT_* |
@@ -49,3 +49,5 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Provider text safety | src/lib/redact-addresses.ts, src/lib/html-escape.ts | `redactAddresses` (emails masked, IPs hidden, bounded regexes); `escapeHtml`, `safeLinkHref` (http and https only, null otherwise). Not wired yet |
 | Strict fake | tests/support/strict-fake.ts | `strictFake(target, name, misses)` records members a fake lacks; assert `misses` is empty. Not wired yet |
 | CI guards | scripts/{audit-gate,check-migrations-immutable,test-tamper-check}.mjs, scripts/lib/scrubbed-git-env.mjs | `pnpm audit:gate` (high and above, prod; unreadable answer warns), `check:migrations` (no edits to migrations on base), `check:tamper` (report only); CI job `guards`; tests/unit/ci-guards.test.ts, test-tamper-check.test.ts |
+| Q69 visit lines | src/modules/customers/{present,queries,types}.ts, src/components/customers/build.ts | `visitLineTimes(history, visitStarts)`: event id to the visit start; a line before a later move of the same visit gets none. `getCustomer` reads `appointments.starts_at` for the named visits (one `in()`, at most 200). |
+| Q70 Add customer | src/components/customers/{add-customer,edit-details-dialog,customers-screen}.tsx, src/modules/customers/actions.ts | Button in the Customers header opens `EditDetailsDialog creating` (`saveContact` with no id); a taken number shows "Open <name>" (action returns `keptId`). Q68: Calls table caller cell `max-w-[16rem]` + `truncate`. |

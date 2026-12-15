@@ -48,3 +48,10 @@ describe("a save that someone else got in front of", () => {
     expect(failureMessage("conflict")).toBe(CONFLICT);
   });
 });
+
+describe("a save after the session ended (Q65)", () => {
+  it("says so instead of asking for another try", () => {
+    expect(failureMessage("signed_out")).toBe("You have been signed out. Sign in to continue.");
+    expect(undoFailure("signed_out").retry).toBe(false);
+  });
+});

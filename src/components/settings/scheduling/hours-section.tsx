@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { setBusinessHours } from "@/modules/scheduling/actions";
 import type { BusinessHoursRow } from "@/modules/scheduling/types";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -47,6 +48,7 @@ export function HoursSection({ hours, timezoneLabel, show }: { hours: BusinessHo
 
   const draftKey = hoursKey(draft);
   const dirty = draftKey !== baseKey;
+  useUnsavedGuard(dirty);
 
   // The saved week changed on the server: take it when there is nothing to lose, and ask when there is.
   if (savedKey !== seen) {

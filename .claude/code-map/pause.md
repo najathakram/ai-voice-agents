@@ -16,3 +16,4 @@ Entries describe the S6 branch (feat/s6). Trust the code.
 | src/app/(app)/settings/(sections)/pause/page.tsx, src/components/pause/ | Pause section (`pause-screen.tsx`: switch, schedule form with confirm line, scheduled list, history, Undo toast); `tone.ts` |
 | src/components/today/pause-banner.tsx | Async server banner on Today; always-mounted polite region; owner/manager get a link |
 | tests | unit: pause-view, pause-routing-job, pause-model; integration: pause-routing; e2e: pause.spec.ts; support: tests/support/fake-routing.ts (CI only for the last three) |
+| Q75 not connected | src/modules/pause/{present,queries}.ts | `pauseView(state, routing, now, numberConnected = true)`: idle and no number says "not connected yet" (`NO_NUMBER_DETAIL`, key still `answering`, banner stays quiet); `loadPauseView` reads `phone_numbers.forwarding_did` through `forwardingNumber` (the Call forwarding screen's own fact). |

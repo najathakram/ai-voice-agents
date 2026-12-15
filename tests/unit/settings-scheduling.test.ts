@@ -3,7 +3,9 @@ import {
   LEAD_PRESETS,
   NEW_TYPE_DRAFT,
   STANDARD_LABEL,
+  bookedVisitsNote,
   closedDayProblem,
+  dayViewHref,
   closedDaysNow,
   clockLabel,
   dayInZone,
@@ -224,5 +226,16 @@ describe("the Scheduling section", () => {
     expect(sectionsFor("staff")).toEqual([]);
     expect(canOpenSection("staff", "scheduling")).toBe(false);
     expect(canOpenSection("manager", "scheduling")).toBe(true);
+  });
+});
+
+describe("closing a day that still has booked visits (Q67)", () => {
+  it("says how many visits are still booked, and says nothing when none", () => {
+    expect(bookedVisitsNote(0)).toBeNull();
+    expect(bookedVisitsNote(1)).toBe("1 visit is still booked that day. Move or cancel it.");
+    expect(bookedVisitsNote(3)).toBe("3 visits are still booked that day. Move or cancel them.");
+  });
+  it("links to that day on the calendar", () => {
+    expect(dayViewHref("2026-12-25")).toBe("/appointments?view=day&date=2026-12-25");
   });
 });

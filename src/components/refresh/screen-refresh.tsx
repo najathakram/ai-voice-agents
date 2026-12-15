@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { SignedOutNotice } from "@/components/session/signed-out-notice";
+import { sessionEnded } from "@/lib/session";
 
 /** How often a visible screen asks the server for fresh data. */
 export const REFRESH_EVERY_MS = 60_000;
@@ -14,7 +16,8 @@ const MIN_GAP_MS = 1_000;
  * comes from the server render (business time zone), so it only changes when a refresh really arrived.
  *
  * router.refresh() re-renders the server parts and keeps client state, so typed text and open forms or dialogs stay
- * as they are. Nothing here animates, so reduced motion needs no special case.
+ * as they are. When the session has ended it does not refresh (the server would send the person to sign-in and the
+ * typed text would be lost): it says so and links to sign-in instead (Q65). Nothing here animates, so reduced motion needs no special case.
  */
 export function ScreenRefresh({
   updatedAt,
@@ -30,6 +33,7 @@ export function ScreenRefresh({
   const [pending, startTransition] = useTransition();
   const pendingRef = useRef(false);
   const lastRef = useRef(0);
+  const [ended, setEnded] = useState(false);
 
   useEffect(() => {
     pendingRef.current = pending;
@@ -37,9 +41,12 @@ export function ScreenRefresh({
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
-    const refresh = () => {
+    const refresh = async () => {
       if (pendingRef.current) return;
       lastRef.current = Date.now();
+      const gone = await sessionEnded();
+      setEnded(gone);
+      if (gone) return;
       startTransition(() => router.refresh());
     };
     const stop = () => {
@@ -49,12 +56,12 @@ export function ScreenRefresh({
     const start = () => {
       stop();
       timer = setInterval(() => {
-        if (document.visibilityState === "visible") refresh();
+        if (document.visibilityState === "visible") void refresh();
       }, intervalMs);
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        if (Date.now() - lastRef.current >= MIN_GAP_MS) refresh();
+        if (Date.now() - lastRef.current >= MIN_GAP_MS) void refresh();
         start();
       } else {
         stop();
@@ -68,6 +75,7 @@ export function ScreenRefresh({
     };
   }, [router, intervalMs]);
 
+  if (ended) return <SignedOutNotice />;
   const line = (
     <p data-screen-updated className="tabular text-xs text-muted-foreground">
       Updated {updatedAt}

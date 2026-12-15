@@ -1,3 +1,4 @@
+import { SIGNED_OUT_MESSAGE } from "@/components/session/signed-out-notice";
 import type { ActionCode } from "@/modules/customers/result";
 
 export const FAILED = "That did not save. Try again.";
@@ -12,6 +13,7 @@ export function failureMessage(code: ActionCode): string {
   if (code === "merge_order") return MERGE_ORDER;
   if (code === "forbidden") return FORBIDDEN;
   if (code === "conflict") return CONFLICT;
+  if (code === "signed_out") return SIGNED_OUT_MESSAGE;
   if (code === "not_found") return NOT_FOUND;
   return FAILED;
 }
@@ -24,6 +26,7 @@ export function failureMessage(code: ActionCode): string {
 export function undoFailure(code: ActionCode, refused?: string): { message: string; retry: boolean } {
   if (code === "merge_order") return { message: MERGE_ORDER, retry: false };
   if (code === "forbidden") return { message: FORBIDDEN, retry: false };
+  if (code === "signed_out") return { message: SIGNED_OUT_MESSAGE, retry: false };
   if (code === "not_found") return { message: refused ?? NOT_FOUND, retry: false };
   return { message: FAILED, retry: true };
 }

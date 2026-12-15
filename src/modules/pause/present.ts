@@ -12,6 +12,9 @@ import type { PauseState, PauseView, RoutingRow } from "./types";
 export const FRESH_MS = 5 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Said instead of "answering calls" while the business has no oiee number; the Call forwarding screen reads the same fact. */
+export const NO_NUMBER_DETAIL = "No oiee number is connected to your business yet. oiee staff connect it for you.";
+
 export const NOT_CONNECTED_DETAIL = "Call routing is not connected, so your receptionist still answers calls.";
 
 /** False while no provider lever exists (no reading yet, or the adapter says not connected): nothing saved is active. */
@@ -67,10 +70,12 @@ export function scheduleWindowLabel(firstDay: string, lastDay: string): string {
   return `from ${dayLabel(firstDay)} at 12:00 am until ${dayLabel(nextDay(lastDay))} at 12:00 am`;
 }
 
-export function pauseView(state: PauseState, routing: RoutingRow | null, now: Date | string | number): PauseView {
+export function pauseView(state: PauseState, routing: RoutingRow | null, now: Date | string | number, numberConnected = true): PauseView {
   const nowMs = typeof now === "number" ? now : now instanceof Date ? now.getTime() : (ms(now) ?? Date.now());
   const tz = state.timezone;
   const { desired, blocked } = desiredFor(state);
+  // With no number, a saved pause cannot be doing anything: say that, not that calls are still answered.
+  const noNumber = (otherwise: string) => (numberConnected ? otherwise : NO_NUMBER_DETAIL);
 
   if (state.paused) {
     if (blocked) {
@@ -83,7 +88,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
       };
     }
     if (!routingIsActive(routing)) {
-      return { key: "not_active", title: "Pause saved, not active yet", detail: NOT_CONNECTED_DETAIL, tone: "warning", tryAgain: false };
+      return { key: "not_active", title: "Pause saved, not active yet", detail: noNumber(NOT_CONNECTED_DETAIL), tone: "warning", tryAgain: false };
     }
 
     const observedAtMs = ms(routing.observedAt);
@@ -107,7 +112,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
       return {
         key: "could_not",
         title: "Could not pause",
-        detail: "Your receptionist is still answering calls. We keep trying.",
+        detail: noNumber("Your receptionist is still answering calls. We keep trying."),
         tone: "warning",
         tryAgain: true,
       };
@@ -143,7 +148,7 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
     const when = `${sameDay ? "today" : "tomorrow"} at ${clockLabel(next.startsAt, next.timezone)}`;
     if (!routingIsActive(routing)) {
       // Saved, but nothing can act on it yet: never promise a pause.
-      return { key: "upcoming", title: `Pause scheduled for ${when}, not active yet`, detail: NOT_CONNECTED_DETAIL, tone: "neutral", tryAgain: false };
+      return { key: "upcoming", title: `Pause scheduled for ${when}, not active yet`, detail: noNumber(NOT_CONNECTED_DETAIL), tone: "neutral", tryAgain: false };
     }
     return {
       key: "upcoming",
@@ -154,5 +159,6 @@ export function pauseView(state: PauseState, routing: RoutingRow | null, now: Da
     };
   }
 
+  if (!numberConnected) return { key: "answering", title: "Your receptionist is not connected yet", detail: NO_NUMBER_DETAIL, tone: "neutral", tryAgain: false };
   return { key: "answering", title: "Your receptionist is answering calls", detail: null, tone: "neutral", tryAgain: false };
 }

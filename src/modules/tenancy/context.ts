@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { parseAccess } from "@/modules/platform/model";
+import { hasLiveInvitation } from "@/modules/team/model";
+import { loadMyInvitations } from "@/modules/team/queries";
 import {
   ACTIVE_TENANT_COOKIE,
   type MemberRole,
@@ -69,7 +71,10 @@ export async function requireMembership(): Promise<TenantContext & { active: Mem
   if (!ctx.active) {
     // A platform admin may have no business at all: send them to the console (it checks its own MFA), not a dead end.
     const access = await (await createClient()).rpc("platform_access");
-    redirect(!access.error && parseAccess(access.data)?.adminRow === true ? "/admin" : "/auth/error?reason=no_membership");
+    if (!access.error && parseAccess(access.data)?.adminRow === true) redirect("/admin");
+    // Someone invited who has not pressed Join yet belongs on /join (it needs no membership, so this cannot loop).
+    if (hasLiveInvitation((await loadMyInvitations()) ?? [])) redirect("/join");
+    redirect("/auth/error?reason=no_membership");
   }
   return ctx as TenantContext & { active: MembershipRow };
 }

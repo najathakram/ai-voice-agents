@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { resetCustomers, signIn } from "./helpers";
+import { hydrated, resetCustomers, signIn } from "./helpers";
 import { bugs1Project, loadWorld, type Project } from "./world";
 
 /**
@@ -68,4 +68,17 @@ test("Next step: after saving text that ends in a space, a reload does not ask",
   await expect(page.getByRole("status")).toContainText("Next step saved.");
   await expect(page.getByRole("button", { name: "Save next step" })).toBeVisible(); // the save has settled
   expect(await reload()).toEqual([]);
+});
+
+test("Opening hours (Q71): a reload with an unsaved change asks first; with nothing changed it does not", async ({ page }) => {
+  const reload = reloader(page);
+  await signIn(page, world.ownerA);
+  await page.goto("/settings/scheduling");
+  const day = page.getByTestId("hours-Sunday").getByRole("checkbox");
+  await hydrated(page, day);
+  expect(await reload()).toEqual([]);
+
+  await hydrated(page, day);
+  await day.click();
+  expect(await reload()).toEqual(["beforeunload"]);
 });

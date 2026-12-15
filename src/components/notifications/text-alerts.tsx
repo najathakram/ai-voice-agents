@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SIGNED_OUT_MESSAGE } from "@/components/session/signed-out-notice";
 import { formatPhone } from "@/lib/format";
+import { sessionEnded } from "@/lib/session";
 import { confirmPhone, setTextAlerts, startPhoneVerify } from "@/modules/notifications/actions";
 import {
   EMAIL_FALLBACK_LINE,
@@ -84,7 +86,7 @@ export function TextAlerts({
 
   async function save(next: boolean) {
     setBusy(true);
-    const r = await setTextAlerts({ on: next });
+    const r = await setTextAlerts({ on: next }).catch(() => ({ ok: false as const, code: "failed" as const }));
     setBusy(false);
     if (!r.ok) {
       notify(failureText(r.code), { failure: true });
@@ -105,12 +107,12 @@ export function TextAlerts({
   async function sendCode() {
     setError(null);
     setBusy(true);
-    const r = await startPhoneVerify({ phone: number });
+    const r = await startPhoneVerify({ phone: number }).catch(() => ({ ok: false as const, code: "failed" as const }));
     setBusy(false);
     if (!r.ok) {
       // "Sent a moment ago" keeps the code box open: the earlier code still works.
       if (r.code === "too_soon" && step === "code") setSentAt(Date.now());
-      setError(verifyStartError(r.code));
+      setError((await sessionEnded()) ? SIGNED_OUT_MESSAGE : verifyStartError(r.code));
       return;
     }
     // The database now holds the new number as unverified: the screen says the same, so no one thinks the old phone still gets texts.
@@ -127,10 +129,10 @@ export function TextAlerts({
   async function checkCode() {
     setError(null);
     setBusy(true);
-    const r = await confirmPhone({ code });
+    const r = await confirmPhone({ code }).catch(() => ({ ok: false as const, code: "failed" as const, triesLeft: undefined }));
     if (!r.ok) {
       setBusy(false);
-      setError(verifyConfirmError(r.code, r.triesLeft));
+      setError((await sessionEnded()) ? SIGNED_OUT_MESSAGE : verifyConfirmError(r.code, r.triesLeft));
       return;
     }
     setShownPhone(number || shownPhone);

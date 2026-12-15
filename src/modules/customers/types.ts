@@ -129,4 +129,6 @@ export interface CustomerDetail {
   mergedStates: Record<string, string | null>;
   /** Newest first. Not capped by the history limit, so an old edit is never lost. */
   authorship: Authorship[];
+  /** For each visit named in a visit line of the history: when that visit starts now (ISO). */
+  visitStarts: Record<string, string>;
 }
