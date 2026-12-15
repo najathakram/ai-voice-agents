@@ -238,7 +238,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 </Button>
               ) : null}
               {r.status === "draft" && !isOwner ? <span className="text-sm text-muted-foreground">Only an owner can approve.</span> : null}
-              {r.status === "approved" ? <span className="text-sm text-muted-foreground">A change is saved as a new draft; this price stays until an owner approves the new one, which replaces it.</span> : null}
+              {r.status === "approved" ? <span className="text-sm text-muted-foreground">A change is saved as a new draft; this price stays until an owner approves the new one. With the same start date it replaces this price; with a new start date the newest price in force is quoted.</span> : null}
             </div>
           </li>
         ))}
