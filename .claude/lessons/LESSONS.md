@@ -188,12 +188,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
 - Guard: pgTAP 032 asserts the exact four-key set of platform_paused_senders (no time); the reviewer repro ran the real breaker.
 
-## L-076 testing: a reader of another process's stream must not assume one write arrives as one chunk
-- Symptom: PR 58 CI: the Q33 deadlock test (viii) failed with error 'ERR \n1\n\n' although the lock was taken and the row returned (no 40P01, no timeout).
-- Root cause: tests/support/owner-sql.ts prefixed every stderr chunk with 'ERR '; psql's \warn writes the text and its newline separately, and under CPU load docker delivered the newline as its own chunk, which the next send read as an error.
-- Lesson: when parsing a child process's output, frame on content (markers), never on chunk boundaries; send each marker in one write (\warn -n), and reproduce stream bugs under CPU load, because idle runs hide them.
-- Guard: owner-sql send() writes `\warn -n`; investigator probe under load: 205 of 2000 false errors before, 0 of 2000 after.
-
 ## L-078 integrations: check each adapter against the provider's published examples before live keys exist
 - Symptom: with no live keys, mocks written from memory passed while the adapters would have failed at go-live: Phonic webhooks with no agent id were dead-lettered, a Google email_verified string was refused, Twilio 21401 was read as a bad number, Resend refusals were mishandled (PR 68).
 - Root cause: the fakes encoded our assumptions, so they could never disagree with them.
@@ -229,3 +223,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the screen was built over functions that only add or approve; nothing retired the record being replaced, and the tests checked the new row, not what the reader returns.
 - Lesson: when a screen offers "change" on a record that only one may be live, the database function retires the old and activates the new in one transaction, and the test asserts the reader's answer (the quoted price, the one active number), not only the new row.
 - Guard: tests/integration/agent-screen.test.ts; supabase/tests/database/010_transfer.test.sql; migration 20261215020000_agent_screen_atomic.sql.
+
+## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
+- Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
+- Root cause: rows were collected by following links (call, job, conversation id, phone number) without asking whose row was at the other end; merge followed by unmerge leaves such mixed links. Each fix closed the case that was found, not the class.
+- Lesson: before writing or fixing a delete, list every foreign key into each deleted table from pg_constraint, plus every match on something other than the owner id, and give each a verdict: taken by owner, link cleared, parent kept blank, or cascade. Test merge, act, unmerge, delete in both directions.
+- Guard: supabase/tests/database/036_p55_contact_delete_records.test.sql; tests/integration/customers-delete.test.ts; the per-key table in the PR 96 description.
