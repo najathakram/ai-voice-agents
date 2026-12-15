@@ -289,8 +289,9 @@ export async function syncVisit(deps: SyncDeps, tenantId: string, visitId: strin
   if (!v.connectionId || !v.calendarId || v.connectionStatus !== "connected") return;
   if (v.synced === v.version) return; // the copy is current (a dead visit's event is already gone)
   if (!DEAD.has(v.status) && v.problem !== null && BLOCKING.has(v.problem)) return;
-  if (options.inline && (await inBackoff(deps.service, tenantId, v.connectionId))) return;
-  const lookup = await deps.resolve.forConnection(tenantId, v.connectionId);
+  // The backoff gate and the connection read do not depend on each other: ask together. A connection in backoff makes no provider call.
+  const [backedOff, lookup] = await Promise.all([options.inline ? inBackoff(deps.service, tenantId, v.connectionId) : false, deps.resolve.forConnection(tenantId, v.connectionId)]);
+  if (backedOff) return;
   if (lookup.kind !== "ready") {
     await note(deps.service, tenantId, v.connectionId, false, v.id);
     return;
@@ -302,8 +303,7 @@ export async function syncVisit(deps: SyncDeps, tenantId: string, visitId: strin
   if (DEAD.has(v.status)) {
     const out = await p.deleteEvent(calendarId, eventId);
     if (out.kind === "ok" || out.kind === "not_found") {
-      await record(deps.service, tenantId, v, { kind: "removed" });
-      await note(deps.service, tenantId, v.connectionId, true);
+      await Promise.all([record(deps.service, tenantId, v, { kind: "removed" }), note(deps.service, tenantId, v.connectionId, true)]);
     } else await note(deps.service, tenantId, v.connectionId, false, v.id, aboutVisitOnly(out));
     return;
   }
@@ -342,8 +342,8 @@ async function afterWrite(
   lookup?: () => Promise<ProviderOutcome<EventSnapshot>>,
 ): Promise<void> {
   if (out.kind === "ok" && out.value.startsAt && out.value.endsAt) {
-    await record(deps.service, tenantId, v, { kind: "present", startsAt: out.value.startsAt, endsAt: out.value.endsAt });
-    await note(deps.service, tenantId, v.connectionId, true);
+    // The record and the connection's "worked" note touch different rows: send them together.
+    await Promise.all([record(deps.service, tenantId, v, { kind: "present", startsAt: out.value.startsAt, endsAt: out.value.endsAt }), note(deps.service, tenantId, v.connectionId, true)]);
     return;
   }
   const gone = out.kind === "not_found" || (out.kind === "unknown" && !out.timedOut && !out.denied && (await lookup?.())?.kind === "not_found");
