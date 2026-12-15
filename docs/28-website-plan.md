@@ -116,7 +116,7 @@ Copy below is a draft in the brand voice. All visible text needs the owner's app
 
 ### Home
 
-1. **Top.** Headline (owner picks, see section 10): "Every call answered while you're on the job." Under it: "oiee picks up the calls you can't. It finds out what the caller needs, books the visit `[LIVE?]`, and tells you what to do next." Two buttons: "Hear it answer" and "Get set up". One line under the buttons: "$299 a month. One plan. We set it up for you."
+1. **Top.** Headline (owner chose B, 2026-12-15): "Stay on the job. We'll answer the phone." Under it: "oiee picks up the calls you can't. It finds out what the caller needs, books the visit `[LIVE?]`, and tells you what to do next." Two buttons: "Hear it answer" and "Get set up". One line under the buttons: "$299 a month. One plan. We set it up for you."
 2. **One afternoon.** The story from section 3, in two short columns. A small label: "An example."
 3. **Hear it for yourself.** The demo number, large, tap to call. "This is a demo line for a made-up roofing company. Ask it anything a customer would." If the owner does not want a demo line yet: one recorded demo call with its transcript, labelled as a demo.
 4. **What happens on a call.** Five steps, one line each.
@@ -276,7 +276,7 @@ Source: the market notes and the fact pack. "Now" means we can answer truthfully
 
 Decisions (shown as boxes on the plan page):
 1. **Demo line.** DECIDED 2026-12-15: yes, a real number that answers as a made-up roofing company. It costs a phone number and its minutes. Section 11 says what it needs.
-2. **Headline.** A: "Every call answered while you're on the job." B: "You do the work. We'll get the phone." C: "On it. Every inquiry." Recommended: A, with C as the line under the logo.
+2. **Headline. DECIDED 2026-12-15: B, "Stay on the job. We'll answer the phone."** Options shown to the owner: A "Every call answered while you're on the job.", B (chosen), C "A receptionist for the calls you can't take.", D "Keep working. Your callers still get an answer.", E "On it. Every inquiry." (the design uses it next to the logo in the footer).
 3. **Show the price on the site.** Recommended: yes, on Home, Pricing and the landing page.
 4. **What we call it.** Recommended: "virtual receptionist", and say once, plainly, that it is software.
 5. **Extra minutes.** What do we say happens above 1,000 minutes? Recommended for launch: "We don't charge for extra minutes today. If that changes, we tell you first."
