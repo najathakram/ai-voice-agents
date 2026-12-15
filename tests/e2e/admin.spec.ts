@@ -190,6 +190,7 @@ test("the owner creates a business and invites its first owner", async ({ page }
 test("suspend and resume go through a confirm dialog and are recorded", async ({ page }) => {
   await open(page, "aal2", `/admin/tenants/${world.tenantId}`);
   await expect(page.getByRole("heading", { level: 1, name: world.tenantName })).toBeVisible();
+  await expect(page.getByTestId("admin-go-live")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
   const status = async () => (await db().from("tenants").select("status").eq("id", world.tenantId).single()).data?.status;
   const message = (text: string) => page.getByRole("status").filter({ visible: true }).filter({ hasText: text });
@@ -334,6 +335,7 @@ test("a business that is setting up has an Activate button behind a confirm dial
   const status = async () => (await db().from("tenants").select("status").eq("id", tenant.id).single()).data?.status;
   const activate = page.getByRole("button", { name: "Activate", exact: true });
   await controlReady(activate);
+  await expect(page.getByTestId("admin-go-live").getByRole("heading", { name: "Before going live" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
   await activate.click();
   const dialog = page.getByRole("dialog");
@@ -347,6 +349,7 @@ test("a business that is setting up has an Activate button behind a confirm dial
   await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "is active." })).toBeVisible();
   await expect.poll(status).toBe("active");
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("admin-go-live")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
   const { data: rows } = await db().from("audit_log").select("metadata").eq("tenant_id", tenant.id).eq("action", "platform.tenant_status_changed");
   expect(rows?.map((r) => r.metadata)).toEqual([{ from: "onboarding", to: "active" }]);
