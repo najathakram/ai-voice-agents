@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-178 tasks: 0 in progress; 19 waiting on the owner; 4 queued; 0 waiting for the merge; 155 done.
+190 tasks: 0 in progress; 20 waiting on the owner; 15 queued; 0 waiting for the merge; 155 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## Waiting on the owner (19)
+## Waiting on the owner (20)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -30,8 +30,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 17 | Q48 | Test connection: an unknown provider id says 'could not be saved' | An unknown provider id on Test connection gets an accurate message. | DEFERRED | H02 | 30m | owner | Lead ruling 2026-12-14: not fixed. Only a hand-made POST reaches it (src/modules/platform/actions.ts:198) and it is refused correctly; rewording costs a review cycle and helps no user; From the PR 76 Opus review (low) |
 | 18 | Q58 | MINOR: no retention period exists, but the app mentions a retention policy | Hourly job that only counts until it is switched on; build from the decision record | DEFERRED | Q56 Q51 | 4h | 2026-12-16 | Round 1 backend hunter 2026-12-14. By reading: only webhooks (30 days) and usage signals (180 days) expire. The panel set the periods; switching deletion on is the owner's decision; panel 2026-12-14 (Full, factory/briefs/2026-12-15-r1-refund-retention/decis... |
 | 19 | Q60 | MINOR: the Customers page count takes 2.4 s at 8,000 customers | Count from open jobs instead of every customer | DEFERRED | nothing | 2h | 2026-12-16 | Round 1 backend hunter 2026-12-14. Measured on synthetic load; nothing fails at that size. Lead ruling 2026-12-14: wait until a business nears 3,000 customers |
+| 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7) |
 
-## Queue, in the order it will be done (4)
+## Queue, in the order it will be done (15)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -39,6 +40,17 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 2 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
 | 3 | Q54 | MAJOR: callers never get the booking confirmation text (owner decision D1) | A text_consent tool and prompt line, English first; waits for P51 because it adds a tool | NOT_STARTED | P51 | 4h | 2026-12-16 | Round 1 backend hunter 2026-12-14. By reading: nothing records text consent during a call. Wording consent-v1 exists; the Spanish needs a native reader |
 | 4 | P59 | Demo polish from the staging walk | Price and question forms open in view with focus; the price hint shows once and equal bounds show one amount; week tiles show the customer name; a call alert says its real reason; measure and cut the 5 second booking; docs/demo-walk.md names the buttons that are live | NOT_STARTED | P50 | 3h | 2026-12-17 | Staging walk in Chrome 2026-12-14; PR 103 merged ad2c75d 2026-12-15 (part one: FAIL 42d2246, FAIL 2cd26e9, PASS 8445d22); price form is in PR 107; the booking time on staging is still to be measured; price form and appointments parts merged through PR 111 (... |
+| 5 | Q76 | BLOCKER: a page left open after switching business in another tab saves into the other business (prices, hours, invitations) | Every write checks the business the page was rendered for; other tabs learn of a switch | NOT_STARTED | nothing | 4h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md F1), seen in the running app and the database |
+| 6 | Q77 | BLOCKER: the refund check counts the record complete while a call event without a business waits in the inbox | Count unprocessed phonic inbox rows with no business as incomplete | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F1), proved in SQL (rolled back) |
+| 7 | Q78 | MINOR: an owner approves a price by id, so a figure changed by a manager meanwhile is approved unseen | Approve carries the figures the screen showed | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F2), proved in SQL |
+| 8 | Q79 | MINOR: book_visit replays a passing error or refusal for the rest of the call | Reopen errors as Q53 does for check_availability | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F3), proved in SQL |
+| 9 | Q80 | MINOR: any owner or manager can claim another business's public number first, and the error says it is taken | Lead to decide: numbers set by the platform admin only, or a neutral error | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F4), proved in SQL |
+| 10 | Q81 | MINOR: visits_booked has no audit_log index and scans the business history on every Calls load | One partial index | NOT_STARTED | nothing | 0.5h | 2026-12-17 | Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F6), by reading |
+| 11 | Q82 | MINOR: on a phone an owner with two businesses loses the bottom tab bar (page 417 px wide) | Switcher fits the header | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M1), seen at 360-414 px |
+| 12 | Q83 | MINOR: false or unhelpful words: Google sync claimed without Google; suspended business says contact your administrator; plan alerts say calls not minutes; price format error and no thousands separator; join page grammar | True sentences | NOT_STARTED | nothing | 2h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M2 M7 M8 M9 M12) |
+| 13 | Q84 | MINOR: new job and visit alerts do not open the job or visit | Link to the job and the visit | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M3) |
+| 14 | Q85 | MINOR: refund card asks to pick calls that are not listed; amount field refuses $599 and 1,000 silently and too large gives no reason | True words and a reason | NOT_STARTED | nothing | 1h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M5 M6) |
+| 15 | Q86 | MINOR: demo seed shows 0 visits booked next to two Booked calls | Seed the audit rows visits_booked counts | NOT_STARTED | nothing | 0.5h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M10) |
 
 ## Done (155)
 
