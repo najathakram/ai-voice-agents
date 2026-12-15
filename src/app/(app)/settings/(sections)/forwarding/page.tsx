@@ -27,7 +27,7 @@ async function ForwardingContent() {
     );
   }
   const number = forwardingNumber(data ?? []);
-  const codes = forwardingCodes(number?.dial ?? "your oiee number");
+  const codes = number ? forwardingCodes(number.dial) : null;
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -57,13 +57,13 @@ async function ForwardingContent() {
         <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm">
           <li>Open the phone app on your business phone and make sure you are on a normal call screen (the keypad).</li>
           <li>
-            Busy: dial <code className={CODE}>{codes.busy}</code> and press call. Wait for a confirmation tone or message.
+            Busy: {codes ? <>dial <code className={CODE}>{codes.busy}</code> and press call. Wait for a confirmation tone or message.</> : "the code appears here once your oiee number is connected."}
           </li>
           <li>
-            No answer: dial <code className={CODE}>{codes.noAnswer}</code> and press call. Wait for the confirmation.
+            No answer: {codes ? <>dial <code className={CODE}>{codes.noAnswer}</code> and press call. Wait for the confirmation.</> : "the code appears here once your oiee number is connected."}
           </li>
           <li>
-            Some carriers (Verizon, for example) use different codes, such as <code className={CODE}>*90</code> for busy and <code className={CODE}>*71</code> for no answer, followed by the number. Many carriers also have a forwarding setting in their app or website. If a code is refused, ask your carrier for &ldquo;conditional call forwarding on busy and no answer&rdquo;.
+            Some carriers (Verizon, for example) use a different code: dial <code className={CODE}>*71</code> followed by the number to forward busy and unanswered calls. Many carriers also have a forwarding setting in their app or website. If a code is refused, ask your carrier for &ldquo;conditional call forwarding on busy and no answer&rdquo;.
           </li>
           <li>Landline or office phone system: ask your provider, or use its admin page, to forward on busy and no answer to the number above.</li>
         </ol>
@@ -85,13 +85,13 @@ async function ForwardingContent() {
         <p className="text-sm text-muted-foreground">Typical codes again; check with your carrier. You can switch forwarding off at any time.</p>
         <ul className="flex list-disc flex-col gap-2 pl-5 text-sm">
           <li>
-            Busy: dial <code className={CODE}>{codes.cancelBusy}</code> and press call.
+            Busy: dial <code className={CODE}>##67#</code> and press call.
           </li>
           <li>
-            No answer: dial <code className={CODE}>{codes.cancelNoAnswer}</code> and press call.
+            No answer: dial <code className={CODE}>##61#</code> and press call.
           </li>
           <li>
-            Everything at once: <code className={CODE}>##002#</code>. Verizon: <code className={CODE}>*93</code> for busy and <code className={CODE}>*73</code> for no answer.
+            Everything at once: <code className={CODE}>##002#</code>. Verizon: <code className={CODE}>*73</code>.
           </li>
         </ul>
         <p className="text-sm">

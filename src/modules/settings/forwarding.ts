@@ -9,5 +9,5 @@ export function forwardingNumber(rows: readonly { forwarding_did: string | null 
 
 /** Typical GSM-style conditional forwarding codes (AT&T, T-Mobile and most others). Shown as typical, never as a promise: carriers differ. */
 export function forwardingCodes(dial: string) {
-  return { busy: `*67*${dial}#`, noAnswer: `*61*${dial}#`, cancelBusy: "##67#", cancelNoAnswer: "##61#" };
+  return { busy: `**67*${dial}#`, noAnswer: `**61*${dial}#`, cancelBusy: "##67#", cancelNoAnswer: "##61#" };
 }

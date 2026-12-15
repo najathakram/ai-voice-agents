@@ -18,8 +18,8 @@ describe("forwardingNumber", () => {
 describe("forwardingCodes", () => {
   it("builds busy, no-answer and cancel codes around the number", () => {
     const c = forwardingCodes("5125550142");
-    expect(c.busy).toBe("*67*5125550142#");
-    expect(c.noAnswer).toBe("*61*5125550142#");
+    expect(c.busy).toBe("**67*5125550142#");
+    expect(c.noAnswer).toBe("**61*5125550142#");
     expect(c.cancelBusy).toBe("##67#");
     expect(c.cancelNoAnswer).toBe("##61#");
   });

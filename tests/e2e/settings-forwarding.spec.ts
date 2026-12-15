@@ -40,6 +40,7 @@ test("with no number mapped the page says so plainly, and the steps, test and of
   await expect(page.getByRole("heading", { level: 1, name: "Call forwarding" })).toBeVisible();
   await expect(page.getByText("oiee staff connect it").first()).toBeVisible();
   await expect(page.getByRole("heading", { name: "Turn forwarding on" })).toBeVisible();
+  await expect(page.getByText("**67*")).toHaveCount(0);
   await expect(page.getByText("check with yours before you rely on them")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Test it" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Turn forwarding off" })).toBeVisible();
@@ -58,8 +59,8 @@ test("a mapped number is shown and used in the codes; the nav lists the page", a
   await page.goto("/settings/forwarding");
   const national = did.slice(2);
   await expect(page.getByTestId("oiee-number")).toHaveText(`(${national.slice(0, 3)}) ${national.slice(3, 6)}-${national.slice(6)}`);
-  await expect(page.getByText(`*67*${national}#`)).toBeVisible();
-  await expect(page.getByText(`*61*${national}#`)).toBeVisible();
+  await expect(page.getByText(`**67*${national}#`)).toBeVisible();
+  await expect(page.getByText(`**61*${national}#`)).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: "Call forwarding" }).first()).toBeVisible();
 });
 
