@@ -28,7 +28,7 @@ export interface RenderedEmail {
 }
 
 const LINES: Record<NotificationKind, { subject: string; line: string }> = {
-  call_needs_you: { subject: "A caller wants a call back", line: "A call needs a person. Open it to see what the caller asked for." },
+  call_needs_you: { subject: "A call needs you", line: "A call needs a person. Open it to see what the caller asked for." },
   new_job: { subject: "A new job came in from a call", line: "A caller became a new job. Open it to see the details." },
   visit_booked: { subject: "A visit was booked", line: "A visit was booked for your business." },
   visit_changed: { subject: "A visit was changed", line: "A visit was moved. Open it to see the new time." },

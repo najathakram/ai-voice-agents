@@ -93,6 +93,11 @@ test("desktop: a week tile shows the customer's name next to the time and is cut
   await expect(tile).toContainText("Sol Synced");
   await expect(tile).toHaveAccessibleName(/Sol Synced.*Booked/);
   await expect(tile.getByText("Sol Synced")).toHaveCSS("text-overflow", "ellipsis");
+  // A name in another script keeps its own direction inside the tile, in every view.
+  for (const view of ["week", "day", "month"] as const) {
+    await open(page, w.owner, w, `view=${view}&date={day}`);
+    await expect(visitButton(page, "Sol Synced").getByText("Sol Synced")).toHaveAttribute("dir", "auto");
+  }
 });
 
 test("a bad address falls back to this week and the page still works", async ({ page }, info) => {
@@ -412,6 +417,24 @@ test("cancel a visit: a confirm step first, Keep it changes nothing, Yes cancels
   await drawer(page).getByRole("button", { name: "Yes, cancel the visit" }).click();
   await expect(toast(page)).toContainText("Visit cancelled.");
   expect((await visitRow(w.visits.held.id)).status).toBe("cancelled");
+});
+
+test("cancel a visit: until the page has the new data, the old visit has no live buttons", async ({ page }, info) => {
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=day&date={day}");
+  await visitButton(page, "Hana Held").click();
+  await expect(drawer(page).getByRole("button", { name: "Cancel this visit" })).toBeEnabled();
+  // Hold the page refresh back: the screen still shows the visit it just cancelled.
+  await page.route(/_rsc=/, async (route) => {
+    await new Promise((r) => setTimeout(r, 4000));
+    await route.continue();
+  });
+  await drawer(page).getByRole("button", { name: "Cancel this visit" }).click();
+  await drawer(page).getByRole("button", { name: "Yes, cancel the visit" }).click();
+  await expect(toast(page)).toContainText("Visit cancelled.");
+  await visitButton(page, "Hana Held").click();
+  await expect(drawer(page).getByRole("button", { name: "Cancel this visit" })).toBeDisabled();
+  await expect(visitButton(page, "Hana Held")).toHaveCount(0, { timeout: 15_000 });
 });
 
 test("mark done: only a confirmed visit whose time has passed offers it", async ({ page }, info) => {

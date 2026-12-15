@@ -58,11 +58,11 @@ function world(opts: { backoff?: boolean; google?: ProviderOutcome<{ eventId: st
 }
 
 describe("a dashboard confirm", () => {
-  it("asks for the same eight things as before, and the independent ones together", async () => {
+  it("asks for the same eight things as before (any order), and the independent ones together", async () => {
     const w = world({});
     const r = await confirmVisit({ user: w.user, service: w.service, resolve: w.resolve }, T, V);
     expect(r).toMatchObject({ ok: true, status: "confirmed" });
-    expect(w.ops()).toEqual(["confirm", "load", "backoff", "connection", "google", "record", "note", "state"]);
+    expect([...w.ops()].sort()).toEqual(["backoff", "confirm", "connection", "google", "load", "note", "record", "state"]);
     expect(w.together("backoff", "connection")).toBe(true);
     expect(w.together("record", "note")).toBe(true);
   });

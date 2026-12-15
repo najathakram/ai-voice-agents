@@ -29,6 +29,7 @@ export default function DesktopCalendar({
   date,
   timeZone,
   busy,
+  frozen,
   onOpen,
   onDrop,
 }: {
@@ -37,6 +38,8 @@ export default function DesktopCalendar({
   date: string;
   timeZone: string;
   busy: ReadonlySet<string>;
+  /** The screen is waiting for fresh data: no drag, or it would send the old start time. */
+  frozen: boolean;
   onOpen: (v: VisitVM, openerId: string) => void;
   onDrop: (v: VisitVM, startsAt: string) => Promise<boolean>;
 }) {
@@ -95,20 +98,20 @@ export default function DesktopCalendar({
               <span className="flex w-full min-w-0 items-center gap-1">
                 <StatusIcon p={v.p} />
                 <span className="tabular shrink-0 font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
-                <span className="truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
+                <span dir="auto" className="truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 {moving && <span>{SCREEN.moving}…</span>}
               </span>
             ) : compact ? (
               <>
                 <StatusIcon p={v.p} />
                 <span className="truncate">
-                  <span className="tabular">{clockLabel(v.row.startsAt, timeZone)}</span> {v.customerName ?? SCREEN.customerNotNamed}
+                  <span className="tabular">{clockLabel(v.row.startsAt, timeZone)}</span> <span dir="auto">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 </span>
               </>
             ) : (
               <>
                 <span className="tabular font-medium">{clockLabel(v.row.startsAt, timeZone)}</span>
-                <span className="w-full truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
+                <span dir="auto" className="w-full truncate">{v.customerName ?? SCREEN.customerNotNamed}</span>
                 <span className="flex w-full items-center gap-1">
                   <StatusIcon p={v.p} />
                   <span className="truncate font-medium">{moving ? SCREEN.moving : v.p.label}</span>
@@ -134,7 +137,7 @@ export default function DesktopCalendar({
       eventContent={eventContent}
       eventClass="bg-transparent! border-0! shadow-none! p-0!"
       eventInteractive={false}
-      editable={view === "day" || view === "week"}
+      editable={!frozen && (view === "day" || view === "week")}
       eventDurationEditable={false}
       eventResizableFromStart={false}
       allDaySlot={false}

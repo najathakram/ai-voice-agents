@@ -178,7 +178,7 @@ describe("rows", () => {
   it("names the fixed urgent reason and the number of times", () => {
     expect(notificationLine("urgent_call", "gas_smell")).toBe("Urgent call: gas smell reported");
     expect(notificationLine("urgent_call", null)).toBe("Urgent call");
-    expect(notificationLine("call_needs_you", null, 3)).toBe("A caller wants a call back (3 times)");
+    expect(notificationLine("call_needs_you", null, 3)).toBe("A call needs you (3 times)");
   });
   it("has a name, a sentence and a line for every kind", () => {
     for (const k of NOTIFICATION_KINDS) {
@@ -267,8 +267,8 @@ describe("why a call alert was raised", () => {
   it("the row says the real reason, and the old words stay as the fallback", () => {
     expect(notificationLine("call_needs_you", null, 1, "failed")).toBe("A call failed before it finished");
     expect(notificationLine("call_needs_you", null, 2, "lead")).toBe(`${CALL_ALERT_LINE.lead} (2 times)`);
-    expect(notificationLine("call_needs_you", null, 1, null)).toBe("A caller wants a call back");
-    expect(notificationLine("call_needs_you", null)).toBe("A caller wants a call back");
+    expect(notificationLine("call_needs_you", null, 1, null)).toBe("A call needs you");
+    expect(notificationLine("call_needs_you", null)).toBe("A call needs you");
     expect(notificationLine("new_job", null, 1, "failed")).toBe("A new job came in");
   });
   it("every reason has its own line, and only the callback reason says call back", () => {
@@ -285,7 +285,7 @@ describe("why a call alert was raised", () => {
       expect(m.text).not.toContain("555");
     }
     const fallback = renderEmail("call_needs_you", ctx);
-    expect(fallback.subject).toBe("A caller wants a call back");
+    expect(fallback.subject).toBe("A call needs you");
     expect(renderEmail("call_needs_you", { ...ctx, callReason: null })).toEqual(fallback);
     expect(renderEmail("new_job", { ...ctx, callReason: "failed" }).subject).toBe("A new job came in from a call");
   });

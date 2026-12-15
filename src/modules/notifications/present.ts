@@ -62,7 +62,7 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   call_needs_you: {
     name: "A caller wants a call back",
     sentence: "A call came in that needs you to follow up.",
-    line: "A caller wants a call back",
+    line: "A call needs you",
   },
   new_job: { name: "A new job", sentence: "A caller left the details of a new job.", line: "A new job came in" },
   visit_booked: { name: "A visit is booked", sentence: "A visit was added to your calendar.", line: "A visit was booked" },
