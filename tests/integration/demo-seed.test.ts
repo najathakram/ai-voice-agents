@@ -66,4 +66,15 @@ describe("seed-demo.sql", () => {
     const open = (calls ?? []).filter((c) => needsOwner({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status, sortAt: c.sort_at }));
     expect(open).toHaveLength(4); // Today has work: callback, lead, booking pending, transfer check
   });
+
+  it("refuses to run while the demo agent is connected, unless the flag at the top of the file is set (P51)", async () => {
+    const sql = file.replace("REPLACE_WITH_OWNER_EMAIL", email);
+    ownerSql(sql); // a clean draft state first
+    await db.from("agents").update({ status: "active" }).eq("tenant_id", DEMO);
+    expect(() => ownerSql(sql)).toThrow(/demo agent is connected/);
+    expect((await db.from("agents").select("status").eq("tenant_id", DEMO)).data).toEqual([{ status: "active" }]); // nothing was reset
+    expect(file).toContain("v_reset_active_agent constant boolean := false;");
+    ownerSql(sql.replace("v_reset_active_agent constant boolean := false;", "v_reset_active_agent constant boolean := true;"));
+    expect((await db.from("agents").select("status").eq("tenant_id", DEMO)).data).toEqual([{ status: "draft" }]);
+  });
 });

@@ -214,9 +214,12 @@ export const SERVICE_RPC = {
   urgentIntent: "urgent_intent_service", // (p_tenant_id, p_conversation_id, p_reason text) -> boolean (true when new)
   agentReleaseCreate: "agent_release_create_service", // (p_tenant_id, p_agent_id, p_knowledge_version_id, p_config jsonb, p_fixed_lines_sha256 text, p_fixed_lines jsonb, p_spanish_coverage jsonb, p_additional_languages text[]) -> id
   linkConversationArtifacts: "link_conversation_artifacts_service", // (p_tenant_id, p_call_id) sets language, urgency, disposition, attaches intents and leads
-  agentReleaseMarkPublished: "agent_release_mark_published_service", // (p_tenant_id, p_release_id, p_lease uuid) -> new published_version; one transaction, needs the live per-agent lease (P50)
-  agentReleasePublishFailed: "agent_release_publish_failed_service", // (p_tenant_id, p_release_id, p_reason text) audit row only (P50)
-  agentConnect: "agent_connect_service", // (p_tenant_id, p_agent_id, p_provider_project, p_provider_project_name, p_provider_agent_id, p_number, p_secret_hash, p_actor) -> {state, agent_id, number_id}; one transaction (P51)
+  agentReleasePublishBegin: "agent_release_publish_begin_service", // (p_tenant_id, p_release_id, p_lease uuid, p_actor uuid) sets agents.publishing_release_id before the first Phonic write (P50)
+  agentReleaseMarkPublished: "agent_release_mark_published_service", // (p_tenant_id, p_release_id, p_lease uuid, p_actor uuid) -> new published_version; one transaction, clears the marker, needs the live per-agent lease (P50)
+  agentReleasePublishFailed: "agent_release_publish_failed_service", // (p_tenant_id, p_release_id, p_reason text, p_actor uuid) audit row only; the marker stays (P50)
+  toolKnowledge: "tool_knowledge_service", // (p_tenant_id, p_agent_id) -> table(version, content, published_at): the knowledge of the agent's published release, else the published knowledge row (P50)
+  agentConnect: "agent_connect_service", // (p_tenant_id, p_agent_id, p_provider_project, p_provider_project_name, p_provider_agent_id, p_number, p_secret_hash|null, p_actor, p_lease uuid) -> jsonb; one transaction, needs the live 'agent-connect:<tenant>' lease (P51)
+  agentConnectRevoke: "agent_connect_revoke_service", // (p_tenant_id, p_agent_id, p_lease uuid, p_actor) revokes the live tool credentials before the new secret is written to Phonic (P51)
   jobLeaseAcquire: "job_lease_acquire_service", // (p_name text, p_seconds int) -> token uuid or null
   jobLeaseRelease: "job_lease_release_service", // (p_name text, p_token uuid)
   callTransferChecks: "call_transfer_checks_service", // (p_tenant_id, p_call_id) transfer follow-up and loop audit (S3-L7)

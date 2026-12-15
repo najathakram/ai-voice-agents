@@ -4,6 +4,8 @@ import { createPhonicClient } from "@/integrations/phonic/client";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { AgentRow, ConnectDeps } from "./connect";
+import type { ConnectState } from "./connect-model";
+import { hasToolCredential } from "./publish-server";
 
 /**
  * P51: database and provider wiring for the connect step. Service role, and every statement is filtered by the business id the
@@ -39,12 +41,16 @@ export async function connectDeps(tenantId: string, actor: string | null): Promi
       if (error) throw new Error("agent_lookup_failed");
       return (data?.tenant_id as string | undefined) ?? null;
     },
-    async numberHeld(tenantId, number) {
-      // The database decides again inside the transaction; this only spares a Phonic agent for a number we would refuse.
-      const { data, error } = await db.from("phone_numbers").select("tenant_id, public_number").or(`public_number.eq.${number},forwarding_did.eq.${number}`);
-      if (error) throw new Error("number_lookup_failed");
-      return (data ?? []).some((r) => r.public_number === number || r.tenant_id !== tenantId);
+    async numberHeld(tenantId, agentId, number) {
+      // The same rule as the database function, asked before anything is written to Phonic: the row the number would reuse
+      // (this agent's, else the business's oldest unlinked row) may hold it already; any other row may not.
+      const clash = await db.from("phone_numbers").select("id, public_number").or(`public_number.eq.${number},forwarding_did.eq.${number}`);
+      const own = await db.from("phone_numbers").select("id, agent_id").eq("tenant_id", tenantId).order("created_at").order("id");
+      if (clash.error || own.error) throw new Error("number_lookup_failed");
+      const target = own.data.find((r) => agentId !== null && r.agent_id === agentId) ?? own.data.find((r) => r.agent_id === null);
+      return clash.data.some((r) => r.id !== target?.id || r.public_number === number);
     },
+    toolsBaseUrl: ((await getConfig()).APP_BASE_URL ?? "").replace(/\/+$/, ""),
     timezone: tenant.data.timezone as string,
     project: PHONIC_PROJECT,
     newId: () => randomUUID(),
@@ -54,18 +60,24 @@ export async function connectDeps(tenantId: string, actor: string | null): Promi
   };
 }
 
-export type ConnectState = { key: boolean; agent: { status: string; published: boolean } | null; number: string | null };
-
 /** What the tenant page shows. Reads only: no secret, hash or provider id leaves this function. */
 export async function loadConnectState(tenantId: string): Promise<ConnectState | null> {
   try {
     const db = createServiceClient();
     const agent = await loadAgentRow(tenantId);
-    const published = agent ? await db.from("agents").select("published_version").eq("id", agent.id).eq("tenant_id", tenantId).maybeSingle() : null;
-    if (published?.error) return null;
-    const numbers = agent ? await db.from("phone_numbers").select("forwarding_did").eq("tenant_id", tenantId).eq("agent_id", agent.id).maybeSingle() : null;
-    if (numbers?.error) return null;
-    return { key: Boolean((await getConfig()).PHONIC_API_KEY), agent: agent ? { status: agent.status, published: published?.data?.published_version != null } : null, number: (numbers?.data?.forwarding_did as string | undefined) ?? null };
+    const [published, numbers, credential] = agent
+      ? await Promise.all([
+          db.from("agents").select("published_version").eq("id", agent.id).eq("tenant_id", tenantId).maybeSingle(),
+          db.from("phone_numbers").select("forwarding_did").eq("tenant_id", tenantId).eq("agent_id", agent.id).maybeSingle(),
+          hasToolCredential(tenantId, agent.id),
+        ])
+      : [null, null, false];
+    if (published?.error || numbers?.error) return null;
+    return {
+      key: Boolean((await getConfig()).PHONIC_API_KEY),
+      agent: agent ? { status: agent.status, published: published?.data?.published_version != null, credential } : null,
+      number: (numbers?.data?.forwarding_did as string | undefined) ?? null,
+    };
   } catch {
     return null;
   }

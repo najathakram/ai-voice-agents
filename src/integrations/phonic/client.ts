@@ -3,8 +3,8 @@ import { z } from "zod";
 import { getConfig } from "@/server/config";
 
 /**
- * Phonic REST client: get one conversation, list conversations; and the writes a release push needs (P50): create or update a
- * tool, update an agent, read an agent; and (P51) create an agent and find one by slug. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
+ * Phonic REST client: get one conversation, list conversations; and (P50) the writes a release push needs: create or update a
+ * tool, update an agent, read an agent. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
  * Never logs a URL, a body or a key; the audio link in a conversation is a bearer link to caller audio and is passed on to the
  * one caller that needs it, nothing else. A write body may hold the tool secret: it goes to Phonic and nowhere else.
  */
@@ -82,33 +82,39 @@ export interface ConversationPage {
   nextCursor: string | null;
 }
 
-/** What a push reads back from an agent (GET /agents/{id}): only the fields a release sets. */
+/** What a push reads back from an agent (GET /agents/{id}): only the fields a release sets, and the project it belongs to. */
 export interface PhonicAgentReadBack {
+  id: string;
+  /** The agent's project ID: the value conversations and webhooks carry (`agents.provider_project_id`). Null when Phonic did not say. */
+  projectId: string | null;
+  /** The agent's project NAME (tools are created with `?project=<name>`; a project id is not accepted there). */
+  project: string | null;
+  generateWelcomeMessage: boolean | null;
   system_prompt: string | null;
   welcome_message: string | null;
   tools: string[];
-  /** Whether the agent's template_variables carry a `tool_secret` key; null when the response has no template_variables. The value is never read out. */
-  toolSecretSet: boolean | null;
+}
+
+/** A tool as Phonic holds it: its id and the fields we compare (everything else Phonic returns is dropped). */
+export interface PhonicToolRead {
+  id: string;
+  fields: Record<string, unknown>;
 }
 
 /** The write side, separate so a publish can be tested with a fake. Bodies are plain JSON; nothing is echoed back on failure. */
 export interface PhonicWriter {
-  /** POST /tools, and on 409 (the name exists) PATCH /tools/{name}. Tool names are unique per organisation. */
-  upsertTool(project: string, tool: { name: string } & Record<string, unknown>): Promise<PhonicResult<null>>;
-  /** PATCH /agents/{id}; 409 means the agent is disabled. */
-  updateAgent(project: string, agentId: string, body: Record<string, unknown>): Promise<PhonicResult<null>>;
-  getAgent(project: string, agentId: string): Promise<PhonicResult<PhonicAgentReadBack>>;
-}
-
-/** P51: create an agent and find one. Kept apart from PhonicWriter so a release push can never be handed these. */
-export interface PhonicAgentAdmin {
-  /** POST /agents (P51): 201 {id, name}. 400 means the body was refused (for example a number), 409 that the slug exists. */
+  /** GET /tools/{name}. Tool names are unique per organisation; `not_found` when there is none. */
+  getTool(name: string): Promise<PhonicResult<PhonicToolRead>>;
+  /** POST /tools?project=<name>. 409 (name taken) comes back as `conflict`. */
+  createTool(project: string, tool: { name: string } & Record<string, unknown>): Promise<PhonicResult<null>>;
+  /** PATCH /tools/{id}: by id, never by name. */
+  updateTool(toolId: string, tool: Record<string, unknown>): Promise<PhonicResult<null>>;
+  /** PATCH /agents/{id} (partial); 409 means the agent is disabled. */
+  updateAgent(agentId: string, body: Record<string, unknown>): Promise<PhonicResult<null>>;
+  /** GET /agents/{nameOrId}: an agent's name always equals its slug, so a slug finds it too (`not_found` when there is none). */
+  getAgent(nameOrId: string, project?: string): Promise<PhonicResult<PhonicAgentReadBack>>;
+  /** POST /agents?project=<name> (P51). 400: the body was refused (for example a number); 409: the slug exists. */
   createAgent(project: string, body: Record<string, unknown>): Promise<PhonicResult<{ id: string }>>;
-  /**
-   * GET /agents/{nameOrId} (an agent's name always equals its slug): its id and its project's id, or `not_found`. Finds an agent a
-   * crashed connect created, and reads back the project id that conversations carry (the `project` parameter takes the NAME).
-   */
-  findAgent(project: string, nameOrId: string): Promise<PhonicResult<{ id: string; projectId: string }>>;
 }
 
 export interface PhonicClient {
@@ -139,15 +145,17 @@ function failureFor(status: number): PhonicFailure {
   return "unavailable";
 }
 
-export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient & PhonicWriter & PhonicAgentAdmin {
-  const baseUrl = options.baseUrl ?? BASE_URL;
+export function createPhonicClient(options: PhonicClientOptions = {}): PhonicClient & PhonicWriter {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? fetch;
 
   async function request(path: string, params: URLSearchParams, write?: { method: "POST" | "PATCH"; body: unknown }): Promise<PhonicResult<unknown>> {
     // Read per request, so a key saved on the dashboard takes effect without a restart.
-    const apiKey = options.apiKey ?? (await getConfig()).PHONIC_API_KEY;
+    const cfg = options.apiKey === undefined ? await getConfig() : null;
+    const apiKey = options.apiKey ?? cfg?.PHONIC_API_KEY;
     if (!apiKey) return { ok: false, reason: "not_configured" };
+    // PHONIC_BASE_URL lets an environment (the browser suite) point the client at an address that goes nowhere.
+    const baseUrl = options.baseUrl ?? cfg?.PHONIC_BASE_URL ?? BASE_URL;
     const query = params.toString();
     try {
       const response = await doFetch(`${baseUrl}${path}${query ? `?${query}` : ""}`, {
@@ -166,48 +174,67 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
 
   const project = (name: string) => new URLSearchParams({ project: name });
   const AgentReadBack = z.object({
-    agent: z.object({ system_prompt: z.string().nullish(), welcome_message: z.string().nullish(), tools: z.array(z.string()).default([]), template_variables: z.record(z.string(), z.unknown()).nullish() }).passthrough(),
+    agent: z
+      .object({
+        id: z.string().min(1),
+        project: z.object({ id: z.string().min(1).nullish(), name: z.string().nullish() }).passthrough().nullish(),
+        generate_welcome_message: z.boolean().nullish(),
+        system_prompt: z.string().nullish(),
+        welcome_message: z.string().nullish(),
+        tools: z.array(z.string()).default([]),
+      })
+      .passthrough(),
   });
+  const ToolRead = z.object({ tool: z.object({ id: z.string().min(1) }).passthrough() });
 
   return {
-    async upsertTool(projectName, tool) {
-      const created = await request("/tools", project(projectName), { method: "POST", body: tool });
-      if (created.ok) return { ok: true, data: null };
-      if (created.reason !== "conflict") return created;
-      const updated = await request(`/tools/${encodeURIComponent(tool.name)}`, project(projectName), { method: "PATCH", body: tool });
-      return updated.ok ? { ok: true, data: null } : updated;
+    async getTool(name) {
+      const r = await request(`/tools/${encodeURIComponent(name)}`, new URLSearchParams());
+      if (!r.ok) return r;
+      const parsed = ToolRead.safeParse(r.data);
+      return parsed.success ? { ok: true, data: { id: parsed.data.tool.id, fields: parsed.data.tool } } : { ok: false, reason: "invalid_response" };
     },
 
-    async updateAgent(projectName, agentId, body) {
-      const r = await request(`/agents/${encodeURIComponent(agentId)}`, project(projectName), { method: "PATCH", body });
+    async createTool(projectName, tool) {
+      const r = await request("/tools", project(projectName), { method: "POST", body: tool });
+      return r.ok ? { ok: true, data: null } : r;
+    },
+
+    async updateTool(toolId, tool) {
+      const r = await request(`/tools/${encodeURIComponent(toolId)}`, new URLSearchParams(), { method: "PATCH", body: tool });
+      return r.ok ? { ok: true, data: null } : r;
+    },
+
+    async updateAgent(agentId, body) {
+      const r = await request(`/agents/${encodeURIComponent(agentId)}`, new URLSearchParams(), { method: "PATCH", body });
       return r.ok ? { ok: true, data: null } : r;
     },
 
     async createAgent(projectName, body) {
       const r = await request("/agents", project(projectName), { method: "POST", body });
-      const parsed = r.ok ? z.object({ id: z.string().min(1) }).passthrough().safeParse(r.data) : null;
       if (!r.ok) return r;
-      return parsed?.success ? { ok: true, data: { id: parsed.data.id } } : { ok: false, reason: "invalid_response" };
+      const parsed = z.object({ id: z.string().min(1) }).passthrough().safeParse(r.data);
+      return parsed.success ? { ok: true, data: { id: parsed.data.id } } : { ok: false, reason: "invalid_response" };
     },
 
-    async findAgent(projectName, nameOrId) {
-      const r = await request(`/agents/${encodeURIComponent(nameOrId)}`, project(projectName));
-      if (!r.ok) return r;
-      const Project = z.union([z.string().min(1), z.object({ id: z.string().min(1) }).passthrough()]);
-      const parsed = z.object({ agent: z.object({ id: z.string().min(1), project: Project }).passthrough() }).safeParse(r.data);
-      if (!parsed.success) return { ok: false, reason: "invalid_response" };
-      const p = parsed.data.agent.project;
-      return { ok: true, data: { id: parsed.data.agent.id, projectId: typeof p === "string" ? p : p.id } };
-    },
-
-    async getAgent(projectName, agentId) {
-      const r = await request(`/agents/${encodeURIComponent(agentId)}`, project(projectName));
+    async getAgent(agentId, projectName) {
+      const r = await request(`/agents/${encodeURIComponent(agentId)}`, projectName ? project(projectName) : new URLSearchParams());
       if (!r.ok) return r;
       const parsed = AgentReadBack.safeParse(r.data);
       if (!parsed.success) return { ok: false, reason: "invalid_response" };
       const a = parsed.data.agent;
-      const toolSecretSet = a.template_variables ? "tool_secret" in a.template_variables : null;
-      return { ok: true, data: { system_prompt: a.system_prompt ?? null, welcome_message: a.welcome_message ?? null, tools: a.tools, toolSecretSet } };
+      return {
+        ok: true,
+        data: {
+          id: a.id,
+          projectId: a.project?.id ?? null,
+          project: a.project?.name ?? null,
+          generateWelcomeMessage: a.generate_welcome_message ?? null,
+          system_prompt: a.system_prompt ?? null,
+          welcome_message: a.welcome_message ?? null,
+          tools: a.tools,
+        },
+      };
     },
 
     async getConversation(id, opts = {}) {

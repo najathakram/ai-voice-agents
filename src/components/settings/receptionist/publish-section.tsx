@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,8 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
   const ids = useId();
   const router = useRouter();
   const [ask, setAsk] = useState<Ask | null>(null);
+  // `ask` is already null while the dialog closes, so the button to give focus back to is kept here.
+  const lastAsk = useRef<Ask>("publish");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -54,9 +56,10 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
   async function go() {
     const which = ask;
     setBusy(true);
+    setStatus({ text: "Publishing...", error: false });
     try {
       const r = await (which === "rollback" ? rollBackReceptionist() : publishReceptionist());
-      setStatus(r.ok ? { text: which === "rollback" ? "Rolled back. Callers hear the previous version." : "Published. Callers hear the new version.", error: false } : { text: agentMessage(r.code), error: true });
+      setStatus(r.ok ? { text: which === "rollback" ? "Rolled back. Callers hear the previous version." : "Published. Callers hear the new version from their next call.", error: false } : { text: agentMessage(r.code), error: true });
       setAsk(null);
       router.refresh();
     } catch {
@@ -67,37 +70,46 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
     }
   }
 
-  const canPublish = isOwner && view.hasKnowledge && view.hasChanges;
+  const open = (kind: Ask) => {
+    lastAsk.current = kind;
+    setAsk(kind);
+  };
+  const canPublish = isOwner && view.hasKnowledge && (view.hasChanges || view.unfinished);
   const why = !isOwner
     ? "Only an owner can publish or roll back."
     : !view.hasKnowledge
       ? "Publish your questions and answers first. Only published facts go to callers."
       : !view.hasChanges
         ? "Nothing new to publish."
-        : "Sends your published questions and answers to callers.";
+        : view.unfinished
+          ? "Finishes the update that did not complete."
+          : "Sends your published questions and answers to callers.";
 
   return (
     <section aria-labelledby="publish-heading" className={card} data-testid="publish-section">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {heading}
         <Badge variant={view.live ? "default" : "outline"} data-testid="publish-state">
-          {view.live ? `Live: version ${view.live.version}` : "Nothing live yet"}
+          {view.unfinished ? "Update not finished" : view.live ? `Live: version ${view.live.version}` : "Nothing live yet"}
         </Badge>
       </div>
-      <p className="text-sm">
-        {view.live ? `Callers hear version ${view.live.version}, published ${formatDateTime(view.live.publishedAt, timezone)}.` : "Your receptionist has not been published yet."}{" "}
-        {view.hasKnowledge ? (view.hasChanges ? "You have published changes that callers do not hear yet." : "Callers hear everything you have published.") : "You have no published questions and answers yet."}
+      <p className="text-sm" data-testid="publish-summary">
+        {view.unfinished
+          ? "The last update did not finish. Callers may hear either version."
+          : `${view.live ? `Callers hear version ${view.live.version}, published ${formatDateTime(view.live.publishedAt, timezone)}.` : "Nothing has been sent to the phone service from here yet."} ${
+              !view.hasKnowledge ? "You have no published questions and answers yet." : view.live ? (view.hasChanges ? "You have published changes that callers do not hear yet." : "Callers hear everything you have published.") : ""
+            }`}
       </p>
       <p className="text-sm text-muted-foreground">
-        Live transfer to a person is not on yet. Your receptionist takes a message and offers a callback instead. Approved prices apply on calls straight away.
+        Live transfer to a person is not on yet. Your receptionist takes a message and offers a callback instead. Approved prices and business hours apply on calls straight away.
       </p>
       {isOwner ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Button id={PUBLISH_ID} type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-why`} onClick={() => setAsk("publish")}>
+          <Button id={PUBLISH_ID} type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-why`} onClick={() => open("publish")}>
             Publish
           </Button>
           {view.canRollBack ? (
-            <Button id={ROLLBACK_ID} type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setAsk("rollback")}>
+            <Button id={ROLLBACK_ID} type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => open("rollback")}>
               Roll back to the previous version
             </Button>
           ) : null}
@@ -110,13 +122,13 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
         {status?.text ?? ""}
       </p>
       <Dialog open={ask !== null} onOpenChange={(o) => !busy && !o && setAsk(null)}>
-        <DialogContent onCloseAutoFocus={restoreFocusTo(ask === "rollback" ? ROLLBACK_ID : PUBLISH_ID)} data-testid="publish-dialog">
+        <DialogContent onCloseAutoFocus={(e) => restoreFocusTo(lastAsk.current === "rollback" ? ROLLBACK_ID : PUBLISH_ID)(e)} data-testid="publish-dialog">
           <DialogHeader>
             <DialogTitle>{ask === "rollback" ? "Roll back to the previous version?" : "Publish to callers?"}</DialogTitle>
             <DialogDescription>
               {ask === "rollback"
-                ? "Callers will hear the previous version again. Your later changes stop reaching callers until you publish again. Calls already in progress are not changed."
-                : `Callers will hear your published greeting, questions and answers${view.live ? `, replacing version ${view.live.version}` : ""}. Calls already in progress are not changed. Live transfer stays off.`}
+                ? "Callers will hear the previous version again, with its questions and answers. Changes you published since then stop reaching callers until you publish again."
+                : `Callers will hear your published greeting, questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}. Live transfer stays off.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-2">

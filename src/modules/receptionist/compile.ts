@@ -46,7 +46,6 @@ export interface ToolDefinition {
   execution_mode: "sync";
   endpoint_method: "POST";
   endpoint_url: string;
-  endpoint_headers: { Authorization: string };
   endpoint_timeout_ms: number;
   parameters: ToolParameter[];
 }
@@ -133,7 +132,6 @@ const toolDef =
     execution_mode: "sync",
     endpoint_method: "POST",
     endpoint_url: `${base}/api/tools/${name}`,
-    endpoint_headers: { Authorization: "Bearer {{tool_secret}}" },
     endpoint_timeout_ms: TOOL_TIMEOUT_MS,
     parameters: [...parameters, LANG],
   });

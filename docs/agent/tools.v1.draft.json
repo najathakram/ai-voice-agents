@@ -3,7 +3,7 @@
   "_version": "booking-tools.v1",
   "_drafted": "2026-12-14",
   "_decision": "docs/adr/ADR-q45-voice-booking.md",
-  "_note": "Phonic custom_webhook tool bodies (contracts 1.6, array parameter form) exactly as compileAgent must emit them with tools.baseUrl = https://app.example.test. A unit test deep-equals compile output against the tools array. tool_secret is a per-agent template variable holding <agentId>.<secret>; never a literal here.",
+  "_note": "Phonic custom_webhook tool bodies (contracts 1.6, array parameter form) exactly as compileAgent must emit them with tools.baseUrl = https://app.example.test. A unit test deep-equals compile output against the tools array. Headers are not part of a compiled tool: connect writes `endpoint_headers: {Authorization: \"Bearer <agentId>.<secret>\"}` on each business's own tools (names `<tool>_<12 hex of the agent id>`); a stored release never holds the secret.",
   "tools": [
     {
       "name": "check_availability",
@@ -12,7 +12,6 @@
       "execution_mode": "sync",
       "endpoint_method": "POST",
       "endpoint_url": "https://app.example.test/api/tools/check_availability",
-      "endpoint_headers": { "Authorization": "Bearer {{tool_secret}}" },
       "endpoint_timeout_ms": 5000,
       "parameters": [
         { "name": "visit_type", "type": "string", "description": "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said.", "is_required": false, "location": "request_body" },
@@ -27,7 +26,6 @@
       "execution_mode": "sync",
       "endpoint_method": "POST",
       "endpoint_url": "https://app.example.test/api/tools/book_visit",
-      "endpoint_headers": { "Authorization": "Bearer {{tool_secret}}" },
       "endpoint_timeout_ms": 5000,
       "parameters": [
         { "name": "start", "type": "string", "description": "The start of the chosen time, copied exactly from the check_availability answer.", "is_required": true, "location": "request_body" },

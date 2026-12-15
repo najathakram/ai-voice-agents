@@ -172,7 +172,7 @@ function Faqs(p: ReceptionistScreenProps) {
           </Button>
         </div>
         <p id={`${ids}-pub`} className="text-sm text-muted-foreground">
-          {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft what your receptionist knows."}
+          {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft your published questions and answers. Callers hear them after an owner publishes in the section below."}
         </p>
       </div>
       <Status status={status} id={`${ids}-st`} />

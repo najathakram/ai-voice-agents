@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileAgent, currentFixedLinesSha256, type CompileInput } from "@/modules/receptionist/compile";
-import { approveRelease, createRelease, rollbackGuard, type ReleaseDb } from "@/modules/receptionist/releases";
+import { approveRelease, compileForAgent, createRelease, rollbackGuard, type ReleaseDb } from "@/modules/receptionist/releases";
 import { KnowledgeContentSchema, RPC, SERVICE_RPC } from "@/modules/receptionist/types";
 
 const TENANT = "00000000-0000-4000-8000-000000000001";
@@ -49,12 +49,13 @@ describe("releases", () => {
     expect(out).toEqual({ ok: true, value: { id: REL, spanish: false } });
     expect(calls).toHaveLength(1);
     const compiled = compileAgent(compile);
+    const stored = compileForAgent(compile, AGENT); // the release stores this agent's provider tool names (P51)
     expect(calls[0]?.fn).toBe(SERVICE_RPC.agentReleaseCreate);
     expect(calls[0]?.args).toEqual({
       p_tenant_id: TENANT,
       p_agent_id: AGENT,
       p_knowledge_version_id: KV,
-      p_config: { agent: compiled.agent, tools: compiled.tools },
+      p_config: { agent: stored.agent, tools: stored.tools },
       p_fixed_lines_sha256: currentFixedLinesSha256(),
       p_fixed_lines: compiled.fixedLines,
       p_spanish_coverage: compiled.spanishCoverage,

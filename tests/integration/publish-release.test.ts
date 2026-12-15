@@ -24,6 +24,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }))
 const { createRelease, approveRelease, publishRelease } = await import("@/modules/receptionist/releases");
 const { loadStoredRelease, hasToolCredential } = await import("@/modules/receptionist/publish-server");
 const { KnowledgeContentSchema, SERVICE_RPC } = await import("@/modules/receptionist/types");
+const { allToolDefinitions } = await import("@/modules/receptionist/compile");
+const { providerTool } = await import("@/modules/receptionist/tool-names");
 const A = await import("@/modules/receptionist/agent-actions");
 const { emptyContent } = await import("@/modules/receptionist/agent-screen");
 
@@ -50,14 +52,26 @@ const compileInput = (answer: string) => ({
 /** A fake Phonic that keeps what the last agent update said, so a test can compare it with the database. */
 function fakePhonic(delayMs = 0) {
   const state = { prompt: null as string | null, welcome: null as string | null, tools: [] as string[], agentCalls: 0 };
+  // The tools connect wrote for agent A, as Phonic holds them (with the header publish never sends).
+  const held = new Map(allToolDefinitions("https://app.example.test").map((t) => [providerTool(t, a.agentId).name, { ...providerTool(t, a.agentId), endpoint_headers: { Authorization: "Bearer written-by-connect" } }]));
   return {
     state,
     writer: {
-      async upsertTool() {
+      async getTool(name: string) {
         if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+        const found = held.get(name);
+        return found ? { ok: true as const, data: { id: `tool_${name}`, fields: found as Record<string, unknown> } } : { ok: false as const, reason: "not_found" as const };
+      },
+      async createTool() {
         return { ok: true as const, data: null };
       },
-      async updateAgent(_p: string, _id: string, body: Record<string, unknown>) {
+      async createAgent() {
+        return { ok: false as const, reason: "unavailable" as const };
+      },
+      async updateTool() {
+        return { ok: true as const, data: null };
+      },
+      async updateAgent(_id: string, body: Record<string, unknown>) {
         state.agentCalls += 1;
         state.prompt = body.system_prompt as string;
         state.welcome = body.welcome_message as string;
@@ -65,7 +79,7 @@ function fakePhonic(delayMs = 0) {
         return { ok: true as const, data: null };
       },
       async getAgent() {
-        return { ok: true as const, data: { system_prompt: state.prompt, welcome_message: state.welcome, tools: state.tools, toolSecretSet: true } };
+        return { ok: true as const, data: { id: "agent_phonic_1", projectId: "proj_9f0c1d", project: "main", generateWelcomeMessage: false, system_prompt: state.prompt, welcome_message: state.welcome, tools: state.tools } };
       },
     },
   };
@@ -125,9 +139,9 @@ describe("the two service functions", () => {
     const id = await newRelease(a, "Refusal check.");
     const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, { auth: { persistSession: false } });
     for (const who of [owner.client, manager.client, staff.client, otherOwner.client, anon]) {
-      const mark = await who.rpc(SERVICE_RPC.agentReleaseMarkPublished, { p_tenant_id: a.tenantId, p_release_id: id, p_lease: "00000000-0000-4000-8000-000000000001" });
+      const mark = await who.rpc(SERVICE_RPC.agentReleaseMarkPublished, { p_tenant_id: a.tenantId, p_release_id: id, p_lease: "00000000-0000-4000-8000-000000000001", p_actor: null });
       expect(mark.error?.code).toBe("42501");
-      const failed = await who.rpc(SERVICE_RPC.agentReleasePublishFailed, { p_tenant_id: a.tenantId, p_release_id: id, p_reason: "push_failed" });
+      const failed = await who.rpc(SERVICE_RPC.agentReleasePublishFailed, { p_tenant_id: a.tenantId, p_release_id: id, p_reason: "push_failed", p_actor: null });
       expect(failed.error?.code).toBe("42501");
     }
     expect(await statusOf(id)).toBe("approved");
@@ -139,11 +153,13 @@ describe("publishRelease on the real database", () => {
     const phonic = fakePhonic();
     const r1 = await newRelease(a, "First answer.");
     const r2 = await newRelease(a, "Second answer.");
-    expect(await publishRelease(depsFor(phonic), a.tenantId, r1)).toEqual({ ok: true, value: { version: 1 } });
-    expect(await publishRelease(depsFor(phonic), a.tenantId, r2)).toEqual({ ok: true, value: { version: 2 } });
+    expect(await publishRelease(depsFor(phonic), a.tenantId, r1, owner.userId)).toEqual({ ok: true, value: { version: 1 } });
+    expect(await publishRelease(depsFor(phonic), a.tenantId, r2, owner.userId)).toEqual({ ok: true, value: { version: 2 } });
     expect([await statusOf(r1), await statusOf(r2), await publishedCount(a)]).toEqual(["superseded", "published", 1]);
     expect(phonic.state.prompt).toContain("Second answer.");
-    expect(await publishRelease(depsFor(phonic), a.tenantId, r1)).toEqual({ ok: true, value: { version: 3 } });
+    expect(await publishRelease(depsFor(phonic), a.tenantId, r1, owner.userId)).toEqual({ ok: true, value: { version: 3 } });
+    // The marker is clear again after a finished publish.
+    expect((await db.from("agents").select("publishing_release_id").eq("id", a.agentId).single()).data!.publishing_release_id).toBeNull();
     expect([await statusOf(r1), await statusOf(r2), await publishedCount(a)]).toEqual(["published", "superseded", 1]);
     expect(phonic.state.prompt).toContain("First answer.");
     expect((await db.from("agents").select("published_version").eq("id", a.agentId).single()).data!.published_version).toBe(3);
@@ -152,8 +168,20 @@ describe("publishRelease on the real database", () => {
     expect(typeof lease.data).toBe("string");
     await db.rpc(SERVICE_RPC.jobLeaseRelease, { p_name: `agent-publish:${a.agentId}`, p_token: lease.data });
     // Only ids in the audit rows.
-    const audit = await db.from("audit_log").select("metadata").eq("tenant_id", a.tenantId).eq("action", "agent_release.published");
+    const audit = await db.from("audit_log").select("metadata, actor_user_id, actor_kind, resource_id").eq("tenant_id", a.tenantId).eq("action", "agent_release.published");
     for (const row of audit.data!) expect(Object.keys(row.metadata as object).sort()).toEqual(["agent_id", "from_status", "version"]);
+    // Who published and who rolled back: the owner who acted.
+    expect(audit.data!.map((r) => [r.actor_user_id, r.actor_kind])).toEqual(expect.arrayContaining([[owner.userId, "user"]]));
+    expect(audit.data!.every((r) => r.actor_user_id === owner.userId)).toBe(true);
+    expect(audit.data!.filter((r) => r.resource_id === r1).map((r) => (r.metadata as { from_status: string }).from_status)).toEqual(expect.arrayContaining(["approved", "superseded"]));
+  });
+
+  it("only an active owner can be the actor: a manager's id is refused by the database and nothing is pushed", async () => {
+    const id = await newRelease(a, "Manager tries.");
+    const phonic = fakePhonic();
+    expect(await publishRelease(depsFor(phonic), a.tenantId, id, manager.userId)).toEqual({ ok: false, reason: "push_failed" });
+    expect(phonic.state.agentCalls).toBe(0);
+    expect(await statusOf(id)).toBe("approved");
   });
 
   it("a business cannot publish another business's release", async () => {
@@ -179,7 +207,7 @@ describe("publishRelease on the real database", () => {
     const r1 = await newRelease(a, "Mark one.");
     const r2 = await newRelease(a, "Mark two.");
     const lease = await db.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: `agent-publish:${a.agentId}`, p_seconds: 30 });
-    const args = (id: string) => ({ p_tenant_id: a.tenantId, p_release_id: id, p_lease: lease.data });
+    const args = (id: string) => ({ p_tenant_id: a.tenantId, p_release_id: id, p_lease: lease.data, p_actor: null });
     const out = await Promise.all([db.rpc(SERVICE_RPC.agentReleaseMarkPublished, args(r1)), db.rpc(SERVICE_RPC.agentReleaseMarkPublished, args(r2))]);
     expect(out.map((o) => o.error)).toEqual([null, null]);
     expect(await publishedCount(a)).toBe(1);
@@ -195,7 +223,9 @@ describe("publishRelease on the real database", () => {
     expect(await statusOf(id)).toBe("approved");
     expect(await publishedCount(a)).toBe(before);
     const rows = await db.from("audit_log").select("metadata").eq("resource_id", id).eq("action", "agent_release.publish_failed");
-    expect(rows.data!.map((r) => r.metadata)).toEqual([{ agent_id: a.agentId, reason: "push_failed" }]);
+    expect(rows.data!.map((r) => r.metadata)).toEqual([{ agent_id: a.agentId, reason: "push_conflict" }]);
+    // The marker stays: the update started and did not finish.
+    expect((await db.from("agents").select("publishing_release_id").eq("id", a.agentId).single()).data!.publishing_release_id).toBe(id);
   });
 });
 

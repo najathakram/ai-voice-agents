@@ -11,8 +11,8 @@ import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
 import { keyRootValid } from "./keys";
 import { connectAgent as runConnect } from "@/modules/receptionist/connect";
-import { CONNECT_MESSAGES } from "@/modules/receptionist/connect-model";
-import { connectDeps } from "@/modules/receptionist/connect-server";
+import { CONNECT_MESSAGES, connectMessage, type ConnectActionResult } from "@/modules/receptionist/connect-model";
+import { connectDeps, loadConnectState } from "@/modules/receptionist/connect-server";
 import { PROVIDERS, saveMessage, type ProviderId } from "./keys-model";
 import { loadTenant } from "./queries";
 import { runProviderTest } from "./secret-tests";
@@ -213,26 +213,37 @@ export async function testProviderKeys(provider: ProviderId): Promise<TestKeyRes
   }
 }
 
-export type ConnectAgentResult = { ok: true; state: "connected" | "number_changed" } | { ok: false; message: string };
-
 /**
- * P51: connect a Phonic agent and a phone number to a business, or move the number of a connected one. Same guard as the key
- * actions (admin, aal2, fresh code); the work itself needs the service role (a service-only database function), so it runs in
- * the receptionist module. The answer is a plain sentence; it never carries a secret, an id or a provider message.
+ * P51: connect a Phonic agent and a phone number to a business, move the number of a connected one, or repair its connection.
+ * Same guard as the key actions (admin, aal2, fresh code); the work itself needs the service role (a service-only database
+ * function), so it runs in the receptionist module and its dependencies are built only AFTER the admin check passes. The
+ * answer is a plain sentence; it never carries a secret, an id or a provider message.
  */
-export async function connectAgent(tenantId: string, number: string): Promise<ConnectAgentResult> {
+async function runConnectAction(tenantId: string, number: string | null): Promise<ConnectActionResult> {
   const id = Id.safeParse(tenantId);
-  const n = z.string().max(40).safeParse(number);
+  const n = number === null ? { success: true as const, data: null } : z.string().max(40).safeParse(number);
   if (!id.success || !n.success) return { ok: false, message: CONNECT_MESSAGES.failed };
   if (!(await adminOk())) return { ok: false, message: CONNECT_MESSAGES.forbidden };
   try {
     const { data: claims } = await (await createClient()).auth.getClaims();
     const deps = await connectDeps(id.data, typeof claims?.claims?.sub === "string" ? claims.claims.sub : null);
     if (!deps) return { ok: false, message: CONNECT_MESSAGES.failed };
-    const r = await runConnect(deps, id.data, n.data.trim());
+    // A repair uses the number the agent already has.
+    const target = n.data === null ? (await loadConnectState(id.data))?.number ?? null : n.data.trim();
+    if (target === null) return { ok: false, message: connectMessage("no_agent", false) };
+    const r = await runConnect(deps, id.data, target, { repair: n.data === null });
     revalidatePath(`/admin/tenants/${id.data}`);
-    return r.ok ? { ok: true, state: r.value.state } : { ok: false, message: CONNECT_MESSAGES[r.reason] };
+    return r.ok ? { ok: true, state: r.value.state } : { ok: false, message: connectMessage(r.reason, r.changed) };
   } catch {
     return { ok: false, message: CONNECT_MESSAGES.failed };
   }
+}
+
+export async function connectAgent(tenantId: string, number: string): Promise<ConnectActionResult> {
+  return runConnectAction(tenantId, number);
+}
+
+/** The same path with the agent's current number: a new secret, every tool written again; prompt, greeting and tool list untouched. */
+export async function repairConnection(tenantId: string): Promise<ConnectActionResult> {
+  return runConnectAction(tenantId, null);
 }
