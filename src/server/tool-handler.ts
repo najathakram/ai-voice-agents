@@ -257,7 +257,8 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       })();
 
       // Finishing the record happens after the response, and still happens when the budget cut the answer short:
-      // a retry then gets the stored answer.
+      // a retry then gets the stored answer (except an error, and a check_availability older than a minute: those are run
+      // again, see tool_call_begin_service).
       void later(async () => {
         const outcome = await ran;
         if (!recordId) return;
@@ -283,7 +284,11 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       timer = setTimeout(() => resolve(respond(safe ? safeEnvelope() : plain("pending", seen.lang, def.pendingLine))), TOOL_BUDGET_MS);
     });
     try {
-      return await Promise.race([pipeline(), late]);
+      const running = pipeline();
+      // A safety tool's whole pipeline (sign-in, record, intent, alert) is registered to outlive the response from the start, so a
+      // slow read cannot lose the intent and the alert after the caller has heard the line.
+      if (safe) void later(() => running.then(() => undefined, () => undefined));
+      return await Promise.race([running, late]);
     } catch {
       return respond(failure());
     } finally {

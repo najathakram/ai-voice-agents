@@ -16,6 +16,7 @@ import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
 import { endedPayload, signedHeaders } from "../support/phonic-fixtures";
 import { createTenant, deleteTenant, type SyntheticTenant } from "../support/local-db";
+import { ownerSql } from "../support/owner-sql";
 import { db, defineWorld, type Env } from "../support/scheduling-world";
 
 const hooks = vi.hoisted(() => ({ resolver: null as unknown }));
@@ -170,12 +171,15 @@ describe("the offer (3, 4, 5)", () => {
     expect(body.say.startsWith("I can offer ")).toBe(true);
   }, T);
 
-  it("3b: the same check again on the same call, after a slot was taken: the taken time is not offered again (never replayed)", async () => {
+  it("3b: the same check again on the same call, after a slot was taken and a minute has passed: the taken time is not offered again (never replayed)", async () => {
     const { env, staff, day } = await scene(true);
     const c = conv();
     const first = (await offered(c, day)).starts;
     expect(first.length).toBeGreaterThan(1);
     await hold(env, staff, first[0]!);
+    // Within a minute the same check is a doubled call and gets its stored answer; after that it is asked afresh.
+    expect((await offered(c, day)).starts).toEqual(first);
+    ownerSql(`update public.tool_calls set completed_at = now() - interval '2 minutes' where tenant_id = '${w.tenantId}' and provider_conversation_id = '${c}' and tool = 'check_availability'`);
     const again = (await offered(c, day)).starts;
     expect(again).not.toContain(first[0]);
     expect(again.length).toBeGreaterThan(0);

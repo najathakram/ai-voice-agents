@@ -85,7 +85,7 @@ export function CallDetailView({
           )}
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {call.urgency === "urgent" && <UrgentBadge />}
+          {reason === "urgent" && <UrgentBadge />}
           <FollowUpBadge value={call.followUpStatus} />
           <StatusBadge value={call.status} />
           <DispositionBadge value={call.disposition} />

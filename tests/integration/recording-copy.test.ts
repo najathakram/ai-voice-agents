@@ -82,9 +82,9 @@ function depsFor(phonic: FakePhonic, over: Partial<CopyDeps> = {}): CopyDeps {
   };
 }
 
-/** Runs the copy route's batch until this call leaves pending (other tests' leftover jobs may be claimed first). */
+/** Runs the copy route's batch until this call leaves pending (other tests' leftover jobs may be claimed first, one at a time: the bound only stops a loop that never ends). */
 async function runUntilSettled(deps: CopyDeps, callId: string) {
-  for (let i = 0; i < 30; i += 1) {
+  for (let i = 0; i < 500; i += 1) {
     const r = await runRecordingCopyBatch(db, deps, { leaseSeconds: 330 });
     if ((await stateOf(callId)).recording_state !== "pending" || r.claimed === 0) return;
   }
@@ -128,7 +128,7 @@ describe("recording copy", () => {
     await enqueueCopy(conv, callId);
     // Claim this job directly: it is now processing with a live lease, as during a slow copy.
     let mine = false;
-    for (let i = 0; i < 30 && !mine; i += 1) {
+    for (let i = 0; i < 500 && !mine; i += 1) {
       const { data } = await db.rpc("inbox_claim", { p_batch: 1, p_lease_seconds: 300, p_lane: "job", p_event_type: "recording.copy" });
       mine = ((data ?? []) as Array<{ dedupe_key: string }>).some((r) => r.dedupe_key === `recording.copy:${conv}`);
       if (!data?.length) break;

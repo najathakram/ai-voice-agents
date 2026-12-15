@@ -1,61 +1,15 @@
--- Q50, Q53, Q57: emergency calls alert the owner and count as needing a person; a failed tool call can be tried again and an
--- availability check is never replayed; a job taken on a call raises "A new job" when the call is linked. Forward migration.
+-- Q50, Q53, Q57: the ingest safety net for the urgent alert; a failed tool call can be tried again and an availability check
+-- is not replayed after a minute; a job taken on a call raises "A new job" when the call is linked. Forward migration.
 -- Read before this was written (L-067), everything that fires or calls what changes here:
---  * calls: calls_updated_at (before update), calls_notify (after insert/update of status, disposition, follow_up_status). The
---    notify trigger now also watches urgency, and private.call_needs_person (its only caller) takes the urgency. The urgent
---    alert itself is private.notify_urgent_call (callers: public.notify_urgent_call_service, now the emergency tool, and
---    link_conversation_artifacts_service below); it is idempotent on its dedupe key 'urgent:<conversation>:<reason>'.
---  * link_conversation_artifacts_service: called by the inbox worker (src/modules/calls/process.ts) and tests only.
+--  * link_conversation_artifacts_service: called by the inbox worker (src/modules/calls/process.ts) and tests only. It now calls
+--    private.notify_urgent_call (also called by public.notify_urgent_call_service, the emergency tool's door); that function is
+--    idempotent on its dedupe key 'urgent:<conversation>:<reason>'. The calls table's triggers are untouched (calls_updated_at,
+--    calls_notify), and so is private.call_needs_person.
 --  * tool_call_begin_service: called by src/server/tool-handler.ts only (the newest definition is 20261214010000).
 --  * leads: leads_updated_at, leads_bump_version (before update), leads_no_truncate, leads_notify (after insert). The new
 --    trigger below runs the same function on the one update that matters; private.notify drops a second alert for the same job
 --    on its dedupe key, so a job is announced once however it got its call.
 -- Not redefined here: private.notify, the functions of 20261215040000 and 20261215050000.
-
--- ---------------------------------------------------------------- an urgent call needs a person (Q50)
-drop function private.call_needs_person(text, text, text);
-create or replace function private.call_needs_person(p_status text, p_disposition text, p_follow_up text, p_urgency text default 'normal')
-returns boolean
-language sql
-immutable
-set search_path = ''
-as $$
-  select p_status in ('completed', 'failed')
-    and (p_status = 'failed'
-         or p_urgency = 'urgent'
-         or p_disposition in ('callback_requested', 'lead_captured', 'booking_pending')
-         or (p_disposition = 'transferred' and p_follow_up = 'needs_action'));
-$$;
-revoke all on function private.call_needs_person(text, text, text, text) from public, anon, authenticated;
-
-create or replace function private.calls_notify_trigger()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-declare
-  v_old boolean := false;
-begin
-  begin
-    if tg_op = 'UPDATE' then
-      v_old := private.call_needs_person(old.status, old.disposition, old.follow_up_status, old.urgency);
-    end if;
-    if private.call_needs_person(new.status, new.disposition, new.follow_up_status, new.urgency) and not v_old then
-      perform private.notify(new.tenant_id, 'call_needs_you', 'call', new.id, false, 'call_needs_you:' || new.id::text);
-    end if;
-  exception when others then
-    if sqlstate in ('40001', '40P01') then
-      raise;
-    end if;
-    perform private.trigger_failed('calls_notify', sqlstate);
-  end;
-  return null;
-end;
-$$;
-drop trigger calls_notify on public.calls;
-create trigger calls_notify after insert or update of status, disposition, follow_up_status, urgency on public.calls
-  for each row execute function private.calls_notify_trigger();
 
 -- ---------------------------------------------------------------- the ingest safety net for the urgent alert (Q50)
 -- The body of 20261212010000_receptionist.sql plus one block after the call row is updated: for each urgent reason of the
@@ -143,23 +97,16 @@ begin
   get diagnostics v_rows = row_count;
 
   -- The ingest safety net for the urgent alert (Q50): the emergency tool raises it mid-call, and when that failed or the
-  -- call row did not exist yet, it is raised here. One alert per conversation and reason whichever runs first (the
-  -- dedupe key), and a failure never stops the ingest: it is logged with a fixed code and the next run tries again.
+  -- call row did not exist yet, it is raised here. One alert per conversation and reason whichever runs first (the dedupe key).
+  -- A failure is not swallowed: the call row is already saved, the inbox row is retried, and a dead event raises the platform alert.
   if v_urgent then
-    begin
-      for v_reason in
-        select distinct i.reason from public.conversation_intents i
-        where i.tenant_id = p_tenant_id and i.provider_conversation_id = v_conv and i.kind = 'urgent' and i.reason is not null
-        order by 1
-      loop
-        perform private.notify_urgent_call(p_tenant_id, v_conv, p_call_id, v_reason, v_call.caller_e164);
-      end loop;
-    exception when others then
-      if sqlstate in ('40001', '40P01') then
-        raise;
-      end if;
-      perform private.trigger_failed('link_urgent_alert', sqlstate);
-    end;
+    for v_reason in
+      select distinct i.reason from public.conversation_intents i
+      where i.tenant_id = p_tenant_id and i.provider_conversation_id = v_conv and i.kind = 'urgent' and i.reason is not null
+      order by 1
+    loop
+      perform private.notify_urgent_call(p_tenant_id, v_conv, p_call_id, v_reason, v_call.caller_e164);
+    end loop;
   end if;
 
   if v_callback then
@@ -189,8 +136,8 @@ $$;
 
 -- ---------------------------------------------------------------- tool calls (Q53)
 -- Verbatim from 20261214010000_voice_booking.sql except the reopen step. A finished row whose answer was an error is opened
--- again (a retry after a short outage is a new attempt), and a finished check_availability row always is (a stored list of
--- times goes stale the moment one is taken). One UPDATE does it, so two simultaneous retries cannot both reopen: the second
+-- again at once (a retry after a short outage is a new attempt), and a finished check_availability row is once it is a minute
+-- old (a stored list of times goes stale when one is taken; inside the minute it is a doubled call and gets its stored answer). One UPDATE does it, so two simultaneous retries cannot both reopen: the second
 -- finds the row unfinished again and is told it is pending. A book_visit row keeps its own rules: its answer, whatever it
 -- was, is replayed, because a visit may already exist.
 create or replace function public.tool_call_begin_service(
@@ -219,7 +166,8 @@ begin
     set status = null, reason = null, result = null, duration_ms = null, completed_at = null
     where t.tenant_id = p_tenant_id and t.provider_conversation_id = p_conversation_id
       and t.tool = p_tool and t.request_key = p_request_key
-      and t.completed_at is not null and (p_tool = 'check_availability' or t.status = 'error')
+      and t.completed_at is not null
+      and (t.status = 'error' or (p_tool = 'check_availability' and t.completed_at < now() - interval '60 seconds'))
     returning t.id into v_id;
   end if;
   if v_id is not null then

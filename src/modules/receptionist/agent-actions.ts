@@ -4,7 +4,7 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { serviceKeyOf } from "@/modules/pricing/service-key";
+import { uniqueServiceKey } from "@/modules/pricing/service-key";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, isTransferNumber, parsePriceForm, type PriceForm } from "./agent-screen";
 import { compileForTenant, publishDeps } from "./publish-server";
@@ -116,7 +116,13 @@ export async function savePriceRule(input: PriceForm): Promise<AgentResult & { f
       if (!data) return { ok: false, code: "not_found" };
       old = data;
     }
-    const serviceKey = (old?.service_key as string | undefined) ?? (serviceKeyOf(p.label) || "service");
+    let serviceKey = old?.service_key as string | undefined;
+    if (!serviceKey) {
+      // A new service gets its own key even when another service's label cuts to the same slug.
+      const { data: used, error: usedError } = await m.supabase.from("pricing_rules").select("service_key, label").eq("tenant_id", m.tenantId).limit(1000);
+      if (usedError) return { ok: false, code: "failed" };
+      serviceKey = uniqueServiceKey(p.label, used ?? []);
+    }
     const rule = {
       id,
       service_key: serviceKey,

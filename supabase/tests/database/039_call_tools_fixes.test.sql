@@ -1,11 +1,11 @@
--- Q50, Q53, Q57 (migration 20261215060000): an urgent call needs a person and is announced once from either door; a tool call
+-- Q50, Q53, Q57 (migration 20261215060000): an urgent call is announced once from either door; a tool call
 -- whose answer was an error can be tried again and an availability check is never replayed; "A new job" fires once when a
 -- job's call is filled in. Synthetic data only.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(31);
+select plan(29);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000039a1', 'owner-q50@synthetic.test', 'authenticated', 'authenticated', '{}');
@@ -30,15 +30,6 @@ $f$;
 create temp table res (k text primary key, j jsonb);
 grant all on res to public;
 
--- ------------------------------------------------------------ the rule
-select is(private.call_needs_person('completed', 'info_only', 'none', 'urgent'), true, 'an urgent finished call needs a person');
-select is(private.call_needs_person('completed', 'info_only', 'none', 'normal'), false, 'the same call, not urgent, does not');
-select is(private.call_needs_person('completed', 'info_only', 'none'), false, 'urgency left out means not urgent');
-select is(private.call_needs_person('in_progress', 'unknown', 'none', 'urgent'), false, 'the alert rule still waits for the call to finish');
-select is((select count(*)::int from pg_proc where proname = 'call_needs_person' and pronamespace = 'private'::regnamespace), 1, 'one call_needs_person, no old copy');
-select is((select count(*)::int from unnest(array['anon', 'authenticated']) r
-           where has_function_privilege(r, 'private.call_needs_person(text, text, text, text)', 'execute')), 0, 'call_needs_person stays closed to anon and members');
-
 -- ------------------------------------------------------------ the ingest door raises the alert, once
 select is(public.urgent_intent_service(pg_temp.t(), 'conv-39-a', 'gas_smell'), true, 'an urgent intent is recorded');
 select is(pg_temp.nev('urgent_call', 'conv-39-a'), 0, 'recording the intent alone raises nothing (the tool does that)');
@@ -52,7 +43,6 @@ select is((select e.phone_e164 from public.notification_events e where e.tenant_
 select public.link_conversation_artifacts_service(pg_temp.t(), (select (j #>> '{}')::uuid from res where k = 'callA'));
 select is(pg_temp.nev('urgent_call', 'conv-39-a'), 1, 'a second link run adds nothing');
 select is((select urgency from public.calls where id = (select (j #>> '{}')::uuid from res where k = 'callA')), 'urgent', 'the call is urgent');
-select is(pg_temp.nev('call_needs_you'), 1, 'the call that turned urgent also tells the owner it needs them');
 
 -- ------------------------------------------------------------ the tool door first, then ingest
 insert into res select 'toolB', public.notify_urgent_call_service(pg_temp.t(), 'conv-39-b', null, 'carbon_monoxide', '+15550139002');
@@ -79,8 +69,11 @@ select is((select count(*)::int from public.tool_calls where tenant_id = pg_temp
 
 select is((select is_new from public.tool_call_begin_service(pg_temp.t(), 'conv-39-d', 'check_availability', 'k1', 'en', null)), true, 'availability: first begin is new');
 select public.tool_call_finish_service(pg_temp.t(), (select id from public.tool_calls where tenant_id = pg_temp.t() and provider_conversation_id = 'conv-39-d'), 'ok', null, '{"status":"ok","say":"old times"}'::jsonb, 5);
+select results_eq($$select is_new, existing_result ->> 'say' from public.tool_call_begin_service(pg_temp.t(), 'conv-39-d', 'check_availability', 'k1', 'en', null)$$,
+  $$values (false, 'old times')$$, 'availability asked again within a minute gets the stored answer (a doubled call)');
+update public.tool_calls set completed_at = now() - interval '2 minutes' where tenant_id = pg_temp.t() and provider_conversation_id = 'conv-39-d';
 select results_eq($$select is_new, existing_result is null from public.tool_call_begin_service(pg_temp.t(), 'conv-39-d', 'check_availability', 'k1', 'en', null)$$,
-  $$values (true, true)$$, 'availability with the same inputs is run again, never replayed');
+  $$values (true, true)$$, 'availability asked again after a minute is run again, never replayed');
 
 select is((select is_new from public.tool_call_begin_service(pg_temp.t(), 'conv-39-e', 'book_visit', 'k1', 'en', null)), true, 'book_visit: first begin is new');
 select public.tool_call_finish_service(pg_temp.t(), (select id from public.tool_calls where tenant_id = pg_temp.t() and provider_conversation_id = 'conv-39-e'), 'error', null, '{"status":"error","say":"x"}'::jsonb, 5);
@@ -99,6 +92,21 @@ update public.leads set source_call_id = (select (j #>> '{}')::uuid from res whe
 select is(pg_temp.nev('new_job'), 1, 'a relink to another call raises nothing');
 update public.leads set scope = 'Gutters' where id = 'e0000000-0000-4000-8000-000000003901';
 select is(pg_temp.nev('new_job'), 1, 'an ordinary edit raises nothing');
+
+-- ------------------------------------------------------------ an alert that fails is not swallowed
+select public.urgent_intent_service(pg_temp.t(), 'conv-39-g', 'gas_smell');
+insert into res select 'callG', to_jsonb(pg_temp.mkcall('conv-39-g'));
+savepoint before_failure;
+create or replace function private.notify_urgent_call(p_tenant_id uuid, p_provider_conversation_id text, p_call_id uuid, p_reason text, p_callback_e164 text)
+returns jsonb language plpgsql set search_path = '' as $f$ begin raise exception 'alert failed' using errcode = 'XX000'; end $f$;
+select throws_ok($$select public.link_conversation_artifacts_service(pg_temp.t(), (select (j #>> '{}')::uuid from res where k = 'callG'))$$,
+  'XX000', 'alert failed', 'a failing alert makes the link fail, so the inbox row is retried');
+rollback to savepoint before_failure;
+select is(pg_temp.nev('urgent_call', 'conv-39-g'), 0, 'the failed run raised nothing');
+select public.link_conversation_artifacts_service(pg_temp.t(), (select (j #>> '{}')::uuid from res where k = 'callG'));
+select is(pg_temp.nev('urgent_call', 'conv-39-g'), 1, 'the retry raises it once');
+select public.link_conversation_artifacts_service(pg_temp.t(), (select (j #>> '{}')::uuid from res where k = 'callG'));
+select is(pg_temp.nev('urgent_call', 'conv-39-g'), 1, 'and a third run adds nothing');
 
 select * from finish();
 rollback;

@@ -1,7 +1,7 @@
 /**
  * The stored service key of a price rule: the label as a lowercase slug (at most 40 characters of a-z, 0-9 and dashes).
- * The owner's screen makes it from the label; the pricing tool makes it from what the caller said, so both agree.
- * Empty when nothing is left (the caller of a rule save falls back to "service"; the tool finds nothing).
+ * It is only a database key now: the pricing tool finds a service by its NAME (`nameKey`), never by this slug.
+ * Empty when nothing is left (a caller falls back to "service").
  */
 export function serviceKeyOf(label: string): string {
   return label
@@ -10,4 +10,24 @@ export function serviceKeyOf(label: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/, "");
+}
+
+/** A service name as the tool compares it: lowercase letters and digits of any script, nothing else, never cut. */
+export function nameKey(name: string): string {
+  return name.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
+/**
+ * The key for a NEW price rule: the slug of its label, made unique when the cut slug is already used by a rule with another
+ * name in this business, so approving one service never retires another. A rule with the same name reuses the key.
+ */
+export function uniqueServiceKey(label: string, existing: readonly { service_key: string; label: string }[]): string {
+  const base = serviceKeyOf(label) || "service";
+  const taken = (key: string) => existing.some((r) => r.service_key === key && nameKey(r.label) !== nameKey(label));
+  let key = base;
+  for (let n = 2; taken(key); n += 1) {
+    const suffix = `-${n}`;
+    key = base.slice(0, 40 - suffix.length).replace(/-+$/, "") + suffix;
+  }
+  return key;
 }

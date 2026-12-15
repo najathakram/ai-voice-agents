@@ -36,6 +36,10 @@ test("an urgent call is badged everywhere and first on Today until someone handl
   await expect(page.getByText("Why it is here: Urgent call. Call them back now.").filter(visible)).toBeVisible();
   await page.getByRole("button", { name: "Mark done" }).click();
   await expect(page.getByRole("status")).toContainText("Marked as done.");
+  // Handled: the call page drops the badge, as Today and Calls do.
+  await page.goto(`/calls/${urgent}`);
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  await expect(page.locator("main").getByText("Urgent", { exact: true }).filter(visible)).toHaveCount(0);
 
   // Handled: it leaves the needs list and sorts like any other call.
   await page.goto("/");

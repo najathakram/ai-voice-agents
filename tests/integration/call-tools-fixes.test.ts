@@ -251,32 +251,74 @@ describe("Q50: an urgent call needs a person, and every screen agrees", () => {
 });
 
 describe("Q52: approved prices are found by the name the caller says", () => {
-  it("'Gutter cleaning', 'gutter cleaning' and the slug itself all find the approved range", async () => {
+  const ask = (org: Org, name: string, extra: Record<string, unknown> = {}) => post(pricing, org, conv(), { service_key: name, ...extra });
+
+  it("'Gutter cleaning', 'gutter cleaning' and a dashed spelling all find the approved range", async () => {
     const o = await makeOrg("r1-price");
     await rule(o, {});
-    for (const said of ["Gutter cleaning", "gutter cleaning ", "gutter-cleaning"]) {
-      const r = await post(pricing, o, conv(), { service_key: said });
+    for (const said of ["Gutter cleaning", "gutter cleaning ", "gutter-cleaning", "GUTTER  CLEANING."]) {
+      const r = await ask(o, said);
       expect(r.status, said).toBe("ok");
       expect(r.say).toContain("150 to 300 dollars");
     }
   });
 
-  it("an unknown service lists the approved, valid names only, with no figures, and never guesses", async () => {
+  it("an unknown service lists the approved, valid names only, with no figures; every listed name works when asked again", async () => {
     const o = await makeOrg("r1-price2");
     await rule(o, {});
     await rule(o, { service_key: "roof-repair", label: "Roof repair", min_cents: 99900, max_cents: 123400 });
+    await rule(o, { service_key: "roof-inspection", label: "Roof inspection with written report", min_cents: 20000, max_cents: 20000 });
     await rule(o, { service_key: "draft-only", label: "Draft only service" }, false);
     await rule(o, { service_key: "old-job", label: "Expired service", valid_from: "2019-01-01", valid_to: "2019-12-31" });
-    const r = await post(pricing, o, conv(), { service_key: "gutters" }); // not a match: no loose matching
+    const r = await ask(o, "gutters"); // not a match: no loose matching
     expect(r).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en, data: { reason: "no_rule" } });
-    expect([...(r.data!.services as string[])].sort()).toEqual(["Gutter cleaning", "Roof repair"]);
+    const names = r.data!.services as string[];
+    expect([...names].sort()).toEqual(["Gutter cleaning", "Roof inspection with written report", "Roof repair"]);
     expect(JSON.stringify(r)).not.toMatch(/150|300|999|1234|\$/);
+    for (const name of names) expect((await ask(o, name)).status, name).toBe("ok");
+  });
+
+  it("two services whose names are equal in the first 40 characters each get their own price", async () => {
+    const o = await makeOrg("r1-price-long");
+    const front = "Standard residential exterior window cleaning, front of the house";
+    const back = "Standard residential exterior window cleaning, back of the house";
+    await rule(o, { service_key: "window-front", label: front, min_cents: 10000, max_cents: 12000 });
+    await rule(o, { service_key: "window-back", label: back, min_cents: 20000, max_cents: 22000 });
+    expect((await ask(o, front)).say).toContain("100 to 120 dollars");
+    expect((await ask(o, back)).say).toContain("200 to 220 dollars");
+  });
+
+  it("a name in another script, a 100 character name and a renamed price are found", async () => {
+    const o = await makeOrg("r1-price-names");
+    const long = `Full exterior repaint of a two storey home ${"with trim and shutters ".repeat(4)}`.slice(0, 100).trim();
+    await rule(o, { service_key: "service", label: "屋根修理", min_cents: 30000, max_cents: 40000 });
+    await rule(o, { service_key: "long-job", label: long, min_cents: 500000, max_cents: 600000 });
+    expect((await ask(o, "屋根修理")).say).toContain("300 to 400 dollars");
+    expect((await ask(o, long)).say).toContain("5000 to 6000 dollars");
+    // A rename: the price is saved again under the new label (a new draft from the approved one) and approved.
+    const approved = await rule(o, { service_key: "gutter-cleaning", label: "Gutter cleaning" });
+    const renamed = await rule(o, { id: approved, service_key: "gutter-cleaning", label: "Gutter and downspout cleaning" });
+    expect(renamed).not.toBe(approved);
+    expect((await ask(o, "Gutter and downspout cleaning")).status).toBe("ok");
+    const old = await ask(o, "Gutter cleaning");
+    expect(old.status).toBe("unavailable");
+    expect(old.data!.services as string[]).toContain("Gutter and downspout cleaning");
+  });
+
+  it("a name that fits two different services gets no figure and the list", async () => {
+    const o = await makeOrg("r1-price-two");
+    await rule(o, { service_key: "roof-a", label: "Roof repair", min_cents: 10000, max_cents: 20000 });
+    await rule(o, { service_key: "roof-b", label: "Roof-repair!", min_cents: 30000, max_cents: 40000 });
+    const r = await ask(o, "roof repair");
+    expect(r).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en });
+    expect([...(r.data!.services as string[])].sort()).toEqual(["Roof repair", "Roof-repair!"]);
+    expect(JSON.stringify(r)).not.toMatch(/100|200|300|400/);
   });
 
   it("the list is capped", async () => {
     const o = await makeOrg("r1-price3");
     for (let i = 0; i < 24; i += 1) await rule(o, { service_key: `svc-${String(i).padStart(2, "0")}`, label: `Service ${String(i).padStart(2, "0")}` });
-    const r = await post(pricing, o, conv(), { service_key: "nothing" });
+    const r = await ask(o, "nothing");
     expect((r.data!.services as string[]).length).toBe(20);
   });
 });

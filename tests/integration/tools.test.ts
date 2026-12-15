@@ -302,9 +302,9 @@ describe("pricing", () => {
     const org = await makeOrg("tools-price1");
     try {
       await rule(org, {}, false);
-      const r = await call(pricing, org, conv(), { service_key: "drain", lang: "en" });
+      const r = await call(pricing, org, conv(), { service_key: "Drain cleaning", lang: "en" });
       expect(r.body).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en });
-      expect(r.body?.data?.reason).toBe("unapproved");
+      expect(r.body?.data?.reason).toBe("no_rule"); // a draft is not read at all
       expect(r.text).not.toMatch(/\d{3}/);
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
@@ -315,7 +315,7 @@ describe("pricing", () => {
     const org = await makeOrg("tools-price2");
     try {
       await rule(org, { min_cents: 19999, max_cents: 45000 }, true);
-      const en = await call(pricing, org, conv(), { service_key: "drain", lang: "en" });
+      const en = await call(pricing, org, conv(), { service_key: "Drain cleaning", lang: "en" });
       expect(en.body?.say).toBe("The approved price is 199 dollars and 99 cents to 450 dollars per visit.");
       const none = await call(pricing, org, conv(), { service_key: "roof", lang: "en" });
       expect(none.body?.data?.reason).toBe("no_rule");
@@ -329,7 +329,7 @@ describe("pricing", () => {
     try {
       await rule(org, {}, true);
       for (const ask of ["discount", "price_match"]) {
-        const r = await call(pricing, org, conv(), { service_key: "drain", ask, lang: "en" });
+        const r = await call(pricing, org, conv(), { service_key: "Drain cleaning", ask, lang: "en" });
         expect(r.body).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en });
         expect(r.body?.data?.reason).toBe("discount_request");
       }
@@ -338,15 +338,15 @@ describe("pricing", () => {
     }
   });
 
-  it("a quantity outside the rule is out_of_bounds and an expired rule is out_of_date", async () => {
+  it("a quantity outside the rule is out_of_bounds and an expired rule is not quoted", async () => {
     const org = await makeOrg("tools-price4");
     try {
-      await rule(org, { service_key: "slab", unit: "sq_ft", min_cents: 400, max_cents: 600, min_quantity: 10, max_quantity: 100 }, true);
-      await rule(org, { service_key: "old", valid_from: "2020-01-01", valid_to: "2020-12-31" }, true);
-      expect((await call(pricing, org, conv(), { service_key: "slab", quantity: 500, lang: "en" })).body?.data?.reason).toBe("out_of_bounds");
-      const ok = await call(pricing, org, conv(), { service_key: "slab", quantity: 50, lang: "en" });
+      await rule(org, { service_key: "slab", label: "Slab work", unit: "sq_ft", min_cents: 400, max_cents: 600, min_quantity: 10, max_quantity: 100 }, true);
+      await rule(org, { service_key: "old", label: "Old service", valid_from: "2020-01-01", valid_to: "2020-12-31" }, true);
+      expect((await call(pricing, org, conv(), { service_key: "Slab work", quantity: 500, lang: "en" })).body?.data?.reason).toBe("out_of_bounds");
+      const ok = await call(pricing, org, conv(), { service_key: "Slab work", quantity: 50, lang: "en" });
       expect(ok.body?.say).toBe("The approved price is 4 to 6 dollars per square foot.");
-      expect((await call(pricing, org, conv(), { service_key: "old", lang: "en" })).body?.data?.reason).toBe("out_of_date");
+      expect((await call(pricing, org, conv(), { service_key: "Old service", lang: "en" })).body?.data?.reason).toBe("no_rule") // an expired rule is not read;
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
     }
@@ -357,12 +357,12 @@ describe("pricing", () => {
     const org = await makeOrg("tools-price5");
     try {
       await rule(org, { label_es: "Limpieza de drenajes", assumptions: "a standard drain" }, true);
-      const r = await call(pricing, org, conv(), { service_key: "drain", lang: "es" });
+      const r = await call(pricing, org, conv(), { service_key: "Drain cleaning", lang: "es" });
       expect(r.body?.status).toBe("unavailable");
       expect(r.body?.data?.reason).toBe("no_translation");
       expect(r.text).not.toContain("standard drain");
-      await rule(org, { service_key: "pipe", label_es: "Tubería", assumptions: "a standard pipe", assumptions_es: "una tubería estándar" }, true);
-      const ok = await call(pricing, org, conv(), { service_key: "pipe", lang: "es" });
+      await rule(org, { service_key: "pipe", label: "Pipe repair", label_es: "Tubería", assumptions: "a standard pipe", assumptions_es: "una tubería estándar" }, true);
+      const ok = await call(pricing, org, conv(), { service_key: "Pipe repair", lang: "es" });
       expect(ok.body?.say).toBe("El precio aprobado es de 150 a 450 dólares por visita. Eso supone una tubería estándar.");
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
