@@ -227,3 +227,9 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Root cause: Chromium checks `form-action` against every redirect of a form submission, not only the first target; the start route had been judged by its own address ('self') and never by where it sends the browser.
 - Lesson: a CSP form-action also applies to the redirect after a form post in Chromium; an OAuth start route that answers a form with a redirect needs the provider origin in form-action (exactly that origin, nothing broader). Check every directive against every hop of a new flow.
 - Guard: tests/unit/pwa-headers.test.ts asserts form-action is exactly 'self' and https://accounts.google.com; the e2e "Connect goes to Google" (tests/e2e/settings-google.spec.ts) only sees the request to accounts.google.com if the browser really navigates there.
+
+## L-077 integrations: a revoke that kills a whole provider grant must re-check for a newer connection afterwards
+- Symptom: a reconnect and a disconnect at the same moment left the new connection holding tokens Google had already killed; it showed connected and failed on first use (PR 63).
+- Root cause: revoking a refresh token at Google ends the whole grant, including tokens a concurrent reconnect had just received; the database state said live.
+- Lesson: take the connection out in the database first, revoke at the provider only if that succeeded, then re-read for a newer connected row and test it once (invalid_grant means mark it revoked now; a transient failure leaves it connected). Test both orders with a fake that ends every token issued before the revoke.
+- Guard: tests/integration/connect-disconnect-race.test.ts; google.md (disconnectConnection).

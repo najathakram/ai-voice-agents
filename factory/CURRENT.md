@@ -11,7 +11,7 @@ Waits for the owner:
 - E01 acceptance; Q19 Phonic and Google test accounts; P13 skipped by the owner.
 - Unattended runs: scheduled task oiee-next-task (23 */4 * * *, Auto mode); pause the old voice-agents-next-task.
 
-Gap round (owner 2026-12-15: working end-to-end demo): rows P49-P57. Merged: P54 admin usage panel and P56 customers export (PR 91, migration pushed to staging). In review: P49 agent screen (PR 92), P53 visit buttons (PR 93), P52 forwarding page (PR 94). Building: P55 delete on request. Next: P50 publish to Phonic, P51 number mapping, P57 staging demo seed. After each merge with a migration, run `supabase db push --remote` for staging.
+Gap round (owner 2026-12-15: working end-to-end demo): rows P49-P58. Merged: P49 agent screen (PR 92), P52 forwarding page (PR 94), P54 admin usage panel and P56 customers export (PR 91); their migrations are on staging. Reviewed, waiting for CI: P53 visit buttons (PR 93), then P57 demo seed (PR 97). Fixing after review: P55 delete on request (PR 96). Building: P50 publish to Phonic, with live transfer off until a real test call (BLK-02). Next: P51 number and agent mapping. Do not save a Phonic key on staging before P51 is live: the demo seed names a made-up Phonic project that the reconcile job would ask about. After each merge with a migration, run `supabase db push --remote` for staging.
 
 Gap report 2026-12-14 (claude.ai artifact "oiee gap report"): 5 launch gaps, biggest the agent screen over the finished knowledge and pricing backend (UC14), then agent publish, number mapping, forwarding page, transfer number. Not yet task rows.
 
