@@ -77,6 +77,13 @@ echo '{"stop_hook_active":true}' | node .claude/hooks/docs-sync.mjs 2>/dev/null;
 echo "// probe" >> scripts/record-run.mjs; git add scripts/record-run.mjs; git commit -q -m "chore: probe" >/dev/null 2>&1
 stop >/dev/null; grep -q "Task list is behind" .err && ok "stop hook: code committed without a task update" || bad "stop hook: code committed without a task update"
 
+# Records on the open records branch: quiet only when that branch holds this commit AND adds the records.
+rec() { git checkout -q -b "$1" $2 && for p in .claude/code-map/x.md .claude/lessons/x.md factory/CURRENT.md factory/TASKS.csv; do mkdir -p "$(dirname $p)"; echo r >> $p; done; git add .claude/code-map/x.md .claude/lessons/x.md factory/CURRENT.md factory/TASKS.csv; git commit -q --no-verify -m "chore(records): probe" >/dev/null 2>&1; git checkout -q "$INTEG"; }
+expect "stop hook: no records branch blocks" "$(stop)" 2
+git branch -q chore/records-e; expect "stop hook: an empty records branch blocks" "$(stop)" 2; git branch -q -D chore/records-e
+rec chore/records-b HEAD~1; expect "stop hook: a records branch behind main blocks" "$(stop)" 2; git branch -q -D chore/records-b
+rec chore/records-t HEAD; expect "stop hook: records on the open records branch are quiet" "$(stop)" 0; git branch -q -D chore/records-t
+
 echo z > zz-untracked.txt; i=0; while [ $i -lt 10 ]; do node scripts/record-run.mjs --task A01 --what "r$i" >/dev/null; i=$((i + 1)); done
 node scripts/resume.mjs > .out 2>&1
 grep -q "UNCOMMITTED" .out && ok "resume: uncommitted work listed" || bad "resume: uncommitted work listed"
