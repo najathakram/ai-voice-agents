@@ -114,7 +114,7 @@ const form = (w: Wire) => Object.fromEntries(new URLSearchParams(w.body));
 let admin: AdminPerson;
 let adminClient: SupabaseClient;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = [...PLATFORM_SECRET_NAMES, "TOKEN_ENCRYPTION_KEY", "TEXTS_LIVE", "APP_ENV"];
+const ENV_KEYS = [...PLATFORM_SECRET_NAMES, "TOKEN_ENCRYPTION_KEY", "TEXTS_LIVE", "APP_ENV", "PHONIC_BASE_URL"];
 const clearRows = () => db.from("platform_secrets").delete().in("name", [...PLATFORM_SECRET_NAMES]);
 async function save(values: Partial<Values>) {
   for (const [name, value] of Object.entries(values)) expect(await saveSecret(adminClient, name, value)).toMatchObject({ ok: true });
@@ -123,6 +123,8 @@ async function save(values: Partial<Values>) {
 
 beforeAll(async () => {
   for (const k of ENV_KEYS) savedEnv[k] = process.env[k];
+  // vitest points Phonic at an unroutable address; this file checks the real host name, so it clears that for its run.
+  delete process.env.PHONIC_BASE_URL;
   Object.assign(process.env, envValues, { TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64"), TEXTS_LIVE: "on", APP_ENV: "local" });
   resetServerEnvForTests();
   vi.stubGlobal("fetch", stubFetch);

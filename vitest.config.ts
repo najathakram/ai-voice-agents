@@ -16,6 +16,7 @@ export default defineConfig({
           name: "unit",
           include: ["tests/unit/**/*.test.ts", "src/**/*.test.ts"],
           environment: "node",
+          env: { PHONIC_BASE_URL: "http://127.0.0.1:9/v1" },
         },
       },
       {
@@ -25,6 +26,8 @@ export default defineConfig({
           include: ["tests/integration/**/*.test.ts"],
           setupFiles: ["tests/support/load-env.ts"],
           environment: "node",
+          // Anything that slips past a fake goes to a port that answers nothing, never to api.phonic.ai.
+          env: { PHONIC_BASE_URL: "http://127.0.0.1:9/v1" },
           // Integration tests share one local Supabase database: run serially.
           fileParallelism: false,
           testTimeout: 30_000,

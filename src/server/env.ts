@@ -12,6 +12,8 @@ const ServerEnvSchema = z.object({
   APP_ENV: z.enum(["local", "test", "staging", "production"]).default("local"),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
   PHONIC_API_KEY: optionalSecret,
+  /** Test seam: where the Phonic client sends requests. Unset means the real API. */
+  PHONIC_BASE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.url().optional()),
   PHONIC_WEBHOOK_SECRET: optionalSecret,
   TWILIO_ACCOUNT_SID: optionalSecret,
   TWILIO_AUTH_TOKEN: optionalSecret,

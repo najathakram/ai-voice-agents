@@ -5,7 +5,23 @@
 import { E164_RE } from "./transfer";
 import { PRICE_UNITS, type KnowledgeContent, type PriceUnit } from "./types";
 
-export type AgentCode = "forbidden" | "invalid" | "stale" | "no_draft" | "not_found" | "number_unavailable" | "failed";
+export type AgentCode =
+  | "forbidden"
+  | "invalid"
+  | "stale"
+  | "no_draft"
+  | "not_found"
+  | "number_unavailable"
+  | "failed"
+  | "not_connected"
+  | "no_knowledge"
+  | "publish_busy"
+  | "publish_failed"
+  | "rollback_failed"
+  | "fixed_lines_changed"
+  | "cannot_restore"
+  | "tool_conflict"
+  | "braces";
 
 export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode };
 
@@ -17,6 +33,15 @@ const MESSAGES: Record<AgentCode, string> = {
   not_found: "That item is gone. Reload the page.",
   number_unavailable: "That number cannot be used. Choose a different number.",
   failed: "That did not save. Try again.",
+  not_connected: "Your receptionist is not connected to the phone service yet. The platform admin does that.",
+  no_knowledge: "Publish your questions and answers first. Only published facts go to callers.",
+  publish_busy: "Someone else is updating the receptionist right now. Try again in a minute.",
+  publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",
+  rollback_failed: "The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.",
+  cannot_restore: "This version cannot be restored. Publish the current one instead. Nothing was sent.",
+  tool_conflict: "The phone service already has a tool with the same name for another setup. Nothing was changed. The platform admin needs to look at this.",
+  braces: "Remove the double curly brackets {{ and }} from the text; they are not allowed. Check the business name, the greeting and your answers.",
+  fixed_lines_changed: "The safety wording has changed since that version, so it cannot be restored. Publish the current version instead. Nothing was sent.",
 };
 export const agentMessage = (code: AgentCode): string => MESSAGES[code];
 
@@ -28,6 +53,17 @@ export function codeFromDbError(e: { code?: string; message?: string } | null | 
   if (e?.message === "number_unavailable") return "number_unavailable";
   if (e?.code === "22023" || e?.code === "23505" || e?.code === "55000") return "invalid";
   return "failed";
+}
+
+/** One code for a refused publish. Anything not listed here is a failed push; the reason never reaches the screen. */
+export function codeFromPublishReason(reason: string): AgentCode {
+  if (reason === "not_found" || reason === "not_publishable") return "not_found";
+  if (reason === "fixed_lines_changed") return "fixed_lines_changed";
+  if (reason === "invalid_config" || reason === "transfer_not_allowed") return "cannot_restore";
+  if (reason === "tool_conflict") return "tool_conflict";
+  if (reason === "not_connected") return "not_connected";
+  if (reason === "publish_in_progress") return "publish_busy";
+  return "publish_failed";
 }
 
 /** A new business has no knowledge yet: the first save starts from the business name. */

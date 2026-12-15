@@ -220,6 +220,9 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
   ];
 }
 
+/** Every tool definition we may ever push, booking included, for one host. Nothing in it is specific to a business (P50 test). */
+export const allToolDefinitions = (baseUrl: string): ToolDefinition[] => toolDefinitions(baseUrl, true);
+
 function spanishGate(
   knowledge: KnowledgeContent,
   translations: readonly TranslationRow[],
