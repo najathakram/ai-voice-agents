@@ -1,6 +1,6 @@
 # 24 | oiee design system
 
-Revision 2 (2026-12-15). Replaces the first dashboard specification. Decision record: `docs/adr/ADR-002-ui-design-system.md`.
+Revision 3 (2026-12-15, approved by the owner 2026-12-15). Revision 2 replaced the first dashboard specification. Decision record: `docs/adr/ADR-002-ui-design-system.md`.
 Tokens live in `src/app/globals.css`. Primitives live in `src/components/ui/`. The ranked redesign work is in
 `factory/briefs/2026-12-15-dashboard-redesign/plan.md`.
 
@@ -21,7 +21,9 @@ demo data) and the code agree on why:
 - **No identity.** No wordmark, no sign of who is signed in, a header that only says "Times in Central Time".
 
 The colours and the accessibility groundwork are sound (semantic tokens, measured contrast, 44 px targets, keyboard order).
-So this revision keeps the palette and changes hierarchy, structure and craft.
+So revision 2 kept the palette and changed hierarchy, structure and craft.
+
+Revision 3 changes only colour and type. The palette moves from software blue to "copper and patina": deep green for actions, a copper dot in the logo, warm stone neutrals. Blue is what every new AI product wears, and deep green reads as settled and safe to a trade owner. The font moves from Inter to the device's own font. It is sharper on each screen, follows the text size setting and loads nothing. The full reasoning and the measured numbers are in `docs/27-brand.md`. Where the two files differ on colour or type, the brand file wins.
 
 ## 2. Principles
 
@@ -42,28 +44,28 @@ Semantic names only. Components never use raw hex.
 
 | Token | Value | Use | Contrast |
 |---|---|---|---|
-| `background` | `#f2f4f7` (was `#f7f8fa`) | The canvas behind everything | |
-| `card`, `popover` | `#ffffff` | Surfaces: groups, cards, sheets | |
-| `foreground` | `#172033` | Text | 14.8:1 on canvas, 16.3:1 on card |
-| `muted-foreground` | `#526174` | Second lines, meta, help | 5.7:1 on canvas, 6.3:1 on card |
-| `secondary`, `muted` | `#e9ecf1` (was `#eef1f5`) | Quiet fills: plain buttons, chips, skeletons | muted text 5.3:1 |
-| `border` | `#e4e7ec` | Hairlines between rows. Never a box around a box | |
-| `input` | `#7f8a9b` | Field borders | 3.5:1 on card, 3.2:1 on canvas |
-| `primary`, `ring` | `#3155c8` | The one accent: filled button, links, selection, focus | white on it 6.4:1; as text 5.8:1 on canvas |
-| `accent` / `accent-foreground` | `#eaeffb` / `#1f3a8f` | Tinted button, selected row, avatar | 8.9:1 |
-| `success` / `-soft` | `#1d7a46` / `#e7f5ed` | Booked, done, connected | 4.8:1 |
-| `warning` / `-soft` | `#9a5b00` / `#fdf3e1` | Needs you, waiting | 4.9:1 |
-| `danger`, `destructive` / `-soft` | `#c62a2f` / `#fdecec` | Failed, urgent, destructive | 4.9:1 |
-| `info` / `-soft` | `#3155c8` / `#eaeffb` | Neutral notice | 5.6:1 |
+| `background` | `#F6F5F1` (was `#f2f4f7`) | The canvas behind everything | |
+| `card`, `popover` | `#FFFFFF` | Surfaces: groups, cards, sheets | |
+| `foreground` | `#17201D` (was `#172033`) | Text | 15.3:1 on canvas, 16.7:1 on card |
+| `muted-foreground` | `#5A615D` (was `#526174`) | Second lines, meta, help | 5.8:1 on canvas, 6.4:1 on card |
+| `secondary`, `muted` | `#EDEBE5` (was `#e9ecf1`) | Quiet fills: plain buttons, chips, skeletons | muted text 5.3:1 |
+| `border` | `#E2DFD7` (was `#e4e7ec`) | Hairlines between rows. Never a box around a box | |
+| `input` | `#8A877E` (was `#7f8a9b`) | Field borders | 3.6:1 on card, 3.3:1 on canvas |
+| `primary`, `ring` | `#0F665B` (was `#3155c8`) | The one accent: filled button, links, selection, focus | white on it 6.8:1; as text 6.3:1 on canvas |
+| `accent` / `accent-foreground` | `#E6F1EE` / `#0A433C` (was `#eaeffb` / `#1f3a8f`) | Tinted button, selected row, avatar | 9.7:1 |
+| `success` / `-soft` | `#3B6D1F` / `#EAF2E1` (was `#1d7a46` / `#e7f5ed`) | Booked, done, connected | 6.2:1 on card, 5.4:1 on soft |
+| `warning` / `-soft` | `#8A5300` / `#FBF0D9` (was `#9a5b00` / `#fdf3e1`) | Needs you, waiting | 6.3:1 on card, 5.6:1 on soft |
+| `danger`, `destructive` / `-soft` | `#B3261E` / `#FBE9E7` (was `#c62a2f` / `#fdecec`) | Failed, urgent, destructive | 6.5:1 on card, 5.6:1 on soft |
+| `info` / `-soft` | `#0F665B` / `#E6F1EE` (was `#3155c8` / `#eaeffb`) | Neutral notice | 5.9:1 |
 
-Rules: accent is for things you can press and for selection, never for decoration. A status colour is never the accent.
-Avatars use five tints (blue, green, amber, violet, slate) with dark ink of the same hue, at least 6.4:1, picked from the name so a person keeps their colour.
+Rules: accent is for things you can press and for selection, never for decoration. A status colour is never the accent. Copper is only the logo dot, never a button, warning or chart colour.
+Avatars use five tints with dark ink of the same hue, at least 6.4:1 (measured 6.6 to 9.7): patina `#E6F1EE` / `#0A433C`, moss `#EAF2E1` / `#2F5718`, sand `#F3ECD9` / `#6B4E00`, clay `#F6E6DF` / `#7A3B1E`, slate `#E8EAEE` / `#2F3B4D`. They are picked from the name so a person keeps their colour.
 
-Dark theme: not shipped. Values are reserved (canvas `#0e1320`, card `#171d2c`, text `#eceff4`, muted `#a3aec0`, accent `#8da3ec`, all above 6.8:1) and need their own pass before release.
+Dark theme: not shipped. Values are reserved (canvas `#101614`, card `#18201E`, text `#ECEFEA`, muted `#A3ADA7`, accent for actions `#7DBDAF`, logo dot `#E58A4A`, all measured at 7.2:1 or more) and need their own pass before release.
 
 ### 3.2 Type
 
-Inter through `next/font` with optical sizing on, and tabular numbers for times, durations, counts and money. Sizes are in `rem` so the reader's text size setting scales the layout.
+The device's own font (San Francisco on iPhone and Mac, Segoe on Windows, Roboto on Android), with no web font loaded. Inter is removed. Stack: `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`. Print and the website use Atkinson Hyperlegible Next, not loaded in the app. Tabular numbers (`font-variant-numeric: tabular-nums`) for times, durations, counts and money. Sizes are in `rem` so the reader's text size setting scales the layout.
 
 | Style | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|
