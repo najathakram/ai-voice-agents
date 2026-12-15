@@ -1,14 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createPhonicClient, type PhonicAgentReadBack, type PhonicResult, type PhonicToolRead, type PhonicWriter } from "@/integrations/phonic/client";
 import { allToolDefinitions } from "@/modules/receptionist/compile";
-import { agentSlug, connectAgent, secretHash, type AgentRow, type ConnectDeps } from "@/modules/receptionist/connect";
+import { agentIdOf, agentSlug, connectAgent, secretHash, type AgentRow, type ConnectDeps } from "@/modules/receptionist/connect";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
 import { providerToolName } from "@/modules/receptionist/tool-names";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 
 const TENANT = "00000000-0000-4000-8000-000000000051";
 const OTHER = "00000000-0000-4000-8000-000000000052";
-const NEW_ID = "00000000-0000-4000-8000-0000000000aa";
+const NEW_ID = agentIdOf(TENANT); // a business with no agent row yet gets this id
 const ROW_ID = "00000000-0000-4000-8000-0000000000bb";
 const LEASE = "00000000-0000-4000-8000-0000000000cc";
 const NUMBER = "+15125550177";
@@ -37,6 +37,8 @@ function world(
     create?: PhonicResult<{ id: string }>;
     update?: PhonicResult<null>;
     createTool?: PhonicResult<null>;
+    /** Runs after each tool is created (the number of tools created so far): lets a test stall the attempt. */
+    afterTool?: (created: number) => void;
     getTool?: PhonicResult<PhonicToolRead>;
     existingTools?: Record<string, Record<string, unknown>>;
     owner?: string | null;
@@ -60,6 +62,7 @@ function world(
       calls.push({ op: "createTool", arg: { project, tool } });
       if (o.createTool && !o.createTool.ok) return o.createTool;
       tools.set(tool.name, tool);
+      o.afterTool?.(calls.filter((c) => c.op === "createTool").length);
       return { ok: true, data: null };
     },
     async updateTool(id, tool) {
@@ -99,7 +102,6 @@ function world(
     toolsBaseUrl: o.base ?? BASE,
     timezone: "America/Chicago",
     project: PROJECT_NAME,
-    newId: () => NEW_ID,
     newSecret: () => SECRET,
     actor: "00000000-0000-4000-8000-0000000000dd",
   };
@@ -239,7 +241,7 @@ describe("connectAgent", () => {
     expect(await f({ ok: false, reason: "unavailable" })).toEqual({ ok: false, reason: "phonic_unavailable", changed: true });
     expect(await f({ ok: false, reason: "invalid_response" })).toEqual({ ok: false, reason: "unreadable", changed: true });
     // An agent that was deleted in Phonic: its own reason, and nothing was written.
-    expect(await connectAgent(world({ row: ACTIVE, update: { ok: false, reason: "not_found" } }).deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "agent_gone", changed: false });
+    expect(await connectAgent(world({ row: ACTIVE, update: { ok: false, reason: "not_found" } }).deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "agent_gone", changed: false, numberOnly: true });
     // Not knowing whether it exists is not a reason to create a second one.
     const w = world({ found: { ok: false, reason: "unavailable" } });
     expect(await connectAgent(w.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "phonic_unavailable", changed: false });
@@ -279,12 +281,48 @@ describe("connectAgent", () => {
     const w = world({ row: ACTIVE });
     const out = await connectAgent(w.deps, TENANT, NUMBER, { repair: true });
     expect(out).toEqual({ ok: true, value: { state: "connected", agentId: ROW_ID } }); // the database's own answer says 'repaired'; here the fake says connected
-    expect(ops(w).filter((o) => o === "updateAgent" || o === "createAgent" || o === "getAgent")).toEqual([]);
+    // The agent's number is written first (a 404 says it is gone; a change that timed out after Phonic applied it is put right); nothing else of the agent is.
+    expect(w.calls.filter((c) => c.op === "updateAgent" || c.op === "createAgent" || c.op === "getAgent")).toEqual([{ op: "updateAgent", arg: { id: "agent_phonic_live", body: { phone_number: "custom", custom_phone_numbers: [NUMBER] } } }]);
+    expect(ops(w).indexOf("updateAgent")).toBeLessThan(ops(w).indexOf("getTool"));
     expect(fns(w)).toEqual([SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnectRevoke, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]);
     expect(w.calls.filter((c) => c.op === "createTool")).toHaveLength(TOOLS.length);
     expect(connectArgs(w)).toMatchObject({ p_agent_id: ROW_ID, p_secret_hash: secretHash(SECRET), p_provider_agent_id: "agent_phonic_live" });
     // A repair of an agent that does not exist or is a draft is refused.
     expect(await connectAgent(world({ row: null }).deps, TENANT, NUMBER, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
+  });
+
+  it("repair of an agent that Phonic no longer has says so, and writes no tool and revokes nothing", async () => {
+    const w = world({ row: ACTIVE, update: { ok: false, reason: "not_found" } });
+    expect(await connectAgent(w.deps, TENANT, NUMBER, { repair: true })).toEqual({ ok: false, reason: "agent_gone", changed: false });
+    expect(ops(w)).toEqual(["updateAgent"]);
+    expect(fns(w)).not.toContain(SERVICE_RPC.agentConnectRevoke);
+  });
+
+  it("a stalled attempt writes nothing to Phonic once its lease may be gone (a second repair finished meanwhile)", async () => {
+    const real = Date.now();
+    let skew = 0;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => real + skew);
+    try {
+      // A stalls after its third tool: 100 s pass, so the lease (120 s) could have been taken over by a second repair.
+      const a = world({ row: ACTIVE, afterTool: (n) => { if (n === 3) skew = 100_000; } });
+      const out = await connectAgent(a.deps, TENANT, NUMBER, { repair: true });
+      expect(out).toEqual({ ok: false, reason: "in_progress", changed: true });
+      expect(a.calls.filter((c) => c.op === "createTool" || c.op === "updateTool")).toHaveLength(3);
+      expect(fns(a)).not.toContain(SERVICE_RPC.agentConnect); // and no hash is stored: publishing stays off
+      expect(fns(a).at(-1)).toBe(SERVICE_RPC.jobLeaseRelease);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("a failed first connect and its retry use the same agent id, so the retry reuses the tools it left", async () => {
+    const first = world({ createTool: { ok: false, reason: "unavailable" } });
+    expect(await connectAgent(first.deps, TENANT, NUMBER)).toMatchObject({ ok: false });
+    const second = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { endpoint_url: `${BASE}/api/tools/${n}` }])) });
+    const out = await connectAgent(second.deps, TENANT, NUMBER);
+    expect(out).toMatchObject({ ok: true, value: { agentId: NEW_ID } });
+    expect(second.calls.filter((c) => c.op === "createTool")).toHaveLength(0);
+    expect(second.calls.filter((c) => c.op === "updateTool")).toHaveLength(TOOLS.length);
   });
 
   it("a disabled row is refused; a database that cannot be read fails closed", async () => {

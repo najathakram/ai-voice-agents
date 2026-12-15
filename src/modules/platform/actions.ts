@@ -229,11 +229,16 @@ async function runConnectAction(tenantId: string, number: string | null): Promis
     const deps = await connectDeps(id.data, typeof claims?.claims?.sub === "string" ? claims.claims.sub : null);
     if (!deps) return { ok: false, message: CONNECT_MESSAGES.failed };
     // A repair uses the number the agent already has.
-    const target = n.data === null ? (await loadConnectState(id.data))?.number ?? null : n.data.trim();
-    if (target === null) return { ok: false, message: connectMessage("no_agent", false) };
+    let target = n.data?.trim() ?? null;
+    if (target === null) {
+      const current = await loadConnectState(id.data);
+      if (current?.agent?.status !== "active") return { ok: false, message: connectMessage("no_agent", false) };
+      if (current.number === null) return { ok: false, message: connectMessage("no_number", false) };
+      target = current.number;
+    }
     const r = await runConnect(deps, id.data, target, { repair: n.data === null });
     revalidatePath(`/admin/tenants/${id.data}`);
-    return r.ok ? { ok: true, state: r.value.state } : { ok: false, message: connectMessage(r.reason, r.changed) };
+    return r.ok ? { ok: true, state: r.value.state } : { ok: false, message: connectMessage(r.reason, r.changed, r.numberOnly) };
   } catch {
     return { ok: false, message: CONNECT_MESSAGES.failed };
   }

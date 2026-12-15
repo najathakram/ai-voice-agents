@@ -51,6 +51,14 @@ describe("Phone and agent section states", () => {
     expect(render({ key: true, agent: { status: "active", published: true, credential: true }, number: null })).toContain("Active and published");
   });
 
+  it("connected with no number linked: Repair is not offered (it needs a number); the field links one and the sentence says so", () => {
+    const html = render({ key: true, agent: { status: "active", published: false, credential: false }, number: null });
+    expect(html).not.toContain("Repair connection</button>");
+    expect(html).toContain("None linked");
+    expect(html).toContain("Link a number first");
+    expect(html).toContain("Change the number");
+  });
+
   it("connected without a live tool credential: says the connection did not finish and that publishing is off until repaired", () => {
     const html = render({ key: true, agent: { status: "active", published: false, credential: false }, number: "+15125550142" });
     expect(html).toContain("the connection did not finish");

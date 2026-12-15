@@ -95,7 +95,7 @@ export interface PhonicAgentReadBack {
   tools: string[];
 }
 
-/** A tool as Phonic holds it: its id and the fields we compare (everything else Phonic returns is dropped). */
+/** A tool as Phonic returned it: its id and the whole tool. It may hold `endpoint_headers` (our secret): callers read only the fields they compare and never log or store it. */
 export interface PhonicToolRead {
   id: string;
   fields: Record<string, unknown>;

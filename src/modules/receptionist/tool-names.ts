@@ -23,14 +23,11 @@ export function providerTool<T extends { name: string }>(tool: T, agentId: strin
   return { ...(walk(tool) as Omit<T, "name">), name: providerToolName(tool.name, agentId) };
 }
 
-/** A compiled agent and its tools with provider names. The tools carry no headers: the secret never enters a stored release. */
-export function toProviderConfig<A extends { tools: string[]; system_prompt: string }, T extends { name: string }>(
+/** The agent's tool list and the tools, with provider names. The prompt is renamed while it is built (compile's `renameTools`), so the business's own words are never touched. */
+export function toProviderConfig<A extends { tools: string[] }, T extends { name: string }>(
   agent: A,
   tools: readonly T[],
   agentId: string,
 ): { agent: A; tools: (Omit<T, "name"> & { name: string })[] } {
-  return {
-    agent: { ...agent, tools: agent.tools.map((n) => providerToolName(n, agentId)), system_prompt: providerPrompt(agent.system_prompt, agentId) },
-    tools: tools.map((t) => providerTool(t, agentId)),
-  };
+  return { agent: { ...agent, tools: agent.tools.map((n) => providerToolName(n, agentId)) }, tools: tools.map((t) => providerTool(t, agentId)) };
 }

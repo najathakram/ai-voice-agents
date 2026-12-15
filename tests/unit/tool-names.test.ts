@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { allToolDefinitions, bookingCanonical, compileAgent } from "@/modules/receptionist/compile";
+import { allToolDefinitions, bookingCanonical } from "@/modules/receptionist/compile";
 import { sha256Hex } from "@/modules/receptionist/i18n";
 import { BOOKING_REVIEW } from "@/modules/receptionist/skills";
-import { providerPrompt, providerToolName, toProviderConfig } from "@/modules/receptionist/tool-names";
+import { compileForAgent } from "@/modules/receptionist/releases";
+import { providerPrompt, providerToolName } from "@/modules/receptionist/tool-names";
 import { KnowledgeContentSchema, TOOL_NAMES } from "@/modules/receptionist/types";
 
 const AGENT = "0f3a9c1e-77b2-4d5a-8c10-aabbccddeeff";
@@ -32,15 +33,10 @@ describe("provider tool names", () => {
       companyName: "Acme Roofing", greeting: "Hello from Acme.", recordingNotice: null, about: "", services: [], serviceArea: { summary: "", zips: [] },
       faqs: [], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [],
     });
-    const c = compileAgent({
-      tenant: { name: "Acme Roofing", timezone: "America/Chicago" },
-      knowledge,
-      publishedAt: new Date(0),
-      translations: [],
-      tools: { baseUrl: "https://app.example.test" },
-      spanishEvalPassed: false,
-    });
-    const p = toProviderConfig(c.agent, c.tools, AGENT);
+    const { compiled: c, ...p } = compileForAgent(
+      { tenant: { name: "Acme Roofing", timezone: "America/Chicago" }, knowledge, publishedAt: new Date(0), translations: [], tools: { baseUrl: "https://app.example.test" }, spanishEvalPassed: false },
+      AGENT,
+    );
     expect(p.agent.tools).toEqual(c.agent.tools.map((n) => `${n}_${SUFFIX}`));
     expect(p.tools.map((t) => t.name)).toEqual(c.tools.map((t) => `${t.name}_${SUFFIX}`));
     expect(JSON.stringify(p.tools)).not.toContain("endpoint_headers");
@@ -53,5 +49,19 @@ describe("provider tool names", () => {
     expect(allToolDefinitions("https://app.example.test").length).toBe(TOOL_NAMES.length);
     expect(c.tools).toHaveLength(TOOL_NAMES.length);
     Object.assign(BOOKING_REVIEW, saved);
+  });
+
+  it("the business's own words are never renamed: only our fixed lines are", () => {
+    const knowledge = KnowledgeContentSchema.parse({
+      companyName: "Acme Roofing", greeting: "Hello. Ask me about the pricing tool or check_availability.", recordingNotice: null, about: "We call it the lead tool.", services: [], serviceArea: { summary: "", zips: [] },
+      faqs: [{ id: "f1", question: "What is the knowledge tool?", answer: "Our pricing tool and book_visit are internal names." }], policies: [], emergency: { script: "Use the callback tool at home.", escalateTo: "callback" }, neverSay: ["the emergency tool"],
+    });
+    const out = compileForAgent(
+      { tenant: { name: "Acme Roofing", timezone: "America/Chicago" }, knowledge, publishedAt: new Date(0), translations: [], tools: { baseUrl: "https://app.example.test" }, spanishEvalPassed: false },
+      AGENT,
+    ).agent;
+    for (const own of ["We call it the lead tool.", "Q: What is the knowledge tool? A: Our pricing tool and book_visit are internal names.", "Use the callback tool at home.", "- the emergency tool"]) expect(out.system_prompt).toContain(own);
+    expect(out.welcome_message).toContain("the pricing tool or check_availability.");
+    expect(out.system_prompt).toContain(`${"knowledge"}_${SUFFIX} tool`); // our own skill lines are renamed
   });
 });

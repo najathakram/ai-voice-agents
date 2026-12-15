@@ -1,11 +1,10 @@
 import "server-only";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createPhonicClient } from "@/integrations/phonic/client";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { AgentRow, ConnectDeps } from "./connect";
 import type { ConnectState } from "./connect-model";
-import { hasToolCredential } from "./publish-server";
 
 /**
  * P51: database and provider wiring for the connect step. Service role, and every statement is filtered by the business id the
@@ -53,7 +52,6 @@ export async function connectDeps(tenantId: string, actor: string | null): Promi
     toolsBaseUrl: ((await getConfig()).APP_BASE_URL ?? "").replace(/\/+$/, ""),
     timezone: tenant.data.timezone as string,
     project: PHONIC_PROJECT,
-    newId: () => randomUUID(),
     // base64url has no dot, so `<agent id>.<secret>` splits in two parts.
     newSecret: () => randomBytes(32).toString("base64url"),
     actor,
@@ -64,18 +62,20 @@ export async function connectDeps(tenantId: string, actor: string | null): Promi
 export async function loadConnectState(tenantId: string): Promise<ConnectState | null> {
   try {
     const db = createServiceClient();
-    const agent = await loadAgentRow(tenantId);
-    const [published, numbers, credential] = agent
+    // One read of the agent row; the number and a live credential are read only when there is one.
+    const agent = await db.from("agents").select("id, status, published_version").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle();
+    if (agent.error) return null;
+    const [numbers, credentials] = agent.data
       ? await Promise.all([
-          db.from("agents").select("published_version").eq("id", agent.id).eq("tenant_id", tenantId).maybeSingle(),
-          db.from("phone_numbers").select("forwarding_did").eq("tenant_id", tenantId).eq("agent_id", agent.id).maybeSingle(),
-          hasToolCredential(tenantId, agent.id),
+          db.from("phone_numbers").select("forwarding_did").eq("tenant_id", tenantId).eq("agent_id", agent.data.id).maybeSingle(),
+          db.from("tool_credentials").select("id").eq("tenant_id", tenantId).eq("agent_id", agent.data.id).eq("revoked", false).limit(1),
         ])
-      : [null, null, false];
-    if (published?.error || numbers?.error) return null;
+      : [null, null];
+    if (numbers?.error || credentials?.error) return null;
     return {
       key: Boolean((await getConfig()).PHONIC_API_KEY),
-      agent: agent ? { status: agent.status, published: published?.data?.published_version != null, credential } : null,
+      // Same rule as publishing's hasToolCredential: a live credential of an agent that is not active does not count.
+      agent: agent.data ? { status: agent.data.status as string, published: agent.data.published_version != null, credential: agent.data.status === "active" && (credentials?.data?.length ?? 0) > 0 } : null,
       number: (numbers?.data?.forwarding_did as string | undefined) ?? null,
     };
   } catch {

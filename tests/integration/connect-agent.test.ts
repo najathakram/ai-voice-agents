@@ -234,8 +234,7 @@ describe("connectAgent on the real database", () => {
   it("two connects at once leave one active agent and one live credential", async () => {
     const t = await tenant("connect-race");
     const phonic = fakePhonic();
-    const ids = [randomUUID(), randomUUID()];
-    const results = await Promise.all(ids.map(async (id) => connectAgent(await depsFor(t.tenantId, phonic, { newId: () => id }), t.tenantId, numberFor(6))));
+    const results = await Promise.all([0, 1].map(async () => connectAgent(await depsFor(t.tenantId, phonic), t.tenantId, numberFor(6))));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(phonic.seen.filter((s) => s.method === "POST" && s.path === "/agents")).toHaveLength(1);
     const agents = (await db.from("agents").select("id, status").eq("tenant_id", t.tenantId)).data!;
@@ -269,7 +268,10 @@ describe("connectAgent on the real database", () => {
     const out = await connectAgent(await depsFor(t.tenantId, phonic), t.tenantId, number, { repair: true });
     expect(out).toMatchObject({ ok: true, value: { state: "repaired", agentId: t.agentId } });
     const calls = phonic.seen.slice(before);
-    expect(calls.some((c) => c.path.startsWith("/agents") && c.method !== "GET")).toBe(false); // the agent itself is not written
+    // The agent's prompt, greeting and tool list are not written: only its number is sent again (a change that timed out is put right).
+    const agentWrites = calls.filter((c) => c.path.startsWith("/agents") && c.method !== "GET");
+    expect(agentWrites).toHaveLength(1);
+    expect(Object.keys(agentWrites[0]!.body as object).sort()).toEqual(["custom_phone_numbers", "phone_number"]);
     expect(calls.filter((c) => c.method === "PATCH" && c.path.startsWith("/tools/"))).toHaveLength(7);
     for (const c of calls.filter((c) => c.method === "PATCH")) expect(c.body).not.toHaveProperty("type");
     expect(bearersOf(phonic)).toHaveLength(1);
@@ -312,8 +314,10 @@ describe("connectAgent on the real database", () => {
     expect(await authenticateTool(headers(token!))).not.toBeNull();
     await db.from("agents").update({ status: "disabled" }).eq("id", t.agentId!);
     expect(await authenticateTool(headers(token!))).toBeNull();
+    expect(await hasToolCredential(t.tenantId, t.agentId!)).toBe(false); // publishing is refused for a switched-off agent too
     await db.from("agents").update({ status: "active" }).eq("id", t.agentId!);
     expect(await authenticateTool(headers(token!))).not.toBeNull();
+    expect(await hasToolCredential(t.tenantId, t.agentId!)).toBe(true);
   });
 
   it("an event for a draft agent is still stored (a real call is never dropped for the agent's status)", async () => {

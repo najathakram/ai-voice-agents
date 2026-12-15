@@ -21,6 +21,8 @@ import { providerTool } from "./tool-names";
 import { SERVICE_RPC } from "./types";
 
 const LEASE_SECONDS = 120;
+/** No Phonic write starts later than this after the lease was taken: the lease, minus one provider call's timeout (20 s), minus a margin. */
+const WRITE_WINDOW_MS = 95_000;
 
 export interface AgentRow {
   id: string;
@@ -45,18 +47,26 @@ export interface ConnectDeps {
   timezone: string;
   /** The one Phonic project name every business of this environment shares (config value, else "main"). Sent as `project`. */
   project: string;
-  newId(): string;
   newSecret(): string;
   actor: string | null;
 }
 
 export type ConnectResult =
   | { ok: true; value: { state: "connected" | "number_changed" | "repaired"; agentId: string } }
-  /** `changed`: something may already have been written, so the connection can be half done. */
-  | { ok: false; reason: ConnectReason; changed: boolean };
+  /** `changed`: something may already have been written. `numberOnly`: that was a change of the number, so the tools and the credential are as they were. */
+  | { ok: false; reason: ConnectReason; changed: boolean; numberOnly?: boolean };
 
 /** Derived from the business id, never its name: a name can change and can hold anything. Phonic slugs are lowercase letters, digits and hyphens. */
 export const agentSlug = (tenantId: string): string => `oiee-${tenantId.toLowerCase()}`;
+
+/** The business's agent id when it has no row yet: derived from the business id, so a retry after a failed first connect reuses the same tools instead of leaving orphans. */
+export function agentIdOf(tenantId: string): string {
+  const b = createHash("sha256").update(`oiee-agent:${tenantId}`).digest().subarray(0, 16);
+  b[6] = (b[6]! & 0x0f) | 0x50;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = b.toString("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 
 export const secretHash = (secret: string): string => createHash("sha256").update(secret).digest("hex");
 
@@ -86,11 +96,22 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, number: 
   const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: name, p_seconds: LEASE_SECONDS });
   if (lease.error || typeof lease.data !== "string") return { ok: false, reason: "in_progress", changed: false };
   const token = lease.data;
+  const startedAt = Date.now();
   let changed = false;
-  const fail = (reason: ConnectReason): ConnectResult => ({ ok: false, reason, changed });
-  /** Every write to Phonic goes through here: a success or an unclear failure means something may have changed. */
-  const write = async <T>(call: Promise<PhonicResult<T>>): Promise<PhonicResult<T>> => {
-    const r = await call;
+  let late = false;
+  let numberOnly = false;
+  const fail = (reason: ConnectReason): ConnectResult => ({ ok: false, reason: late ? "in_progress" : reason, changed, ...(numberOnly ? { numberOnly } : {}) });
+  /**
+   * Every write to Phonic goes through here. A success or an unclear failure means something may have changed. A write that
+   * would start after the lease may have expired is not made: another admin may hold the lease by then, and a late write
+   * would put this attempt's dead secret into tools the other attempt already finished.
+   */
+  const write = async <T>(call: () => Promise<PhonicResult<T>>): Promise<PhonicResult<T>> => {
+    if (Date.now() - startedAt > WRITE_WINDOW_MS) {
+      late = true;
+      return { ok: false, reason: "unavailable" };
+    }
+    const r = await call();
     if (r.ok || !REFUSED.has(r.reason)) changed = true;
     return r;
   };
@@ -101,14 +122,16 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, number: 
     if (options.repair && row?.status !== "active") return fail("no_agent");
     if (await deps.numberHeld(tenantId, row?.id ?? null, number)) return fail("number_unavailable");
 
-    if (row?.status === "active" && !options.repair) {
-      // Never replaced here: only the number moves. No secret is minted and no tool is written.
-      const patched = await write(deps.phonic.updateAgent(row.providerAgentId, customNumber(number)));
+    if (row?.status === "active") {
+      numberOnly = !options.repair;
+      // The agent is never replaced, and its prompt, greeting and tool list are never touched. The number is written first on a
+      // change and on a repair: a 404 says the agent is gone, and a number change that timed out after Phonic applied it is put right.
+      const patched = await write(() => deps.phonic.updateAgent(row.providerAgentId, customNumber(number)));
       if (!patched.ok) return fail(phonicReason(patched.reason));
-      return await save(deps, tenantId, row.id, row.providerProject, row.providerAgentId, number, null, token, fail);
+      if (numberOnly) return await save(deps, tenantId, row.id, row.providerProject, row.providerAgentId, number, null, token, fail);
     }
 
-    const agentId = row?.id ?? deps.newId();
+    const agentId = row?.id ?? agentIdOf(tenantId);
     let providerAgentId: string;
     let projectId: string | null;
     if (row?.status === "active") {
@@ -123,12 +146,12 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, number: 
         // Never take one that another business holds in our database.
         const owner = await deps.agentOwner(found.data.id);
         if (owner !== null && owner !== tenantId) return fail("agent_taken");
-        const patched = await write(deps.phonic.updateAgent(found.data.id, holding));
+        const patched = await write(() => deps.phonic.updateAgent(found.data.id, holding));
         if (!patched.ok) return fail(phonicReason(patched.reason));
         providerAgentId = found.data.id;
         projectId = found.data.projectId;
       } else if (found.reason === "not_found") {
-        const created = await write(deps.phonic.createAgent(deps.project, { name: slug, ...holding }));
+        const created = await write(() => deps.phonic.createAgent(deps.project, { name: slug, ...holding }));
         if (!created.ok) return fail(phonicReason(created.reason));
         providerAgentId = created.data.id;
         // Conversations and webhooks carry the project ID; the list call takes the NAME. Store both, the id read back from Phonic.
@@ -157,10 +180,10 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, number: 
         if (originOf(got.data.fields.endpoint_url) !== originOf(tool.endpoint_url)) return fail("tool_conflict");
         const patch: Record<string, unknown> = { ...tool };
         delete patch.type; // a tool's type cannot be changed
-        const updated = await write(deps.phonic.updateTool(got.data.id, patch));
+        const updated = await write(() => deps.phonic.updateTool(got.data.id, patch));
         if (!updated.ok) return fail(phonicReason(updated.reason));
       } else if (got.reason === "not_found") {
-        const created = await write(deps.phonic.createTool(deps.project, tool));
+        const created = await write(() => deps.phonic.createTool(deps.project, tool));
         if (!created.ok) return fail(created.reason === "conflict" ? "tool_conflict" : phonicReason(created.reason));
       } else {
         return fail(phonicReason(got.reason));

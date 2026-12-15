@@ -69,6 +69,17 @@ describe("the connect and repair actions", () => {
     h.runConnect.mockClear();
     expect(await repairConnection(TENANT)).toEqual({ ok: false, message: connectMessage("no_agent", false) });
     expect(h.runConnect).not.toHaveBeenCalled();
+    // An active agent with no linked number: the sentence says so (the screen offers Repair only with a number, and the field links one).
+    h.loadConnectState.mockResolvedValue({ key: true, agent: { status: "active", published: false, credential: true }, number: null });
+    expect(await repairConnection(TENANT)).toEqual({ ok: false, message: connectMessage("no_number", false) });
+    expect(h.runConnect).not.toHaveBeenCalled();
+  });
+
+  it("a failed number change does not say publishing stays off; a failed connect or repair does", () => {
+    expect(connectMessage("phonic_unavailable", true, true)).not.toMatch(/publishing stays off/);
+    expect(connectMessage("phonic_unavailable", true, true)).toContain("Publishing is not affected.");
+    expect(connectMessage("phonic_unavailable", true)).toContain("publishing stays off");
+    expect(connectMessage("phonic_unavailable", false, true)).toContain("Nothing was changed.");
   });
 
   it("anything thrown becomes one plain sentence", async () => {

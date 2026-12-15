@@ -10,6 +10,7 @@ export type ConnectReason =
   | "in_progress"
   | "not_connectable"
   | "no_agent"
+  | "no_number"
   | "agent_taken"
   | "number_unavailable"
   | "rejected"
@@ -30,6 +31,7 @@ export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
   in_progress: "Someone else is connecting this business right now. Wait a minute and reload.",
   not_connectable: "This business's agent is switched off.",
   no_agent: "This business has no connected agent to repair.",
+  no_number: "No number is linked yet. Link one first (type it in the field), then repair.",
   agent_taken: "That Phonic agent already belongs to another business.",
   number_unavailable: "That number is already in use by a business or is this business's own public number.",
   rejected: "Phonic did not accept the request, for example because the number is already used there.",
@@ -43,9 +45,11 @@ export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
 };
 
 /** What the admin reads: the reason, then what state things are in. `changed`: something may have been written already. */
-export function connectMessage(reason: ConnectReason, changed: boolean): string {
+export function connectMessage(reason: ConnectReason, changed: boolean, numberOnly = false): string {
   if (reason === "forbidden" || reason === "invalid_number") return CONNECT_MESSAGES[reason];
-  return `${CONNECT_MESSAGES[reason]} ${changed ? "The connection did not finish and publishing stays off. Try again." : "Nothing was changed."}`;
+  // A failed number change leaves the tools and the credential as they were: publishing is not affected.
+  const state = !changed ? "Nothing was changed." : numberOnly ? "The number may have been changed at Phonic but is not saved here. Try again. Publishing is not affected." : "The connection did not finish and publishing stays off. Try again.";
+  return `${CONNECT_MESSAGES[reason]} ${state}`;
 }
 
 export type ConnectActionResult = { ok: true; state: "connected" | "number_changed" | "repaired" } | { ok: false; message: string };

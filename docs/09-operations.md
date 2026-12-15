@@ -8,6 +8,13 @@ Local: mock providers and test fixtures. Staging: separate Supabase, Stripe test
 4. Carrier-specific forwarding: confirm busy/no-answer/unreachable, voicemail, call waiting, original caller ID, fees and rollback. Use 15–20 sec target if supported. Do not transfer to forwarding loop.
 5. Run acceptance tests and obtain client approval. Activate forwarding during agreed window. Monitor first real calls and verify bookings/notifications.
 6. Offboard: export authorized records, restore original routing and test, then disable agent/DID, revoke OAuth, apply retention policy and settle billing.
+### First connection of a business: checklist (P51; staging first)
+Everything below depends on Phonic behaviour that only its documentation supports; the code was never run against the real service. Do it with a test number and stop at the first surprise.
+1. Connect shows any name or project error from Phonic on screen. If it says the request was refused, fix the cause (key, project name, number already used at Phonic) and press Connect again: a retry reuses the same agent id, so it finds and updates the tools the failed attempt left. A business that was connected by an earlier build has its own agent id; its tools can only be orphaned if that attempt changed the id, in which case delete tools named like `<tool>_<12 characters>` that no agent lists, in the Phonic dashboard.
+2. Before the owner's first publish, call the number: callers should hear the holding line (the business cannot take the call), not silence or a default greeting.
+3. After the owner's first publish that changes a tool, make a test call that uses a tool (for example ask a question the knowledge tool answers). A tool answer means Phonic kept the header on the update. If the tool call is refused (Phonic dropped the header), use "Repair connection" on the business page and call again.
+4. After the first webhook of the business is stored, search its `webhook_inbox` row for the text `Bearer` (and the agent id). If it is found, STOP: the secret is echoed under a key the scrub does not know. Press Repair connection (new secret) after the scrub is fixed, and delete that row's payload through the usual retention path.
+5. "Repair connection" changes the secret and writes every tool again; calls in progress may lose their tools for a moment. It does not touch the live prompt, greeting or tool list.
 ## Incidents
 P0 cross-tenant leak, routing loop, false pricing/booking: disable affected feature safely, alert owner, preserve audit evidence, restore approved fallback. P1 webhook failures: retry/reconcile, surface data lag. Provider outage: use tested carrier/Twilio fallback where possible. Never guarantee automatic failover until tested. Publish incident and recovery notes.
 

@@ -85,7 +85,7 @@ export function ConnectAgent({
       {off && <p className="text-sm text-muted-foreground" data-testid="connect-off">This business&apos;s agent is switched off, so nothing can be connected or changed here.</p>}
       {connected && !state.agent?.credential && (
         <p className="text-sm text-destructive" data-testid="connect-unfinished">
-          The tools are not ready, so the owner cannot publish. Use Repair connection to finish it.
+          {state.number ? "The tools are not ready, so the owner cannot publish. Use Repair connection to finish it." : "The tools are not ready, so the owner cannot publish. Link a number first (type it below), then use Repair connection."}
         </p>
       )}
       {connected && (
@@ -134,7 +134,7 @@ export function ConnectAgent({
               {connected ? "Change number" : "Connect"}
             </Button>
           </form>
-          {connected && (
+          {connected && state.number && (
             <Button type="button" variant="outline" className="min-h-11 self-start" disabled={busy} onClick={() => { setMessage(""); setOpen("repair"); }}>
               Repair connection
             </Button>

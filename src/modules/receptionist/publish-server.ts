@@ -133,9 +133,13 @@ export async function loadStoredRelease(tenantId: string, releaseId: string): Pr
   };
 }
 
-/** True when the agent has a non-revoked tool credential row. Tenant-scoped, service role, selects no hash. A database error throws (the caller says "could not be loaded", never "not connected"). */
+/** True when the agent is active and has a non-revoked tool credential row (a switched-off agent's tools are refused). Tenant-scoped, service role, selects no hash. A database error throws (the caller says "could not be loaded", never "not connected"). */
 export async function hasToolCredential(tenantId: string, agentId: string): Promise<boolean> {
-  const { data, error } = await createServiceClient()
+  const db = createServiceClient();
+  const agent = await db.from("agents").select("status").eq("tenant_id", tenantId).eq("id", agentId).maybeSingle();
+  if (agent.error) throw new Error("credential_lookup_failed");
+  if (agent.data?.status !== "active") return false;
+  const { data, error } = await db
     .from("tool_credentials")
     .select("id")
     .eq("tenant_id", tenantId)

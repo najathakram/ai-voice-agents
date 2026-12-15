@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { PhonicWriter } from "@/integrations/phonic/client";
 import { allToolDefinitions, compileAgent, currentFixedLinesSha256, type CompileInput } from "./compile";
 import { TRANSFER_TOOL_NAME } from "./transfer";
-import { providerTool, providerToolName, toProviderConfig } from "./tool-names";
+import { providerPrompt, providerTool, providerToolName, toProviderConfig } from "./tool-names";
 import { RPC, SERVICE_RPC } from "./types";
 
 export interface RpcResult {
@@ -37,7 +37,7 @@ export type ReleaseResult<T> = { ok: true; value: T } | { ok: false; reason: str
 
 /** The compile of one business's agent: provider tool names (P51), no headers. This is what a release stores and what the screen compares. */
 export function compileForAgent(input: CompileInput, agentId: string) {
-  const compiled = compileAgent(input);
+  const compiled = compileAgent({ ...input, renameTools: (t) => providerPrompt(t, agentId) });
   return { compiled, ...toProviderConfig(compiled.agent, compiled.tools, agentId) };
 }
 
