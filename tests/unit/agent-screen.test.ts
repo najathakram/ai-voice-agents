@@ -49,7 +49,7 @@ describe("agent screen model", () => {
     for (const no of ["+19005550190", "+12129760190", "+442071838750", "+911", "+1911555019", "+19115550190", "+1212555019"]) expect(isUsCanadaPlainNumber(no), no).toBe(false);
     // Caribbean and Atlantic codes share +1 but are not the US or Canada; non-geographic codes go nowhere; US territories stay.
     for (const no of ["+12425550123", "+15005550123", "+18765550123", "+15235550123", "+14565550123"]) expect(isUsCanadaPlainNumber(no), no).toBe(false);
-    for (const ok of ["+17875550123", "+19395550123", "+13405550123", "+15125550190"]) expect(isUsCanadaPlainNumber(ok), ok).toBe(true);
+    for (const ok of ["+17875550123", "+19395550123", "+13405550123", "+15125550190", "+15305550123", "+15315550123"]) expect(isUsCanadaPlainNumber(ok), ok).toBe(true);
     // The server save path (saveTransfer) parses with this same function.
     expect(parseTransferForm({ label: "Office", phone: "+12425550123" })).toMatchObject({ ok: false, field: "phone" });
     expect(parseTransferForm({ label: "Office", phone: "+17875550123" })).toMatchObject({ ok: true, phone: "+17875550123" });

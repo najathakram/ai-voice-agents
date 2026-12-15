@@ -313,6 +313,11 @@ describe("connectAgent", () => {
     expect(fns(w)).not.toContain(SERVICE_RPC.agentConnectRevoke);
   });
 
+  it("a repair whose revoke is refused (one transaction, nothing revoked) still says publishing is not affected", async () => {
+    const w = world({ row: ACTIVE, revoke: { data: null, error: { message: "lease_lost" } } });
+    expect(await connectAgent(w.deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "in_progress", changed: true, numberOnly: true });
+  });
+
   it("time spent waiting for the lease counts against the write window: no Phonic write is made", async () => {
     const real = Date.now();
     let skew = 0;

@@ -50,7 +50,7 @@ export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
 export function connectMessage(reason: ConnectReason, changed: boolean, numberOnly = false): string {
   if (reason === "forbidden" || reason === "invalid_number") return CONNECT_MESSAGES[reason];
   // A failed number change leaves the tools and the credential as they were: publishing is not affected.
-  const state = !changed ? "Nothing was changed." : numberOnly ? "The connection was not saved here and may be partly written at Phonic. Try again. Publishing is not affected." : "The connection did not finish and publishing stays off. Try again.";
+  const state = !changed ? "Nothing was changed." : numberOnly ? "The number may have been written at Phonic but is not saved here. Try again. Publishing is not affected." : "The connection did not finish and publishing stays off. Try again.";
   return `${CONNECT_MESSAGES[reason]} ${state}`;
 }
 

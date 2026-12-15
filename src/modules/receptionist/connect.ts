@@ -135,7 +135,6 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: s
       const patched = await write(() => deps.phonic.updateAgent(row.providerAgentId, customNumber(number)));
       if (!patched.ok) return fail(phonicReason(patched.reason));
       if (!options.repair) return await save(deps, tenantId, row.id, row.providerProject, row.providerAgentId, number, null, token, fail);
-      numberOnly = false; // the number is written: a failure from here on leaves the connection unfinished
     }
 
     const agentId = row?.id ?? agentIdOf(tenantId);
@@ -178,6 +177,7 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: s
       changed = true;
       const revoked = await deps.service.rpc(SERVICE_RPC.agentConnectRevoke, { p_tenant_id: tenantId, p_agent_id: agentId, p_lease: token, p_actor: deps.actor });
       if (revoked.error) return fail(dbReason(revoked.error.message));
+      numberOnly = false; // the old credential is revoked: a failure from here on leaves the connection unfinished
     }
     const headers = { Authorization: `Bearer ${agentId}.${secret}` };
     for (const def of allToolDefinitions(deps.toolsBaseUrl)) {
