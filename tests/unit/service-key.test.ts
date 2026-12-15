@@ -41,6 +41,11 @@ describe("uniqueServiceKey", () => {
     expect(uniqueServiceKey("Gutter cleaning", [])).toBe("gutter-cleaning");
     expect(uniqueServiceKey("Gutter cleaning", rows(["gutter-cleaning", "gutter cleaning"]))).toBe("gutter-cleaning");
   });
+  it("gives names that differ only in symbols two keys", () => {
+    for (const [x, y] of [["Tree removal < 30 ft", "Tree removal > 30 ft"], ["Pipe 1/2 inch", "Pipe 1.2 inch"], ["Plan C", "Plan C++"]] as const) {
+      expect(uniqueServiceKey(y, rows([uniqueServiceKey(x, []), x]))).not.toBe(uniqueServiceKey(x, []));
+    }
+  });
   it("gives two names equal in their first 40 characters two keys", () => {
     const front = "Standard residential exterior window cleaning, front";
     const back = "Standard residential exterior window cleaning, back";

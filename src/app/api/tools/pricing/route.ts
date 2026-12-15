@@ -67,10 +67,15 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
 
   const asked = nameKey(p.service_key);
   // Only the rules that carry this name are priced: a key shared by two labels never lends one name the other's price.
-  const hits = asked === "" ? [] : rules.filter((r) => nameKey(r.label) === asked || (r.labelEs !== null && nameKey(r.labelEs) === asked));
+  let hits = asked === "" ? [] : rules.filter((r) => nameKey(r.label) === asked || (r.labelEs !== null && nameKey(r.labelEs) === asked));
+  // nameKey drops symbols ("< 30 ft" and "> 30 ft" match alike), so the exact label wins; the service is decided by label, never by key.
+  const said = p.service_key.trim().toLowerCase();
+  const exact = hits.filter((r) => r.label.trim().toLowerCase() === said || r.labelEs?.trim().toLowerCase() === said);
+  if (exact.length > 0) hits = exact;
+  const labels = new Set(hits.map((r) => r.label.trim().toLowerCase()));
   const matched = new Set(hits.map((r) => r.serviceKey));
   // Exactly one service: quote it. Nothing, or two different services: no figure; the names let the model ask again. Never a guess.
-  const result = matched.size === 1 ? evaluatePrice(hits, [...matched][0]!, p.quantity, ctx.now, timeZone, ctx.lang) : null;
+  const result = labels.size === 1 && matched.size === 1 ? evaluatePrice(hits, [...matched][0]!, p.quantity, ctx.now, timeZone, ctx.lang) : null;
   if (result?.ok) {
     return {
       status: "ok",

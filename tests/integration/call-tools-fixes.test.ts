@@ -317,11 +317,23 @@ describe("Q52: approved prices are found by the name the caller says", () => {
     expect((await ask(o, "gutter guard")).say).toContain("400 to 420 dollars");
   });
 
+  it("labels that differ only in symbols on one shared key: each exact name gets its own price, the loose name gets the list", async () => {
+    const o = await makeOrg("r1-price-sym");
+    await rule(o, { service_key: "tree-removal-30-ft", label: "Tree removal < 30 ft", min_cents: 10000, max_cents: 10000 });
+    await rule(o, { service_key: "tree-removal-30-ft", label: "Tree removal > 30 ft", min_cents: 90000, max_cents: 90000, valid_from: "2024-01-01" });
+    expect((await ask(o, "Tree removal < 30 ft")).say).toContain("100 dollars");
+    expect((await ask(o, " tree removal > 30 FT ")).say).toContain("900 dollars");
+    const r = await ask(o, "Tree removal 30 ft");
+    expect(r).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en });
+    expect([...(r.data!.services as string[])].sort()).toEqual(["Tree removal < 30 ft", "Tree removal > 30 ft"]);
+    expect(JSON.stringify(r)).not.toMatch(/100|900/);
+  });
+
   it("a name that fits two different services gets no figure and the list", async () => {
     const o = await makeOrg("r1-price-two");
     await rule(o, { service_key: "roof-a", label: "Roof repair", min_cents: 10000, max_cents: 20000 });
     await rule(o, { service_key: "roof-b", label: "Roof-repair!", min_cents: 30000, max_cents: 40000 });
-    const r = await ask(o, "roof repair");
+    const r = await ask(o, "roof repair.") /* not an exact label: an exact label now wins */;
     expect(r).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en });
     expect([...(r.data!.services as string[])].sort()).toEqual(["Roof repair", "Roof-repair!"]);
     expect(JSON.stringify(r)).not.toMatch(/100|200|300|400/);

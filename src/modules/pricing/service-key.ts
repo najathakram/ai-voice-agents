@@ -18,12 +18,12 @@ export function nameKey(name: string): string {
 }
 
 /**
- * The key for a NEW price rule: the slug of its label, made unique when the cut slug is already used by a rule with another
- * name in this business, so approving one service never retires another. A rule with the same name reuses the key.
+ * The key for a NEW price rule: the slug of its label, made unique when the slug is already used by a rule with another
+ * label (compared as written: nameKey drops symbols) in this business, so approving one service never retires another. A rule with the same name reuses the key.
  */
 export function uniqueServiceKey(label: string, existing: readonly { service_key: string; label: string }[]): string {
   const base = serviceKeyOf(label) || "service";
-  const taken = (key: string) => existing.some((r) => r.service_key === key && nameKey(r.label) !== nameKey(label));
+  const taken = (key: string) => existing.some((r) => r.service_key === key && r.label.trim().toLowerCase() !== label.trim().toLowerCase());
   let key = base;
   for (let n = 2; taken(key); n += 1) {
     const suffix = `-${n}`;
