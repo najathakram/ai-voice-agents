@@ -6,51 +6,53 @@
 /*
  * Design tokens: docs/24-dashboard-design-system.md, decision docs/adr/ADR-002-ui-design-system.md.
  * Light theme first. Semantic names only; components never use raw hex.
- * Contrast (WCAG 2.x, measured by scripts in evidence): foreground on background 15.3:1,
- * muted-foreground on background 5.95:1, primary-foreground on primary 6.43:1,
- * status text on soft fills >= 4.76:1, input border on card 3.5:1 (WCAG 1.4.11).
+ * Contrast (WCAG 2.x, measured, docs/27-brand.md section 3.5): foreground on background 15.27:1, on card 16.66:1,
+ * on secondary 13.97:1; muted-foreground on background 5.83:1, on card 6.36:1, on secondary 5.33:1, on accent 5.51:1;
+ * primary-foreground on primary 6.84:1; primary on card 6.84:1, on background 6.27:1, on secondary 5.73:1;
+ * accent-foreground on accent 9.67:1; status text on soft fills at least 5.39:1 and on card at least 6.19:1;
+ * warning text on accent 5.48:1; input border on card 3.59:1 (WCAG 1.4.11).
  */
 :root {
   --radius: 0.625rem;
 
-  --background: #f7f8fa;
-  --foreground: #172033;
+  --background: #f6f5f1;
+  --foreground: #17201d;
   --card: #ffffff;
-  --card-foreground: #172033;
+  --card-foreground: #17201d;
   --popover: #ffffff;
-  --popover-foreground: #172033;
-  --primary: #3155c8;
+  --popover-foreground: #17201d;
+  --primary: #0f665b;
   --primary-foreground: #ffffff;
-  --secondary: #eef1f5;
-  --secondary-foreground: #172033;
-  --muted: #eef1f5;
-  --muted-foreground: #526174;
-  --accent: #eaeffb;
-  --accent-foreground: #1f3a8f;
-  --destructive: #c62a2f;
+  --secondary: #edebe5;
+  --secondary-foreground: #17201d;
+  --muted: #edebe5;
+  --muted-foreground: #5a615d;
+  --accent: #e6f1ee;
+  --accent-foreground: #0a433c;
+  --destructive: #b3261e;
   --destructive-foreground: #ffffff;
-  --border: #dfe4ea;
-  --input: #7f8a9b;
-  --ring: #3155c8;
+  --border: #e2dfd7;
+  --input: #8a877e;
+  --ring: #0f665b;
 
   /* Status: green only for true success, amber for action required, red for failure. */
-  --success: #1d7a46;
-  --success-soft: #e7f5ed;
-  --warning: #9a5b00;
-  --warning-soft: #fdf3e1;
-  --danger: #c62a2f;
-  --danger-soft: #fdecec;
-  --info: #3155c8;
-  --info-soft: #eaeffb;
+  --success: #3b6d1f;
+  --success-soft: #eaf2e1;
+  --warning: #8a5300;
+  --warning-soft: #fbf0d9;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e7;
+  --info: #0f665b;
+  --info-soft: #e6f1ee;
 
-  --sidebar: #ffffff;
-  --sidebar-foreground: #172033;
-  --sidebar-primary: #3155c8;
+  --sidebar: #edebe5;
+  --sidebar-foreground: #17201d;
+  --sidebar-primary: #0f665b;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eef1f5;
-  --sidebar-accent-foreground: #172033;
-  --sidebar-border: #dfe4ea;
-  --sidebar-ring: #3155c8;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #17201d;
+  --sidebar-border: #e2dfd7;
+  --sidebar-ring: #0f665b;
 
   --chart-1: #3155c8;
   --chart-2: #6b84d9;
@@ -60,13 +62,28 @@
 }
 
 @theme inline {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.125rem;
+  --text-display--letter-spacing: -0.022em;
+  --text-display--font-weight: 700;
+  --text-headline: 1.0625rem;
+  --text-headline--line-height: 1.5rem;
+  --text-headline--letter-spacing: -0.011em;
+  --text-headline--font-weight: 600;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.125rem;
+
+  --shadow-card: 0 1px 2px rgb(23 32 29 / 0.05), 0 2px 6px rgb(23 32 29 / 0.04);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -124,10 +141,23 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: "cv11", "ss01";
   }
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Translucent bar (tab bar, later the top bar). Solid when the person asks for less transparency or more contrast. */
+.material-bar {
+  background-color: color-mix(in oklab, var(--card) 82%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .material-bar {
+    background-color: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
