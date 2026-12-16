@@ -181,7 +181,7 @@ describe("createdDateLabel", () => {
     expect(createdDateLabel("2026-12-16T03:00:00Z", "UTC")).toBe("Dec 16, 2026");
   });
   it("falls back to UTC for a zone name Intl cannot read", () => {
-    expect(createdDateLabel("2026-12-16T03:00:00Z", "Factory")).toBe("Dec 16, 2026");
+    expect(createdDateLabel("2026-12-16T03:00:00Z", "Factory")).toBe("Dec 16, 2026 UTC");
   });
 });
 

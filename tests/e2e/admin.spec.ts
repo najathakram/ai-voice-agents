@@ -122,9 +122,9 @@ test("the code check refuses a wrong code and opens the console with the right o
   await expect(page.getByTestId("admin-tenants").filter({ visible: true }).getByText(world.tenantName)).toBeVisible();
   // The start page leads with the list; the numbers live on Operations.
   await expect(page.getByTestId("admin-tenants").filter({ visible: true })).toBeVisible();
-  await expect(page.getByTestId("admin-metrics")).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Platform admin" });
   await expect(nav.getByRole("link", { name: "Businesses" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("admin-metrics")).toHaveCount(0);
   await nav.getByRole("link", { name: "Operations" }).click();
   await expect(page).toHaveURL(/\/admin\/operations$/);
   // Operations also says how billing stands. The e2e server has no alert address, and says so without showing one.
@@ -349,8 +349,8 @@ test("a business that is setting up has an Activate button behind a confirm dial
   await expect(page.getByRole("status").filter({ visible: true }).filter({ hasText: "is active." })).toBeVisible();
   await expect.poll(status).toBe("active");
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("admin-go-live")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
+  await expect(page.getByTestId("admin-go-live")).toHaveCount(0);
   const { data: rows } = await db().from("audit_log").select("metadata").eq("tenant_id", tenant.id).eq("action", "platform.tenant_status_changed");
   expect(rows?.map((r) => r.metadata)).toEqual([{ from: "onboarding", to: "active" }]);
 });

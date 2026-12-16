@@ -20,7 +20,7 @@ export function createdDateLabel(iso: string, timeZone: string): string {
   try {
     return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone }).format(at);
   } catch {
-    return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(at);
+    return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(at) + " UTC";
   }
 }
 
