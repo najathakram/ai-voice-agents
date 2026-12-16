@@ -22,11 +22,12 @@ export function AppSidebar({ tenantName, role, footer }: { tenantName: string; r
   return (
     <Sidebar collapsible="icon" aria-label="Primary">
       <SidebarHeader>
-        <div className="flex min-w-0 flex-col px-2 py-1.5 group-data-[collapsible=icon]:hidden">
-          <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            Virtual receptionist
-          </span>
-          <span className="truncate text-sm font-semibold" title={tenantName}>
+        <div className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5">
+          {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimise */}
+          <img src="/brand/oiee-logo.svg" alt="oiee" className="h-7 w-auto self-start group-data-[collapsible=icon]:hidden" />
+          {/* eslint-disable-next-line @next/next/no-img-element -- static SVG, nothing to optimise */}
+          <img src="/icons/favicon.svg" alt="oiee" className="hidden size-7 group-data-[collapsible=icon]:block" />
+          <span className="truncate text-meta text-muted-foreground group-data-[collapsible=icon]:hidden" title={tenantName}>
             {tenantName}
           </span>
         </div>

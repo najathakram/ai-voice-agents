@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { DetailsBadge, DispositionBadge, StatusBadge, UrgentBadge } from "@/components/calls/status-badges";
+import { DetailsBadge, DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
 import { cn } from "@/lib/utils";
 import { type FeedbackReason, feedbackNeedLine } from "@/modules/calls/feedback";
 import { NEED_REASON_LABEL, type NeedReason } from "@/modules/calls/triage";
@@ -63,7 +62,7 @@ export function QueueCard({
       <div className="pb-2">
         <div
           className={cn(
-            "relative flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3 transition-transform duration-100 active:scale-[0.98] motion-reduce:transform-none",
+            "relative flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 shadow-card transition-transform duration-100 active:scale-[0.98] motion-reduce:transform-none",
             selected ? "lg:border-primary lg:bg-accent" : "hover:bg-muted/40",
           )}
         >
@@ -75,18 +74,18 @@ export function QueueCard({
               scroll={false}
               aria-current={selected ? "true" : undefined}
               onClick={(e) => onSelect(e, item, href)}
-              className="inline-flex min-h-11 min-w-0 items-center truncate font-medium after:absolute after:inset-0 after:rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-11 min-w-0 items-center truncate text-headline after:absolute after:inset-0 after:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <span className="truncate">{item.number}</span>
             </Link>
-            <span className="tabular shrink-0 text-xs whitespace-nowrap text-muted-foreground">
+            <span className="tabular shrink-0 text-meta whitespace-nowrap text-muted-foreground">
               {item.callCount > 1 && <span className="mr-2 font-medium text-foreground">{item.callCount} calls</span>}
               {item.time}
             </span>
           </div>
           {item.reason && (
-            <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-warning">
-              <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+            <p className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", item.reason === "urgent" ? "text-danger" : "text-warning")}>
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
               <span className="min-w-0">
                 {item.reason === "flagged" && item.feedbackReason ? feedbackNeedLine(item.feedbackReason) : NEED_REASON_LABEL[item.reason]}
               </span>
@@ -95,21 +94,20 @@ export function QueueCard({
           <p className="line-clamp-2 min-w-0 text-sm break-words text-muted-foreground">{item.summary ?? "No summary yet"}</p>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap gap-1.5">
-              {item.reason === "urgent" && <UrgentBadge />}
-              <DispositionBadge value={item.disposition} />
-              <StatusBadge value={item.status} />
+              {!item.reason && <DispositionBadge value={item.disposition} />}
+              {item.reason !== "failed" && <StatusBadge value={item.status} />}
               <DetailsBadge pending={item.detailsPending === true} />
             </div>
             <div className="flex shrink-0 items-center gap-2">
               {item.telHref && (
-                <Button asChild variant="outline" className="relative z-10 min-h-11">
+                <Button asChild variant="tinted" className="relative z-10 min-h-11">
                   <a href={item.telHref} aria-label={`Call ${item.number}`}>Call</a>
                 </Button>
               )}
               {item.reason && (
                 <Button
                   type="button"
-                  variant="outline"
+                  variant="secondary"
                   className="relative z-10 min-h-11"
                   aria-label={`Mark call from ${item.number} done`}
                   onClick={() => onDone(item)}
