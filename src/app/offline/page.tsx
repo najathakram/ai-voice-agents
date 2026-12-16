@@ -14,7 +14,7 @@ export default function OfflinePage() {
       {/* Renders a plain anchor: it works without script. */}
       <Link
         href="/"
-        style={{ display: "inline-block", minHeight: "2.75rem", lineHeight: "2.75rem", padding: "0 1.25rem", background: "#3155c8", color: "#fff", borderRadius: "0.5rem", textDecoration: "none", fontWeight: 600 }}
+        style={{ display: "inline-block", minHeight: "2.75rem", lineHeight: "2.75rem", padding: "0 1.25rem", background: "#0f665b", color: "#fff", borderRadius: "0.5rem", textDecoration: "none", fontWeight: 600 }}
       >
         Try again
       </Link>
