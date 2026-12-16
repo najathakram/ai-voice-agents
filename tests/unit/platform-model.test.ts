@@ -246,11 +246,15 @@ describe("goLiveSteps", () => {
     expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: null, number: "+15550100" })[1]).toMatchObject({ done: false, detail: "Not connected yet." });
   });
   it("agent without a number is not connected; an unpublished agent is not published", () => {
-    const s = goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { published: false }, number: null });
+    const s = goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { status: "active", published: false }, number: null });
+    expect(s.map((x) => x.done)).toEqual([true, false, false]);
+  });
+  it("an agent that is not active is neither connected nor published, even with a number and a published version", () => {
+    const s = goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { status: "disabled", published: true }, number: "+15550100" });
     expect(s.map((x) => x.done)).toEqual([true, false, false]);
   });
   it("all done", () => {
-    expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { published: true }, number: "+15550100" }).map((s) => [s.done, s.detail])).toEqual([
+    expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { status: "active", published: true }, number: "+15550100" }).map((s) => [s.done, s.detail])).toEqual([
       [true, "Done"],
       [true, "Done"],
       [true, "Done"],

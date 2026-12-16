@@ -287,11 +287,11 @@ export type GoLiveStep = { key: "owner" | "phone" | "published"; label: string; 
 /** What is left before a Setting up business can take calls. `connect` is null when the connection could not be read. */
 export function goLiveSteps(
   tenant: { activeOwners: number; openInvitations: number },
-  connect: { agent: { published: boolean } | null; number: string | null } | null,
+  connect: { agent: { status: string; published: boolean } | null; number: string | null } | null,
 ): GoLiveStep[] {
   const owner = tenant.activeOwners > 0;
-  const phone = connect !== null && !!connect.number && connect.agent !== null;
-  const published = connect?.agent?.published === true;
+  const phone = connect !== null && !!connect.number && connect.agent?.status === "active";
+  const published = phone && connect?.agent?.published === true;
   return [
     {
       key: "owner",

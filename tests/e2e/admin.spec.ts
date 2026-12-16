@@ -144,7 +144,7 @@ test("the code check refuses a wrong code and opens the console with the right o
 test("a person who is not an admin gets the ordinary not found page", async ({ page }) => {
   const staff = await createMemberSessionCreds(db(), world.tenantId, "staff", `staff ${world.suffix}`);
   await signInWithForm(page, staff);
-  for (const path of ["/admin", "/admin/verify", `/admin/tenants/${world.tenantId}`]) {
+  for (const path of ["/admin", "/admin/verify", "/admin/operations", `/admin/tenants/${world.tenantId}`]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
     await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toHaveCount(0);
