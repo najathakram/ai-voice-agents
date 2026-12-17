@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export function JobCard({
   members: MemberVM[];
 }) {
   const { perform, openJob } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [creating, startCreate] = useTransition();
   const [confirming, setConfirming] = useState(false);
 
@@ -56,9 +58,9 @@ export function JobCard({
   function newJob() {
     if (creating) return;
     startCreate(async () => {
-      await perform(() => createJob({ contactId }), {
+      await perform(() => createJob({ tenantId, contactId }), {
         success: "New job added.",
-        undo: (r) => () => undoCreateJob({ leadId: r.leadId }),
+        undo: (r) => () => undoCreateJob({ tenantId, leadId: r.leadId }),
         undoRefused: NEW_JOB_UNDO_REFUSED,
       });
     });
@@ -127,6 +129,7 @@ export function JobCard({
 
 function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; today: string; members: MemberVM[]; otherOpen: boolean }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [job, patch] = useOptimistic(serverJob, (cur, p: Partial<JobVM>) => ({ ...cur, ...p }));
   const [busy, startTransition] = useTransition();
   const [editingDetails, setEditingDetails] = useState(false);
@@ -148,7 +151,7 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
     const closing = otherOpen && (next === "won" || next === "lost");
     startTransition(async () => {
       patch({ stage: next });
-      await perform(() => setStage({ leadId, stage: next }), {
+      await perform(() => setStage({ tenantId, leadId, stage: next }), {
         success: closing
           ? `Marked ${next}. Showing the other open job.`
           : next === "lost"
@@ -156,7 +159,7 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
             : prev === "lost"
               ? "Reopened."
               : `Moved to ${STAGE_LABEL[next]}.`,
-        undo: () => () => setStage({ leadId, stage: prev }),
+        undo: () => () => setStage({ tenantId, leadId, stage: prev }),
       });
     });
   }
@@ -168,9 +171,9 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
     if (next === prev) return;
     startTransition(async () => {
       patch({ assignedUserId: next });
-      await perform(() => assignLead({ leadId, userId: next }), {
+      await perform(() => assignLead({ tenantId, leadId, userId: next }), {
         success: next ? "Assigned." : "Nobody looks after this job now.",
-        undo: () => () => assignLead({ leadId, userId: prev }),
+        undo: () => () => assignLead({ tenantId, leadId, userId: prev }),
       });
     });
   }
@@ -182,11 +185,11 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
     document.getElementById("next-step-text")?.focus();
     startTransition(async () => {
       patch({ nextStep: null, nextStepDue: null });
-      await perform(() => completeNextStep({ leadId, expectedText: shown.text, expectedDue: shown.due }), {
+      await perform(() => completeNextStep({ tenantId, leadId, expectedText: shown.text, expectedDue: shown.due }), {
         success: "Next step done.",
         named: "Marked done",
         job: leadId,
-        undo: (r) => () => setNextStep({ leadId, text: r.text, due: r.due }),
+        undo: (r) => () => setNextStep({ tenantId, leadId, text: r.text, due: r.due }),
       });
     });
   }
@@ -301,6 +304,7 @@ function JobBody({ job: serverJob, today, members, otherOpen }: { job: JobVM; to
 
 function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [pending, startTransition] = useTransition();
   const [scope, setScope] = useState(job.scope ?? "");
   const [site, setSite] = useState(job.siteAddress ?? "");
@@ -321,9 +325,9 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
     setConflict(false);
     const prev = { leadId: job.id, scope: job.scope, siteAddress: job.siteAddress, timeline: job.timeline, budgetNote: job.budgetNote };
     startTransition(async () => {
-      const r = await perform(() => saveJobDetails({ leadId: job.id, scope, siteAddress: site, timeline, budgetNote: budget, expectedVersion }), {
+      const r = await perform(() => saveJobDetails({ tenantId, leadId: job.id, scope, siteAddress: site, timeline, budgetNote: budget, expectedVersion }), {
         success: "Job details saved.",
-        undo: () => () => saveJobDetails(prev),
+        undo: () => () => saveJobDetails({ tenantId, ...prev }),
         quietFail: true,
       });
       if (r.ok) {
@@ -375,6 +379,7 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
 
 function NextStepForm({ job }: { job: JobVM }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [pending, startTransition] = useTransition();
   const [text, setText] = useState(job.nextStep ?? "");
   const [date, setDate] = useState(job.nextStepDue ?? "");
@@ -414,9 +419,9 @@ function NextStepForm({ job }: { job: JobVM }) {
     const prev = { leadId: job.id, text: job.nextStep, due: job.nextStepDue };
     const clearing = !text.trim();
     startTransition(async () => {
-      const r = await perform(() => setNextStep({ leadId: job.id, text, due: date || null, expectedVersion }), {
+      const r = await perform(() => setNextStep({ tenantId, leadId: job.id, text, due: date || null, expectedVersion }), {
         success: clearing ? "Next step cleared." : "Next step saved.",
-        undo: () => () => setNextStep(prev),
+        undo: () => () => setNextStep({ tenantId, ...prev }),
         quietFail: true,
       });
       if (r.ok) version.adopt(r.version, `${text.trim()}|${text.trim() ? date : ""}`);

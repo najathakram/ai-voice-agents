@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -82,6 +83,7 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
   const selectedId = explicitId ?? rows[0]?.id ?? null;
 
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <div className="flex flex-col gap-3">
     <ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tenant.timezone)} />
     <CustomersScreen
@@ -104,6 +106,7 @@ async function CustomersContent({ searchParams }: { searchParams: Search }) {
       )}
     </CustomersScreen>
     </div>
+    </TenantStamp>
   );
 }
 

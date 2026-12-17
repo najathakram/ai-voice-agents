@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { SchedulingScreen } from "@/components/settings/scheduling/scheduling-screen";
 import { dayInZone, type MemberOption } from "@/components/settings/scheduling/model";
@@ -72,6 +73,7 @@ async function SchedulingContent({ googleResult }: { googleResult: GoogleOutcome
     );
   }
   return (
+    <TenantStamp id={active.tenantId}>
     <SchedulingScreen
       setup={setup}
       members={members}
@@ -87,6 +89,7 @@ async function SchedulingContent({ googleResult }: { googleResult: GoogleOutcome
         timeZone: active.tenant.timezone,
       }}
     />
+    </TenantStamp>
   );
 }
 

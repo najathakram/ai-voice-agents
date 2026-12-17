@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -22,6 +23,7 @@ async function SettingsContent() {
   ]);
   const address = typeof claims.data?.claims?.email === "string" ? claims.data.claims.email : null;
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <NotificationSettings
       prefs={prefs}
       email={{ address, connected: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM) }}
@@ -29,6 +31,7 @@ async function SettingsContent() {
       senderState={senderState}
       phone={phone}
     />
+    </TenantStamp>
   );
 }
 

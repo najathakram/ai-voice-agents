@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_ROLES, type MemberRole } from "@/modules/tenancy/model";
+import { MEMBER_ROLES, type MemberRole, STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 
 /** Pure rules for the team screens (no I/O), shared by the screens, the server actions and the unit tests. */
 
@@ -95,6 +95,7 @@ export function soleOwnerId(members: readonly TeamMember[]): string | null {
 // ---------------------------------------------------------------- answers of the write functions
 export type TeamFailCode =
   | "forbidden"
+  | "stale_tenant"
   | "invalid"
   | "already_member"
   | "already_invited"
@@ -107,6 +108,8 @@ export type TeamFailCode =
 
 export function teamMessage(code: TeamFailCode): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "forbidden":
       return "Only an owner can change the team.";
     case "invalid":

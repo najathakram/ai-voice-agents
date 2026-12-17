@@ -6,8 +6,8 @@ import { z } from "zod";
 import { formatPhone, normalizePhone } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/server/supabase-admin";
-import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import type { MemberRole } from "@/modules/tenancy/model";
+import { AuthorizationError, requireRole, requireRoleNoPageCheck } from "@/modules/tenancy/context";
+import { type MemberRole, sentTenantId } from "@/modules/tenancy/model";
 import { tenantToday } from "./present";
 import { listCustomers } from "./queries";
 import { type ActionResult, resultFromRpc } from "./result";
@@ -93,11 +93,11 @@ async function run<S extends z.ZodType, T extends object>(
   let tenantId: string;
   let who: { userId: string; role: MemberRole };
   try {
-    const ctx = await requireRole(roles);
+    const ctx = await requireRole(roles, sentTenantId(raw));
     tenantId = ctx.active.tenantId;
     who = { userId: ctx.userId, role: ctx.active.role };
   } catch (e) {
-    if (e instanceof AuthorizationError) return { ok: false, code: "forbidden" };
+    if (e instanceof AuthorizationError) return { ok: false, code: e.reason === "stale_tenant" ? "stale_tenant" : "forbidden" };
     return { ok: false, code: "failed" };
   }
 
@@ -126,6 +126,7 @@ const done = () => ({});
 const versionOf = (data: unknown) => ({ version: Number(data) });
 
 export async function saveContact(input: {
+  tenantId: string;
   contactId?: string | null;
   name?: string | null;
   phone?: string | null;
@@ -154,7 +155,7 @@ export async function saveContact(input: {
   );
 }
 
-export async function createJob(input: { contactId: string; scope?: string | null }): Promise<ActionResult<{ leadId: string }>> {
+export async function createJob(input: { tenantId: string; contactId: string; scope?: string | null }): Promise<ActionResult<{ leadId: string }>> {
   return run(
     JobInput,
     input,
@@ -165,15 +166,15 @@ export async function createJob(input: { contactId: string; scope?: string | nul
 }
 
 /** The Undo of "New job": the database removes the job only while it is exactly as created, else not_found. */
-export async function undoCreateJob(input: { leadId: string }): Promise<ActionResult> {
+export async function undoCreateJob(input: { tenantId: string; leadId: string }): Promise<ActionResult> {
   return run(LeadOnly, input, ANY, (rpc, tenantId, v) => rpc("lead_undo_create", { p_tenant_id: tenantId, p_lead_id: v.leadId }), done);
 }
 
-export async function setStage(input: { leadId: string; stage: string }): Promise<ActionResult> {
+export async function setStage(input: { tenantId: string; leadId: string; stage: string }): Promise<ActionResult> {
   return run(StageInput, input, ANY, (rpc, tenantId, v) => rpc("lead_set_stage", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_stage: v.stage }), done);
 }
 
-export async function setNextStep(input: { leadId: string; text: string | null; due: string | null; expectedVersion?: number | null }): Promise<ActionResult<{ version: number }>> {
+export async function setNextStep(input: { tenantId: string; leadId: string; text: string | null; due: string | null; expectedVersion?: number | null }): Promise<ActionResult<{ version: number }>> {
   return run(
     NextStepInput,
     input,
@@ -188,6 +189,7 @@ export async function setNextStep(input: { leadId: string; text: string | null; 
  * saw: `expectedText` and `expectedDue` are what the screen showed, and a colleague's newer step answers `conflict`.
  */
 export async function completeNextStep(input: {
+  tenantId: string;
   leadId: string;
   expectedText: string;
   expectedDue: string | null;
@@ -205,11 +207,12 @@ export async function completeNextStep(input: {
   );
 }
 
-export async function assignLead(input: { leadId: string; userId: string | null }): Promise<ActionResult> {
+export async function assignLead(input: { tenantId: string; leadId: string; userId: string | null }): Promise<ActionResult> {
   return run(AssignInput, input, ANY, (rpc, tenantId, v) => rpc("lead_assign", { p_tenant_id: tenantId, p_lead_id: v.leadId, p_user_id: v.userId }), done);
 }
 
 export async function saveJobDetails(input: {
+  tenantId: string;
   leadId: string;
   scope?: string | null;
   siteAddress?: string | null;
@@ -235,7 +238,7 @@ export async function saveJobDetails(input: {
   );
 }
 
-export async function addNote(input: { contactId: string; leadId?: string | null; body: string }): Promise<ActionResult<{ eventId: string }>> {
+export async function addNote(input: { tenantId: string; contactId: string; leadId?: string | null; body: string }): Promise<ActionResult<{ eventId: string }>> {
   return run(
     NoteAddInput,
     input,
@@ -256,24 +259,24 @@ async function othersNoteAsStaff(
   return data?.kind === "note" && data.actor_user_id !== who.userId;
 }
 
-export async function editNote(input: { eventId: string; body: string }): Promise<ActionResult> {
+export async function editNote(input: { tenantId: string; eventId: string; body: string }): Promise<ActionResult> {
   return run(NoteEditInput, input, ANY, (rpc, tenantId, v) => rpc("contact_note_edit", { p_tenant_id: tenantId, p_event_id: v.eventId, p_body: v.body }), done, othersNoteAsStaff);
 }
 
-export async function deleteNote(input: { eventId: string }): Promise<ActionResult> {
+export async function deleteNote(input: { tenantId: string; eventId: string }): Promise<ActionResult> {
   return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_delete", { p_tenant_id: tenantId, p_event_id: v.eventId }), done, othersNoteAsStaff);
 }
 
-export async function restoreNote(input: { eventId: string }): Promise<ActionResult> {
+export async function restoreNote(input: { tenantId: string; eventId: string }): Promise<ActionResult> {
   return run(EventOnly, input, ANY, (rpc, tenantId, v) => rpc("contact_note_restore", { p_tenant_id: tenantId, p_event_id: v.eventId }), done, othersNoteAsStaff);
 }
 
 /** Owner and manager only (checked here and again inside the database function). */
-export async function mergeContacts(input: { fromId: string; intoId: string }): Promise<ActionResult> {
+export async function mergeContacts(input: { tenantId: string; fromId: string; intoId: string }): Promise<ActionResult> {
   return run(MergeInput, input, LEAD_ROLES, (rpc, tenantId, v) => rpc("contact_merge", { p_tenant_id: tenantId, p_from_id: v.fromId, p_into_id: v.intoId }), done);
 }
 
-export async function unmergeContact(input: { contactId: string }): Promise<ActionResult> {
+export async function unmergeContact(input: { tenantId: string; contactId: string }): Promise<ActionResult> {
   return run(ContactOnly, input, LEAD_ROLES, (rpc, tenantId, v) => rpc("contact_unmerge", { p_tenant_id: tenantId, p_from_id: v.contactId }), done);
 }
 
@@ -294,7 +297,7 @@ export async function findCustomers(input: { q: string; excludeId?: string | nul
   if (!parsed.success) return { ok: false, code: "invalid" };
   let tenant: { tenantId: string; timeZone: string };
   try {
-    const ctx = await requireRole(ANY);
+    const ctx = await requireRoleNoPageCheck(ANY);
     tenant = { tenantId: ctx.active.tenantId, timeZone: ctx.active.tenant.timezone };
   } catch (e) {
     return { ok: false, code: e instanceof AuthorizationError ? "forbidden" : "failed" };
@@ -336,6 +339,7 @@ export interface DeletedRecords {
  * Calendar are not touched: `calendarEventsLeft` says how many the owner must remove there themselves.
  */
 export async function deleteCustomerRecords(input: {
+  tenantId: string;
   contactId: string;
 }): Promise<ActionResult<{ deleted: DeletedRecords; calendarEventsLeft: number; recordingsNotRemoved: number }>> {
   const r = await run(

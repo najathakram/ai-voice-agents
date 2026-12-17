@@ -66,7 +66,7 @@ export function NotificationBell() {
     if (wasRead) return;
     bell.patch((s) => ({ ...s, unread: Math.max(0, s.unread - 1), items: s.items.map((i) => (i.id === id ? { ...i, read: true } : i)) }));
     try {
-      await markRead({ ids: [id] });
+      await markRead({ tenantId: bell.tenantId, ids: [id] });
     } finally {
       announceAlertsChanged();
     }
@@ -75,7 +75,7 @@ export function NotificationBell() {
   async function readAll() {
     bell.patch((s) => ({ ...s, unread: 0, items: s.items.map((i) => ({ ...i, read: true })) }));
     try {
-      await markAllRead();
+      await markAllRead({ tenantId: bell.tenantId });
     } finally {
       announceAlertsChanged();
     }

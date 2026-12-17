@@ -6,7 +6,7 @@ import { z } from "zod";
 import { normalizePhone } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import type { MemberRole } from "@/modules/tenancy/model";
+import { type MemberRole, sentTenantId } from "@/modules/tenancy/model";
 import { NOTIFICATION_KINDS } from "./present";
 
 const ANY: readonly MemberRole[] = ["owner", "manager", "staff"];
@@ -21,7 +21,7 @@ type Rpc = Awaited<ReturnType<typeof createClient>>["rpc"];
 
 /**
  * One shape for every action: Zod first, then the role check, then one RPC. The business comes from the verified
- * session, never from the caller. No raw database error ever leaves the server.
+ * session; the id the page sent is only compared with it (`stale_tenant` on a mismatch), never used. No raw database error ever leaves the server.
  */
 async function run<S extends z.ZodType>(
   schema: S,
@@ -34,9 +34,10 @@ async function run<S extends z.ZodType>(
   if (!parsed.success) return { ok: false, code: "invalid" };
   let tenantId: string;
   try {
-    tenantId = (await requireRole(roles)).active.tenantId;
+    tenantId = (await requireRole(roles, sentTenantId(raw))).active.tenantId;
   } catch (e) {
-    return { ok: false, code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+    if (e instanceof AuthorizationError) return { ok: false, code: e.reason === "stale_tenant" ? "stale_tenant" : "forbidden" };
+    return { ok: false, code: "failed" };
   }
   try {
     const supabase = await createClient();
@@ -65,7 +66,7 @@ const fromBool = (data: unknown): NotificationResult => (data === true ? { ok: t
 
 // ---------------------------------------------------------------- alerts
 
-export async function markRead(input: { ids: string[] }): Promise<NotificationResult> {
+export async function markRead(input: { tenantId: string; ids: string[] }): Promise<NotificationResult> {
   return run(
     z.object({ ids: z.array(id).min(1).max(50) }),
     input,
@@ -75,34 +76,34 @@ export async function markRead(input: { ids: string[] }): Promise<NotificationRe
   );
 }
 
-export async function markAllRead(): Promise<NotificationResult> {
+export async function markAllRead(input: { tenantId: string }): Promise<NotificationResult> {
   return run(
     z.object({}),
-    {},
+    input,
     ANY,
     (rpc, tenantId) => rpc("notification_mark_all_read", { p_tenant_id: tenantId }),
     () => ({ ok: true }),
   );
 }
 
-export async function dismissNotification(input: { id: string }): Promise<NotificationResult> {
+export async function dismissNotification(input: { tenantId: string; id: string }): Promise<NotificationResult> {
   return run(z.object({ id }), input, ANY, (rpc, tenantId, v) => rpc("notification_dismiss", { p_tenant_id: tenantId, p_id: v.id }), fromBool);
 }
 
 /** The Undo of dismiss. */
-export async function restoreNotification(input: { id: string }): Promise<NotificationResult> {
+export async function restoreNotification(input: { tenantId: string; id: string }): Promise<NotificationResult> {
   return run(z.object({ id }), input, ANY, (rpc, tenantId, v) => rpc("notification_restore", { p_tenant_id: tenantId, p_id: v.id }), fromBool);
 }
 
 /** "Try again" on an owner alert that did not arrive. The database allows owners and managers, own rows only. */
-export async function retryDelivery(input: { deliveryId: string }): Promise<NotificationResult> {
+export async function retryDelivery(input: { tenantId: string; deliveryId: string }): Promise<NotificationResult> {
   return run(z.object({ deliveryId: id }), input, LEAD, (rpc, tenantId, v) => rpc("notification_delivery_retry", { p_tenant_id: tenantId, p_delivery_id: v.deliveryId }), fromJson);
 }
 
 // ---------------------------------------------------------------- settings
 
 /** One email switch for one kind. The text switch is `setTextAlerts`. */
-export async function setEmailPref(input: { kind: string; email: boolean }): Promise<NotificationResult> {
+export async function setEmailPref(input: { tenantId: string; kind: string; email: boolean }): Promise<NotificationResult> {
   return run(
     z.object({ kind: Kind, email: z.boolean() }),
     input,
@@ -113,7 +114,7 @@ export async function setEmailPref(input: { kind: string; email: boolean }): Pro
 }
 
 /** The "Text me about urgent calls" switch. Only the urgent kind has a text switch; email is left alone. */
-export async function setTextAlerts(input: { on: boolean }): Promise<NotificationResult> {
+export async function setTextAlerts(input: { tenantId: string; on: boolean }): Promise<NotificationResult> {
   return run(
     z.object({ on: z.boolean() }),
     input,
@@ -133,19 +134,19 @@ const Phone = z
   });
 
 /** Sends a 6 digit code to the number. A number that cannot be a phone number is refused here with the same words. */
-export async function startPhoneVerify(input: { phone: string }): Promise<NotificationResult> {
+export async function startPhoneVerify(input: { tenantId: string; phone: string }): Promise<NotificationResult> {
   const parsed = z.object({ phone: Phone }).safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid_phone" };
   return run(
     z.object({ phone: z.string() }),
-    { phone: parsed.data.phone },
+    { tenantId: input.tenantId, phone: parsed.data.phone },
     LEAD,
     (rpc, tenantId, v) => rpc("member_text_phone_start", { p_tenant_id: tenantId, p_phone_e164: v.phone }),
     fromJson,
   );
 }
 
-export async function confirmPhone(input: { code: string }): Promise<NotificationResult> {
+export async function confirmPhone(input: { tenantId: string; code: string }): Promise<NotificationResult> {
   return run(
     z.object({ code: z.string().trim().regex(/^[0-9]{6}$/) }),
     input,

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -46,6 +47,7 @@ export function NotificationsScreen({
   const [readNow, setReadNow] = useState<ReadonlySet<string>>(new Set());
   const [, startTransition] = useTransition();
   const { notify, region } = useNotice();
+  const tenantId = useTenantStamp();
   const now = new Date(nowIso);
 
   // L-022: an optimistic change hides what the server copy still shows.
@@ -62,7 +64,7 @@ export function NotificationsScreen({
   async function dismiss(id: string) {
     setHidden((h) => new Set(h).add(id));
     focusHeading();
-    const r = await dismissNotification({ id });
+    const r = await dismissNotification({ tenantId, id });
     if (!r.ok) {
       setHidden((h) => {
         const next = new Set(h);
@@ -74,7 +76,7 @@ export function NotificationsScreen({
     }
     notify("Alert dismissed.", {
       undo: async () => {
-        const back = await restoreNotification({ id });
+        const back = await restoreNotification({ tenantId, id });
         if (back.ok) {
           setHidden((h) => {
             const next = new Set(h);
@@ -91,7 +93,7 @@ export function NotificationsScreen({
 
   async function readAll() {
     setReadNow(new Set(shown.map((i) => i.id)));
-    const r = await markAllRead();
+    const r = await markAllRead({ tenantId });
     if (r.ok) notify("All alerts marked as read.");
     else {
       setReadNow(new Set());
@@ -103,7 +105,7 @@ export function NotificationsScreen({
   function opened(id: string, wasRead: boolean) {
     if (wasRead) return;
     setReadNow((s) => new Set(s).add(id));
-    void markRead({ ids: [id] }).then(() => announceAlertsChanged());
+    void markRead({ tenantId, ids: [id] }).then(() => announceAlertsChanged());
   }
 
   return (

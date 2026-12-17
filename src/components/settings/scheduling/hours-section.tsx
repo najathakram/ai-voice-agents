@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,7 @@ import type { ToastHost } from "./toast-host";
  */
 export function HoursSection({ hours, timezoneLabel, show }: { hours: BusinessHoursRow[]; timezoneLabel: string; show: ToastHost["show"] }) {
   const ids = useId();
+  const tenantId = useTenantStamp();
   const savedDays = weekFromRows(hours);
   const savedKey = hoursKey(savedDays);
 
@@ -85,7 +87,7 @@ export function HoursSection({ hours, timezoneLabel, show }: { hours: BusinessHo
   async function write(days: DayDraft[], done: string) {
     setSaving(true);
     try {
-      const r = await setBusinessHours({ hours: hoursPayload(days) });
+      const r = await setBusinessHours({ tenantId, hours: hoursPayload(days) });
       if (!r.ok) {
         show(settingsMessage(r.code), { failure: true });
         return;
@@ -98,7 +100,7 @@ export function HoursSection({ hours, timezoneLabel, show }: { hours: BusinessHo
       show(done, {
         undo: previous
           ? async () => {
-              const back = await setBusinessHours({ hours: previous });
+              const back = await setBusinessHours({ tenantId, hours: previous });
               if (!back.ok) return show(settingsMessage(back.code), { failure: true });
               const week = weekFromRows(previous);
               setDraft(week);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +27,7 @@ const UNFINISHED = {
 export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; view: PublishView | null; timezone: string }) {
   const ids = useId();
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const [ask, setAsk] = useState<Ask | null>(null);
   // `ask` is already null while the dialog closes, so the button to give focus back to is kept here.
   const lastAsk = useRef<Ask>("publish");
@@ -68,10 +70,10 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
     setBusy(true);
     setStatus(null);
     try {
-      const r = await (which === "rollback" ? rollBackReceptionist() : publishReceptionist());
+      const r = await (which === "rollback" ? rollBackReceptionist(tenantId) : publishReceptionist(tenantId));
       setStatus(r.ok ? { text: which === "rollback" ? (resend ? "Done. Callers hear the version that is published now." : "Rolled back. Callers hear the previous version.") : "Published. Callers hear the new version from their next call.", error: false } : { text: agentMessage(r.code), error: true });
       setAsk(null);
-      router.refresh();
+      if (r.ok || r.code !== "stale_tenant") router.refresh();
     } catch {
       setStatus({ text: agentMessage("failed"), error: true });
       setAsk(null);

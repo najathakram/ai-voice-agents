@@ -50,7 +50,7 @@ export function TenantSwitcher({ tenants, activeId }: { tenants: readonly Switch
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" className="min-h-11 min-w-0 max-w-[14rem] justify-between gap-2 md:min-h-9" data-testid="tenant-switcher">
+        <Button type="button" variant="outline" className="min-h-11 min-w-0 max-w-[14rem] shrink justify-between gap-2 md:min-h-9" data-testid="tenant-switcher">
           <span className="truncate">{active?.name ?? "Choose business"}</span>
           <ChevronsUpDown className="size-4 opacity-60" aria-hidden="true" />
           <span className="sr-only">Switch business</span>

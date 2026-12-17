@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { AppointmentsScreen } from "@/components/appointments/appointments-screen";
 import type { ScreenData } from "@/components/appointments/model";
@@ -72,10 +73,12 @@ async function AppointmentsContent({ searchParams }: { searchParams: Search }) {
   }
 
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <div className="flex flex-col gap-3">
       <ScreenRefresh updatedAt={formatClock(now.toISOString(), timeZone)} />
       <AppointmentsScreen data={data} />
     </div>
+    </TenantStamp>
   );
 }
 

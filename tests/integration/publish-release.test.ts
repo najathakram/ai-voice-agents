@@ -102,9 +102,11 @@ async function newRelease(t: SyntheticTenant, answer: string): Promise<string> {
 }
 const statusOf = async (id: string) => (await db.from("agent_releases").select("status").eq("id", id).single()).data!.status as string;
 const publishedCount = async (t: SyntheticTenant) => (await db.from("agent_releases").select("id").eq("tenant_id", t.tenantId).eq("status", "published")).data!.length;
+let T = "";
 const as = (m: Member, t: SyntheticTenant) => {
   h.client = m.client;
   h.jar.set("active_tenant", t.tenantId);
+  T = t.tenantId;
 };
 
 beforeAll(async () => {
@@ -253,9 +255,9 @@ describe("the credential gate", () => {
     expect(await statusOf(id)).toBe("approved");
     // The owner action, for business B whose only credential is revoked, creates no release.
     as(otherOwner, b);
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "no_knowledge" });
+    expect(await A.publishReceptionist(T)).toEqual({ ok: false, code: "no_knowledge" });
     await db.from("knowledge_versions").insert({ tenant_id: b.tenantId, version: 1, status: "published", content: emptyContent("B"), published_at: new Date().toISOString() });
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "not_connected" });
+    expect(await A.publishReceptionist(T)).toEqual({ ok: false, code: "not_connected" });
     expect((await db.from("agent_releases").select("id").eq("tenant_id", b.tenantId)).data).toEqual([]);
   });
 });
@@ -264,13 +266,13 @@ describe("the owner actions", () => {
   it("only an owner publishes or rolls back; staff and managers are refused", async () => {
     for (const who of [manager, staff]) {
       as(who, a);
-      expect(await A.publishReceptionist()).toEqual({ ok: false, code: "forbidden" });
-      expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "forbidden" });
+      expect(await A.publishReceptionist(T)).toEqual({ ok: false, code: "forbidden" });
+      expect(await A.rollBackReceptionist(T)).toEqual({ ok: false, code: "forbidden" });
     }
   });
 
   it("roll back with nothing replaced is not_found", async () => {
     as(otherOwner, b);
-    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "not_found" });
+    expect(await A.rollBackReceptionist(T)).toEqual({ ok: false, code: "not_found" });
   });
 });
