@@ -28,7 +28,8 @@ const dollars = (cents: number) => formatCents(cents).replace(/\.00$/, "");
 /** The /setup page's words (amendment R11). Pure: no done marks, so nothing can show done out of order. */
 export function setupView({ billingState, role, plan }: { billingState: BillingState; role: MemberRole; plan: SetupPlan }) {
   let pay: Omit<SetupStep, "title">;
-  if (countsAsPaying(billingState)) {
+  // Grace and paused have paid their first $898 already: telling them to pay it again would be false; Billing shows the problem.
+  if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {
     pay = {
       body: "Thank you, we have your payment. We're connecting your number, usually within one business day. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
       links: [

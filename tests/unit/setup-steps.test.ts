@@ -35,8 +35,8 @@ describe("setupView", () => {
     }
   });
 
-  // countsAsPaying (billing/state.ts): only active and ending are paying.
-  it.each(["active", "ending"] as const)("%s (paying) shows the paid text and no Pay link", (billingState) => {
+  // Paid at least once: active, ending (countsAsPaying), and grace and collection_paused (first payment made).
+  it.each(["active", "ending", "grace", "collection_paused"] as const)("%s (paid at least once) shows the paid text and no Pay link", (billingState) => {
     for (const role of ["owner", "manager"] as const) {
       const s = pay(setupView({ billingState, role, plan }));
       expect(s.body).toContain("Thank you, we have your payment.");
@@ -46,7 +46,7 @@ describe("setupView", () => {
     }
   });
 
-  it.each(["incomplete", "lapsed", "grace", "collection_paused"] as const)("%s (not paying) shows the same text as none, for each role", (billingState) => {
+  it.each(["incomplete", "lapsed"] as const)("%s (not paying) shows the same text as none, for each role", (billingState) => {
     for (const role of ["owner", "manager", "staff"] as const) {
       expect(pay(setupView({ billingState, role, plan }))).toEqual(pay(setupView({ billingState: "none", role, plan })));
     }
