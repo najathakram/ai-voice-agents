@@ -400,7 +400,7 @@ function PersonDialog({
               onChange={(e) => set("name", e.target.value)}
             />
           </Field>
-          <Field id={`${ids}-label`} label="Role label (optional)" hint="For example Estimator or Crew lead." error={labelErr}>
+          <Field id={`${ids}-label`} label="Role label (optional)" hint="For example Manager, Stylist or Front desk." error={labelErr}>
             <Input
               id={`${ids}-label`}
               name="roleLabel"

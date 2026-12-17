@@ -7,6 +7,8 @@ For autonomous implementation, start with `FACTORY-START.md` and `CLAUDE-FACTORY
 # AI receptionist | Production engineering handoff
 Revision 2.0 | 9 December 2026 | Proposed, not deployed
 
+**Who it is for:** any business that needs an assistant who talks to its customers, such as contractors, plumbers, roofers and builders, and also clinics, salons, law and accounting offices, property managers and repair shops.
+
 **Start here:** Read `CLAUDE.md`, `START-CLAUDE.md`, `docs/00-decisions.md`, and `docs/13-srs.md`. The original planning documents are updated and supplemented here. This package is a specification, not application source code. No customer secrets, data, vendor accounts or production routing have been configured.
 
 ## Deliverables
