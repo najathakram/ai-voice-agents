@@ -11,7 +11,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Q99 | Owner ask: take the card at sign-up, 7-day trial and onboarding, first charge on day 7 (architect panel Full: money, signin) | Panel ruling and owner box, then a build if the owner picks it | IN_PROGRESS | nothing | 2h | owner | Owner 2026-12-17; panel run local-assets/architect-panel/2026-12-17-q99-trial |
+| 1 | Q99 | Owner ask: take the card at sign-up, 7-day trial and onboarding, first charge on day 7 (architect panel Full: money, signin) | Panel ruling and owner box, then a build if the owner picks it | IN_PROGRESS | nothing | 2h | owner | Owner 2026-12-17; panel ruling O2 amended; owner box chose A (card after email confirm, $898 on day 7); decision local-assets/architect-panel/2026-12-17-q99-trial |
 
 ## Waiting on the owner (21)
 
