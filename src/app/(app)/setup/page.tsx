@@ -1,0 +1,69 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { loadSetupData } from "@/modules/setup/load";
+import { setupView } from "@/modules/setup/steps";
+import { requireMembership } from "@/modules/tenancy/context";
+
+export const metadata = { title: "Set up oiee" };
+
+const LINK = "inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+async function SetupContent() {
+  const { active } = await requireMembership();
+  let data;
+  try {
+    data = await loadSetupData(active.tenantId, active.role);
+  } catch {
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" role="alert">
+        <h2 className="text-lg font-semibold">Setup could not load</h2>
+        <p className="text-sm text-muted-foreground">Reload the page to try again.</p>
+        <a href="/setup" className={LINK}>Try again</a>
+      </div>
+    );
+  }
+  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan });
+  return (
+    <>
+      <p className="text-sm text-muted-foreground">{view.intro}</p>
+      <ol className="flex flex-col gap-4">
+        {view.steps.map((step, i) => (
+          <li key={step.title} className="flex flex-col gap-2 rounded-lg border bg-card p-4 md:p-5" aria-labelledby={`step-${i}`}>
+            <h2 id={`step-${i}`} className="text-base font-semibold">
+              Step {i + 1}. {step.title}
+            </h2>
+            <p className="text-sm">{step.body}</p>
+            {step.agreement && (
+              <p className="text-sm text-muted-foreground">
+                By continuing you agree to the{" "}
+                <a href="https://oiee.io/terms" className="underline underline-offset-4">Terms</a> and{" "}
+                <a href="https://oiee.io/privacy" className="underline underline-offset-4">Privacy Policy</a>.
+              </p>
+            )}
+            {step.links.length > 0 && (
+              <div className="flex flex-wrap gap-x-5">
+                {step.links.map((l) => (
+                  <Link key={l.href} href={l.href} className={LINK}>
+                    {l.label}
+                  </Link>
+                ))}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+export default function SetupPage() {
+  return (
+    <div className="flex max-w-2xl flex-col gap-4" data-testid="setup-page">
+      <h1 className="text-2xl font-semibold tracking-tight">Set up oiee</h1>
+      <Suspense fallback={<Skeleton className="h-64 w-full" aria-busy="true" aria-label="Loading setup" />}>
+        <SetupContent />
+      </Suspense>
+    </div>
+  );
+}

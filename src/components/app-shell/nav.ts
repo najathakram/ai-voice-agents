@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { CalendarDays, CreditCard, House, PhoneIncoming, Settings, Users } from "lucide-react";
+import { CalendarDays, CreditCard, House, ListChecks, PhoneIncoming, Settings, Users } from "lucide-react";
 import type { MemberRole } from "@/modules/tenancy/model";
 
 export interface NavItem {
@@ -25,6 +25,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
   { href: "/settings", label: "Settings", icon: Settings, mobile: false, roles: ["owner", "manager"] },
   { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, roles: ["owner"] },
+  // Last, beside Billing where an owner goes live: ahead of Settings it would cost every owner a key press.
+  { href: "/setup", label: "Setup", icon: ListChecks, mobile: false, roles: ["owner"] },
 ];
 
 /** Five tabs fit the bottom bar; Alerts and More take two, so this many routes can show. */
