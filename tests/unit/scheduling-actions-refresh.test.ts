@@ -19,7 +19,7 @@ const { holdSlot } = await import("@/modules/scheduling/actions");
 describe("holdSlot", () => {
   it("answers and does not render the visits page inside its own answer", async () => {
     const id = "22222222-2222-4222-8222-222222222222";
-    const r = await holdSlot({ staffId: id, appointmentTypeId: id, startsAt: "2026-12-20T15:00:00.000Z" });
+    const r = await holdSlot({ tenantId: id, staffId: id, appointmentTypeId: id, startsAt: "2026-12-20T15:00:00.000Z" });
     expect(r).toMatchObject({ ok: false });
     expect(revalidatePath).not.toHaveBeenCalled();
   });

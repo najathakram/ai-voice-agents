@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -104,4 +104,27 @@ describe("check-migrations-immutable against a planted repository", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+describe("the page stamp guard (Q76)", () => {
+  const files = (readdirSync("src", { recursive: true }) as string[])
+    .filter((f) => /\.tsx?$/.test(f))
+    .map((f) => path.join("src", f).replaceAll("\\", "/"));
+  const text = (f: string) => readFileSync(f, "utf8");
+
+  it("requireRoleNoPageCheck is used only by the 8 allowed files, and no database call takes its p_tenant_id from the sent id", () => {
+    const users = files.filter((f) => f !== "src/modules/tenancy/context.ts" && text(f).includes("requireRoleNoPageCheck(")).sort();
+    expect(users).toEqual([
+      "src/app/api/exports/calls/route.ts",
+      "src/app/api/exports/customers/route.ts",
+      "src/app/api/integrations/google/start/route.ts",
+      "src/modules/calls/recording-actions.ts",
+      "src/modules/customers/actions.ts",
+      "src/modules/measurement/actions.ts",
+      "src/modules/notifications/bell.ts",
+      "src/modules/scheduling/actions.ts",
+    ]);
+    // The sent id is only compared; every rpc keeps taking the open business from the verified session.
+    expect(files.filter((f) => /\brequireRole\(/.test(text(f)) && /p_tenant_id:\s*(?:input|v|parsed\.data|raw)\.tenantId/.test(text(f)))).toEqual([]);
+  });
 });

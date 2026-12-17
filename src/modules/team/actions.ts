@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import { activeTenantCookie, MEMBER_ROLES } from "@/modules/tenancy/model";
+import { activeTenantCookie, MEMBER_ROLES, sentTenantId } from "@/modules/tenancy/model";
 import {
   PUBLIC_LINK_GAP_SECONDS,
   RESEND_GAP_SECONDS,
@@ -37,11 +37,12 @@ const Id = z.uuid();
 type Fail = { ok: false; code: TeamFailCode };
 const fail = (code: TeamFailCode): Fail => ({ ok: false, code });
 
-async function ownerTenant(): Promise<{ tenantId: string } | Fail> {
+async function ownerTenant(input: unknown): Promise<{ tenantId: string } | Fail> {
   try {
-    return { tenantId: (await requireRole(["owner"])).active.tenantId };
+    return { tenantId: (await requireRole(["owner"], sentTenantId(input))).active.tenantId };
   } catch (e) {
-    return fail(e instanceof AuthorizationError ? "forbidden" : "failed");
+    if (e instanceof AuthorizationError) return fail(e.reason === "stale_tenant" ? "stale_tenant" : "forbidden");
+    return fail("failed");
   }
 }
 
@@ -50,11 +51,11 @@ function refresh() {
 }
 
 /** Saves an invitation and sends its email. The owner always gets "saved" plus the recorded send state. */
-export async function inviteMember(input: { email: string; role: MemberRole }): Promise<InviteResult> {
+export async function inviteMember(input: { tenantId: string; email: string; role: MemberRole }): Promise<InviteResult> {
   const email = normalizeEmail(input?.email);
   const role = Role.safeParse(input?.role);
   if (!email || !role.success) return fail("invalid");
-  const who = await ownerTenant();
+  const who = await ownerTenant(input);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -72,10 +73,10 @@ export async function inviteMember(input: { email: string; role: MemberRole }): 
 }
 
 /** Resend for an open invitation of this business. A second send inside the gap is refused (`too_soon`). */
-export async function resendInvitation(input: { invitationId: string }): Promise<{ ok: true; sendState: SendState; sendError: SendErrorCode | null } | Fail> {
+export async function resendInvitation(input: { tenantId: string; invitationId: string }): Promise<{ ok: true; sendState: SendState; sendError: SendErrorCode | null } | Fail> {
   const id = Id.safeParse(input?.invitationId);
   if (!id.success) return fail("invalid");
-  const who = await ownerTenant();
+  const who = await ownerTenant(input);
   if ("ok" in who) return who;
   try {
     const sent = await sendInvitationEmail(id.data, { tenantId: who.tenantId, minGapSeconds: RESEND_GAP_SECONDS });
@@ -87,10 +88,10 @@ export async function resendInvitation(input: { invitationId: string }): Promise
   }
 }
 
-export async function cancelInvitation(input: { invitationId: string }): Promise<{ ok: true } | Fail> {
+export async function cancelInvitation(input: { tenantId: string; invitationId: string }): Promise<{ ok: true } | Fail> {
   const id = Id.safeParse(input?.invitationId);
   if (!id.success) return fail("invalid");
-  const who = await ownerTenant();
+  const who = await ownerTenant(input);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -105,10 +106,10 @@ export async function cancelInvitation(input: { invitationId: string }): Promise
 }
 
 /** Undo of a role change is this same action with the previous role and the role the change made as `expectedRole`. */
-export async function changeMemberRole(input: { userId: string; role: MemberRole; expectedRole: MemberRole }): Promise<SetRoleResult> {
+export async function changeMemberRole(input: { tenantId: string; userId: string; role: MemberRole; expectedRole: MemberRole }): Promise<SetRoleResult> {
   const p = z.object({ userId: Id, role: Role, expectedRole: Role }).safeParse(input);
   if (!p.success) return fail("invalid");
-  const who = await ownerTenant();
+  const who = await ownerTenant(input);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -127,10 +128,10 @@ export async function changeMemberRole(input: { userId: string; role: MemberRole
   }
 }
 
-export async function removeMember(input: { userId: string }): Promise<RemoveResult> {
+export async function removeMember(input: { tenantId: string; userId: string }): Promise<RemoveResult> {
   const p = z.object({ userId: Id }).safeParse(input);
   if (!p.success) return fail("invalid");
-  const who = await ownerTenant();
+  const who = await ownerTenant(input);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -145,10 +146,10 @@ export async function removeMember(input: { userId: string }): Promise<RemoveRes
 }
 
 /** Undo of a removal (the database allows it for 2 minutes). */
-export async function restoreMember(input: { userId: string; role: MemberRole }): Promise<{ ok: true } | Fail> {
+export async function restoreMember(input: { tenantId: string; userId: string; role: MemberRole }): Promise<{ ok: true } | Fail> {
   const p = z.object({ userId: Id, role: Role }).safeParse(input);
   if (!p.success) return fail("invalid");
-  const who = await ownerTenant();
+  const who = await ownerTenant(input);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();

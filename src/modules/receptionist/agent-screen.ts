@@ -3,11 +3,13 @@
  * The database functions stay the authority (validation, roles); these only shape input and say errors in plain words.
  */
 import { normalizePhone } from "@/lib/format";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { E164_RE } from "./transfer";
 import { PRICE_UNITS, type KnowledgeContent, type PriceUnit } from "./types";
 
 export type AgentCode =
   | "forbidden"
+  | "stale_tenant"
   | "invalid"
   | "stale"
   | "no_draft"
@@ -31,6 +33,7 @@ export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: Ag
 
 const MESSAGES: Record<AgentCode, string> = {
   forbidden: "Only an owner can do that. Ask an owner.",
+  stale_tenant: STALE_TENANT_TEXT,
   invalid: "Check the highlighted details and try again.",
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
   price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",

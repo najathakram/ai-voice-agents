@@ -11,6 +11,8 @@ export interface BellState {
   items: NotificationItem[];
   /** The business time zone, so times here match the Alerts page. */
   timeZone: string;
+  /** The business this bell is showing (from its own answer), sent with its saves. */
+  tenantId: string;
 }
 
 const CHANGED = "oiee:alerts-changed";
@@ -28,7 +30,7 @@ export function announceAlertsChanged(): void {
  * offline page. While the browser is offline it does not ask at all, and it asks once when the connection is back.
  */
 export function useBell(): BellState & { refresh: () => Promise<void>; patch: (fn: (s: BellState) => BellState) => void } {
-  const [state, setState] = useState<BellState>({ loaded: false, unread: 0, items: [], timeZone: "UTC" });
+  const [state, setState] = useState<BellState>({ loaded: false, unread: 0, items: [], timeZone: "UTC", tenantId: "" });
   const alive = useRef(true);
   // Only the newest ask may set the count: a slow older answer never overwrites a fresher one.
   const latest = useRef(0);
@@ -41,7 +43,7 @@ export function useBell(): BellState & { refresh: () => Promise<void>; patch: (f
       const res = await fetch("/api/notifications/bell", { cache: "no-store", credentials: "same-origin" });
       if (!res.ok) return;
       const r = (await res.json()) as BellResult;
-      if (alive.current && seq === latest.current && r.ok) setState({ loaded: true, unread: r.unread, items: r.items, timeZone: r.timeZone });
+      if (alive.current && seq === latest.current && r.ok) setState({ loaded: true, unread: r.unread, items: r.items, timeZone: r.timeZone, tenantId: r.tenantId });
     } catch {
       // keep the last answer
     }

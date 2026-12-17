@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseOutcome, parseSince } from "@/modules/calls/outcome-filter";
 import { listCallsForExport } from "@/modules/calls/queries";
 import { parseCallSearch, SEARCH_MAX } from "@/modules/calls/search";
-import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
+import { AuthorizationError, requireRoleNoPageCheck } from "@/modules/tenancy/context";
 
 /**
  * The calls CSV (UC20, UC21): the list the person is looking at (outcome, search, last 7 days), newest first, up to
@@ -21,7 +21,7 @@ function refuse(status: number, error: string) {
 export async function GET(request: NextRequest) {
   let ctx;
   try {
-    ctx = await requireRole(["owner", "manager"]);
+    ctx = await requireRoleNoPageCheck(["owner", "manager"]);
   } catch (e) {
     if (e instanceof AuthorizationError) return e.reason === "unauthenticated" ? refuse(401, "unauthorized") : refuse(403, "forbidden");
     throw e;

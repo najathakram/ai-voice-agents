@@ -6,6 +6,7 @@
  * `NotificationKind` comes from ./types (B2). The text skip reasons are kept here as plain strings on purpose: the
  * database stores them as `^[a-z0-9_]{1,40}$`, so an unknown one must still get a calm sentence.
  */
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { NOTIFICATION_KINDS, type NotificationKind } from "./types";
 
 export { NOTIFICATION_KINDS };
@@ -348,6 +349,8 @@ export function resendSecondsLeft(sentAtMs: number | null, nowMs: number): numbe
 /** Plain answers to "send me a code". `invalid_phone`, `stopped` and the like say the number cannot get texts. */
 export function verifyStartError(code: string): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "invalid_phone":
       return "That number cannot get texts. Check it, or use a mobile number.";
     case "stopped":
@@ -369,6 +372,8 @@ export function verifyStartError(code: string): string {
 
 export function verifyConfirmError(code: string, triesLeft?: number | null): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "wrong_code":
       return triesLeft != null && triesLeft > 0
         ? `That code is not right. ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left.`
@@ -391,6 +396,8 @@ export function verifyConfirmError(code: string, triesLeft?: number | null): str
 /** Plain words for a failed save. Never a raw database message. */
 export function failureText(code: string): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "forbidden":
       return "You are not allowed to change that.";
     case "not_found":

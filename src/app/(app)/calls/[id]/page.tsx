@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -19,6 +20,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
   const feedback = (await feedbackForCalls(ctx.active.tenantId, [call.id])).get(call.id);
 
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <CallNoticeHost>
     <div className="flex flex-col gap-3">
       <Link href="/calls" className="inline-flex min-h-11 w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -27,6 +29,7 @@ async function Detail({ params }: { params: Promise<{ id: string }> }) {
       <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h1" feedback={feedback} />
     </div>
     </CallNoticeHost>
+    </TenantStamp>
   );
 }
 

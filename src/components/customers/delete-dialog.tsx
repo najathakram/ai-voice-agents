@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ function doneMessage(title: string, callsKeptBlank: number, calendarEventsLeft: 
 
 export function DeleteDialog({ open, onOpenChange, contactId, title }: { open: boolean; onOpenChange: (open: boolean) => void; contactId: string; title: string }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [failed, setFailed] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function DeleteDialog({ open, onOpenChange, contactId, title }: { open: b
     if (pending) return;
     setFailed(null);
     startTransition(async () => {
-      const r = await perform(() => deleteCustomerRecords({ contactId }), {
+      const r = await perform(() => deleteCustomerRecords({ tenantId, contactId }), {
         success: (x) => doneMessage(title, x.deleted.callsKeptBlank, x.calendarEventsLeft, x.recordingsNotRemoved),
         // The customer is gone, so the toast must not name them as "another customer" (and there is no way back).
         customer: undefined,

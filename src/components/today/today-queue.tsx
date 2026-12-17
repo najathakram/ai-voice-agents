@@ -11,9 +11,11 @@ import { cn } from "@/lib/utils";
 import { SignedOutNotice } from "@/components/session/signed-out-notice";
 import { recordSignal } from "@/lib/signals";
 import { sessionEnded } from "@/lib/session";
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { setFollowUpMany, undoFollowUpMany } from "@/modules/calls/actions";
 import type { TodayTab } from "@/modules/calls/queries";
 import type { FollowUpStatus } from "@/modules/calls/types";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { CountHeadline } from "./count-headline";
 import { todayHref } from "./href";
 import { gsap, prefersReducedMotion, useGSAP } from "./motion";
@@ -74,6 +76,7 @@ interface UndoOutcome {
   ok: boolean;
   restored: number;
   skipped: number;
+  staleTenant?: true;
 }
 
 function skippedMessage(n: number): string {
@@ -127,6 +130,7 @@ function CheckDraw() {
 export function TodayQueue(props: TodayQueueProps) {
   const { tab, q, searching, shortQuery, needsCount, answered7d, updated, items, truncated, selectedId, explicit, pinned, children } = props;
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const [, startTransition] = useTransition();
   const [optimisticSelected, setOptimisticSelected] = useOptimistic(selectedId);
   const [leaving, markLeaving] = useOptimistic<string[], string>([], (state, id) => [...state, id]);
@@ -290,7 +294,7 @@ export function TodayQueue(props: TodayQueueProps) {
       let ended = false;
       let result: Awaited<ReturnType<typeof setFollowUpMany>> = { ok: false, changed: [] };
       try {
-        result = await setFollowUpMany(ids, next);
+        result = await setFollowUpMany(tenantId, ids, next);
       } catch {
         result = { ok: false, changed: [] };
       }
@@ -302,13 +306,13 @@ export function TodayQueue(props: TodayQueueProps) {
         if (ended) {
           setToast(null);
           setSignedOut(true);
-        } else showToast(FAILED, false, "failure");
+        } else showToast(result.staleTenant ? STALE_TENANT_TEXT : FAILED, false, "failure");
         return;
       }
       setSignedOut(false);
       // Undo sends back exactly the calls this save changed, and only those still in the state it left them in.
       const changed = result.changed;
-      undoRef.current = { run: () => undoFollowUpMany(changed, next) };
+      undoRef.current = { run: () => undoFollowUpMany(tenantId, changed, next) };
       showToast(next === "done" ? "Marked done." : "Moved to Needs you.", true);
       if (fromDetail && leave) headingRef.current?.focus();
       // The pane showed a call that has just been dealt with: let the choice go back to the top of the list.
@@ -345,7 +349,7 @@ export function TodayQueue(props: TodayQueueProps) {
       } else {
         recordSignal("undo_refused", "today", "call.undo");
         undoRef.current = u;
-        showToast(FAILED, true, "failure");
+        showToast(outcome.staleTenant ? STALE_TENANT_TEXT : FAILED, true, "failure");
       }
     });
   }

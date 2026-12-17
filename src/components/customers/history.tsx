@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ export function History({ contactId, leadId, history }: { contactId: string; lea
 
 function SystemItem({ h, contactId }: { h: HistoryVM; contactId: string }) {
   const { perform, focusHeading } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [pending, startTransition] = useTransition();
   const undoMerge = h.undoMerge;
 
@@ -52,9 +54,9 @@ function SystemItem({ h, contactId }: { h: HistoryVM; contactId: string }) {
     if (pending || !undoMerge) return;
     startTransition(async () => {
       // The button leaves the page with the merge line's new state: focus goes to the heading first.
-      const r = await perform(() => unmergeContact({ contactId: undoMerge.fromId }), {
+      const r = await perform(() => unmergeContact({ tenantId, contactId: undoMerge.fromId }), {
         success: "Merge undone.",
-        undo: () => () => mergeContacts({ fromId: undoMerge.fromId, intoId: contactId }),
+        undo: () => () => mergeContacts({ tenantId, fromId: undoMerge.fromId, intoId: contactId }),
       });
       if (r.ok) focusHeading();
     });
@@ -99,6 +101,7 @@ function ctrlEnter(e: React.KeyboardEvent<HTMLTextAreaElement>, submit: () => vo
 
 function AddNote({ contactId, leadId }: { contactId: string; leadId: string | null }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -111,9 +114,9 @@ function AddNote({ contactId, leadId }: { contactId: string; leadId: string | nu
     }
     setError(null);
     startTransition(async () => {
-      const r = await perform(() => addNote({ contactId, leadId, body }), {
+      const r = await perform(() => addNote({ tenantId, contactId, leadId, body }), {
         success: "Note saved.",
-        undo: (res) => () => deleteNote({ eventId: res.eventId }),
+        undo: (res) => () => deleteNote({ tenantId, eventId: res.eventId }),
         quietFail: true,
       });
       if (r.ok) setBody("");
@@ -150,6 +153,7 @@ function AddNote({ contactId, leadId }: { contactId: string; leadId: string | nu
 
 function NoteItem({ h, refocusRef }: { h: HistoryVM; refocusRef: React.RefObject<string | null> }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(h.body ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -165,9 +169,9 @@ function NoteItem({ h, refocusRef }: { h: HistoryVM; refocusRef: React.RefObject
     setError(null);
     const prev = h.body ?? "";
     startTransition(async () => {
-      const r = await perform(() => editNote({ eventId: h.id, body }), {
+      const r = await perform(() => editNote({ tenantId, eventId: h.id, body }), {
         success: "Note updated.",
-        undo: () => () => editNote({ eventId: h.id, body: prev }),
+        undo: () => () => editNote({ tenantId, eventId: h.id, body: prev }),
         quietFail: true,
       });
       if (r.ok) {
@@ -183,9 +187,9 @@ function NoteItem({ h, refocusRef }: { h: HistoryVM; refocusRef: React.RefObject
     if (pending) return;
     refocusRef.current = NEW_NOTE_ID;
     startTransition(async () => {
-      await perform(() => deleteNote({ eventId: h.id }), {
+      await perform(() => deleteNote({ tenantId, eventId: h.id }), {
         success: "Note deleted.",
-        undo: () => () => restoreNote({ eventId: h.id }),
+        undo: () => () => restoreNote({ tenantId, eventId: h.id }),
       });
     });
   }

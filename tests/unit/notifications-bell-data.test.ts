@@ -16,7 +16,7 @@ vi.mock("@/modules/tenancy/context", async () => {
       super(reason);
     }
   }
-  return { AuthorizationError, requireRole: async () => auth.impl() };
+  return { AuthorizationError, requireRoleNoPageCheck: async () => auth.impl() };
 });
 vi.mock("@/modules/notifications/queries", () => ({
   bellData: async (...args: unknown[]) => {
@@ -37,7 +37,7 @@ beforeEach(() => {
 describe("loadBellData", () => {
   it("reads the active business and the member's own id through the user's client", async () => {
     const r = await loadBellData();
-    expect(r).toEqual({ status: 200, body: { ok: true, unread: 1, items: [], timeZone: "America/Denver" } });
+    expect(r).toEqual({ status: 200, body: { ok: true, unread: 1, items: [], timeZone: "America/Denver", tenantId: "tenant-1" } });
     expect(data.args).toEqual([userClient, "tenant-1", "user-1", false]);
   });
 

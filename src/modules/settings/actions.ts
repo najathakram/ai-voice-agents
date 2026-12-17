@@ -20,6 +20,7 @@ const Input = z.object({
  * session, never one the caller names. Undo is this same action sent with the previous values and the newest version.
  */
 export async function saveBusinessSettings(input: {
+  tenantId: string;
   name: string;
   timezone: string;
   voicemailNumber: string;
@@ -35,9 +36,10 @@ export async function saveBusinessSettings(input: {
 
   let tenantId: string;
   try {
-    tenantId = (await requireRole(["owner"])).active.tenantId;
+    tenantId = (await requireRole(["owner"], input.tenantId)).active.tenantId;
   } catch (e) {
-    return { ok: false, code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+    if (e instanceof AuthorizationError) return { ok: false, code: e.reason === "stale_tenant" ? "stale_tenant" : "forbidden" };
+    return { ok: false, code: "failed" };
   }
 
   try {

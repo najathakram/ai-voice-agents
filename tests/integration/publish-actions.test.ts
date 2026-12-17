@@ -133,8 +133,8 @@ async function say(): Promise<string> {
 }
 async function setFacts(answer: string) {
   const draft = (await db.from("knowledge_versions").select("revision").eq("tenant_id", t.tenantId).eq("status", "draft").maybeSingle()).data;
-  expect(await A.saveFaq({ id: "estimates", question: "Do you give free estimates?", answer, revision: (draft?.revision as number | undefined) ?? null })).toEqual({ ok: true });
-  expect(await A.publishKnowledge()).toEqual({ ok: true });
+  expect(await A.saveFaq({ tenantId: t.tenantId, id: "estimates", question: "Do you give free estimates?", answer, revision: (draft?.revision as number | undefined) ?? null })).toEqual({ ok: true });
+  expect(await A.publishKnowledge(t.tenantId)).toEqual({ ok: true });
 }
 const marker = async () => (await db.from("agents").select("publishing_release_id").eq("id", t.agentId).single()).data!.publishing_release_id as string | null;
 const published = async () => {
@@ -174,7 +174,7 @@ describe("publish and roll back through the real actions", () => {
     await setFacts("First answer.");
     // No release yet: the published facts answer (the agent has nothing else to be consistent with).
     expect(await say()).toContain("First answer.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     // Publish creates no tool and sends no header: the tools connect wrote already match, so no tool is written at all.
     expect(phonic.log.some((l) => l.method === "POST" && l.path === "/tools")).toBe(false);
     expect(phonic.log.some((l) => l.method === "PATCH" && l.path.startsWith("/tools/"))).toBe(false);
@@ -190,7 +190,7 @@ describe("publish and roll back through the real actions", () => {
     await setFacts("Second answer.");
     expect(await say()).toContain("First answer."); // published in the dashboard, not yet sent to callers
     expect(await view()).toMatchObject({ unfinished: null, hasChanges: true });
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(await say()).toContain("Second answer.");
     expect(phonic.prompt).toBe((await published()).prompt);
   });
@@ -199,14 +199,14 @@ describe("publish and roll back through the real actions", () => {
     await setFacts("Third answer.");
     const before = await releaseCount();
     phonic.failPatchAgent = 1;
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "publish_failed" });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: false, code: "publish_failed" });
     const stuck = await marker();
     expect(stuck).not.toBeNull();
     expect(await view()).toMatchObject({ unfinished: "publish", live: null, hasChanges: true });
     expect(await say()).toContain("Second answer.");
     expect(await releaseCount()).toBe(before + 1);
 
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect((await published()).id).toBe(stuck); // the same release id, not a new one
     expect(await releaseCount()).toBe(before + 1);
     expect(await marker()).toBeNull();
@@ -218,20 +218,20 @@ describe("publish and roll back through the real actions", () => {
     await setFacts("Fourth answer.");
     phonic.patched = false;
     phonic.failReadbackOnce = true;
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "publish_failed" });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: false, code: "publish_failed" });
     // Phonic already holds the new prompt, the database still says the old release is published: the screen says so.
     expect(phonic.prompt).toContain("Fourth answer.");
     expect(await marker()).not.toBeNull();
     expect(await view()).toMatchObject({ unfinished: "publish", live: null });
     expect(await say()).toContain("Third answer.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(await marker()).toBeNull();
     expect(await say()).toContain("Fourth answer.");
     expect(phonic.prompt).toBe((await published()).prompt);
   });
 
   it("roll back restores the previous version and its facts", async () => {
-    expect(await A.rollBackReceptionist()).toEqual({ ok: true });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(await say()).toContain("Third answer.");
     expect(phonic.prompt).toContain("Third answer.");
     expect(phonic.prompt).toBe((await published()).prompt);
@@ -240,18 +240,18 @@ describe("publish and roll back through the real actions", () => {
   it("a failed roll back says so, a second Roll back sends the SAME marked release, and Publish sends the latest instead", async () => {
     const target = (await db.from("agent_releases").select("id, config").eq("tenant_id", t.tenantId).eq("status", "superseded").order("updated_at", { ascending: false }).limit(1).single()).data!;
     phonic.failPatchAgent = 1;
-    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "rollback_failed" });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: false, code: "rollback_failed" });
     expect(await marker()).toBe(target.id);
     expect(await view()).toMatchObject({ unfinished: "rollback", live: null, canRollBack: true });
-    expect(await A.rollBackReceptionist()).toEqual({ ok: true });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phonic.prompt).toBe((target.config as { agent: { system_prompt: string } }).agent.system_prompt);
     expect((await published()).id).toBe(target.id);
     expect(await marker()).toBeNull();
 
     phonic.failPatchAgent = 1;
-    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "rollback_failed" });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: false, code: "rollback_failed" });
     // The screen's other action: Publish sends the latest version and puts everything right.
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(await marker()).toBeNull();
     expect(await say()).toContain("Fourth answer.");
     expect(phonic.prompt).toBe((await published()).prompt);
@@ -261,7 +261,7 @@ describe("publish and roll back through the real actions", () => {
   it("a failed read of the marked release's status stops the roll back: nothing is sent, the marker stays", async () => {
     const target = (await db.from("agent_releases").select("id").eq("tenant_id", t.tenantId).eq("status", "superseded").order("updated_at", { ascending: false }).limit(1).single()).data!;
     phonic.failPatchAgent = 1;
-    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "rollback_failed" });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: false, code: "rollback_failed" });
     expect(await marker()).toBe(target.id);
     const real = h.client as SupabaseClient;
     // Only the status read of agent_releases fails; every other read goes to the real database.
@@ -270,13 +270,13 @@ describe("publish and roll back through the real actions", () => {
     });
     const patches = phonic.patchBodies.length;
     try {
-      expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "failed" });
+      expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: false, code: "failed" });
     } finally {
       h.client = real;
     }
     expect(phonic.patchBodies).toHaveLength(patches);
     expect(await marker()).toBe(target.id);
-    expect(await A.rollBackReceptionist()).toEqual({ ok: true }); // finishes the roll back to the marked release
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: true }); // finishes the roll back to the marked release
     expect(await marker()).toBeNull();
   });
 
@@ -284,17 +284,17 @@ describe("publish and roll back through the real actions", () => {
     await setFacts("Sixth answer.");
     const live = (await published()).id;
     phonic.failPatchAgent = 1;
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "publish_failed" });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: false, code: "publish_failed" });
     expect(await view()).toMatchObject({ unfinished: "publish", canRollBack: true });
     phonic.patched = false;
-    expect(await A.rollBackReceptionist()).toEqual({ ok: true });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: true });
     expect((await published()).id).toBe(live);
     expect(phonic.prompt).toBe((await published()).prompt);
     expect(phonic.prompt).not.toContain("Sixth answer.");
     expect(await marker()).toBeNull();
     expect(await say()).toContain("Fourth answer.");
     // The release that did not finish is still approved, so the next Publish reuses it.
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(await say()).toContain("Sixth answer.");
   });
 
@@ -303,7 +303,7 @@ describe("publish and roll back through the real actions", () => {
     const lead = phonic.tools.get(leadName)!;
     phonic.tools.set(leadName, { ...lead, description: "An older description." });
     await setFacts("Seventh answer.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     const leadPatches = phonic.toolPatches.filter((p) => p.id === lead.id);
     expect(leadPatches).toHaveLength(1);
     expect(Object.keys(leadPatches[0]!.body)).not.toContain("type");
@@ -316,7 +316,7 @@ describe("publish and roll back through the real actions", () => {
     const name = providerToolName("knowledge", t.agentId);
     const knowledgeTool = phonic.tools.get(name)!;
     phonic.tools.set(name, { ...knowledgeTool, endpoint_url: "https://staging.example.test/api/tools/knowledge" });
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "tool_conflict" });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: false, code: "tool_conflict" });
     expect(phonic.patchBodies).toHaveLength(patches);
     expect(await marker()).toBeNull();
     expect(await say()).toContain("Seventh answer.");
@@ -329,7 +329,7 @@ describe("publish and roll back through the real actions", () => {
     const pricing = phonic.tools.get(name)!;
     phonic.tools.delete(name);
     const patches = phonic.patchBodies.length;
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "tool_missing" });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: false, code: "tool_missing" });
     expect(phonic.patchBodies).toHaveLength(patches);
     expect(phonic.log.some((l) => l.method === "POST" && l.path === "/tools")).toBe(false);
     expect(await marker()).toBeNull();
@@ -342,12 +342,12 @@ describe("publish and roll back through the real actions", () => {
     const kv = (await db.from("knowledge_versions").select("id, content").eq("tenant_id", t.tenantId).eq("status", "published").single()).data!;
     const content = kv.content as { greeting: string };
     await db.from("knowledge_versions").update({ content: { ...content, greeting: "Hi {{name}}" } }).eq("id", kv.id);
-    expect(await A.publishReceptionist()).toEqual({ ok: false, code: "braces" });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: false, code: "braces" });
     expect(await releaseCount()).toBe(before);
     await db.from("knowledge_versions").update({ content }).eq("id", kv.id);
   });
 
   it("an answer with {{ is refused where it is typed", async () => {
-    expect(await A.saveFaq({ id: "x", question: "Hours?", answer: "Say {{system_time}}", revision: null })).toEqual({ ok: false, code: "braces" });
+    expect(await A.saveFaq({ tenantId: t.tenantId, id: "x", question: "Hours?", answer: "Say {{system_time}}", revision: null })).toEqual({ ok: false, code: "braces" });
   });
 });

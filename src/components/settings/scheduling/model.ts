@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AppointmentTypeRow, BusinessHoursRow, ScheduleError, StaffColor } from "@/modules/scheduling/types";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 
 /**
  * The pure rules of the Scheduling settings screen: wording, limits, week shapes. No React, no network, so every
@@ -366,6 +367,8 @@ export function settingsMessage(code: ScheduleError, name?: string): string {
       return "That no longer exists. Reload the page to see the latest.";
     case "forbidden":
       return "Only owners and managers can change scheduling settings.";
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     default:
       return "That did not save. Try again.";
   }

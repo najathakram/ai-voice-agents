@@ -18,7 +18,7 @@ import {
 } from "./model";
 
 export class AuthorizationError extends Error {
-  constructor(public readonly reason: "unauthenticated" | "no_membership" | "forbidden") {
+  constructor(public readonly reason: "unauthenticated" | "no_membership" | "stale_tenant" | "forbidden") {
     super(reason);
     this.name = "AuthorizationError";
   }
@@ -79,15 +79,30 @@ export async function requireMembership(): Promise<TenantContext & { active: Mem
   return ctx as TenantContext & { active: MembershipRow };
 }
 
-/** For actions and route handlers: throws AuthorizationError (mapped to 401/403). */
-export async function requireRole(
-  allowed: readonly MemberRole[],
-): Promise<TenantContext & { active: MembershipRow }> {
+type Checked = TenantContext & { active: MembershipRow };
+
+async function checked(allowed: readonly MemberRole[], stamp?: { id: string | null | undefined }): Promise<Checked> {
   const ctx = await loadContext();
   if (!ctx) throw new AuthorizationError("unauthenticated");
   if (!ctx.active) throw new AuthorizationError("no_membership");
+  // Strict equality covers a stale, a missing and a forged id at once; it runs before the role check so a stale page is never "forbidden".
+  if (stamp && stamp.id !== ctx.active.tenantId) throw new AuthorizationError("stale_tenant");
   if (!roleAllows(ctx.active.role, allowed)) throw new AuthorizationError("forbidden");
-  return ctx as TenantContext & { active: MembershipRow };
+  return ctx as Checked;
+}
+
+/**
+ * For actions and route handlers: throws AuthorizationError (mapped to 401/403). `expectedTenantId` is the business the page
+ * was rendered for (its stamp). It is only COMPARED with the open business, never used to choose one, so it can narrow what
+ * the cookie and RLS allow and never widen it.
+ */
+export function requireRole(allowed: readonly MemberRole[], expectedTenantId: string | null | undefined): Promise<Checked> {
+  return checked(allowed, { id: expectedTenantId });
+}
+
+/** The same check without the page stamp: reads, and the few writes that name their own row (an allow-list test pins the files). */
+export function requireRoleNoPageCheck(allowed: readonly MemberRole[]): Promise<Checked> {
+  return checked(allowed);
 }
 
 /**

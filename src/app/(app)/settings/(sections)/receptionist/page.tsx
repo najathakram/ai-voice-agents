@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { ReceptionistScreen } from "@/components/settings/receptionist/receptionist-screen";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
@@ -24,6 +25,7 @@ async function ReceptionistContent() {
     loadPublishView(active.tenantId, { name: active.tenant.name, timezone: active.tenant.timezone }),
   ]);
   return (
+    <TenantStamp id={active.tenantId}>
     <ReceptionistScreen
       isOwner={active.role === "owner"}
       faqs={knowledge?.content?.faqs ?? []}
@@ -37,6 +39,7 @@ async function ReceptionistContent() {
       timezone={active.tenant.timezone}
       today={localDate(new Date().toISOString(), active.tenant.timezone)}
     />
+    </TenantStamp>
   );
 }
 

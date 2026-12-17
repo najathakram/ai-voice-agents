@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useCallback, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
@@ -31,6 +32,7 @@ const first = (name: string) => name.split(" ")[0] || name;
 /** The Team section. Owners invite, change roles and remove; managers read the same list and are told why they cannot change it. */
 export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean; members: TeamMember[]; invitations: InvitationView[] }) {
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const [toast, setToast] = useState<Shown | null>(null);
   const toastKey = useRef(0);
   const undoRef = useRef<(() => Promise<void>) | null>(null);
@@ -62,7 +64,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
     setBusy(m.userId);
     setShownRole((s) => ({ ...s, [m.userId]: role }));
     try {
-      const r = await changeMemberRole({ userId: m.userId, role, expectedRole: m.role });
+      const r = await changeMemberRole({ tenantId, userId: m.userId, role, expectedRole: m.role });
       if (!r.ok) return failed(r.code);
       // Someone who just stopped being an owner can no longer change roles, so a button that would undo it cannot work.
       if (m.isMe && role !== "owner") {
@@ -72,7 +74,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
       }
       show(`${first(m.name)} is now ${roleLabel(role).toLowerCase()}.`, {
         undo: async () => {
-          const back = await changeMemberRole({ userId: m.userId, role: r.previousRole, expectedRole: role });
+          const back = await changeMemberRole({ tenantId, userId: m.userId, role: r.previousRole, expectedRole: role });
           if (back.ok) show(`${first(m.name)} is ${roleLabel(r.previousRole).toLowerCase()} again.`);
           else failed(back.code);
         },
@@ -93,7 +95,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
     if (busy) return;
     setBusy(m.userId);
     try {
-      const r = await removeMember({ userId: m.userId });
+      const r = await removeMember({ tenantId, userId: m.userId });
       setRemoving(null);
       if (!r.ok) return failed(r.code);
       if (m.isMe) {
@@ -103,7 +105,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
       }
       show(`${first(m.name)} was removed.`, {
         undo: async () => {
-          const back = await restoreMember({ userId: m.userId, role: r.role });
+          const back = await restoreMember({ tenantId, userId: m.userId, role: r.role });
           if (back.ok) show(`${first(m.name)} is back on the team.`);
           else failed(back.code);
         },
@@ -120,7 +122,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
     if (busy) return;
     setBusy(i.id);
     try {
-      const r = await resendInvitation({ invitationId: i.id });
+      const r = await resendInvitation({ tenantId, invitationId: i.id });
       if (!r.ok) return failed(r.code);
       show(sendStateText(r.sendState, r.sendError), { failure: r.sendState !== "sent" });
     } catch {
@@ -134,7 +136,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
     if (busy) return;
     setBusy(i.id);
     try {
-      const r = await cancelInvitation({ invitationId: i.id });
+      const r = await cancelInvitation({ tenantId, invitationId: i.id });
       if (!r.ok) return failed(r.code);
       show("Invitation cancelled.");
     } catch {
@@ -341,6 +343,7 @@ function InviteDialog({
   onDone: (text: string, ok: boolean) => void;
 }) {
   const ids = useId();
+  const tenantId = useTenantStamp();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<MemberRole>("staff");
   const [error, setError] = useState<string | null>(null);
@@ -357,7 +360,7 @@ function InviteDialog({
     setSending(true);
     setError(null);
     try {
-      const r = await inviteMember({ email, role });
+      const r = await inviteMember({ tenantId, email, role });
       if (!r.ok) {
         setError(teamMessage(r.code));
         return;

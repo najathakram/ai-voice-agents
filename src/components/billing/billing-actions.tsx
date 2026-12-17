@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useState } from "react";
 import { SIGNED_OUT_MESSAGE } from "@/components/session/signed-out-notice";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,7 @@ export function BillingActions({
   hasCustomer: boolean;
   canSubscribe: boolean;
 }) {
+  const tenantId = useTenantStamp();
   const [busy, setBusy] = useState<Which | null>(null);
   const [message, setMessage] = useState("");
   const [resumeUrl, setResumeUrl] = useState<string | null>(null);
@@ -47,7 +49,7 @@ export function BillingActions({
     try {
       const res = await fetch(which === "checkout" ? "/api/billing/checkout" : "/api/billing/portal", {
         method: "POST",
-        headers: body ? { "Content-Type": "application/json" } : undefined,
+        headers: { ...(body ? { "Content-Type": "application/json" } : {}), "x-tenant-id": tenantId },
         body: body ? JSON.stringify(body) : undefined,
       });
       const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string; resumeUrl?: string | null };

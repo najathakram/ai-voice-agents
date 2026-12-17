@@ -1,5 +1,6 @@
 import { SIGNED_OUT_MESSAGE } from "@/components/session/signed-out-notice";
 import type { ActionCode } from "@/modules/customers/result";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 
 export const FAILED = "That did not save. Try again.";
 export const MERGE_ORDER = "This customer was merged again later. Undo the later merge first.";
@@ -14,6 +15,7 @@ export function failureMessage(code: ActionCode): string {
   if (code === "forbidden") return FORBIDDEN;
   if (code === "conflict") return CONFLICT;
   if (code === "signed_out") return SIGNED_OUT_MESSAGE;
+  if (code === "stale_tenant") return STALE_TENANT_TEXT;
   if (code === "not_found") return NOT_FOUND;
   return FAILED;
 }
@@ -27,6 +29,7 @@ export function undoFailure(code: ActionCode, refused?: string): { message: stri
   if (code === "merge_order") return { message: MERGE_ORDER, retry: false };
   if (code === "forbidden") return { message: FORBIDDEN, retry: false };
   if (code === "signed_out") return { message: SIGNED_OUT_MESSAGE, retry: false };
+  if (code === "stale_tenant") return { message: STALE_TENANT_TEXT, retry: false };
   if (code === "not_found") return { message: refused ?? NOT_FOUND, retry: false };
   return { message: FAILED, retry: true };
 }

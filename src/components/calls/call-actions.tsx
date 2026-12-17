@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useNotify } from "@/components/calls/notice-host";
 import { useTodayActions } from "@/components/today/today-queue";
 import { SignedOutNotice } from "@/components/session/signed-out-notice";
@@ -29,6 +30,7 @@ export function CallActions({
   withheld: boolean;
   label: string;
 }) {
+  const tenantId = useTenantStamp();
   const today = useTodayActions();
   const [pending, startTransition] = useTransition();
   const notify = useNotify();
@@ -47,7 +49,7 @@ export function CallActions({
     startTransition(async () => {
       let r: { ok: boolean; message: string; signedOut?: true };
       try {
-        r = await setFollowUp(callId, to);
+        r = await setFollowUp(tenantId, callId, to);
       } catch {
         // A redirect to sign-in comes back as a thrown error: ask the browser whether the session is gone.
         r = (await sessionEnded())

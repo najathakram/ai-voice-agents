@@ -1,3 +1,4 @@
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import type { ConnectionRow } from "@/modules/scheduling/types";
 
 /**
@@ -113,7 +114,7 @@ export function googleRowModel(i: GoogleRowInput): GoogleRowView {
   };
 }
 
-export type GoogleActionResult = { ok: true; waiting?: boolean } | { ok: false; code: "invalid" | "forbidden" | "not_found" | "failed" };
+export type GoogleActionResult = { ok: true; waiting?: boolean } | { ok: false; code: "invalid" | "forbidden" | "stale_tenant" | "not_found" | "failed" };
 
 export const GOOGLE_TOASTS = {
   checkAsked: (name: string) => `Checking ${name}'s calendar. This usually takes about a minute.`,
@@ -124,6 +125,7 @@ export const GOOGLE_TOASTS = {
   notFound: "That calendar is no longer connected.",
 } as const;
 
-export function googleActionFailure(code: "invalid" | "forbidden" | "not_found" | "failed"): string {
+export function googleActionFailure(code: "invalid" | "forbidden" | "stale_tenant" | "not_found" | "failed"): string {
+  if (code === "stale_tenant") return STALE_TENANT_TEXT;
   return code === "forbidden" ? GOOGLE_TOASTS.forbidden : code === "not_found" ? GOOGLE_TOASTS.notFound : GOOGLE_TOASTS.failed;
 }
