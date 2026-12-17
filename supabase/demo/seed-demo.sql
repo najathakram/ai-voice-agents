@@ -229,7 +229,7 @@ begin
   ) as a(staff, typ, who, lead, call, status, mins, s, note, reason);
 
   -- The Calls "Last 7 days" strip counts a receptionist visit only with the audit row that says it was confirmed (public.visits_booked),
-  -- so write that row for each receptionist visit that was ever confirmed. Rows of earlier runs stay (the audit log is append-only).
+  -- so write that row for each receptionist visit that is confirmed or completed now. Rows of earlier runs stay (the audit log is append-only).
   perform private.write_audit(t, null, 'service', 'appointment.confirmed', 'appointment', a.id, jsonb_build_object('from', 'demo_seed'))
   from public.appointments a
   where a.tenant_id = t and a.created_by_kind = 'receptionist' and a.status in ('confirmed', 'completed');

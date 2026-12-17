@@ -106,7 +106,7 @@ export function dollarsToCents(text: string): number | null {
 }
 
 /** The shape of a price as typed, whatever its size: a refused price of this shape is too large, not misspelled. */
-const WELL_FORMED = /^\s*\$?\s*(\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?\s*$/;
+const WELL_FORMED = /^\s*\$?\s*([1-9]\d*|0|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?\s*$/;
 const TOO_LARGE = "The most you can enter is $9,999,999.";
 
 export function centsToDollars(cents: number): string {

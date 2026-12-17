@@ -16,6 +16,8 @@ describe("agent screen model", () => {
     const ok = { label: "Roof", unit: "job", minDollars: "100", maxDollars: "250", assumptions: "", validFrom: "2026-12-15" };
     expect(parsePriceForm({ ...ok, minDollars: "99999999" })).toEqual({ ok: false, field: "min", message: "The most you can enter is $9,999,999." });
     expect(parsePriceForm({ ...ok, maxDollars: "$10,000,000.50" })).toEqual({ ok: false, field: "max", message: "The most you can enter is $9,999,999." });
+    expect(parsePriceForm({ ...ok, minDollars: "0,125" })).toMatchObject({ field: "min", message: expect.stringContaining("lowest price in dollars") });
+    expect(parsePriceForm({ ...ok, minDollars: "1200", maxDollars: "$1,500.00" })).toMatchObject({ ok: true });
     expect(parsePriceForm({ ...ok, minDollars: "abc" })).toMatchObject({ field: "min", message: expect.stringContaining("lowest price in dollars") });
   });
   it("dollars become integer cents, nothing else passes", () => {

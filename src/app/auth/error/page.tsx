@@ -13,9 +13,10 @@ async function onlySuspended(): Promise<boolean> {
     const supabase = await createClient();
     const userId = (await supabase.auth.getClaims()).data?.claims?.sub;
     if (!userId) return false;
-    const { data, error } = await supabase.from("memberships").select("tenants!inner(status)").eq("user_id", userId).eq("active", true);
-    if (error || !data?.length) return false;
-    return data.every((r) => (Array.isArray(r.tenants) ? r.tenants[0] : r.tenants)?.status === "suspended");
+    // A suspended business's row is hidden by RLS (is_member), so join nothing: on this page (no usable membership) any own active
+    // membership left can only belong to a suspended business. Reads only the caller's own rows.
+    const { data, error } = await supabase.from("memberships").select("tenant_id").eq("user_id", userId).eq("active", true);
+    return !error && (data?.length ?? 0) > 0;
   } catch {
     return false;
   }

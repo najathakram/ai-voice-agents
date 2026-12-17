@@ -75,7 +75,7 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
       setAsk(null);
       if (!r.ok) {
         const needsList = showList && (ask === "approve" || ask === "confirm");
-        say(ask === "release" && r.code === "invalid" ? "That amount is more than the setup fee paid. Lower it and try again." : refundFailText(r.code, needsList), true, needsList && r.code === "stale");
+        say(ask === "release" && r.code === "invalid" ? "That amount is more than is left of the setup fee payment. Lower it and try again." : refundFailText(r.code, needsList), true, needsList && r.code === "stale");
         setPicked(null);
         router.refresh();
         return;
