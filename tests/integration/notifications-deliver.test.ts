@@ -7,6 +7,7 @@ import { defaultSendDeps } from "@/modules/texts/send";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
 import { ownerSql } from "../support/owner-sql";
 import { FakeEmail } from "../support/fake-email";
+import { FakePush } from "../support/fake-push";
 import { FakeSms } from "../support/fake-sms";
 
 const db = serviceClient();
@@ -14,7 +15,7 @@ let t: SyntheticTenant;
 let owner: Awaited<ReturnType<typeof createMemberSession>>;
 let ownerEmail: string;
 
-const deps = (email: FakeEmail) => ({ email, appBaseUrl: "https://app.example.test", send: { ...defaultSendDeps(db, new FakeSms()), appBaseUrl: "https://app.example.test" } });
+const deps = (email: FakeEmail) => ({ email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: "https://app.example.test", send: { ...defaultSendDeps(db, new FakeSms()), appBaseUrl: "https://app.example.test" } });
 const rowOf = async () => (await db.from("notification_deliveries").select("id, status, skip_reason, attempts").eq("tenant_id", t.tenantId).eq("channel", "email").single()).data!;
 const due = (id: string) => ownerSql(`update public.notification_deliveries set next_attempt_at = now() - interval '1 minute' where id = '${id}'`);
 

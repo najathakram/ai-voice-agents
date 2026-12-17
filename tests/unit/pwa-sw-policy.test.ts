@@ -38,11 +38,14 @@ function load(net: (r: Req) => Promise<FakeResponse> = async () => res()) {
     keys: async () => ["static-v1"],
     delete: async () => true,
   };
+  const shown: { title: string; options: Record<string, unknown> }[] = [];
+  const opened: string[] = [];
   const self = {
+    registration: { showNotification: async (title: string, options: Record<string, unknown>) => void shown.push({ title, options }) },
     location: { origin: ORIGIN },
     addEventListener: (n: string, f: (e: unknown) => void) => void (listeners[n] = f),
     skipWaiting: () => Promise.resolve(),
-    clients: { claim: () => Promise.resolve() },
+    clients: { claim: () => Promise.resolve(), openWindow: async (u: string) => void opened.push(u) },
   };
   const ctx = vm.createContext({ self, URL, Response, Promise, console, caches, fetch: net });
   vm.runInContext(source + "\n;this.__policyFor = policyFor; this.__PRECACHE = PRECACHE; this.__MAX = MAX_ENTRIES;", ctx);
@@ -53,7 +56,13 @@ function load(net: (r: Req) => Promise<FakeResponse> = async () => res()) {
     listeners.fetch!({ request, respondWith: (p: Promise<FakeResponse | Response>) => void (answer = p) });
     return answer ? answer : "pass";
   };
-  return { policyFor: c.__policyFor, precache: c.__PRECACHE, max: c.__MAX, store, puts, state, fetchEvent, run: async (n: string) => {
+  /** Fires a listener with extra event fields and resolves when its waitUntil settles. */
+  const emit = async (n: string, extra: Record<string, unknown>) => {
+    let p: Promise<unknown> | undefined;
+    listeners[n]!({ ...extra, waitUntil: (x: Promise<unknown>) => void (p = x) });
+    await p;
+  };
+  return { shown, opened, emit, store2: store, policyFor: c.__policyFor, precache: c.__PRECACHE, max: c.__MAX, store, puts, state, fetchEvent, run: async (n: string) => {
       let p: Promise<unknown> | undefined;
       listeners[n]!({ waitUntil: (x: Promise<unknown>) => void (p = x) });
       await p;
@@ -148,5 +157,39 @@ describe("service worker caching behaviour", () => {
     // The oldest chunks went first.
     expect(t.store.has(ORIGIN + "/_next/static/chunks/c0.js")).toBe(false);
     expect(t.store.has(ORIGIN + `/_next/static/chunks/c${t.max + 24}.js`)).toBe(true);
+  });
+});
+
+describe("push", () => {
+  const data = (o: unknown) => ({ json: () => o });
+  it("shows a notification from the payload and caches nothing", async () => {
+    const t = load();
+    await t.emit("push", { data: data({ title: "Urgent call", body: "Northside Roofing", tag: "n1", url: "https://app.example.test/calls/c1" }) });
+    expect(t.shown).toEqual([{ title: "Urgent call", options: { body: "Northside Roofing", tag: "n1", icon: "/icons/icon-192.png", data: { url: "https://app.example.test/calls/c1" } } }]);
+    expect(t.puts).toEqual([]);
+    expect(t.store2.size).toBe(0);
+  });
+  it("a payload that is not JSON, or has no title, still shows the app name and never throws", async () => {
+    const t = load();
+    await t.emit("push", { data: { json: () => { throw new Error("not json"); } } });
+    await t.emit("push", { data: undefined });
+    await t.emit("push", { data: data({ body: 5 }) });
+    expect(t.shown.map((s) => s.title)).toEqual(["oiee", "oiee", "oiee"]);
+    expect(t.shown.every((s) => s.options.body === "" || s.options.body === undefined)).toBe(true);
+  });
+  it("a tap closes the notification and opens a same-origin address, and the app root for any other origin", async () => {
+    for (const [url, opened] of [
+      ["https://app.example.test/calls/c1", ORIGIN + "/calls/c1"],
+      ["/calls/c2", ORIGIN + "/calls/c2"],
+      ["https://evil.example/phish", ORIGIN + "/"],
+      ["javascript:alert(1)", ORIGIN + "/"],
+      [undefined, ORIGIN + "/"],
+    ] as const) {
+      const t = load();
+      let closed = 0;
+      await t.emit("notificationclick", { notification: { close: () => void (closed += 1), data: { url } } });
+      expect(closed).toBe(1);
+      expect(t.opened, String(url)).toEqual([opened]);
+    }
   });
 });

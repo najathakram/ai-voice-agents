@@ -155,3 +155,32 @@ export async function confirmPhone(input: { tenantId: string; code: string }): P
     fromJson,
   );
 }
+
+// ---------------------------------------------------------------- push alerts (P61)
+
+const Endpoint = z.string().min(1).max(1024);
+
+/** Turns push on for this device in every business the person leads (the stamp only proves the page is the open business). The answer carries the device's "show who called" switch. */
+export async function setPushSubscription(input: { tenantId: string; endpoint: string; p256dh: string; auth: string }): Promise<NotificationResult<{ showCaller: boolean }>> {
+  const r = await run(
+    z.object({ endpoint: Endpoint, p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(64) }),
+    input,
+    LEAD,
+    (rpc, _tenantId, v) => rpc("push_subscription_set", { p_endpoint: v.endpoint, p_p256dh: v.p256dh, p_auth: v.auth }),
+    (data) => {
+      const d = (data ?? {}) as { ok?: unknown; error?: unknown; show_caller?: unknown };
+      return d.ok === true ? { ok: true, showCaller: d.show_caller === true } : { ok: false, code: typeof d.error === "string" ? d.error : "failed" };
+    },
+  );
+  return r as NotificationResult<{ showCaller: boolean }>;
+}
+
+/** Turns push off for this device. Any member may: it only removes the person's own rows. */
+export async function removePushSubscription(input: { tenantId: string; endpoint: string }): Promise<NotificationResult> {
+  return run(z.object({ endpoint: Endpoint }), input, ANY, (rpc, _tenantId, v) => rpc("push_subscription_delete", { p_endpoint: v.endpoint }), fromJson);
+}
+
+/** "Show who called on the lock screen" for this device. Off unless the person turns it on. */
+export async function setPushDetail(input: { tenantId: string; endpoint: string; show: boolean }): Promise<NotificationResult> {
+  return run(z.object({ endpoint: Endpoint, show: z.boolean() }), input, LEAD, (rpc, _tenantId, v) => rpc("push_subscription_detail_set", { p_endpoint: v.endpoint, p_show: v.show }), fromJson);
+}

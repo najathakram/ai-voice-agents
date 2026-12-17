@@ -8,11 +8,11 @@ import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { installMode } from "./install-mode";
 import { installStore } from "./install-store";
 
-function standalone(): boolean {
+export function standalone(): boolean {
   return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-function ios(): boolean {
+export function ios(): boolean {
   const ua = navigator.userAgent;
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
 }

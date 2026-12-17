@@ -9,6 +9,7 @@ import type { OtherCall } from "@/components/today/other-calls";
 import { DelayedNote } from "@/components/ops/delayed-note";
 import { ScreenRefresh } from "@/components/refresh/screen-refresh";
 import { PauseBanner } from "@/components/today/pause-banner";
+import { ContinueSetup } from "@/components/today/continue-setup";
 import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
 import { groupByCaller, mostUrgentReason, urgentFirst } from "@/modules/calls/group";
 import { feedbackForCalls } from "@/modules/calls/feedback-queries";
@@ -113,6 +114,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
   return (
     <TenantStamp id={ctx.active.tenantId}>
     <div className="flex flex-col gap-6">
+      <ContinueSetup role={ctx.active.role} status={ctx.active.tenant.status} />
       <Suspense fallback={null}>
         <PauseBanner tenantId={ctx.active.tenantId} role={ctx.active.role} />
       </Suspense>

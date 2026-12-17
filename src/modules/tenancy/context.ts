@@ -74,7 +74,8 @@ export async function requireMembership(): Promise<TenantContext & { active: Mem
     if (!access.error && parseAccess(access.data)?.adminRow === true) redirect("/admin");
     // Someone invited who has not pressed Join yet belongs on /join (it needs no membership, so this cannot loop).
     if (hasLiveInvitation((await loadMyInvitations()) ?? [])) redirect("/join");
-    redirect("/auth/error?reason=no_membership");
+    // Nobody to ask and nothing to join: /welcome makes a business for a confirmed sign-up, and sends anyone else to the no-access page.
+    redirect("/welcome");
   }
   return ctx as TenantContext & { active: MembershipRow };
 }

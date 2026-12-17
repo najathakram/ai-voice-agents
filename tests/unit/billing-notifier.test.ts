@@ -27,6 +27,16 @@ function fakeClient(answers: { notify?: RpcAnswer; record?: RpcAnswer | "throw" 
   return { client: client as unknown as SupabaseClient, calls };
 }
 
+describe("new_business_paid is for the platform staff only", () => {
+  it("makes no owner notification: only the undelivered record the staff mail works from", async () => {
+    const f = fakeClient({});
+    const n = note({ kind: "new_business_paid", subjectId: null, dedupeKey: `alert:new_business_paid:tenant_id=${T}` });
+    expect(await createBillingNotifier(f.client).notify(n)).toBe("not_connected");
+    expect(f.calls.map((c) => c.fn)).toEqual(["billing_alert_record"]);
+    expect(f.calls[0]?.args).toEqual({ p_kind: "new_business_paid", p_tenant_id: T, p_dedupe_key: n.dedupeKey, p_result: "not_connected" });
+  });
+});
+
 describe("an alert that did not go out is written down (review major 4)", () => {
   it("sent: nothing is recorded, and a record made earlier is marked delivered by dedupe key", async () => {
     const f = fakeClient({});

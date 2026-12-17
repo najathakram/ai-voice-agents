@@ -31,9 +31,15 @@ describe("navigation by role", () => {
   });
 
   it("each role sees exactly its entries", () => {
-    expect(navFor("owner").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings", "/billing"]);
+    expect(navFor("owner").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings", "/billing", "/setup"]);
     expect(navFor("manager").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings"]);
     expect(navFor("staff").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers"]);
+  });
+
+  it("Setup is listed for an owner only and is not on the phone bar", () => {
+    expect(navFor("owner").map((i) => i.href)).toContain("/setup");
+    expect(navFor("manager").map((i) => i.href)).not.toContain("/setup");
+    expect(NAV_ITEMS.find((i) => i.href === "/setup")?.mobile).toBe(false);
   });
 
   it("the phone bar shows Today, Calls and Customers; Appointments is in More", () => {

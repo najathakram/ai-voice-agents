@@ -6,6 +6,7 @@ import { resetServerEnvForTests, serverEnv } from "@/server/env";
 // The stored-value table is empty here: getConfig is the environment (its own tests cover the override).
 vi.mock("@/server/config", () => ({ getConfig: async () => serverEnv() }));
 import { FakeEmail } from "../support/fake-email";
+import { FakePush } from "../support/fake-push";
 import { FakeSms } from "../support/fake-sms";
 
 const row = {
@@ -47,7 +48,7 @@ function fakeDb(opts: { eventError?: boolean; authError?: boolean; noEmail?: boo
   return { db, finishes };
 }
 
-const deps = (email: FakeEmail) => ({ email, appBaseUrl: "https://app.example.test", send: { sms: new FakeSms(), finish: async () => {}, now: () => new Date(), appBaseUrl: "https://app.example.test" } });
+const deps = (email: FakeEmail) => ({ email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: "https://app.example.test", send: { sms: new FakeSms(), finish: async () => {}, now: () => new Date(), appBaseUrl: "https://app.example.test" } });
 
 describe("email lookups", () => {
   beforeEach(() => {
@@ -81,6 +82,12 @@ describe("email lookups", () => {
     await deliverNotificationsBatch({}, failing.db, deps(email2));
     expect(failing.finishes[0]).toMatchObject({ p_outcome: "retryable", p_code: "lookup_failed" });
     expect(email2.calls).toHaveLength(0);
+  });
+
+  it("the worker names the channels it can send: email, sms and push (an old build names none and never claims push)", async () => {
+    const { db } = fakeDb({});
+    await deliverNotificationsBatch({}, db, deps(new FakeEmail()));
+    expect(db.rpc).toHaveBeenCalledWith("notification_deliveries_claim_service", { p_limit: 20, p_channels: ["email", "sms", "push"] });
   });
 
   it("a user that exists with no email is rejected no_address", async () => {

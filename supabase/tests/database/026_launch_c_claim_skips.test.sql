@@ -121,12 +121,12 @@ select results_eq(
      where tenant_id = '55000000-0000-4000-8000-0000000000e5' order by channel$$,
   $$values ('email'::text, 'sending'::text, null::text), ('sms'::text, 'skipped'::text, 'too_late'::text)$$,
   'a 7-hour-old urgent text for an active member is skipped, and the fallback email it queued is claimed (24 hour limit, by the alert''s age)');
-select ok(has_function_privilege('service_role', 'public.notification_deliveries_claim_service(integer)', 'execute')
-      and not has_function_privilege('authenticated', 'public.notification_deliveries_claim_service(integer)', 'execute')
-      and not has_function_privilege('anon', 'public.notification_deliveries_claim_service(integer)', 'execute'),
+select ok(has_function_privilege('service_role', 'public.notification_deliveries_claim_service(integer, text[])', 'execute')
+      and not has_function_privilege('authenticated', 'public.notification_deliveries_claim_service(integer, text[])', 'execute')
+      and not has_function_privilege('anon', 'public.notification_deliveries_claim_service(integer, text[])', 'execute'),
   'only the service role can still run the claim');
 select ok((select prosecdef and 'search_path=""' = any(proconfig) from pg_proc
-            where oid = 'public.notification_deliveries_claim_service(integer)'::regprocedure),
+            where oid = 'public.notification_deliveries_claim_service(integer, text[])'::regprocedure),
   'the claim is still security definer with an empty search_path');
 
 select * from finish();

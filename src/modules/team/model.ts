@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_ROLES, type MemberRole, STALE_TENANT_TEXT } from "@/modules/tenancy/model";
+import { MEMBER_ROLES, type MemberRole, STALE_TENANT_TEXT, UUID_RE } from "@/modules/tenancy/model";
 
 /** Pure rules for the team screens (no I/O), shared by the screens, the server actions and the unit tests. */
 
@@ -13,8 +13,13 @@ export function roleLabel(role: MemberRole): string {
   return ROLE_OPTIONS.find((r) => r.value === role)?.label ?? role;
 }
 
+/** "an owner", "a manager", "a staff member": the role as a person says it after "join as". */
+export function roleWithArticle(role: MemberRole): string {
+  return role === "owner" ? "an owner" : role === "staff" ? "a staff member" : `a ${roleLabel(role).toLowerCase()}`;
+}
+
 export type SendState = "sent" | "failed" | "unknown" | "sending" | "not_sent";
-export type SendErrorCode = "send_failed" | "rate_limited" | "not_configured" | "invalid_address";
+export type SendErrorCode = "send_failed" | "rate_limited" | "not_configured" | "invalid_address" | "payment_required";
 
 export interface TeamMember {
   userId: string;
@@ -104,7 +109,11 @@ export type TeamFailCode =
   | "stale"
   | "expired"
   | "too_soon"
+  | "payment_required"
   | "failed";
+
+/** An unpaid self-created business: the invitation is saved and goes out after its first payment. */
+export const INVITES_UNPAID_TEXT = "Invites go out once you've paid at Go live.";
 
 export function teamMessage(code: TeamFailCode): string {
   switch (code) {
@@ -128,6 +137,8 @@ export function teamMessage(code: TeamFailCode): string {
       return "This invitation has run out. Ask the owner to invite you again.";
     case "too_soon":
       return "An email was just sent. Wait two minutes before sending another.";
+    case "payment_required":
+      return INVITES_UNPAID_TEXT;
     default:
       return "That did not work. Try again.";
   }
@@ -152,6 +163,7 @@ export const PUBLIC_LINK_MAX_SENDS = 5;
 
 /** The line under "Invite saved": what the recorded send state says, in plain words. */
 export function sendStateText(state: SendState, error: SendErrorCode | null): string {
+  if (error === "payment_required") return INVITES_UNPAID_TEXT;
   switch (state) {
     case "sent":
       return "Email sent.";
@@ -265,12 +277,12 @@ export function parseMyInvitations(data: unknown): MyInvitation[] {
 // ---------------------------------------------------------------- the send target answer (service function)
 const TargetAnswer = z.union([
   z.object({ ok: z.literal(true), email: z.string(), account_confirmed: z.boolean() }),
-  z.object({ error: z.enum(["not_found", "too_soon"]) }),
+  z.object({ error: z.enum(["not_found", "too_soon", "payment_required"]) }),
 ]);
 
 export type SendTarget =
   | { ok: true; email: string; accountConfirmed: boolean }
-  | { ok: false; code: "not_found" | "too_soon" | "failed" };
+  | { ok: false; code: "not_found" | "too_soon" | "payment_required" | "failed" };
 
 export function parseSendTarget(data: unknown): SendTarget {
   const a = TargetAnswer.safeParse(data);
@@ -297,4 +309,4 @@ export function inviteRedirectTo(baseUrl: string, invitationId: string): string 
   return `${base}/auth/confirm?next=${encodeURIComponent("/join")}&inv=${encodeURIComponent(invitationId)}`;
 }
 
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export { UUID_RE };

@@ -18,6 +18,7 @@ import {
   parseSetRoleAnswer,
   parseSimpleAnswer,
   roleLabel,
+  roleWithArticle,
   sendStateText,
   soleOwnerId,
   teamMessage,
@@ -119,12 +120,15 @@ describe("answers of the team functions", () => {
     expect(parseSendTarget({ error: "too_soon" })).toEqual({ ok: false, code: "too_soon" });
     expect(parseSendTarget(null)).toEqual({ ok: false, code: "failed" });
   });
+  it("send target: an unpaid self-created business answers payment_required, whichever path asked", () => {
+    expect(parseSendTarget({ error: "payment_required" })).toEqual({ ok: false, code: "payment_required" });
+  });
 });
 
 describe("words", () => {
   const states: SendState[] = ["sent", "failed", "unknown", "sending", "not_sent"];
-  const errors: (SendErrorCode | null)[] = [null, "send_failed", "rate_limited", "not_configured", "invalid_address"];
-  const codes: TeamFailCode[] = ["forbidden", "invalid", "already_member", "already_invited", "too_many", "last_owner", "stale", "expired", "too_soon", "failed"];
+  const errors: (SendErrorCode | null)[] = [null, "send_failed", "rate_limited", "not_configured", "invalid_address", "payment_required"];
+  const codes: TeamFailCode[] = ["forbidden", "invalid", "already_member", "already_invited", "too_many", "last_owner", "stale", "expired", "too_soon", "failed", "payment_required"];
 
   it("the roster never calls an unrecorded send sent", () => {
     expect(sendStateText("unknown", null)).not.toMatch(/sent\./i);
@@ -133,6 +137,12 @@ describe("words", () => {
     expect(sendStateText("failed", "rate_limited")).toBe(sendStateText("failed", "send_failed"));
     expect(sendStateText("failed", "send_failed")).toBe("The email did not send. Resend.");
     for (const e of errors) expect(sendStateText("failed", e)).not.toMatch(/limit|too many|minute|seconds/i);
+  });
+
+  it("an unpaid business is told when invites go out, by the same words wherever they show", () => {
+    const line = "Invites go out once you've paid at Go live.";
+    expect(teamMessage("payment_required")).toBe(line);
+    expect(sendStateText("not_sent", "payment_required")).toBe(line);
   });
 
   it("the Resend gap is longer than the hosted Auth minimum interval, and the public link is slower still and capped", () => {
@@ -158,6 +168,14 @@ describe("words", () => {
     expect(ROLE_OPTIONS.map((o) => o.value)).toEqual(["owner", "manager", "staff"]);
     expect(roleLabel("manager")).toBe("Manager");
     for (const o of ROLE_OPTIONS) expect(o.line.startsWith(o.label)).toBe(true);
+  });
+});
+
+describe("roleWithArticle (Q83 M12)", () => {
+  it("names each role as a person would", () => {
+    expect(roleWithArticle("owner")).toBe("an owner");
+    expect(roleWithArticle("manager")).toBe("a manager");
+    expect(roleWithArticle("staff")).toBe("a staff member");
   });
 });
 

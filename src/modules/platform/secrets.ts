@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isUsableStripeKey } from "@/integrations/stripe/client";
+import { vapidPublicKey } from "@/modules/notifications/vapid";
 import { invalidateConfig, PLATFORM_SECRET_NAMES, platformSecretAad } from "@/server/config";
 import { encryptToken, TokenCryptoError } from "@/server/crypto";
 import { serverEnv, type ServerEnv } from "@/server/env";
@@ -11,7 +12,7 @@ import { serverEnv, type ServerEnv } from "@/server/env";
  * the database refuses anyone who is not an admin with a fresh code. The value is never logged, audited or returned.
  */
 export type SaveRefusal =
-  | "unknown_name" // not one of the eleven
+  | "unknown_name" // not one of the twelve
   | "empty"
   | "stripe_key" // not a key this environment may use (a live key outside production, or an unknown shape)
   | "format" // a webhook secret must start whsec_, a Messaging Service id MG
@@ -39,6 +40,7 @@ export async function saveSecret(
   if (name === "STRIPE_SECRET_KEY" && !isUsableStripeKey(value, env.APP_ENV)) return { ok: false, reason: "stripe_key" };
   const prefix = PREFIX[name];
   if (prefix && !value.startsWith(prefix)) return { ok: false, reason: "format" };
+  if (name === "VAPID_PRIVATE_KEY" && !vapidPublicKey(value)) return { ok: false, reason: "format" };
 
   let blob;
   try {

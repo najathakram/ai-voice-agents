@@ -14,6 +14,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
 import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
+import { formatCents } from "@/modules/billing/money";
 import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
@@ -25,6 +26,7 @@ export interface ReceptionistScreenProps {
   faqs: { id: string; question: string; answer: string }[];
   /** The draft's revision, or null when there is no draft. */
   revision: number | null;
+  draftId: string | null;
   hasDraft: boolean;
   isLive: boolean;
   /** Null when the knowledge could not be read. */
@@ -46,7 +48,7 @@ const badField = (fe: FieldError, field: string, id: string) => (fe?.field === f
 function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
   return fe?.field === field ? <p id={id} role="alert" className="text-sm text-destructive">{fe.message}</p> : null;
 }
-const money = (c: number) => `$${centsToDollars(c)}`;
+const money = formatCents;
 
 type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
 
@@ -213,7 +215,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
           {p.hasDraft ? "Draft: not published" : p.isLive ? "Published" : "Nothing published yet"}
         </Badge>
       </div>
-      <p className="text-sm text-muted-foreground">Facts your receptionist can tell callers, such as “Do you charge for estimates?”. It says only what you write here.</p>
+      <p className="text-sm text-muted-foreground">Facts your receptionist can tell callers, such as “Do you take walk-ins?”. It says only what you write here.</p>
       {p.faqs.length === 0 ? <p className="text-sm">No questions yet.</p> : null}
       <ul className="flex flex-col gap-3">
         {p.faqs.map((f) => (
@@ -260,7 +262,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId), "Published."))}>
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Published."))}>
             Publish
           </Button>
         </div>
@@ -334,7 +336,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 {r.status === "approved" ? "Change" : "Edit"}
               </Button>
               {r.status === "draft" ? (
-                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id), "Approved. Your receptionist can quote it.")}>
+                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id, r.updatedAt), "Approved. Your receptionist can quote it.")}>
                   Approve
                 </Button>
               ) : null}

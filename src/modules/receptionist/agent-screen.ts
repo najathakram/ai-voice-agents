@@ -13,6 +13,7 @@ export type AgentCode =
   | "stale_tenant"
   | "invalid"
   | "stale"
+  | "changed"
   | "no_draft"
   | "not_found"
   | "number_unavailable"
@@ -38,6 +39,7 @@ const MESSAGES: Record<AgentCode, string> = {
   stale_tenant: STALE_TENANT_TEXT,
   invalid: "Check the highlighted details and try again.",
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
+  changed: "This changed after the page loaded. Check the new version, then try again.",
   price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
   no_draft: "There is nothing to publish. Save a change first.",
   not_found: "That item is gone. Reload the page.",
@@ -112,6 +114,10 @@ export function dollarsToCents(text: string): number | null {
   return m && whole <= 9_999_999 ? whole * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
 }
 
+/** The shape of a price as typed, whatever its size: a refused price of this shape is too large, not misspelled. */
+const WELL_FORMED = /^\s*\$?\s*([1-9]\d*|0|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?\s*$/;
+const TOO_LARGE = "The most you can enter is $9,999,999.";
+
 export function centsToDollars(cents: number): string {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 }
@@ -147,9 +153,9 @@ export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: P
   if (label.length < 1 || label.length > 120) return refuse("label");
   if (!(PRICE_UNITS as readonly string[]).includes(f.unit)) return refuse("unit");
   const minCents = dollarsToCents(f.minDollars);
-  if (minCents === null) return refuse("min");
+  if (minCents === null) return refuse("min", WELL_FORMED.test(f.minDollars) ? TOO_LARGE : PRICE_FIELD_MESSAGE.min);
   const maxCents = dollarsToCents(f.maxDollars);
-  if (maxCents === null) return refuse("max");
+  if (maxCents === null) return refuse("max", WELL_FORMED.test(f.maxDollars) ? TOO_LARGE : PRICE_FIELD_MESSAGE.max);
   if (maxCents < minCents) return refuse("max", PRICE_FIELD_MESSAGE.maxBelowMin);
   const assumptions = f.assumptions.trim();
   if (assumptions.length > 400) return refuse("assumptions");

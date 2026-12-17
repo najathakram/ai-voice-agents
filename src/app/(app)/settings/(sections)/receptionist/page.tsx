@@ -30,6 +30,7 @@ async function ReceptionistContent() {
       isOwner={active.role === "owner"}
       faqs={knowledge?.content?.faqs ?? []}
       revision={knowledge?.revision ?? null}
+      draftId={knowledge?.draftId ?? null}
       hasDraft={knowledge?.hasDraft ?? false}
       isLive={knowledge?.isLive ?? false}
       knowledgeReadable={knowledge !== null}

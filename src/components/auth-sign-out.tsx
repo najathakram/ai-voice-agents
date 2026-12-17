@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { signOutAndLeave, unsubscribeThisDevice } from "@/components/app-shell/sign-out";
 import { createClient } from "@/lib/supabase/client";
 
 /** Plain Sign out button for pages outside the app shell (the "no access" page). */
@@ -17,9 +18,14 @@ export function AuthSignOut({ variant }: { variant?: "outline" }) {
       disabled={busy}
       onClick={async () => {
         setBusy(true);
-        await createClient().auth.signOut();
-        router.replace("/auth/login");
-        router.refresh();
+        await signOutAndLeave({
+          unsubscribe: unsubscribeThisDevice,
+          signOut: () => createClient().auth.signOut(),
+          leave: () => {
+            router.replace("/auth/login");
+            router.refresh();
+          },
+        });
       }}
     >
       {busy ? "Signing out…" : "Sign out"}

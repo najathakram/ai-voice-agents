@@ -9,6 +9,7 @@ import { recordTextStatus } from "@/modules/texts/status";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
 import { ownerSql } from "../support/owner-sql";
 import { FakeEmail } from "../support/fake-email";
+import { FakePush } from "../support/fake-push";
 import { FakeSms } from "../support/fake-sms";
 
 const db = serviceClient();
@@ -54,7 +55,7 @@ describe("urgent text that does not arrive", () => {
 
     const sms = new FakeSms();
     const email = new FakeEmail();
-    const deps = { email, appBaseUrl: "https://app.example.test", send: { ...defaultSendDeps(db, sms), appBaseUrl: "https://app.example.test" } };
+    const deps = { email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: "https://app.example.test", send: { ...defaultSendDeps(db, sms), appBaseUrl: "https://app.example.test" } };
     const first = await deliverNotificationsBatch({ limit: 100 }, db, deps);
     expect(first.texts).toBeGreaterThanOrEqual(1);
     const mineSms = sms.accepted.filter((m) => m.to === OWNER_PHONE);

@@ -2,6 +2,7 @@
 
 import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
         ) : null}
         <p className="text-sm" data-testid="publish-missing">
           {view.missing === "agent"
-            ? "Your receptionist is not connected to the phone service yet. The platform admin connects it. Nothing is needed from you."
+            ? <>Your receptionist can be published once your oiee number is connected. We connect it after you go live. <Link href="/setup" className="underline underline-offset-4">See setup</Link>.</>
             : "The phone service key has not been added yet. The platform admin adds it. Nothing is needed from you."}
         </p>
       </section>

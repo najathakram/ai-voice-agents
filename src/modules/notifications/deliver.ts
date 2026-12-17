@@ -7,14 +7,17 @@ import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { ClaimedTextRowSchema, defaultSendDeps, defaultSmsProvider, jobOptions, sendOwnerDelivery, type SendDeps } from "@/modules/texts/send";
 import { callAlertReason, type CallAlertReason } from "./present";
+import { PUSH_KINDS, defaultPushDeps, sendPush, type PushDeps } from "./push";
 import { renderEmail } from "./templates";
-import { isNotificationKind } from "./types";
+import { isNotificationKind, type NotificationKind } from "./types";
 
 /**
  * The delivery worker for owner alerts (S4 brief P1 plus decision S4). It claims waiting deliveries (skip locked; a
  * `sending` row is never claimed again, SQL turns an expired lease into `unknown`), then:
  *  - `email` rows go to the email provider, with the delivery id as the idempotency key;
- *  - `sms` rows go to `sendOwnerDelivery`, which runs the single gate in front of Twilio.
+ *  - `sms` rows go to `sendOwnerDelivery`, which runs the single gate in front of Twilio;
+ *  - `push` rows go to web push (push.ts). The claim names the channels this build can send, so an older build, which
+ *    names none, never claims a push row.
  *
  * Honest by construction: with no key the delivery is reported `not_configured` (SQL puts it back to `waiting`, reason
  * `email_not_set_up`, and gives the attempt back); it is never marked sent. A retried worker run cannot send twice: the
@@ -31,12 +34,13 @@ const DeliveryRow = ClaimedTextRowSchema.extend({
   user_id: z.string(),
   notification_id: z.string().nullish(),
   kind: z.enum(["alert", "verify_code"]),
-  channel: z.enum(["email", "sms"]),
+  channel: z.enum(["email", "sms", "push"]),
 });
 type DeliveryRow = z.infer<typeof DeliveryRow>;
 
 export interface DeliverDeps {
   email: EmailProvider;
+  push: PushDeps;
   appBaseUrl: string | null;
   send: SendDeps;
 }
@@ -48,6 +52,7 @@ export interface DeliveryBatchResult {
   emailFailed: number;
   emailWaiting: number;
   texts: number;
+  push: number;
   errors: number;
 }
 
@@ -68,6 +73,23 @@ export function emailLink(appBaseUrl: string | null, event: { kind: string; subj
   return event.kind === "urgent_call" ? `${base}/` : `${base}/notifications`;
 }
 
+type AlertEvent = { kind: unknown; subject_type: unknown; subject_id: unknown; phone_e164: unknown; reason: unknown };
+
+/** The alert's event and its business, for the email and the push. A failed read is "failed": the caller retries. */
+async function readAlert(db: SupabaseClient, row: DeliveryRow): Promise<"failed" | { event: AlertEvent | null; tenant: { name: unknown } | null }> {
+  const noteRes = await db.from("notifications").select("event_id").eq("tenant_id", row.tenant_id).eq("id", row.notification_id).maybeSingle();
+  if (noteRes.error) return "failed";
+  let event: AlertEvent | null = null;
+  if (noteRes.data) {
+    const eventRes = await db.from("notification_events").select("kind, subject_type, subject_id, phone_e164, reason").eq("tenant_id", row.tenant_id).eq("id", noteRes.data.event_id as string).maybeSingle();
+    if (eventRes.error) return "failed";
+    event = eventRes.data;
+  }
+  const tenantRes = await db.from("tenants").select("name").eq("id", row.tenant_id).maybeSingle();
+  if (tenantRes.error) return "failed";
+  return { event, tenant: tenantRes.data };
+}
+
 async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverDeps, out: DeliveryBatchResult): Promise<void> {
   if (row.kind !== "alert" || !row.notification_id) {
     await finish(db, row.id, "skipped", "not_allowed", null);
@@ -83,18 +105,9 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
     await finish(db, row.id, "retryable", "lookup_failed", null);
     out.emailRetry += 1;
   };
-  const noteRes = await db.from("notifications").select("event_id").eq("tenant_id", row.tenant_id).eq("id", row.notification_id).maybeSingle();
-  if (noteRes.error) return lookupFailed();
-  const n = noteRes.data;
-  let event: { kind: unknown; subject_type: unknown; subject_id: unknown; phone_e164: unknown } | null = null;
-  if (n) {
-    const eventRes = await db.from("notification_events").select("kind, subject_type, subject_id, phone_e164").eq("tenant_id", row.tenant_id).eq("id", n.event_id as string).maybeSingle();
-    if (eventRes.error) return lookupFailed();
-    event = eventRes.data;
-  }
-  const tenantRes = await db.from("tenants").select("name").eq("id", row.tenant_id).maybeSingle();
-  if (tenantRes.error) return lookupFailed();
-  const tenant = tenantRes.data;
+  const read = await readAlert(db, row);
+  if (read === "failed") return lookupFailed();
+  const { event, tenant } = read;
   let userRes: Awaited<ReturnType<typeof db.auth.admin.getUserById>>;
   try {
     userRes = await db.auth.admin.getUserById(row.user_id);
@@ -147,10 +160,50 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
   }
 }
 
+async function deliverPush(db: SupabaseClient, row: DeliveryRow, deps: DeliverDeps, out: DeliveryBatchResult): Promise<void> {
+  if (row.kind !== "alert" || !row.notification_id) {
+    await finish(db, row.id, "skipped", "not_allowed", null);
+    return;
+  }
+  // No valid key or subject: SQL puts the row back to waiting (not_set_up) and gives the attempt back.
+  if (!deps.push.vapid) {
+    await finish(db, row.id, "not_configured", null, null);
+    return;
+  }
+  const read = await readAlert(db, row);
+  if (read === "failed") {
+    await finish(db, row.id, "retryable", "lookup_failed", null);
+    return;
+  }
+  const { event, tenant } = read;
+  if (!event || !tenant || !PUSH_KINDS.includes(event.kind as NotificationKind)) {
+    await finish(db, row.id, "skipped", "not_allowed", null);
+    return;
+  }
+  const kind = event.kind as NotificationKind;
+  const subject_id = (event.subject_id as string | null) ?? null;
+  const result = await sendPush(
+    db,
+    {
+      tenantId: row.tenant_id,
+      userId: row.user_id,
+      notificationId: row.notification_id,
+      tenantName: tenant.name as string,
+      kind,
+      url: emailLink(deps.appBaseUrl, { kind, subject_type: event.subject_type as string, subject_id }),
+      event: { subject_type: event.subject_type as string, subject_id, phone_e164: (event.phone_e164 as string | null) ?? null, reason: (event.reason as string | null) ?? null },
+    },
+    { ...deps.push, vapid: deps.push.vapid },
+  );
+  await finish(db, row.id, result.outcome, result.code, null);
+  out.push += 1;
+}
+
 export async function defaultDeliverDeps(db: SupabaseClient): Promise<DeliverDeps> {
   const env = await getConfig();
   return {
     email: createResendEmail({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM }),
+    push: defaultPushDeps(env),
     appBaseUrl: env.APP_BASE_URL ?? null,
     send: defaultSendDeps(db, await defaultSmsProvider()),
   };
@@ -163,18 +216,20 @@ export async function deliverNotificationsBatch(
   deps?: DeliverDeps,
 ): Promise<DeliveryBatchResult> {
   deps ??= await defaultDeliverDeps(db);
-  const { data, error } = await db.rpc("notification_deliveries_claim_service", { p_limit: options.limit ?? 20 });
+  const { data, error } = await db.rpc("notification_deliveries_claim_service", { p_limit: options.limit ?? 20, p_channels: ["email", "sms", "push"] });
   if (error) throw new Error("delivery_claim_failed");
   const parsed = z.array(DeliveryRow.passthrough()).safeParse(data ?? []);
   if (!parsed.success) throw new Error("delivery_claim_shape");
 
-  const out: DeliveryBatchResult = { claimed: parsed.data.length, emailSent: 0, emailRetry: 0, emailFailed: 0, emailWaiting: 0, texts: 0, errors: 0 };
+  const out: DeliveryBatchResult = { claimed: parsed.data.length, emailSent: 0, emailRetry: 0, emailFailed: 0, emailWaiting: 0, texts: 0, push: 0, errors: 0 };
   const opts = await jobOptions();
   for (const row of parsed.data) {
     try {
       if (row.channel === "sms") {
         await sendOwnerDelivery(db, row, deps.send, opts);
         out.texts += 1;
+      } else if (row.channel === "push") {
+        await deliverPush(db, row, deps, out);
       } else {
         await deliverEmail(db, row, deps, out);
       }

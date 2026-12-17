@@ -142,6 +142,7 @@ test("Q63: saving, removing and publishing a question keeps what is typed in the
   await page.getByLabel("Answer", { exact: true }).fill("Yes.");
   await page.getByRole("button", { name: "Save draft" }).first().click();
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
+  await expect(page.getByText(q)).toBeVisible(); // the list is the new revision; the message shows a moment before it, and Publish sends the revision on screen
   await page.getByRole("button", { name: "Publish", exact: true }).first().click();
   await expect(page.getByText("Published.", { exact: true })).toBeVisible();
   await keeps();
@@ -162,7 +163,7 @@ test("Q64: an owner withdraws an approved price and deletes a draft one; the pri
   await page.getByLabel("To ($)", { exact: true }).fill("$1,500");
   await page.getByRole("button", { name: "Save draft" }).last().click();
   const row = page.getByTestId("price-row").filter({ hasText: name });
-  await expect(row.getByText("$1200.00 to $1500.00 per job")).toBeVisible();
+  await expect(row.getByText("$1,200.00 to $1,500.00 per job")).toBeVisible();
   await row.getByRole("button", { name: /^Approve/ }).click();
   await expect(row.getByText("Approved: can be quoted")).toBeVisible();
   const { data: rule } = await db_.from("pricing_rules").select("service_key").eq("tenant_id", world.tenantId).eq("label", name).single();

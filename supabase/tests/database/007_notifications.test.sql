@@ -111,12 +111,12 @@ select is((select count(*)::int from information_schema.column_privileges
                or (table_name = 'notification_events' and column_name in ('dedupe_key', 'provider_conversation_id')))), 0,
   'clients cannot read the verify code, the code hash, provider ids or dedupe keys');
 select is(has_function_privilege('anon', 'public.notification_mark_read(uuid, uuid[])', 'execute'), false, 'anon cannot mark read');
-select is(has_function_privilege('authenticated', 'public.notification_deliveries_claim_service(integer)', 'execute'), false, 'a member cannot run the delivery claim');
+select is(has_function_privilege('authenticated', 'public.notification_deliveries_claim_service(integer, text[])', 'execute'), false, 'a member cannot run the delivery claim');
 select is(has_function_privilege('authenticated', 'public.notification_delivery_finish_service(uuid, text, text, text)', 'execute'), false, 'a member cannot finish a delivery');
 select is(has_function_privilege('authenticated', 'public.notify_urgent_call_service(uuid, text, uuid, text, text)', 'execute'), false, 'a member cannot raise an urgent call alert');
 select is(has_function_privilege('authenticated', 'public.notify_service(uuid, text, text, uuid, text)', 'execute'), false, 'a member cannot raise a system alert');
 select is(has_function_privilege('service_role', 'public.notify_urgent_call_service(uuid, text, uuid, text, text)', 'execute'), true, 'the service role can raise an urgent call alert');
-select is(has_function_privilege('service_role', 'public.notification_deliveries_claim_service(integer)', 'execute'), true, 'the service role can claim deliveries');
+select is(has_function_privilege('service_role', 'public.notification_deliveries_claim_service(integer, text[])', 'execute'), true, 'the service role can claim deliveries');
 select is(has_function_privilege('authenticated', 'private.notify(uuid, text, text, uuid, boolean, text, uuid, uuid, text, text, text)', 'execute'), false, 'private.notify is not callable by members');
 
 -- ------------------------------------------------------------ urgent call: fan out, one event, the S3 seam

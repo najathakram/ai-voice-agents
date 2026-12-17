@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { setEmailPref } from "@/modules/notifications/actions";
 import { KIND_INFO, emailStatusLine, failureText, type NotificationKind } from "@/modules/notifications/present";
 import type { EffectivePref, MemberPhone } from "@/modules/notifications/queries";
+import { PushSwitch } from "./push-switch";
 import { TextAlerts } from "./text-alerts";
 import { Toggle } from "./toggle";
 import { useNotice } from "./use-notice";
@@ -20,12 +21,15 @@ export function NotificationSettings({
   isLead,
   senderState,
   phone,
+  pushKey,
 }: {
   prefs: EffectivePref[];
   email: { address: string | null; connected: boolean };
   isLead: boolean;
   senderState: string;
   phone: MemberPhone | null;
+  /** The public key for this environment, or null when push is not set up. Owners and managers only. */
+  pushKey: string | null;
 }) {
   const { notify, region } = useNotice();
   const tenantId = useTenantStamp();
@@ -78,6 +82,15 @@ export function NotificationSettings({
         </h2>
         <TextAlerts isLead={isLead} senderState={senderState} phone={phone} smsOn={smsOn} notify={notify} />
       </section>
+
+      {isLead && (
+        <section aria-labelledby="push-heading" className="flex flex-col gap-3">
+          <h2 id="push-heading" className="text-lg font-semibold">
+            Push alerts
+          </h2>
+          <PushSwitch pushKey={pushKey} notify={notify} />
+        </section>
+      )}
 
       <section aria-labelledby="kinds-heading" className="flex min-w-0 flex-col gap-3">
         <h2 id="kinds-heading" className="text-lg font-semibold">

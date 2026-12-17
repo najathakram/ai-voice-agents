@@ -41,7 +41,7 @@ function allCopy(): string[] {
   out.push(...Object.values(SENDER_LABEL), TRY_AGAIN_SMS_WARNING, emailStatusLine(true), emailStatusLine(false));
   for (const r of TEXT_SKIP_REASONS) out.push(skipReasonText(r));
   out.push(skipReasonText(null), skipReasonText("something_new"), skipReasonText("not_a_member"));
-  for (const c of ["invalid_phone", "stopped", "already_verified", "too_soon", "too_many", "forbidden", "other"]) out.push(verifyStartError(c));
+  for (const c of ["invalid_phone", "stopped", "already_verified", "too_soon", "too_many", "forbidden", "payment_required", "other"]) out.push(verifyStartError(c));
   for (const c of ["wrong_code", "expired", "too_many_tries", "no_code", "invalid", "forbidden", "other"]) out.push(verifyConfirmError(c, 2));
   for (const s of ["waiting", "held", "sending", "unknown", "sent", "delivered", "undelivered", "failed", "skipped"] as const) out.push(callTextLine(s, "bad_number").text);
   return out;
@@ -191,9 +191,22 @@ describe("rows", () => {
   it("opens a call page for a call and Customers for a lead", () => {
     expect(subjectHref("call", "abc")).toBe("/calls/abc");
     expect(subjectHref("lead", "x")).toBe("/customers");
+    expect(subjectHref("appointment", "x")).toBe("/appointments");
     expect(subjectHref("system", null)).toBeNull();
     // A live urgent call has no call row yet: it opens Today.
     expect(subjectHref("call", null)).toBe("/");
+  });
+  it("opens the customer of a job and the visit on its own day (Q84)", () => {
+    expect(subjectHref("lead", "job1", { contactId: "c1", visitAt: null, timeZone: "UTC" })).toBe("/customers?c=c1&j=job1");
+    // 02:00 UTC on Dec 14 is still Dec 13 in Chicago: the visit is looked up on the day the business sees.
+    expect(subjectHref("appointment", "v1", { contactId: null, visitAt: "2026-12-14T02:00:00Z", timeZone: "America/Chicago" })).toBe("/appointments?view=week&date=2026-12-13&v=v1");
+    expect(subjectHref("appointment", "v1", { contactId: null, visitAt: null, timeZone: "UTC" })).toBe("/appointments");
+  });
+  it("counts the plan in minutes, as Billing does (Q83 M8)", () => {
+    for (const k of ["usage_80", "usage_100"] as const) {
+      expect(KIND_INFO[k].sentence).toMatch(/minutes\.$/);
+      expect(KIND_INFO[k].sentence).not.toMatch(/calls/);
+    }
   });
   it("shows relative time, then the date", () => {
     const now = new Date("2026-12-11T15:00:00Z");
@@ -239,6 +252,9 @@ describe("phone proof", () => {
   it("says in plain words when a number cannot get texts", () => {
     expect(verifyStartError("invalid_phone")).toBe("That number cannot get texts. Check it, or use a mobile number.");
     expect(verifyStartError("stopped")).toContain("START");
+  });
+  it("tells an unpaid business when text alerts start", () => {
+    expect(verifyStartError("payment_required")).toBe("Text alerts start once you've paid at Go live.");
   });
   it("counts the tries left", () => {
     expect(verifyConfirmError("wrong_code", 2)).toBe("That code is not right. 2 tries left.");
