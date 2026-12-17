@@ -55,6 +55,7 @@ const hex = (n: number) => randomBytes(n).toString("hex");
 type Values = Record<PlatformSecretName, string>;
 /** One full set of fake provider values, shaped like the real ones; every call makes a new, different set. */
 const fakeValues = (): Values => ({
+  VAPID_PRIVATE_KEY: randomBytes(32).toString("base64url"),
   STRIPE_SECRET_KEY: `sk_test_${hex(12)}`,
   STRIPE_WEBHOOK_SECRET: `whsec_${hex(12)}`,
   TWILIO_ACCOUNT_SID: `AC${hex(16)}`,

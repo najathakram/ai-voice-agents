@@ -26,6 +26,8 @@ const ServerEnvSchema = z.object({
   RESEND_API_KEY: optionalSecret,
   /** `Name <address@domain>` on a domain verified in Resend. Without it email stays "not connected". */
   EMAIL_FROM: optionalSecret,
+  /** Web push signing key (URL-safe base64, 32 bytes). The public key is derived from it. Entered on /admin/keys. */
+  VAPID_PRIVATE_KEY: optionalSecret,
   /** Where platform admin billing alerts are emailed (one address). Unset: nothing is sent and the alerts stay undelivered. An empty value counts as unset. Not parsed as an address: a typo must not stop the app, and the provider refuses it (the alert then shows as failed). */
   PLATFORM_ALERT_EMAIL: z.preprocess((v) => (v === "" ? undefined : v), z.string().optional()),
   /** Public origin of the app (https://host, no path, no trailing slash). Builds links in invitation, sign-in and other

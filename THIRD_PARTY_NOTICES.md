@@ -23,3 +23,13 @@ full text ships inside the package (`LICENSE` in the package folder).
 |---|---|---|---|---|
 | papaparse | 5.7.1 | MIT | https://github.com/mholt/PapaParse | CSV writer for the calls export (`unparse` with `escapeFormulae`, server only) |
 | @types/papaparse | 5.5.2 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | Type definitions for papaparse (development only) |
+
+## Added in P61 (web push)
+
+Used unmodified, as an installed package. MPL-2.0 is a file-level copyleft: it asks for the licence and source of the files
+of this package themselves to stay available, which they are (the package and its `LICENSE` ship in `node_modules`); it puts
+nothing on our own files, because none of its files is copied or changed here.
+
+| Package | Version | License | Source | Use |
+|---|---|---|---|---|
+| web-push | 4.0.0 | MPL-2.0 | https://github.com/web-push-libs/web-push (tag v4.0.0) | Sends owner alerts to browsers with VAPID and aes128gcm (`sendNotification`, server only, `src/modules/notifications/push.ts`) |

@@ -5,7 +5,7 @@ import type { SaveRefusal } from "./secrets";
 
 /** Pure rules for /admin/keys (no I/O): what each provider card holds, what a stored value looks like, the go-live checklist. */
 
-export type ProviderId = "stripe" | "twilio" | "phonic" | "google" | "resend";
+export type ProviderId = "stripe" | "twilio" | "phonic" | "google" | "resend" | "webpush";
 
 export interface ProviderField {
   name: PlatformSecretName;
@@ -81,6 +81,16 @@ export const PROVIDERS: readonly ProviderDef[] = [
     fields: [
       { name: "RESEND_API_KEY", label: "API key", hint: "Starts re_. A send-only key is fine.", secret: true },
       { name: "EMAIL_FROM", label: "Sender address", hint: "Name <address@domain>, on a domain verified in Resend.", secret: false },
+    ],
+  },
+  {
+    id: "webpush",
+    label: "Push alerts",
+    testNeeds: ["VAPID_PRIVATE_KEY"],
+    required: ["VAPID_PRIVATE_KEY"],
+    testNote: "Checks the key is a valid push key. Nothing is sent. Make one on your own machine with npx web-push generate-vapid-keys and paste only the private key. Use a different key for production.",
+    fields: [
+      { name: "VAPID_PRIVATE_KEY", label: "VAPID private key", hint: "Changing this key turns push alerts off on every device until each person turns them on again.", secret: true },
     ],
   },
 ];

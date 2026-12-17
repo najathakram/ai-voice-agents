@@ -43,6 +43,7 @@ import { getConfig, invalidateConfig, PLATFORM_SECRET_NAMES } from "@/server/con
 import { resetServerEnvForTests } from "@/server/env";
 import { contractFixture } from "../support/contract-fixture";
 import { FakeEmail } from "../support/fake-email";
+import { FakePush } from "../support/fake-push";
 import { FakeSms } from "../support/fake-sms";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
 import { ownerSql } from "../support/owner-sql";
@@ -59,6 +60,7 @@ const APP_BASE_URL = "https://app.example.test";
 
 /** The fake keys a platform admin "pastes" on /admin/keys. Random per run; none is a real credential. */
 const KEYS: Record<(typeof PLATFORM_SECRET_NAMES)[number], string> = {
+  VAPID_PRIVATE_KEY: randomBytes(32).toString("base64url"),
   STRIPE_SECRET_KEY: `sk_test_${hex(12)}`,
   STRIPE_WEBHOOK_SECRET: `whsec_${randomBytes(24).toString("base64")}`,
   TWILIO_ACCOUNT_SID: `AC${hex(16)}`,
@@ -266,7 +268,7 @@ describe("4. the owner is told about the call (bell and email by their choice; t
     sms.live = config.TEXTS_LIVE === "on" && Boolean(config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN);
     expect(email.hasKey).toBe(true);
     expect(sms.live).toBe(false);
-    await deliverNotificationsBatch({ limit: 100 }, db, { email, appBaseUrl: config.APP_BASE_URL ?? null, send: defaultSendDeps(db, sms) });
+    await deliverNotificationsBatch({ limit: 100 }, db, { email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: config.APP_BASE_URL ?? null, send: defaultSendDeps(db, sms) });
     const mine = email.delivered.filter((m) => m.to === ownerEmail);
     expect(mine).toHaveLength(1);
     expect(mine[0]!.text).toContain(`${APP_BASE_URL}/calls/${call.id}`);
@@ -281,7 +283,7 @@ describe("4. the owner is told about the call (bell and email by their choice; t
     expect(raised.data).toMatchObject({ created: true });
 
     const config = await getConfig();
-    const deps = { email, appBaseUrl: config.APP_BASE_URL ?? null, send: defaultSendDeps(db, sms) };
+    const deps = { email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: config.APP_BASE_URL ?? null, send: defaultSendDeps(db, sms) };
     await deliverNotificationsBatch({ limit: 100 }, db, deps);
     await deliverNotificationsBatch({ limit: 100 }, db, deps); // the email fallback the skipped text queued
     expect(sms.calls).toHaveLength(0);

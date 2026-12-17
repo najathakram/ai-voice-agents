@@ -1,5 +1,6 @@
+import { createECDH } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
+import { PROVIDERS, fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
 import { pasteUrls } from "@/modules/platform/keys-urls";
 import { runProviderTest, senderDomain, type Doer } from "@/modules/platform/secret-tests";
 
@@ -110,6 +111,29 @@ describe("Resend test", () => {
   });
   it("a bad key is refused", async () => {
     expect((await runProviderTest("resend", c, reply(401, { name: "invalid_api_key" }))).ok).toBe(false);
+  });
+});
+
+describe("Push alerts card (webpush, no network)", () => {
+  const e = createECDH("prime256v1");
+  e.generateKeys();
+  const good = e.getPrivateKey().toString("base64url");
+  const throwing: Doer = async () => {
+    throw new Error("the test must not call out");
+  };
+  it("holds one field, VAPID_PRIVATE_KEY, and says what changing it does", () => {
+    const card = PROVIDERS.find((p) => p.id === "webpush")!;
+    expect(card.label).toBe("Push alerts");
+    expect(card.fields.map((f) => f.name)).toEqual(["VAPID_PRIVATE_KEY"]);
+    expect(card.fields[0]!.hint).toBe("Changing this key turns push alerts off on every device until each person turns them on again.");
+  });
+  it("passes a valid key without a call, and fails a malformed or missing one", async () => {
+    expect(await runProviderTest("webpush", { VAPID_PRIVATE_KEY: good }, throwing)).toMatchObject({ ok: true, conclusive: true });
+    for (const key of ["not-a-key", good.slice(0, 20), undefined]) {
+      const r = await runProviderTest("webpush", { VAPID_PRIVATE_KEY: key }, throwing);
+      expect(r).toMatchObject({ ok: false, conclusive: true });
+      expect(r.message).not.toContain(String(key));
+    }
   });
 });
 

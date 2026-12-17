@@ -110,9 +110,9 @@ test("the code check opens the keys page with its checklist and one card per pro
   for (const path of ["/api/webhooks/stripe", "/api/webhooks/phonic", "/api/webhooks/twilio/inbound", "/api/integrations/google/callback"]) {
     await expect(list.getByText(`${base}${path}`, { exact: true })).toBeVisible();
   }
-  for (const id of ["stripe", "twilio", "phonic", "google", "resend"]) await expect(page.getByTestId(`keys-card-${id}`)).toBeVisible();
-  // Five always-mounted status regions, empty until something happens.
-  await expect(page.getByTestId(/^keys-status-/)).toHaveCount(5);
+  for (const id of ["stripe", "twilio", "phonic", "google", "resend", "webpush"]) await expect(page.getByTestId(`keys-card-${id}`)).toBeVisible();
+  // Six always-mounted status regions, empty until something happens.
+  await expect(page.getByTestId(/^keys-status-/)).toHaveCount(6);
   await expectNoSeriousA11yViolations(page);
   mkdirSync("test-results/keys", { recursive: true });
   await page.screenshot({ path: `test-results/keys/keys-${info.project.name}.png`, fullPage: true });
