@@ -45,6 +45,14 @@ const SENT: EmailResult = { kind: "sent", providerMessageId: "re_1" };
 const TO = "admin@synthetic.test";
 
 describe("platform billing alert emails", () => {
+  it("new_business_paid is mailed to the staff: its kind is one the run asks for", async () => {
+    const s = fakeStore([row(1, { kind: "new_business_paid", dedupeKey: `alert:new_business_paid:tenant_id=${TENANT}` })]);
+    const m = fakeEmail(SENT);
+    expect(await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO })).toEqual({ sent: 1, failed: 0, configured: true });
+    expect(s.kindsAsked[0]).toContain("new_business_paid");
+    expect(m.sent[0]?.subject).toBe("oiee billing alert: new_business_paid");
+  });
+
   it("sends each undelivered row once with the row id as key, marks it delivered, and a second run sends nothing", async () => {
     const s = fakeStore([row(1), row(2, { tenantId: null, kind: "billing_job_stale", dedupeKey: "stale:1" })]);
     const m = fakeEmail(SENT);
