@@ -65,6 +65,8 @@ export async function inviteMember(input: { tenantId: string; email: string; rol
     if (!made.ok) return made;
     const sent = await sendInvitationEmail(made.invitationId, { tenantId: who.tenantId, minGapSeconds: RESEND_GAP_SECONDS });
     refresh();
+    // Unpaid self-created business: the invitation is saved and nothing was sent. Say so, not "unknown".
+    if (sent.status === "payment_required") return { ok: true, invitationId: made.invitationId, sendState: "not_sent", sendError: "payment_required" };
     if (sent.status !== "done") return { ok: true, invitationId: made.invitationId, sendState: "unknown", sendError: null };
     return { ok: true, invitationId: made.invitationId, sendState: sent.state, sendError: sent.error };
   } catch {
@@ -82,7 +84,7 @@ export async function resendInvitation(input: { tenantId: string; invitationId: 
     const sent = await sendInvitationEmail(id.data, { tenantId: who.tenantId, minGapSeconds: RESEND_GAP_SECONDS });
     refresh();
     if (sent.status === "done") return { ok: true, sendState: sent.state, sendError: sent.error };
-    return fail(sent.status === "too_soon" ? "too_soon" : sent.status === "not_found" ? "forbidden" : "failed");
+    return fail(sent.status === "too_soon" || sent.status === "payment_required" ? sent.status : sent.status === "not_found" ? "forbidden" : "failed");
   } catch {
     return fail("failed");
   }

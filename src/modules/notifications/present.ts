@@ -374,6 +374,8 @@ export function verifyStartError(code: string): string {
       return "Too many codes were sent. Try again in an hour.";
     case "forbidden":
       return "Only owners and managers can turn on text alerts.";
+    case "payment_required":
+      return "Text alerts start once you've paid at Go live.";
     case "not_set_up":
       return SENDER_LABEL.not_set_up;
     default:

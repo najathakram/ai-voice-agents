@@ -1,5 +1,5 @@
 # 13 | Software Requirements Specification (SRS)
-Scope: managed overflow receptionist for first paying construction business. The product is multi-tenant from day one, but onboarding is performed by platform staff. Roles: caller, owner, manager, estimator/staff, platform admin and service identity.
+Scope: managed overflow receptionist for first paying construction business. The product is multi-tenant from day one, but a business owner can sign up and set up their own business (setup first, pay at Go live); platform staff connect its number and phone agent after its first payment. Roles: caller, owner, manager, estimator/staff, platform admin and service identity.
 
 | ID | Shall requirement | Priority | Acceptance |
 |---|---|---|---|
