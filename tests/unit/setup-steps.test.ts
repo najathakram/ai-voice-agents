@@ -46,11 +46,20 @@ describe("setupView", () => {
     }
   });
 
-  it.each(["incomplete", "lapsed"] as const)("%s (not paying) shows the same text as none, for each role", (billingState) => {
+  it.each(["incomplete"] as const)("%s (not paying) shows the same text as none, for each role", (billingState) => {
     for (const role of ["owner", "manager", "staff"] as const) {
       expect(pay(setupView({ billingState, role, plan }))).toEqual(pay(setupView({ billingState: "none", role, plan })));
     }
     expect(pay(setupView({ billingState, role: "owner", plan })).body).not.toContain("Thank you");
+  });
+
+  it("lapsed: the owner is sent to Billing with no amount named (checkout may drop the setup fee); others as none", () => {
+    const s = pay(setupView({ billingState: "lapsed", role: "owner", plan }));
+    expect(s.body).toBe("Your payments stopped. Billing shows how to start again.");
+    expect(s.links.map((l) => l.href)).toEqual(["/billing"]);
+    for (const role of ["manager", "staff"] as const) {
+      expect(pay(setupView({ billingState: "lapsed", role, plan }))).toEqual(pay(setupView({ billingState: "none", role, plan })));
+    }
   });
 
   it("a $0 setup fee is not named: the owner is told the monthly price only", () => {

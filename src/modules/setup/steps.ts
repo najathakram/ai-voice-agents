@@ -38,6 +38,9 @@ export function setupView({ billingState, role, plan }: { billingState: BillingS
       ],
       agreement: false,
     };
+  } else if (role === "owner" && billingState === "lapsed") {
+    // Checkout charges a returning business no second setup fee, so no amount is named here (owner ruling 2026-12-17).
+    pay = { body: "Your payments stopped. Billing shows how to start again.", links: [{ label: "Go live", href: "/billing" }], agreement: true };
   } else if (role === "owner") {
     pay = {
       body: `When you're ready, pay ${dollars(plan.setupCents + plan.monthlyCents)}. That's ${plan.setupCents > 0 ? `the ${dollars(plan.setupCents)} one-time setup and ` : ""}your first ${dollars(plan.monthlyCents)} month with ${plan.allowanceMinutes.toLocaleString("en-US")} minutes.`,
