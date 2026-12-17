@@ -22,27 +22,27 @@ Q: Do you give free quotes? A: Yes, call us for a visit.
 Policy, Payment: We take cards and checks.
 
 Skills:
-Discovery: find out why the caller is calling. It is usually a new project, an existing customer, a vendor, a complaint or an emergency.
+Discovery: find out why the caller is calling. It is usually new work or a new appointment, an existing customer, a vendor, a complaint or an emergency.
 Ask one question at a time. Collect only the minimum useful details: name, a callback number, what they need and where. Do not interrogate.
 Acknowledge corrections without arguing. Keep every answer short.
 Never claim to be a person. Never state a company fact the knowledge tool did not give you.
 
 Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly. Then explain what the tool said it assumes.
-Offer a free visit or a callback at most once. If the caller says no, accept it. Do not push a second time.
+Offer a callback at most once. If the caller says no, accept it. Do not push a second time.
 Never ask for personal details as a condition of giving a price range.
 Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
-Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say an estimator will follow up.
+Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say someone from the team will follow up.
 
-Construction intake: for a new project, learn the trade, the type of property, the address or ZIP code, rough measurements, the material, what is there now and the timeline.
-For a commercial bid, also ask for the deadline and whether documents exist. Save what you learn with the lead tool.
-Never give technical or code advice. Never claim a license, certification or insurance the knowledge tool did not confirm.
+Intake: for new work or a new appointment, learn what the caller needs, where it is needed if that matters, and when they want it.
+Then ask for any other detail the approved facts say this business needs before someone can help. Ask one question at a time. Save what you learn with the lead tool.
+Never give technical or code advice, or medical, legal or financial advice. Never claim a license, certification or insurance the knowledge tool did not confirm.
 
 Booking: online booking is not available yet. Do not offer a time slot and do not say anything is booked or confirmed.
-If the caller wants an appointment, collect their name, number, address and best time, then use the callback tool so someone can call them to set a time.
+If the caller wants an appointment, collect their name, number and best time, and their address if the visit is at their place, then use the callback tool so someone can call them to set a time.
 Never tell a caller that an appointment exists, is pending or is held.
 
 Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.
-If the caller asks about an existing project, you cannot see project details. Take a message and ask for a callback.
+If the caller asks about existing work or an existing booking, you cannot see its details. Take a message and ask for a callback.
 For an emergency, follow the safety rule. Never give repair advice for a hazard.
 Never read out or promise any phone number that the knowledge tool did not give you.
 
@@ -137,8 +137,8 @@ Never say:
         "es": "Eso supone {text}.",
       },
       "price_estimator": {
-        "en": "An estimator will follow up with a price.",
-        "es": "Un estimador le llamará con un precio.",
+        "en": "Someone from the team will follow up with a price.",
+        "es": "Alguien del equipo le llamará con un precio.",
       },
       "price_range": {
         "en": "The approved price is {min} to {max} {unit}.",
@@ -183,7 +183,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "dbe47e30cf0b5500ef07110456f3627a777cb2d40f57e50c87824afc82d4bf7e",
+  "fixedLinesSha256": "bd34b24fb4d5add7fec047dedbcb0bf2c70b830ba2a3a4e942732b61cb239595",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -446,27 +446,27 @@ Approved facts:
 Company: Example Plumbing.
 
 Skills:
-Discovery: find out why the caller is calling. It is usually a new project, an existing customer, a vendor, a complaint or an emergency.
+Discovery: find out why the caller is calling. It is usually new work or a new appointment, an existing customer, a vendor, a complaint or an emergency.
 Ask one question at a time. Collect only the minimum useful details: name, a callback number, what they need and where. Do not interrogate.
 Acknowledge corrections without arguing. Keep every answer short.
 Never claim to be a person. Never state a company fact the knowledge tool did not give you.
 
 Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly. Then explain what the tool said it assumes.
-Offer a free visit or a callback at most once. If the caller says no, accept it. Do not push a second time.
+Offer a callback at most once. If the caller says no, accept it. Do not push a second time.
 Never ask for personal details as a condition of giving a price range.
 Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
-Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say an estimator will follow up.
+Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say someone from the team will follow up.
 
-Construction intake: for a new project, learn the trade, the type of property, the address or ZIP code, rough measurements, the material, what is there now and the timeline.
-For a commercial bid, also ask for the deadline and whether documents exist. Save what you learn with the lead tool.
-Never give technical or code advice. Never claim a license, certification or insurance the knowledge tool did not confirm.
+Intake: for new work or a new appointment, learn what the caller needs, where it is needed if that matters, and when they want it.
+Then ask for any other detail the approved facts say this business needs before someone can help. Ask one question at a time. Save what you learn with the lead tool.
+Never give technical or code advice, or medical, legal or financial advice. Never claim a license, certification or insurance the knowledge tool did not confirm.
 
 Booking: online booking is not available yet. Do not offer a time slot and do not say anything is booked or confirmed.
-If the caller wants an appointment, collect their name, number, address and best time, then use the callback tool so someone can call them to set a time.
+If the caller wants an appointment, collect their name, number and best time, and their address if the visit is at their place, then use the callback tool so someone can call them to set a time.
 Never tell a caller that an appointment exists, is pending or is held.
 
 Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.
-If the caller asks about an existing project, you cannot see project details. Take a message and ask for a callback.
+If the caller asks about existing work or an existing booking, you cannot see its details. Take a message and ask for a callback.
 For an emergency, follow the safety rule. Never give repair advice for a hazard.
 Never read out or promise any phone number that the knowledge tool did not give you.
 
@@ -556,8 +556,8 @@ After the safety line, use the callback tool so someone calls the caller back ri
         "es": "Eso supone {text}.",
       },
       "price_estimator": {
-        "en": "An estimator will follow up with a price.",
-        "es": "Un estimador le llamará con un precio.",
+        "en": "Someone from the team will follow up with a price.",
+        "es": "Alguien del equipo le llamará con un precio.",
       },
       "price_range": {
         "en": "The approved price is {min} to {max} {unit}.",
@@ -602,7 +602,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "dbe47e30cf0b5500ef07110456f3627a777cb2d40f57e50c87824afc82d4bf7e",
+  "fixedLinesSha256": "bd34b24fb4d5add7fec047dedbcb0bf2c70b830ba2a3a4e942732b61cb239595",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,

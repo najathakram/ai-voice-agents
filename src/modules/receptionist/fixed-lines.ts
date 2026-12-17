@@ -41,8 +41,8 @@ export const FIXED_LINES = {
   },
   price_assumes: { en: "That assumes {text}.", es: "Eso supone {text}." },
   price_estimator: {
-    en: "An estimator will follow up with a price.",
-    es: "Un estimador le llamará con un precio.",
+    en: "Someone from the team will follow up with a price.",
+    es: "Alguien del equipo le llamará con un precio.",
   },
   lead_saved: { en: "Thanks, I have noted that.", es: "Gracias, ya lo anoté." },
   callback_saved: { en: "I have asked someone to call you back.", es: "Ya pedí que alguien le llame." },
