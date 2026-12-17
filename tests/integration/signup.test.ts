@@ -38,12 +38,13 @@ describe("signup_create_business", () => {
     const [x, y] = await Promise.all([p.client.rpc("signup_create_business"), p.client.rpc("signup_create_business")]);
     expect(x.error).toBeNull();
     expect(y.error).toBeNull();
-    const answers = [x.data, y.data] as { ok: boolean; tenant_id: string; created: boolean }[];
-    expect(answers[0].tenant_id).toBe(answers[1].tenant_id);
-    expect(answers.filter((a) => a.created).length).toBe(1);
+    type Answer = { ok: boolean; tenant_id: string; created: boolean };
+    const [first, second] = [x.data as Answer, y.data as Answer];
+    expect(first.tenant_id).toBe(second.tenant_id);
+    expect([first, second].filter((a) => a.created).length).toBe(1);
     const { data: rows } = await db.from("tenants").select("id, status, timezone").eq("signed_up_by", p.userId);
-    expect(rows).toEqual([{ id: answers[0].tenant_id, status: "onboarding", timezone: "America/Chicago" }]);
-    const { data: owners } = await db.from("memberships").select("role").eq("tenant_id", answers[0].tenant_id).eq("user_id", p.userId);
+    expect(rows).toEqual([{ id: first.tenant_id, status: "onboarding", timezone: "America/Chicago" }]);
+    const { data: owners } = await db.from("memberships").select("role").eq("tenant_id", first.tenant_id).eq("user_id", p.userId);
     expect(owners).toEqual([{ role: "owner" }]);
   });
 
