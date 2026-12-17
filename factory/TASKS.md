@@ -3,9 +3,15 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-204 tasks: 0 in progress; 21 waiting on the owner; 26 queued; 0 waiting for the merge; 157 done.
+205 tasks: 1 in progress; 21 waiting on the owner; 26 queued; 0 waiting for the merge; 157 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
+
+## In progress (1)
+
+| # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Q99 | Owner ask: take the card at sign-up, 7-day trial and onboarding, first charge on day 7 (architect panel Full: money, signin) | Panel ruling and owner box, then a build if the owner picks it | IN_PROGRESS | nothing | 2h | owner | Owner 2026-12-17; panel run local-assets/architect-panel/2026-12-17-q99-trial |
 
 ## Waiting on the owner (21)
 
