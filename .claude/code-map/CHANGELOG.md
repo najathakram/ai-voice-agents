@@ -30,4 +30,3 @@
 - **2026-12-13** PR 55: Settings link renamed 'Alert settings'; use-unsaved-guard warns on reload while an invite email or next step is unsaved (C01-UXFIX3, C01-UXFIX4).
 - **2026-12-13** PRs 51 to 53: platform_paused_senders + /admin section (S4-F2); Alerts in the Settings list and skip-link component (S6-F1); billing touch-target e2e waits for its streamed buttons (Q35). L-075.
 - **2026-12-13** PRs 47 to 49: pre-push keeps remote guard + typecheck (P45); unlisted Resend errors and a thrown send retry (S4-F1); focus moves into the page after navigation, Invite in 12 presses (C01-UXFIX2).
-- **2026-12-13** C01-UXFIX (PR 45): skip link in (app)/layout.tsx; caller names in Calls (list only); job card next step first; calls page one-row search and chips; Last 7 tiles 3+2; move dialog hint; team email error under field; week cells icon+time; admin waiting alerts with business links. L-074.
