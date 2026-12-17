@@ -88,7 +88,7 @@ export function TypesSection({ types, show }: { types: AppointmentTypeRow[]; sho
 
       {sorted.length === 0 ? (
         <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="sched-types-empty">
-          No visit types yet. Add one, such as a free estimate, so your receptionist knows what it can book and for how long.
+          No visit types yet. Add one, such as a first consultation, so your receptionist knows what it can book and for how long.
         </p>
       ) : (
         <ul className="flex flex-col divide-y rounded-lg border bg-card" data-testid="sched-types-list">

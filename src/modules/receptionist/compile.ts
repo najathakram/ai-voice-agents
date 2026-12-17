@@ -296,7 +296,7 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
   const parts = [
     `You are the virtual receptionist for ${input.tenant.name}. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.`,
     "Approved facts:\n" + factsSummary(k, input.tenant.name),
-    "Skills:\n" + fx([SKILLS.discovery, SKILLS.priceShopping, SKILLS.constructionIntake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n")),
+    "Skills:\n" + fx([SKILLS.discovery, SKILLS.priceShopping, SKILLS.intake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n")),
     ...(spanish ? [fx(PROMPT_SWITCH), fx(SPANISH_FACTS_RULE)] : [fx(ENGLISH_ONLY)]),
     fx(PROMPT_SAFETY),
     emergencyLines.join("\n"),
