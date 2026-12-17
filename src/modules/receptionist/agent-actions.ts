@@ -72,14 +72,14 @@ export async function removeFaq(input: { id: string; revision: number | null }):
   return writeFaqs(input.revision, (all) => (all.some((f) => f.id === input.id) ? all.filter((f) => f.id !== input.id) : null));
 }
 
-/** Makes the draft the live knowledge. Owner only (the database checks again). `revision` is the draft the screen showed: a draft saved again since is "stale". */
-export async function publishKnowledge(revision: number | null): Promise<AgentResult> {
-  if (revision !== null && !Number.isInteger(revision)) return { ok: false, code: "invalid" };
+/** Makes the draft the live knowledge. Owner only (the database checks again). `revision` and `draftId` are the draft the screen showed: a draft saved again or replaced since is "changed". */
+export async function publishKnowledge(revision: number | null, draftId: string | null): Promise<AgentResult> {
+  if ((revision !== null && !Number.isInteger(revision)) || (draftId !== null && !z.string().uuid().safeParse(draftId).success)) return { ok: false, code: "invalid" };
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
-    const r = await m.supabase.rpc("knowledge_publish", { p_tenant_id: m.tenantId, p_expected_revision: revision });
-    if (r.error) return { ok: false, code: codeFromDbError(r.error) };
+    const r = await m.supabase.rpc("knowledge_publish", { p_tenant_id: m.tenantId, p_expected_revision: revision, p_expected_draft_id: draftId });
+    if (r.error) return { ok: false, code: r.error.code === "55006" ? "changed" : codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {
@@ -172,14 +172,14 @@ export async function retirePriceRule(ruleId: string, was: "draft" | "approved")
   }
 }
 
-/** Approves a draft price rule: from then on the receptionist may quote it. Owner only. `updatedAt` is the row as the screen showed it: a price changed since is "stale". */
+/** Approves a draft price rule: from then on the receptionist may quote it. Owner only. `updatedAt` is the row as the screen showed it: a price changed since is "changed". */
 export async function approvePriceRule(ruleId: string, updatedAt: string): Promise<AgentResult> {
   if (!z.string().uuid().safeParse(ruleId).success || !z.string().datetime({ offset: true }).safeParse(updatedAt).success) return { ok: false, code: "invalid" };
   const m = await member(["owner"]);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const r = await m.supabase.rpc("pricing_rule_approve", { p_tenant_id: m.tenantId, p_rule_id: ruleId, p_expected_updated_at: updatedAt });
-    if (r.error) return { ok: false, code: codeFromDbError(r.error) };
+    if (r.error) return { ok: false, code: r.error.code === "55006" ? "changed" : codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");
     return { ok: true };
   } catch {

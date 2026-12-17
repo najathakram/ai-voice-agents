@@ -7,6 +7,8 @@ export interface KnowledgeView {
   content: KnowledgeContent | null;
   /** The draft's revision, or null when there is no draft. Sent back on save (L-035). */
   revision: number | null;
+  /** The draft's id, sent back with the revision on publish (a new draft after a discard restarts at revision 1). */
+  draftId: string | null;
   hasDraft: boolean;
   isLive: boolean;
 }
@@ -36,14 +38,14 @@ export interface TransferView {
 export async function loadKnowledge(tenantId: string): Promise<KnowledgeView | null> {
   const { data, error } = await (await createClient())
     .from("knowledge_versions")
-    .select("status, content, revision")
+    .select("id, status, content, revision")
     .eq("tenant_id", tenantId)
     .in("status", ["draft", "published"]);
   if (error) return null;
   const draft = data.find((r) => r.status === "draft");
   const live = data.find((r) => r.status === "published");
   const parsed = KnowledgeContentSchema.safeParse((draft ?? live)?.content);
-  return { content: parsed.success ? parsed.data : null, revision: draft ? (draft.revision as number) : null, hasDraft: !!draft, isLive: !!live };
+  return { content: parsed.success ? parsed.data : null, revision: draft ? (draft.revision as number) : null, draftId: draft ? (draft.id as string) : null, hasDraft: !!draft, isLive: !!live };
 }
 
 export async function loadPriceRules(tenantId: string): Promise<PriceRow[] | null> {

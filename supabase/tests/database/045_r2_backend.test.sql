@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(22);
+select plan(26);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-000000078001', 'owner@r2.synthetic.test', 'authenticated', 'authenticated'),
@@ -43,9 +43,23 @@ select is(public.pricing_rule_approve('a7800000-0000-4000-8000-000000000001', 'd
   (select updated_at from public.pricing_rules where id = 'd2000000-0000-4000-8000-000000007801')), true, 'q78: the owner approves what the screen showed');
 reset role;
 select is((select status from public.pricing_rules where id = 'd2000000-0000-4000-8000-000000007801'), 'approved', 'q78: it is approved');
+-- Approving bumps updated_at in production; a retry after a lost response still carries the old value and must be answered true.
+alter table public.pricing_rules disable trigger pricing_rules_guard;
+update public.pricing_rules set updated_at = updated_at + interval '1 second' where id = 'd2000000-0000-4000-8000-000000007801';
+alter table public.pricing_rules enable trigger pricing_rules_guard;
+select pg_temp.as_user('a0000000-0000-4000-8000-000000078001');
+select is(public.pricing_rule_approve('a7800000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000007801',
+  (select updated_at - interval '1 second' from public.pricing_rules where id = 'd2000000-0000-4000-8000-000000007801')), true, 'q78: a retried approval of an approved rule is true, not stale');
+reset role;
 select pg_temp.as_user('a0000000-0000-4000-8000-000000078002');
 select throws_ok($$select public.pricing_rule_approve('a7800000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000007801', now())$$,
   '42501', 'not_allowed', 'q78: a manager still cannot approve');
+reset role;
+-- A draft another tab deleted (retired) is answered "not a draft", not "stale": the stale tab is told the item is gone.
+select pg_temp.as_user('a0000000-0000-4000-8000-000000078001');
+select public.pricing_rule_retire('a7800000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000007801');
+select throws_ok($$select public.pricing_rule_approve('a7800000-0000-4000-8000-000000000001', 'd2000000-0000-4000-8000-000000007801', '2026-01-01 10:00:00+00')$$,
+  '55000', 'not_draft', 'q78: approving a deleted draft from a stale tab is not_draft, not stale');
 reset role;
 
 -- ------------------------------------------------------------ Q78 knowledge
@@ -61,13 +75,24 @@ select pg_temp.as_user('a0000000-0000-4000-8000-000000078001');
 select pg_temp.as_user('a0000000-0000-4000-8000-000000078002');
 select isnt(public.knowledge_draft_save('a7800000-0000-4000-8000-000000000001', (select v from docs where k = 'b'), 1), null, 'the manager saves again (revision 2)');
 select pg_temp.as_user('a0000000-0000-4000-8000-000000078001');
-select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 1)$$, '55006', 'stale_version', 'q78: publishing the revision the owner saw, after a change, is refused');
-select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', null)$$, '55006', 'stale_version', 'q78: a publish that carries no revision is refused');
+select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 1, (select id from public.knowledge_versions where tenant_id = 'a7800000-0000-4000-8000-000000000001' and status = 'draft'))$$, '55006', 'stale_version', 'q78: publishing the revision the owner saw, after a change, is refused');
+select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', null, (select id from public.knowledge_versions where tenant_id = 'a7800000-0000-4000-8000-000000000001' and status = 'draft'))$$, '55006', 'stale_version', 'q78: a publish that carries no revision is refused');
 reset role;
 select is((select count(*)::int from public.knowledge_versions where tenant_id = 'a7800000-0000-4000-8000-000000000001' and status = 'draft'), 1, 'q78: the draft is still a draft');
 select pg_temp.as_user('a0000000-0000-4000-8000-000000078001');
-select is(public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 2), 1, 'q78: the owner publishes the revision the screen showed');
-select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 2)$$, 'P0002', 'no_draft', 'publishing with no draft is still no_draft');
+select is(public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 2, (select id from public.knowledge_versions where tenant_id = 'a7800000-0000-4000-8000-000000000001' and status = 'draft')), 1, 'q78: the owner publishes the revision the screen showed');
+select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 2, null)$$, 'P0002', 'no_draft', 'publishing with no draft is still no_draft');
+-- A draft discarded and started again restarts at revision 1: the old (id, revision 1) must not publish the new draft.
+select pg_temp.as_user('a0000000-0000-4000-8000-000000078002');
+select isnt(public.knowledge_draft_save('a7800000-0000-4000-8000-000000000001', (select v from docs where k = 'a')), null, 'the manager starts another draft (revision 1)');
+reset role;
+insert into docs values ('old', to_jsonb((select id from public.knowledge_versions where tenant_id = 'a7800000-0000-4000-8000-000000000001' and status = 'draft')::text));
+select pg_temp.as_user('a0000000-0000-4000-8000-000000078002');
+select public.knowledge_draft_discard('a7800000-0000-4000-8000-000000000001');
+select public.knowledge_draft_save('a7800000-0000-4000-8000-000000000001', (select v from docs where k = 'b'));
+select pg_temp.as_user('a0000000-0000-4000-8000-000000078001');
+select throws_ok($$select public.knowledge_publish('a7800000-0000-4000-8000-000000000001', 1, (select (v #>> '{}')::uuid from docs where k = 'old'))$$,
+  '55006', 'stale_version', 'q78: a discarded draft''s id and revision do not publish the new draft');
 reset role;
 
 -- ------------------------------------------------------------ Q79 book_visit

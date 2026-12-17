@@ -83,13 +83,13 @@ describe("FAQ facts", () => {
 
   it("only an owner publishes, and then the question is live", async () => {
     as(manager, a);
-    expect(await A.publishKnowledge(1)).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.publishKnowledge(1, null)).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
-    const revision = (await Q.loadKnowledge(a.tenantId))!.revision;
-    expect(await A.publishKnowledge(revision! - 1)).toEqual({ ok: false, code: "stale" }); // the draft was saved again since the screen showed it
-    expect(await A.publishKnowledge(revision)).toEqual({ ok: true });
+    const { revision, draftId } = (await Q.loadKnowledge(a.tenantId))!;
+    expect(await A.publishKnowledge(revision! - 1, draftId)).toEqual({ ok: false, code: "changed" }); // the draft was saved again since the screen showed it
+    expect(await A.publishKnowledge(revision, draftId)).toEqual({ ok: true });
     expect(await faqIds(a, "published")).toEqual(["free-estimates"]);
-    expect(await A.publishKnowledge(null)).toEqual({ ok: false, code: "no_draft" });
+    expect(await A.publishKnowledge(null, null)).toEqual({ ok: false, code: "no_draft" });
     // Editing live content starts a draft from it; live stays as it was.
     expect(await A.saveFaq({ id: "deposit", question: "Deposit?", answer: "No.", revision: null })).toEqual({ ok: true });
     expect(await faqIds(a, "draft")).toEqual(["free-estimates", "deposit"]);
@@ -120,7 +120,7 @@ describe("price rules", () => {
     as(manager, a);
     expect(await A.savePriceRule({ ...RULE, id: rules[0]!.id, maxDollars: "251" })).toEqual({ ok: true });
     as(owner, a);
-    expect(await A.approvePriceRule(rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "stale" });
+    expect(await A.approvePriceRule(rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "changed" });
     expect((await Q.loadPriceRules(a.tenantId))![0]!.status).toBe("draft");
     rules = (await Q.loadPriceRules(a.tenantId))!;
     expect(await A.savePriceRule({ ...RULE, id: rules[0]!.id })).toEqual({ ok: true }); // back to the original figures

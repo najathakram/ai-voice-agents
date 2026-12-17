@@ -78,15 +78,17 @@ begin
   if not found then
     raise exception 'not_found' using errcode = 'P0002';
   end if;
-  -- The figures the owner saw: a row edited since (a manager saves a draft in place) is not approved unseen.
-  if v_rule.updated_at is distinct from p_expected_updated_at then
-    raise exception 'stale_version' using errcode = '55006';
-  end if;
+  -- Already approved: a retry after a lost response answers true (approving bumped updated_at, so the stale check comes after).
   if v_rule.status = 'approved' then
     return true;
   end if;
+  -- A deleted (retired) draft is gone, whatever its updated_at now says: that answer comes before the stale check.
   if v_rule.status <> 'draft' then
     raise exception 'not_draft' using errcode = '55000';
+  end if;
+  -- The figures the owner saw: a row edited since (a manager saves a draft in place) is not approved unseen.
+  if v_rule.updated_at is distinct from p_expected_updated_at then
+    raise exception 'stale_version' using errcode = '55006';
   end if;
   with r as (
     update public.pricing_rules set status = 'retired'
@@ -105,7 +107,7 @@ revoke all on function public.pricing_rule_approve(uuid, uuid, timestamptz) from
 grant execute on function public.pricing_rule_approve(uuid, uuid, timestamptz) to authenticated;
 
 drop function public.knowledge_publish(uuid);
-create function public.knowledge_publish(p_tenant_id uuid, p_expected_revision integer)
+create function public.knowledge_publish(p_tenant_id uuid, p_expected_revision integer, p_expected_draft_id uuid)
 returns integer
 language plpgsql
 security definer
@@ -128,8 +130,9 @@ begin
   if not found then
     raise exception 'no_draft' using errcode = 'P0002';
   end if;
-  -- The draft the owner saw: one a manager saved again since is not published unseen.
-  if v_draft.revision is distinct from p_expected_revision then
+  -- The draft the owner saw: one a manager saved again since is not published unseen. The id too: a discarded draft's
+  -- replacement restarts at revision 1.
+  if v_draft.revision is distinct from p_expected_revision or v_draft.id is distinct from p_expected_draft_id then
     raise exception 'stale_version' using errcode = '55006';
   end if;
   perform private.knowledge_validate(v_draft.content);
@@ -145,8 +148,8 @@ begin
   return v_draft.version;
 end;
 $$;
-revoke all on function public.knowledge_publish(uuid, integer) from public, anon;
-grant execute on function public.knowledge_publish(uuid, integer) to authenticated;
+revoke all on function public.knowledge_publish(uuid, integer, uuid) from public, anon;
+grant execute on function public.knowledge_publish(uuid, integer, uuid) to authenticated;
 
 -- ---------------------------------------------------------------- Q79
 -- Verbatim from 20261215060000_call_tools_fixes.sql except the reopen rule: a finished book_visit whose answer was a refusal

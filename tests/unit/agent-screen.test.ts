@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
-import { centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
+import { agentMessage, centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
 
 describe("agent screen model", () => {
   it("an empty knowledge document passes the same schema the database mirrors", () => {
@@ -59,6 +59,10 @@ describe("agent screen model", () => {
   it("two tabs: approving a draft that is gone is not_found, not invalid", () => {
     expect(codeFromDbError({ code: "55000", message: "not_draft" })).toBe("not_found");
     expect(codeFromDbError({ code: "55000", message: "something else" })).toBe("invalid");
+  });
+  it("a price or draft changed by someone else says so truthfully (the screen reloads, so no copy advice)", () => {
+    expect(agentMessage("changed")).toBe("This was changed by someone else. Check the new version before you approve it.");
+    expect(agentMessage("changed")).not.toContain("Your text is still here");
   });
   it("database errors map to plain codes", () => {
     expect(codeFromDbError({ code: "42501" })).toBe("forbidden");
