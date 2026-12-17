@@ -19,13 +19,14 @@ export interface NavItem {
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/", label: "Today", icon: House, mobile: true },
-  { href: "/setup", label: "Setup", icon: ListChecks, mobile: false, roles: ["owner"] },
   { href: "/calls", label: "Calls", icon: PhoneIncoming, mobile: true },
   // On a phone, Appointments sits in More: the bar keeps Today, Calls and Customers beside Alerts and More (five places).
   { href: "/appointments", label: "Appointments", icon: CalendarDays, mobile: false },
   { href: "/customers", label: "Customers", icon: Users, mobile: true },
   { href: "/settings", label: "Settings", icon: Settings, mobile: false, roles: ["owner", "manager"] },
   { href: "/billing", label: "Billing", icon: CreditCard, mobile: false, roles: ["owner"] },
+  // Last, beside Billing where an owner goes live: ahead of Settings it would cost every owner a key press.
+  { href: "/setup", label: "Setup", icon: ListChecks, mobile: false, roles: ["owner"] },
 ];
 
 /** Five tabs fit the bottom bar; Alerts and More take two, so this many routes can show. */

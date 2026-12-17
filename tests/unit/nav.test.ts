@@ -31,7 +31,7 @@ describe("navigation by role", () => {
   });
 
   it("each role sees exactly its entries", () => {
-    expect(navFor("owner").map((i) => i.href)).toEqual(["/", "/setup", "/calls", "/appointments", "/customers", "/settings", "/billing"]);
+    expect(navFor("owner").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings", "/billing", "/setup"]);
     expect(navFor("manager").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers", "/settings"]);
     expect(navFor("staff").map((i) => i.href)).toEqual(["/", "/calls", "/appointments", "/customers"]);
   });
