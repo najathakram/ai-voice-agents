@@ -4,13 +4,11 @@
  * real signed-in client; synthetic data; only this file's own rows are asserted on (L-008).
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createClient } from "@supabase/supabase-js";
-import { deleteTenant, serviceClient } from "../support/local-db";
+import { serviceClient } from "../support/local-db";
 
 const db = serviceClient();
-const userIds: string[] = [];
-const tenantIds: string[] = [];
 
 /** A confirmed person with sign-up metadata and no business, signed in (what /welcome sees after the email link). */
 async function newcomer(businessName: string) {
@@ -23,7 +21,6 @@ async function newcomer(businessName: string) {
     user_metadata: { business_name: businessName, time_zone: "America/Chicago" },
   });
   if (error) throw error;
-  userIds.push(data.user.id);
   const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -32,10 +29,8 @@ async function newcomer(businessName: string) {
   return { client, userId: data.user.id };
 }
 
-afterAll(async () => {
-  for (const id of tenantIds) await deleteTenant(db, id);
-  for (const id of userIds) await db.auth.admin.deleteUser(id);
-});
+// No clean-up: a business with its `tenant.self_created` audit row cannot be deleted (audit_log is append-only) and its
+// owner is an audit actor. Names are unique per run and every assertion uses this file's own ids (L-008, as team.test.ts).
 
 describe("signup_create_business", () => {
   it("two concurrent calls (two tabs) make one business", async () => {
@@ -46,7 +41,6 @@ describe("signup_create_business", () => {
     const answers = [x.data, y.data] as { ok: boolean; tenant_id: string; created: boolean }[];
     expect(answers[0].tenant_id).toBe(answers[1].tenant_id);
     expect(answers.filter((a) => a.created).length).toBe(1);
-    tenantIds.push(answers[0].tenant_id);
     const { data: rows } = await db.from("tenants").select("id, status, timezone").eq("signed_up_by", p.userId);
     expect(rows).toEqual([{ id: answers[0].tenant_id, status: "onboarding", timezone: "America/Chicago" }]);
     const { data: owners } = await db.from("memberships").select("role").eq("tenant_id", answers[0].tenant_id).eq("user_id", p.userId);
@@ -57,7 +51,6 @@ describe("signup_create_business", () => {
     const p = await newcomer("Unpaid Texts Roofing (synthetic)");
     const { data } = await p.client.rpc("signup_create_business");
     const tenantId = (data as { tenant_id: string }).tenant_id;
-    tenantIds.push(tenantId);
     const started = await p.client.rpc("member_text_phone_start", { p_tenant_id: tenantId, p_phone_e164: "+15550143001" });
     expect(started.error).toBeNull();
     expect(started.data).toEqual({ error: "payment_required" });

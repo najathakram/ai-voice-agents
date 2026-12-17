@@ -16,8 +16,9 @@ stable
 security definer
 set search_path = ''
 as $$
-  select not exists (select 1 from public.tenants t where t.id = p_tenant and t.signed_up_by is not null)
-      or exists (select 1 from public.billing_payments p where p.tenant_id = p_tenant);
+  select exists (select 1 from public.tenants t
+                 where t.id = p_tenant
+                   and (t.signed_up_by is null or exists (select 1 from public.billing_payments p where p.tenant_id = t.id)));
 $$;
 revoke all on function private.tenant_may_spend(uuid) from public, anon, authenticated;
 grant execute on function private.tenant_may_spend(uuid) to service_role;

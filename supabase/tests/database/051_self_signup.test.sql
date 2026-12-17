@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(80);
+select plan(83);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test', 'authenticated', 'authenticated',
@@ -46,7 +46,13 @@ insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirme
     '{"business_name":"Probe C"}', now()),
   ('5e1f0000-0000-4000-8000-000000000014', 'manager-a@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
   ('5e1f0000-0000-4000-8000-000000000015', 'susp-inv@synthetic.test', 'authenticated', 'authenticated',
-    '{"business_name":"Suspended Invite Co"}', now());
+    '{"business_name":"Suspended Invite Co"}', now()),
+  ('5e1f0000-0000-4000-8000-000000000016', 'mismatch@synthetic.test', 'authenticated', 'authenticated',
+    '{"business_name":"Mismatch Co"}', now()),
+  ('5e1f0000-0000-4000-8000-000000000017', 'accepted-inv@synthetic.test', 'authenticated', 'authenticated',
+    '{"business_name":"Accepted Invite Co"}', now()),
+  ('5e1f0000-0000-4000-8000-000000000018', 'revoked-inv@synthetic.test', 'authenticated', 'authenticated',
+    '{"business_name":"Revoked Invite Co"}', now());
 insert into public.tenants (id, slug, name, status) values
   ('5e1f1111-1111-4111-8111-111111111111', 'signup-alpha', 'Signup Alpha (synthetic)', 'active'),
   ('5e1f2222-2222-4222-8222-222222222222', 'signup-bravo', 'Signup Bravo (synthetic)', 'active'),
@@ -63,6 +69,10 @@ insert into public.invitations (tenant_id, email, role, created_at, expires_at) 
   ('5e1f1111-1111-4111-8111-111111111111', 'invitee@synthetic.test', 'staff', now(), now() + interval '7 days'),
   ('5e1f1111-1111-4111-8111-111111111111', 'expired-inv@synthetic.test', 'staff', now() - interval '10 days', now() - interval '1 day'),
   ('5e1f3333-3333-4333-8333-333333333333', 'susp-inv@synthetic.test', 'staff', now(), now() + interval '7 days');
+insert into public.invitations (tenant_id, email, role, created_at, expires_at, accepted_at) values
+  ('5e1f1111-1111-4111-8111-111111111111', 'accepted-inv@synthetic.test', 'staff', now(), now() + interval '7 days', now());
+insert into public.invitations (tenant_id, email, role, created_at, expires_at, revoked_at) values
+  ('5e1f1111-1111-4111-8111-111111111111', 'revoked-inv@synthetic.test', 'staff', now(), now() + interval '7 days', now());
 
 -- Helpers (run as the database owner, readable by the test roles).
 create temp table answers (k text primary key, v jsonb);
@@ -176,7 +186,7 @@ insert into answers select 'r1', public.signup_create_business();
 reset role;
 select is((select v::text from answers where k = 'r1'), '{"error": "not_found"}', 'an unconfirmed address is refused');
 
-select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000002', 'someone-else@synthetic.test');
+select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000016', 'someone-else@synthetic.test');
 set local role authenticated;
 insert into answers select 'r1b', public.signup_create_business();
 reset role;
@@ -269,6 +279,18 @@ set local role authenticated;
 insert into answers select 'v6', public.signup_create_business();
 reset role;
 select is((select v->>'created' from answers where k = 'v6'), 'true', 'an invitation into a suspended business does not block sign-up');
+
+select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000017', 'accepted-inv@synthetic.test');
+set local role authenticated;
+insert into answers select 'v7', public.signup_create_business();
+reset role;
+select is((select v->>'created' from answers where k = 'v7'), 'true', 'an accepted invitation does not block sign-up');
+
+select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000018', 'revoked-inv@synthetic.test');
+set local role authenticated;
+insert into answers select 'v8', public.signup_create_business();
+reset role;
+select is((select v->>'created' from answers where k = 'v8'), 'true', 'a revoked invitation does not block sign-up');
 
 -- ------------------------------------------------------------ slug retry: only a taken slug is retried
 -- A probe trigger raises a unique violation on the chosen constraint; a sequence counts the tries (it is not rolled back).
@@ -367,6 +389,7 @@ select is((select v::text from answers where k = 's3b'), '{"error": "payment_req
 set local role service_role;
 select is(public.tenant_may_spend_service(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), false, 'may_spend is false for an unpaid self-created business');
 select is(public.tenant_may_spend_service('5e1f1111-1111-4111-8111-111111111111'), true, 'may_spend is true for an admin-created (older) business');
+select is(public.tenant_may_spend_service('5e1f9999-9999-4999-8999-999999999999'), false, 'may_spend is false for a business that does not exist');
 reset role;
 
 -- A forged tenant id is still a plain not_found, never a different answer.
