@@ -94,7 +94,7 @@ describe("the payload", () => {
     ]);
   });
 
-  it("a device with 'show who called' on gets the caller and the reason; a device with it off does not (same send)", async () => {
+  it("a device with 'show who called' on gets the caller but never the reason; a device with it off does not (same send)", async () => {
     const fake = new FakePush();
     const { db } = fakeDb({ subs: [sub("off"), sub("on", true)], call: { caller_e164: "+15550100123", caller_withheld: false, contact_id: null } });
     expect((await sendPush(db, alert(), deps(fake))).outcome).toBe("sent");
@@ -103,10 +103,11 @@ describe("the payload", () => {
     expect(off).not.toContain("0100123");
     expect(JSON.parse(off).body).toBe("Northside Roofing");
     expect(on).toMatchObject({ title: "Urgent call", tag: NOTE });
-    expect(on.body).toBe("Northside Roofing\n(555) 010-0123: gas smell reported");
+    expect(on.body).toBe("Northside Roofing\n(555) 010-0123");
+    expect(off).not.toContain("gas smell");
   });
 
-  it("with it on, the customer's name wins over the number, and a call alert says why the call needs you", async () => {
+  it("with it on, the customer's name wins over the number, and a call alert never says why", async () => {
     const fake = new FakePush();
     const { db } = fakeDb({
       subs: [sub("on", true)],
@@ -114,7 +115,7 @@ describe("the payload", () => {
       contact: "Dana Lee",
     });
     await sendPush(db, alert({ kind: "call_needs_you", event: { subject_type: "call", subject_id: "c1", phone_e164: null, reason: null } }), deps(fake));
-    expect(JSON.parse(fake.sent[0]!.body).body).toMatch(/^Northside Roofing\nDana Lee: /);
+    expect(JSON.parse(fake.sent[0]!.body).body).toBe("Northside Roofing\nDana Lee");
   });
 
   it("with it on but the call unreadable, the plain body goes (never a retry that could leak)", async () => {

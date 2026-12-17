@@ -2,13 +2,13 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendNotification } from "web-push";
 import { formatPhone } from "@/lib/format";
-import { CALL_ALERT_LINE, KIND_INFO, URGENT_REASON_TEXT, callAlertReason, type NotificationKind, type UrgentReasonCode } from "./present";
+import { KIND_INFO, type NotificationKind } from "./present";
 import { vapidFrom, type Vapid } from "./vapid";
 
 /**
  * Web push sender (P61, decision 2026-12-16). One call per claimed `push` delivery: read the person's devices in that
  * business, send each one a small JSON payload, decide the outcome. The lock screen shows the alert line and the business
- * name; a device whose owner turned on "Show who called on the lock screen" also gets the caller and the reason (same
+ * name; a device whose owner turned on "Show who called on the lock screen" also gets the caller (name, else number; never why) (same
  * send, per device). The payload is built here at send time from live rows. Nothing is logged and no error is kept
  * beyond its status code: a push error carries the endpoint, which is a bearer capability.
  */
@@ -69,16 +69,15 @@ export type PushResult = { outcome: "sent" | "retryable" | "rejected" | "skipped
 
 type Device = PushTarget & { show_caller: boolean };
 
-/** "(555) 010-0123: gas smell reported", or null. Any read error gives null: the plain body goes, never a retry that could leak. */
+/** "Dana Lee" or "(555) 010-0123", or null. Any read error gives null: the plain body goes, never a retry that could leak. */
 async function callerLine(db: SupabaseClient, a: PushAlert): Promise<string | null> {
   let number = a.event.phone_e164;
   let withheld = false;
   let name: string | null = null;
-  let reason: string | null = a.kind === "urgent_call" && a.event.reason ? URGENT_REASON_TEXT[a.event.reason as UrgentReasonCode] ?? null : null;
   if (a.event.subject_type === "call" && a.event.subject_id) {
     const res = await db
       .from("calls")
-      .select("caller_e164, caller_withheld, contact_id, status, disposition, follow_up_status")
+      .select("caller_e164, caller_withheld, contact_id")
       .eq("tenant_id", a.tenantId)
       .eq("id", a.event.subject_id)
       .maybeSingle();
@@ -91,14 +90,10 @@ async function callerLine(db: SupabaseClient, a: PushAlert): Promise<string | nu
         const who = await db.from("contacts").select("name").eq("tenant_id", a.tenantId).eq("id", c.contact_id as string).maybeSingle();
         name = who.error ? null : ((who.data?.name as string | null) ?? null);
       }
-      if (a.kind === "call_needs_you") {
-        const why = callAlertReason({ status: c.status as string, disposition: c.disposition as string, followUpStatus: c.follow_up_status as string });
-        reason = why ? CALL_ALERT_LINE[why] : null;
-      }
     }
   }
   const who = name ?? (number || withheld ? formatPhone(number, withheld) : null);
-  return [who, reason].filter(Boolean).join(": ") || null;
+  return who;
 }
 
 const statusOf = (e: unknown): number | null => {

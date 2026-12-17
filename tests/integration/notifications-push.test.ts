@@ -120,7 +120,7 @@ describe("push deliveries", () => {
     await deliverNotificationsBatch({ limit: 100 }, db, deps(push));
     expect(push.sent).toHaveLength(2);
     expect(push.sent.find((s) => s.endpoint === EP("off"))!.body).not.toContain("0187006");
-    expect(JSON.parse(push.sent.find((s) => s.endpoint === EP("on"))!.body).body).toContain("(555) 018-7006: gas smell reported");
+    expect(JSON.parse(push.sent.find((s) => s.endpoint === EP("on"))!.body).body).toMatch(/\n\(555\) 018-7006$/); // the number only, never why
   });
 
   it("Could not deliver never lists a push row, even a failed one", async () => {

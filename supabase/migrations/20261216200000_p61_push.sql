@@ -213,7 +213,8 @@ begin
   update public.notification_deliveries d set status = 'skipped', skip_reason = 'not_a_member', locked_at = null
   where d.status = 'waiting' and d.channel in ('email', 'push')
     and not exists (select 1 from public.memberships m
-                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active);
+                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active
+                      and (d.channel <> 'push' or m.role in ('owner', 'manager')));
   update public.notification_deliveries d set status = 'skipped', skip_reason = 'too_late', locked_at = null
   from public.notifications n
   where d.status = 'waiting' and d.kind = 'alert' and d.channel = 'email'
@@ -230,7 +231,8 @@ begin
       where d.status = 'waiting' and d.next_attempt_at <= now()
         and d.channel = any (p_channels)
         and exists (select 1 from public.memberships m
-                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active)
+                    where m.tenant_id = d.tenant_id and m.user_id = d.user_id and m.active
+                      and (d.channel <> 'push' or m.role in ('owner', 'manager')))
         and (d.notification_id is null
              or exists (select 1 from public.notifications n
                         where n.tenant_id = d.tenant_id and n.id = d.notification_id

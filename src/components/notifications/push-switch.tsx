@@ -109,7 +109,7 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
               Show who called on the lock screen
             </p>
             <p id="push-caller-help" className="text-sm text-muted-foreground">
-              Anyone who can see this phone&apos;s lock screen will see the caller&apos;s number.
+              Anyone who can see this phone&apos;s lock screen will see the caller&apos;s name or number.
             </p>
           </div>
           <Toggle aria-labelledby="push-caller-label" describedBy="push-caller-help" checked={state.showCaller} onCheckedChange={(next) => void flipCaller(next)} />

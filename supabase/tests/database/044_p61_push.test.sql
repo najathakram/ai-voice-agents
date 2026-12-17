@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(57);
+select plan(58);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('f1000000-0000-4000-8000-0000000000a1', 'push-multi@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
@@ -238,6 +238,13 @@ update public.notifications set created_at = now() - interval '61 minutes' where
 select count(*) from public.notification_deliveries_claim_service(100, array['email', 'sms', 'push']);
 select is(pg_temp.dstate('push', pg_temp.te()), 'skipped/too_late', 'claim skips a 61-minute-old push row');
 select is(pg_temp.dstate('email', pg_temp.te()), 'sending/-', 'while a same-age email is claimed');
+
+-- a member demoted to staff keeps the device row, but a waiting push row of theirs is skipped
+select public.notify_urgent_call_service(pg_temp.tb(), 'conv-push-f', null, 'gas_smell', '+15550170104');
+update public.memberships set role = 'staff' where tenant_id = pg_temp.tb() and user_id = pg_temp.u(1);
+select count(*) from public.notification_deliveries_claim_service(100, array['email', 'sms', 'push']);
+select is((select count(*)::int from public.notification_deliveries where channel = 'push' and tenant_id = pg_temp.tb() and user_id = pg_temp.u(1)
+           and status = 'skipped' and skip_reason = 'not_a_member'), 1, 'a waiting push row of a member demoted to staff is skipped');
 
 -- ------------------------------------------------------------ cascade
 delete from public.memberships where tenant_id = pg_temp.tx() and user_id = pg_temp.u(2);
