@@ -1,4 +1,5 @@
 import { formatCents } from "@/modules/billing/money";
+import { countsAsPaying } from "@/modules/billing/state";
 import type { BillingState } from "@/modules/billing/types";
 import type { MemberRole } from "@/modules/tenancy/model";
 
@@ -27,7 +28,7 @@ const dollars = (cents: number) => formatCents(cents).replace(/\.00$/, "");
 /** The /setup page's words (amendment R11). Pure: no done marks, so nothing can show done out of order. */
 export function setupView({ billingState, role, plan }: { billingState: BillingState; role: MemberRole; plan: SetupPlan }) {
   let pay: Omit<SetupStep, "title">;
-  if (billingState !== "none") {
+  if (countsAsPaying(billingState)) {
     pay = {
       body: "Thank you, we have your payment. We're connecting your number, usually within one business day. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
       links: [
@@ -38,7 +39,7 @@ export function setupView({ billingState, role, plan }: { billingState: BillingS
     };
   } else if (role === "owner") {
     pay = {
-      body: `When you're ready, pay ${dollars(plan.setupCents + plan.monthlyCents)}. That's the ${dollars(plan.setupCents)} one-time setup and your first ${dollars(plan.monthlyCents)} month with ${plan.allowanceMinutes.toLocaleString("en-US")} minutes.`,
+      body: `When you're ready, pay ${dollars(plan.setupCents + plan.monthlyCents)}. That's ${plan.setupCents > 0 ? `the ${dollars(plan.setupCents)} one-time setup and ` : ""}your first ${dollars(plan.monthlyCents)} month with ${plan.allowanceMinutes.toLocaleString("en-US")} minutes.`,
       links: [{ label: "Go live", href: "/billing" }],
       agreement: true,
     };

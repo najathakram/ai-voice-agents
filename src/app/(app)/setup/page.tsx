@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadBillingPage } from "@/modules/billing/queries";
+import { loadSetupData } from "@/modules/setup/load";
 import { setupView } from "@/modules/setup/steps";
 import { requireMembership } from "@/modules/tenancy/context";
-import { createServiceClient } from "@/server/supabase-admin";
 
 export const metadata = { title: "Set up oiee" };
 
@@ -14,8 +13,7 @@ async function SetupContent() {
   const { active } = await requireMembership();
   let data;
   try {
-    // A manager cannot read billing rows (RLS), so the state is read server-side, scoped to the verified active business.
-    data = await loadBillingPage(active.tenantId, active.role === "owner" ? {} : { client: createServiceClient() });
+    data = await loadSetupData(active.tenantId, active.role);
   } catch {
     return (
       <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" role="alert">

@@ -9,10 +9,11 @@ import { currentSubscription, deriveBillingState } from "./state";
 import { isTerminalSubscriptionStatus, type BillingPlan, type BillingState, type RefundState } from "./types";
 
 /**
- * What the Billing page reads. Every tenant row is read with the signed-in user's client, so row level security (owner only)
- * decides what is visible, not this code. The one exception is the plan row: it is platform configuration with no tenant
- * data (the table is readable by platform admins only), read server side with the service client after the page has checked
- * the caller is an owner.
+ * What the Billing page reads. By default every tenant row is read with the signed-in user's client, so row level security
+ * (owner only) decides what is visible, not this code. The plan row is platform configuration with no tenant data (the table
+ * is readable by platform admins only), always read server side with the service client. A caller may pass another client
+ * (the /setup page passes the service client for a manager, but only through loadBillingState, which reads subscription rows
+ * only, scoped to the verified tenant id).
  */
 
 /** When a failed payment stops being a grace period: the day it went past due plus the plan's grace days. */
@@ -97,6 +98,41 @@ export function usagePercent(usedMinutes: number, allowanceMinutes: number): num
   return Math.min(100, Math.floor((usedMinutes * 100) / allowanceMinutes));
 }
 
+type SubRow = { id: string; status: string; created_at: string; pause_collection: boolean; cancel_at_period_end: boolean; current_period_end: string | null; past_due_since: string | null };
+
+/** Reads only this tenant's subscription rows and derives the state from them. */
+async function readSubscriptionState(client: SupabaseClient, tenantId: string, plan: BillingPlan, now: Date) {
+  const { data: subs, error: sError } = await client
+    .from("billing_subscriptions")
+    .select("id, status, pause_collection, cancel_at_period_end, current_period_end, past_due_since, created_at")
+    .eq("tenant_id", tenantId);
+  if (sError) throw new Error("billing read failed");
+  // The subscription a business is judged by: a live one if any, else the newest finished one.
+  const sub = currentSubscription((subs ?? []) as SubRow[]);
+  const state = deriveBillingState(
+    sub
+      ? {
+          status: sub.status,
+          pauseCollection: Boolean(sub.pause_collection),
+          cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
+          pastDueSince: sub.past_due_since,
+        }
+      : null,
+    { graceDays: plan.graceDays, now },
+  );
+  return { sub, state };
+}
+
+/** The least a page needs to word a billing state: subscription rows only, no customer, usage, refund, payment or call rows. */
+export async function loadBillingState(
+  tenantId: string,
+  deps: { client: SupabaseClient; plan?: BillingPlan; now?: Date },
+): Promise<{ state: BillingState; plan: PlanView }> {
+  const plan = deps.plan ?? (await getActivePlan());
+  const { state } = await readSubscriptionState(deps.client, tenantId, plan, deps.now ?? new Date());
+  return { state, plan: planView(plan) };
+}
+
 export async function loadBillingPage(
   tenantId: string,
   deps: { client?: SupabaseClient; plan?: BillingPlan; now?: Date } = {},
@@ -112,24 +148,7 @@ export async function loadBillingPage(
     .maybeSingle();
   if (cError) throw new Error("billing read failed");
 
-  const { data: subs, error: sError } = await client
-    .from("billing_subscriptions")
-    .select("id, status, pause_collection, cancel_at_period_end, current_period_end, past_due_since, created_at")
-    .eq("tenant_id", tenantId);
-  if (sError) throw new Error("billing read failed");
-  // The subscription a business is judged by: a live one if any, else the newest finished one.
-  const sub = currentSubscription((subs ?? []) as Array<{ id: string; status: string; created_at: string; pause_collection: boolean; cancel_at_period_end: boolean; current_period_end: string | null; past_due_since: string | null }>);
-  const state = deriveBillingState(
-    sub
-      ? {
-          status: sub.status,
-          pauseCollection: Boolean(sub.pause_collection),
-          cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end),
-          pastDueSince: sub.past_due_since,
-        }
-      : null,
-    { graceDays: plan.graceDays, now },
-  );
+  const { sub, state } = await readSubscriptionState(client, tenantId, plan, now);
 
   let usage: UsageView | null = null;
   if (sub && state !== "none") {

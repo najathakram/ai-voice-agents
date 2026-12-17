@@ -35,7 +35,8 @@ describe("setupView", () => {
     }
   });
 
-  it.each(["active", "grace", "incomplete"] as const)("%s shows the paid text and no Pay link", (billingState) => {
+  // countsAsPaying (billing/state.ts): only active and ending are paying.
+  it.each(["active", "ending"] as const)("%s (paying) shows the paid text and no Pay link", (billingState) => {
     for (const role of ["owner", "manager"] as const) {
       const s = pay(setupView({ billingState, role, plan }));
       expect(s.body).toContain("Thank you, we have your payment.");
@@ -43,5 +44,18 @@ describe("setupView", () => {
       expect(s.links.map((l) => l.href)).toEqual(["/settings/receptionist", "/settings/forwarding"]);
       expect(s.links.some((l) => l.href === "/billing")).toBe(false);
     }
+  });
+
+  it.each(["incomplete", "lapsed", "grace", "collection_paused"] as const)("%s (not paying) shows the same text as none, for each role", (billingState) => {
+    for (const role of ["owner", "manager", "staff"] as const) {
+      expect(pay(setupView({ billingState, role, plan }))).toEqual(pay(setupView({ billingState: "none", role, plan })));
+    }
+    expect(pay(setupView({ billingState, role: "owner", plan })).body).not.toContain("Thank you");
+  });
+
+  it("a $0 setup fee is not named: the owner is told the monthly price only", () => {
+    const s = pay(setupView({ billingState: "none", role: "owner", plan: { ...plan, setupCents: 0 } }));
+    expect(s.body).toBe("When you're ready, pay $299. That's your first $299 month with 1,000 minutes.");
+    expect(s.body).not.toContain("$0");
   });
 });
