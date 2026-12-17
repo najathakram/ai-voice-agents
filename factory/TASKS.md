@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-203 tasks: 0 in progress; 21 waiting on the owner; 26 queued; 0 waiting for the merge; 156 done.
+204 tasks: 0 in progress; 21 waiting on the owner; 26 queued; 0 waiting for the merge; 157 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -64,7 +64,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 25 | Q97 | Owner ask: Google sign-in for the platform admin with the owner Google account (sign-in risk class: architect panel Full before any build) | Panel ruling, then a build that keeps admin TOTP or rules on it | NOT_STARTED | nothing | 2h | owner | Owner via launch lead 2026-12-17 |
 | 26 | Q98 | Review LATER items: PR 122 ci-guards pins files not functions, Google connect from a stale tab 404s; PR 125 signed_up_by on delete set null, a refunded first payment still counts as paid; PR 127 a crash between payment record and alert loses the staff email | Each ruled fix or accept, with a test where fixed | NOT_STARTED | nothing | 3h | 2026-12-22 | Opus reviews of PRs 122, 125, 127 |
 
-## Done (156)
+## Done (157)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -224,3 +224,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 154 | P57 | Staging demo business with synthetic data and a demo walk script | A repeatable seed for one synthetic demo business on staging (calls, transcripts, customers, visits, facts, prices) and a walk script that covers every built use case | DONE | P49 P53 | 3h | 2026-12-16 | PR 97 merged 077f918; Opus medium FAIL twice then PASS; tests/integration/demo-seed.test.ts; loaded on staging, walked in Chrome and reloaded after use 2026-12-14; findings in P59 |
 | 155 | P58 | Small follow-ups from the gap round reviews | A partial unique index so one service and start date has one approved price; an audit line for the transfer number that was switched off; cross-tenant tests for pricing_rule_approve and transfer_destination_save; a pgTAP grant test for customers_export_record; contact_delete_records should leave untouched a withheld call that another customer's job points at (not reachable from the app); from P... | DONE | P49 P56 | 1h | 2026-12-17 | Opus reviews of PR 91 and PR 92; PR 106 did the shared-job check and the export test for staff; trimmed by the lead under ponytail ultra 2026-12-15 (dropped: audit line for a switched-off transfer number, unreachable withheld-call case, 60 s signed-out noti... |
 | 156 | P61 | Push notifications to the installed phone app for new calls and bookings | Web push channel with per-user opt-in; keys entered through the dashboard; iPhone only when installed to the home screen | DONE | nothing | 1d | 2026-12-19 | Owner 2026-12-16: build push; today alerts are bell, email, urgent text |
+| 157 | P62 | Self sign-up: sign-up form and email confirm, /welcome, /setup, staff alert on first payment, Connect refused until paid | Owner can sign up, set up and pay at Go live; staff connect the number after payment | DONE | nothing | none | none | Panel ruling 2026-12-16 signup + amend-1; PRs 125, 126, 127, 128 merged 2026-12-17; staging migration pushed; hosted sign-up OFF (owner box 7) |
