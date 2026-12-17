@@ -47,11 +47,11 @@ async function open(page: Page, role: Role) {
   await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="faq-section"] button')].some((b) => Object.keys(b).some((k) => k.startsWith("__reactProps$"))));
 }
 
-test("not connected: a plain sentence says the platform admin connects it, and there is no button", async ({ page }) => {
+test("not connected: a plain sentence says it is ready once the number is connected, links to setup, and there is no button", async ({ page }) => {
   await open(page, "owner");
   const section = publishSection(page);
-  await expect(section.getByTestId("publish-missing")).toContainText("not connected to the phone service yet");
-  await expect(section.getByTestId("publish-missing")).toContainText("platform admin");
+  await expect(section.getByTestId("publish-missing")).toContainText("once your oiee number is connected");
+  await expect(section.getByTestId("publish-missing").getByRole("link", { name: "See setup" })).toHaveAttribute("href", "/setup");
   await expect(section.getByRole("button")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
 });
@@ -67,7 +67,7 @@ test("an agent without a tool credential reads as not connected, with the same s
   world.agentId = agent.data.id as string;
   await open(page, "owner");
   const section = publishSection(page);
-  await expect(section.getByTestId("publish-missing")).toContainText("not connected to the phone service yet");
+  await expect(section.getByTestId("publish-missing")).toContainText("once your oiee number is connected");
   await expect(section.getByRole("button")).toHaveCount(0);
   // An update that did not finish is still shown while the key or credential is missing.
   const marked = await client.from("agents").update({ publishing_release_id: randomUUID() }).eq("id", world.agentId);
