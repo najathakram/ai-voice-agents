@@ -69,7 +69,7 @@ describe("agent screen model", () => {
     expect(codeFromDbError({ code: "55000", message: "something else" })).toBe("invalid");
   });
   it("a price or draft changed by someone else says so truthfully (the screen reloads, so no copy advice)", () => {
-    expect(agentMessage("changed")).toBe("This was changed by someone else. Check the new version before you approve it.");
+    expect(agentMessage("changed")).toBe("This changed after the page loaded. Check the new version, then try again.");
     expect(agentMessage("changed")).not.toContain("Your text is still here");
   });
   it("database errors map to plain codes", () => {
