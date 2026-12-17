@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-192 tasks: 0 in progress; 20 waiting on the owner; 17 queued; 0 waiting for the merge; 155 done.
+198 tasks: 0 in progress; 20 waiting on the owner; 23 queued; 0 waiting for the merge; 155 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -32,7 +32,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | Q60 | MINOR: the Customers page count takes 2.4 s at 8,000 customers | Count from open jobs instead of every customer | DEFERRED | nothing | 2h | 2026-12-16 | Round 1 backend hunter 2026-12-14. Measured on synthetic load; nothing fails at that size. Lead ruling 2026-12-14: wait until a business nears 3,000 customers |
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7) |
 
-## Queue, in the order it will be done (17)
+## Queue, in the order it will be done (23)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -53,6 +53,12 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 15 | Q86 | MINOR: demo seed shows 0 visits booked next to two Booked calls | Seed the audit rows visits_booked counts | NOT_STARTED | nothing | 0.5h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M10) |
 | 16 | Q88 | MAJOR: a caller's refusal to be recorded is not captured, so consent_state is never set | Owner decision first (notice on by default? what happens on a no?), then a consent tool or prompt line that records the answer and stops the copy and playback | NOT_STARTED | nothing | 4h | 2026-12-18 | Website claim check 2026-12-16 (by reading): nothing writes granted or refused; the recording notice is optional and off by default; the website no longer claims it |
 | 17 | Q89 | MINOR: the default greeting does not say the receptionist is an AI; only the prompt forbids claiming to be a person | Owner decision: add a fixed AI line to the default greeting, or leave it to the owner's greeting text | NOT_STARTED | nothing | 1h | 2026-12-18 | Website claim check 2026-12-16 (by reading) |
+| 18 | Q90 | Website and app say the same thing: site copy and pictures follow the app (owner decisions 2026-12-16) | Owner: booking stays (after Q93), transfer and push stay (after P60, P61), both promise lines cut; setup picture shows the real Settings screens; 'dashboard' becomes Today; add customers, calendar, exports, team roles, phone app, undo publish; keep Spanish and trials off | NOT_STARTED | P60 P61 Q93 | 3h | 2026-12-18 | Alignment audit 2026-12-16: 40 site claims, 18 match, 12 partly, 5 missing, 2 contradict, 3 unverifiable |
+| 19 | Q91 | MAJOR: the website call-back form has no backend; every request is dropped | A public, rate-limited route that stores the request and alerts platform admins; blocks the site going public | NOT_STARTED | nothing | 4h | 2026-12-18 | Alignment audit 2026-12-16 (row 36) |
+| 20 | Q92 | MAJOR: Privacy and Terms pages do not exist; the site links go nowhere | Public /privacy and /terms routes; the legal text is the owner's | NOT_STARTED | nothing | 1h | owner | Alignment audit 2026-12-16 (row 37) |
+| 21 | Q93 | Voice booking: a staging test call books a real visit, then the owner signs the booking review | Staging call books into a test Google Calendar; owner signs BOOKING_REVIEW; site booking claim becomes true | NOT_STARTED | Q45 | 3h | 2026-12-18 | Owner 2026-12-16: test, then switch on; today callers hear booking is unavailable |
+| 22 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | NOT_STARTED | nothing | 2d | 2026-12-20 | Owner 2026-12-16: build it now; today transfer is off by design |
+| 23 | P61 | Push notifications to the installed phone app for new calls and bookings | Web push channel with per-user opt-in; keys entered through the dashboard; iPhone only when installed to the home screen | NOT_STARTED | nothing | 1d | 2026-12-19 | Owner 2026-12-16: build push; today alerts are bell, email, urgent text |
 
 ## Done (155)
 
