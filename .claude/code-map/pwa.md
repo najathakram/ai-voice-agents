@@ -1,8 +1,8 @@
 # PWA / installable app (slice S8, ADR-005)
-- src/app/manifest.ts: `manifest(): MetadataRoute.Manifest` (oiee, standalone, 3 icons); served `/manifest.webmanifest`
+- src/app/manifest.ts: `manifest(): MetadataRoute.Manifest` (oiee, standalone, 3 icons, colours #f7faff); served `/manifest.webmanifest`
 - src/app/offline/page.tsx: static, session-free offline page ("You are offline", link "Try again" `/`)
 - public/sw.js: static-only worker; `cacheable(response)` (200, not redirected, basic); `trim` never evicts PRECACHE; `policyFor(request)` -> "static" | "navigate" | "pass"; `PRECACHE` (3 paths); cache `static-v1`; navigations never stored; rollback recipe in header
-- public/icons/: icon.svg, icon-maskable.svg (art); icon-192/512, icon-maskable-512, apple-touch-icon PNGs (rendered)
+- public/icons/: icon.svg, icon-maskable.svg, favicon.svg (Pickup mark on a #1C59D8 tile; art); icon-192/512, icon-maskable-512, apple-touch-icon PNGs (rendered)
 - scripts/render-icons.mjs: SVG -> PNG with `@playwright/test` chromium; `CHROMIUM_PATH` override
 - src/components/pwa/install-mode.ts: `installMode({hasPrompt,isStandalone,isIos})` -> "prompt"|"ios-steps"|"hidden"
 - pwa/install-store.ts: `createInstallStore()`, `installStore` (module singleton, started at load and by PwaClient): `start(target)`, `subscribe`, `getEvent`, `isInstalled`, `clear`; event is single use

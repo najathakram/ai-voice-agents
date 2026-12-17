@@ -4,7 +4,7 @@ import "server-only";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { SIGNED_URL_SECONDS } from "./recording";
-import { requireRole } from "@/modules/tenancy/context";
+import { requireRoleNoPageCheck } from "@/modules/tenancy/context";
 
 const Input = z.object({ callId: z.uuid() });
 
@@ -18,7 +18,7 @@ export async function renewRecordingLink(input: { callId: string }): Promise<Rec
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false };
   try {
-    const ctx = await requireRole(["owner", "manager", "staff"]);
+    const ctx = await requireRoleNoPageCheck(["owner", "manager", "staff"]);
     const supabase = await createClient();
     const { data: row } = await supabase
       .from("calls")

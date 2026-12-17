@@ -43,6 +43,7 @@ export const SCHEDULE_ERRORS = [
   "calendar_failed",
   "busy",
   "forbidden",
+  "stale_tenant",
   "failed",
 ] as const;
 export type ScheduleError = (typeof SCHEDULE_ERRORS)[number];

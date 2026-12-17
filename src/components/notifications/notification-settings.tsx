@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { setEmailPref } from "@/modules/notifications/actions";
@@ -27,6 +28,7 @@ export function NotificationSettings({
   phone: MemberPhone | null;
 }) {
   const { notify, region } = useNotice();
+  const tenantId = useTenantStamp();
   const [emailOn, setEmailOn] = useState<Record<string, boolean>>(() => Object.fromEntries(prefs.map((p) => [p.kind, p.email])));
   const smsOn = prefs.find((p) => p.kind === "urgent_call")?.sms ?? false;
   // Staff are only ever sent the jobs assigned to them; owners and managers get every kind.
@@ -36,7 +38,7 @@ export function NotificationSettings({
 
   async function flip(kind: NotificationKind, next: boolean) {
     setEmailOn((s) => ({ ...s, [kind]: next }));
-    const r = await setEmailPref({ kind, email: next });
+    const r = await setEmailPref({ tenantId, kind, email: next });
     if (!r.ok) {
       setEmailOn((s) => ({ ...s, [kind]: !next }));
       notify(failureText(r.code), { failure: true });
@@ -44,7 +46,7 @@ export function NotificationSettings({
     }
     notify(`${KIND_INFO[kind].name}: email ${next ? "on" : "off"}.`, {
       undo: async () => {
-        const back = await setEmailPref({ kind, email: !next });
+        const back = await setEmailPref({ tenantId, kind, email: !next });
         if (back.ok) setEmailOn((s) => ({ ...s, [kind]: !next }));
         return back.ok;
       },

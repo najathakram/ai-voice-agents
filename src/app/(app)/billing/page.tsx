@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,7 +36,11 @@ async function BillingContent({ searchParams }: { searchParams: Search }) {
       </div>
     );
   }
-  return <BillingView data={data} timeZone={ctx.active.tenant.timezone} checkout={checkout} supportContact={null} />;
+  return (
+    <TenantStamp id={ctx.active.tenantId}>
+      <BillingView data={data} timeZone={ctx.active.tenant.timezone} checkout={checkout} supportContact={null} />
+    </TenantStamp>
+  );
 }
 
 function BillingSkeleton() {

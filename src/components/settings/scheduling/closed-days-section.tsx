@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import type { ToastHost } from "./toast-host";
 /** Days the business is closed (holidays, a week off). The receptionist offers no time on these days. */
 export function ClosedDaysSection({ closedDates, today, show }: { closedDates: ClosedDateRow[]; today: string; show: ToastHost["show"] }) {
   const ids = useId();
+  const tenantId = useTenantStamp();
   const [day, setDay] = useState("");
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -48,7 +50,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
     const label = dayLabel(added);
     const text = reason.trim();
     try {
-      const r = await addClosedDate({ day: added, reason: text || null });
+      const r = await addClosedDate({ tenantId, day: added, reason: text || null });
       if (!r.ok) {
         setProblem(settingsMessage(r.code));
         return;
@@ -65,7 +67,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       show(SETTINGS_SAVED.closedAdded(label), {
         undo: async () => {
           mark(added, true);
-          const back = await removeClosedDate({ day: added });
+          const back = await removeClosedDate({ tenantId, day: added });
           if (!back.ok) mark(added, false);
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code), { failure: !back.ok });
         },
@@ -82,7 +84,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
     setRemoving(c.id);
     const label = dayLabel(c.day);
     try {
-      const r = await removeClosedDate({ day: c.day });
+      const r = await removeClosedDate({ tenantId, day: c.day });
       if (!r.ok) {
         show(settingsMessage(r.code), { failure: true });
         return;
@@ -93,7 +95,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       show(SETTINGS_SAVED.closedRemoved(label), {
         undo: async () => {
           mark(c.day, false);
-          const back = await addClosedDate({ day: c.day, reason: kept });
+          const back = await addClosedDate({ tenantId, day: c.day, reason: kept });
           if (!back.ok) mark(c.day, true);
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code), { failure: !back.ok });
         },

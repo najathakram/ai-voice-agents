@@ -14,6 +14,16 @@ export function createdLabel(iso: string, timeZone: string): string {
   }
 }
 
+/** The day a business was made, e.g. "Dec 15, 2026", in its own zone; an unreadable zone name falls back to UTC. */
+export function createdDateLabel(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  try {
+    return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone }).format(at);
+  } catch {
+    return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(at) + " UTC";
+  }
+}
+
 export const STATUS_LABEL: Record<TenantStatus, string> = {
   onboarding: "Setting up",
   active: "Active",
@@ -260,4 +270,49 @@ export function statusChange(current: TenantStatus): { to: "suspended" | "active
     verb: "Suspend",
     confirm: "Its people lose access straight away and cannot sign in to this business until you resume it. Nothing is deleted.",
   };
+}
+
+export type TenantFilter = "all" | TenantStatus;
+
+/** The business list narrowed by a search (name or short name, any case) and a status; the order is kept. */
+export function filterTenants<T extends { name: string; slug: string; status: TenantStatus }>(rows: T[], query: string, status: TenantFilter): T[] {
+  const q = query.trim().toLowerCase();
+  return rows.filter(
+    (r) => (status === "all" || r.status === status) && (q === "" || r.name.toLowerCase().includes(q) || r.slug.toLowerCase().includes(q)),
+  );
+}
+
+export type GoLiveStep = { key: "owner" | "phone" | "published"; label: string; done: boolean; detail: string; href: string };
+
+/** What is left before a Setting up business can take calls. `connect` is null when the connection could not be read. */
+export function goLiveSteps(
+  tenant: { activeOwners: number; openInvitations: number },
+  connect: { agent: { status: string; published: boolean } | null; number: string | null } | null,
+): GoLiveStep[] {
+  const owner = tenant.activeOwners > 0;
+  const phone = connect !== null && !!connect.number && connect.agent?.status === "active";
+  const published = phone && connect?.agent?.published === true;
+  return [
+    {
+      key: "owner",
+      label: "Owner has joined",
+      done: owner,
+      detail: owner ? "Done" : tenant.openInvitations > 0 ? "Invitation sent. Waiting for the owner." : "No owner is invited yet.",
+      href: "#owner",
+    },
+    {
+      key: "phone",
+      label: "Phone number connected",
+      done: phone,
+      detail: phone ? "Done" : connect === null ? "This could not be read. Reload the page." : "Not connected yet.",
+      href: "#phone",
+    },
+    {
+      key: "published",
+      label: "Receptionist published",
+      done: published,
+      detail: published ? "Done" : "The owner publishes it on the Receptionist page.",
+      href: "#phone",
+    },
+  ];
 }

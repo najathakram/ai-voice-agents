@@ -63,23 +63,22 @@ describe("releases", () => {
     });
   });
 
-  it("createRelease stores the compiled transfer, including the rejection reason", async () => {
-    const { db, calls } = fakeDb({ data: REL, error: null });
-    const withTransfer: CompileInput = {
+  it("createRelease stores a live transfer as one of the tools under this agent's provider name, with no separate transfer key", async () => {
+    const live: CompileInput = {
       ...compile,
-      transfer: { destination: "+15550100001", ourNumbers: ["+15550100001"], tenantPublicNumbers: [] },
+      knowledge: { ...compile.knowledge, emergency: { script: "", escalateTo: "transfer" } },
+      transfer: { destination: "+15550100123", ourNumbers: [], tenantPublicNumbers: [] },
     };
-    const out = await createRelease({ service: db }, { tenantId: TENANT, agentId: AGENT, knowledgeVersionId: KV, compile: withTransfer });
-    expect(out.ok).toBe(true);
-    const config = calls[0]?.args.p_config as Record<string, unknown>;
-    const expected = compileAgent(withTransfer).transfer;
-    expect(expected).toBeDefined();
-    expect(config.transfer).toEqual(expected);
-    expect((config.transfer as { rejected: unknown }).rejected).not.toBeNull();
-    // No transfer input: no transfer key at all.
-    const plain = fakeDb({ data: REL, error: null });
-    await createRelease({ service: plain.db }, { tenantId: TENANT, agentId: AGENT, knowledgeVersionId: KV, compile });
-    expect(plain.calls[0]?.args.p_config).not.toHaveProperty("transfer");
+    const { db, calls } = fakeDb({ data: REL, error: null });
+    expect((await createRelease({ service: db }, { tenantId: TENANT, agentId: AGENT, knowledgeVersionId: KV, compile: live })).ok).toBe(true);
+    const config = calls[0]?.args.p_config as { agent: { tools: string[] }; tools: { name: string; phone_number?: string }[] };
+    expect(Object.keys(config).sort()).toEqual(["agent", "tools"]);
+    expect(config.tools.at(-1)).toMatchObject({ name: "transfer_to_team_000000000000", phone_number: "+15550100123" });
+    expect(config.agent.tools.at(-1)).toBe("transfer_to_team_000000000000");
+    // A destination that is one of our numbers stores nothing about transfer at all.
+    const ours = fakeDb({ data: REL, error: null });
+    await createRelease({ service: ours.db }, { tenantId: TENANT, agentId: AGENT, knowledgeVersionId: KV, compile: { ...live, transfer: { destination: "+15550100123", ourNumbers: ["+15550100123"], tenantPublicNumbers: [] } } });
+    expect(JSON.stringify(ours.calls[0]?.args.p_config)).not.toMatch(/transfer|\+15550100123/);
   });
 
   it("createRelease reports a database failure without leaking the message", async () => {

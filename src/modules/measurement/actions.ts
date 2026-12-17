@@ -3,7 +3,7 @@
 import "server-only";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { requireRole } from "@/modules/tenancy/context";
+import { requireRoleNoPageCheck } from "@/modules/tenancy/context";
 import { SIGNAL_ACTIONS, SIGNAL_AREAS, SIGNALS } from "./signals";
 
 const Input = z.object({
@@ -20,7 +20,7 @@ export async function recordSignalAction(input: unknown): Promise<void> {
   try {
     const parsed = Input.safeParse(input);
     if (!parsed.success) return;
-    const ctx = await requireRole(["owner", "manager", "staff"]);
+    const ctx = await requireRoleNoPageCheck(["owner", "manager", "staff"]);
     const supabase = await createClient();
     await supabase.rpc("record_signal", {
       p_tenant_id: ctx.active.tenantId,

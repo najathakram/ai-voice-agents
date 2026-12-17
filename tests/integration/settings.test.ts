@@ -31,7 +31,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }))
 
 const { saveBusinessSettings } = await import("@/modules/settings/actions");
 const { switchTenant } = await import("@/modules/tenancy/actions");
-const { requireRole } = await import("@/modules/tenancy/context");
+const { requireRoleNoPageCheck } = await import("@/modules/tenancy/context");
 
 const db = serviceClient();
 type Member = { client: SupabaseClient; userId: string };
@@ -91,7 +91,7 @@ describe("tenant_settings_save through the action", () => {
   it("an owner saves the name, time zone and voicemail number, with one audit row of field names", async () => {
     as(owner);
     const before = await row(a.tenantId);
-    const r = await saveBusinessSettings({
+    const r = await saveBusinessSettings({ tenantId: a.tenantId,
       name: "  Alpha Roofing One (synthetic)  ",
       timezone: "America/Chicago",
       voicemailNumber: "(555) 010-0123",
@@ -115,12 +115,12 @@ describe("tenant_settings_save through the action", () => {
   it("a stale version is refused and the row keeps the newer save; the version a save returned is accepted", async () => {
     as(owner);
     const v1 = (await row(a.tenantId)).updated_at;
-    const first = await saveBusinessSettings({ name: "Alpha Two (synthetic)", timezone: "America/Chicago", voicemailNumber: "(555) 010-0123", expectedUpdatedAt: v1 });
+    const first = await saveBusinessSettings({ tenantId: a.tenantId, name: "Alpha Two (synthetic)", timezone: "America/Chicago", voicemailNumber: "(555) 010-0123", expectedUpdatedAt: v1 });
     expect(first.ok).toBe(true);
     if (!first.ok) return;
-    const second = await saveBusinessSettings({ name: "Alpha Three (synthetic)", timezone: "America/Chicago", voicemailNumber: "(555) 010-0123", expectedUpdatedAt: first.updatedAt });
+    const second = await saveBusinessSettings({ tenantId: a.tenantId, name: "Alpha Three (synthetic)", timezone: "America/Chicago", voicemailNumber: "(555) 010-0123", expectedUpdatedAt: first.updatedAt });
     expect(second.ok).toBe(true);
-    const old = await saveBusinessSettings({ name: "Alpha Stale (synthetic)", timezone: "America/Chicago", voicemailNumber: "(555) 010-0123", expectedUpdatedAt: v1 });
+    const old = await saveBusinessSettings({ tenantId: a.tenantId, name: "Alpha Stale (synthetic)", timezone: "America/Chicago", voicemailNumber: "(555) 010-0123", expectedUpdatedAt: v1 });
     expect(old).toEqual({ ok: false, code: "stale" });
     expect((await row(a.tenantId)).name).toBe("Alpha Three (synthetic)");
   });
@@ -128,10 +128,10 @@ describe("tenant_settings_save through the action", () => {
   it("Undo is the same save with the previous values and the newest version", async () => {
     as(owner);
     const start = await row(a.tenantId);
-    const saved = await saveBusinessSettings({ name: "Alpha Undo Me (synthetic)", timezone: "America/Denver", voicemailNumber: "", expectedUpdatedAt: start.updated_at });
+    const saved = await saveBusinessSettings({ tenantId: a.tenantId, name: "Alpha Undo Me (synthetic)", timezone: "America/Denver", voicemailNumber: "", expectedUpdatedAt: start.updated_at });
     expect(saved.ok).toBe(true);
     if (!saved.ok) return;
-    const undone = await saveBusinessSettings({
+    const undone = await saveBusinessSettings({ tenantId: a.tenantId,
       name: saved.previous.name,
       timezone: saved.previous.timezone,
       voicemailNumber: saved.previous.voicemailNumber ?? "",
@@ -145,7 +145,7 @@ describe("tenant_settings_save through the action", () => {
   it("a number that is not a phone number is refused before the database is asked, and the row is untouched", async () => {
     as(owner);
     const before = await row(a.tenantId);
-    const r = await saveBusinessSettings({ name: before.name, timezone: before.timezone, voicemailNumber: "call me", expectedUpdatedAt: before.updated_at });
+    const r = await saveBusinessSettings({ tenantId: a.tenantId, name: before.name, timezone: before.timezone, voicemailNumber: "call me", expectedUpdatedAt: before.updated_at });
     expect(r).toEqual({ ok: false, code: "invalid", field: "voicemail_number" });
     expect((await row(a.tenantId)).updated_at).toBe(before.updated_at);
   });
@@ -154,7 +154,7 @@ describe("tenant_settings_save through the action", () => {
     for (const m of [manager, staff]) {
       as(m);
       const before = await row(a.tenantId);
-      const r = await saveBusinessSettings({ name: "Hijacked", timezone: before.timezone, voicemailNumber: "", expectedUpdatedAt: before.updated_at });
+      const r = await saveBusinessSettings({ tenantId: a.tenantId, name: "Hijacked", timezone: before.timezone, voicemailNumber: "", expectedUpdatedAt: before.updated_at });
       expect(r).toEqual({ ok: false, code: "forbidden" });
       expect(await row(a.tenantId)).toEqual(before);
     }
@@ -175,7 +175,7 @@ describe("tenant_settings_save through the action", () => {
     expect(await auditRows(b.tenantId)).toHaveLength(0);
     // An owner of B can still save B.
     as(outsider);
-    const own = await saveBusinessSettings({ name: "Bravo Own Save (synthetic)", timezone: before.timezone, voicemailNumber: "", expectedUpdatedAt: before.updated_at });
+    const own = await saveBusinessSettings({ tenantId: b.tenantId, name: "Bravo Own Save (synthetic)", timezone: before.timezone, voicemailNumber: "", expectedUpdatedAt: before.updated_at });
     expect(own.ok).toBe(true);
   });
 
@@ -210,19 +210,19 @@ describe("the tenant switcher", () => {
   it("sets the cookie for an active membership, with the safe attributes, and the next request opens that tenant", async () => {
     as(multi);
     // No cookie: the first tenant by name is open.
-    const first = await requireRole(["owner", "manager", "staff"]);
+    const first = await requireRoleNoPageCheck(["owner", "manager", "staff"]);
     expect([a.tenantId, b.tenantId]).toContain(first.active.tenantId);
 
     expect(await switchTenant({ tenantId: b.tenantId })).toEqual({ ok: true });
     const cookie = h.jar.get("active_tenant");
     expect(cookie?.value).toBe(b.tenantId);
     expect(cookie?.options).toMatchObject({ httpOnly: true, secure: true, sameSite: "lax", path: "/" });
-    const now = await requireRole(["owner", "manager", "staff"]);
+    const now = await requireRoleNoPageCheck(["owner", "manager", "staff"]);
     expect(now.active.tenantId).toBe(b.tenantId);
     expect(now.active.role).toBe("staff");
 
     expect(await switchTenant({ tenantId: a.tenantId })).toEqual({ ok: true });
-    expect((await requireRole(["owner"])).active.tenantId).toBe(a.tenantId);
+    expect((await requireRoleNoPageCheck(["owner"])).active.tenantId).toBe(a.tenantId);
   });
 
   it("answers unauthenticated for a signed-out caller and never writes the cookie", async () => {

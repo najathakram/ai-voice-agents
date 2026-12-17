@@ -6,6 +6,8 @@ import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { CompileInput } from "./compile";
 import { compileForAgent, type PublishDeps, type StoredRelease } from "./releases";
+import { providerToolName } from "./tool-names";
+import { TRANSFER_TOOL_NAME, validateTransferDestination } from "./transfer";
 import { KnowledgeContentSchema } from "./types";
 
 /**
@@ -24,6 +26,11 @@ export interface PublishView {
   hasChanges: boolean;
   hasKnowledge: boolean;
   canRollBack: boolean;
+  /**
+   * Live transfer: `live` is the label callers are put through to now, `next` the label a publish would put live, `changed`
+   * that these are different numbers, `why` the reason `next` is null. Null while an update is unfinished or nothing is published.
+   */
+  transfer: { live: string | null; next: string | null; changed: boolean; why: "no_number" | "number_unavailable" | "callback" | null } | null;
 }
 
 interface AgentRow {
@@ -33,11 +40,23 @@ interface AgentRow {
 }
 
 export type Ctx =
-  | { error?: undefined; agentId: string; agent: AgentRow; knowledgeVersionId: string; compile: CompileInput }
+  | { error?: undefined; agentId: string; agent: AgentRow; knowledgeVersionId: string; compile: CompileInput; destination: { label: string; phone: string } | null }
   | { error: "no_knowledge"; agent: AgentRow }
   | { error: "not_connected" | "failed"; agent?: undefined };
 
-/** The compile input for this business from its PUBLISHED facts. Transfer is never given (BLK-02). */
+/** This business's one active transfer destination (service role, this business only) and every number of ours it must not be: any business's public or forwarding number. Throws when the database cannot be read. */
+async function loadDestination(tenantId: string): Promise<{ label: string; phone: string; ours: string[] } | null> {
+  const db = createServiceClient();
+  const dest = await db.from("transfer_destinations").select("label, phone_e164").eq("tenant_id", tenantId).eq("active", true).maybeSingle();
+  if (dest.error) throw new Error("transfer_lookup_failed");
+  if (!dest.data) return null;
+  const phone = dest.data.phone_e164 as string;
+  const clash = await db.from("phone_numbers").select("public_number, forwarding_did").or(`public_number.eq.${phone},forwarding_did.eq.${phone}`);
+  if (clash.error) throw new Error("transfer_lookup_failed");
+  return { label: dest.data.label as string, phone, ours: clash.data.flatMap((r) => [r.public_number, r.forwarding_did]).filter((n): n is string => typeof n === "string") };
+}
+
+/** The compile input for this business from its PUBLISHED facts and its active transfer destination (used only when emergencies are set to transfer). */
 export async function compileForTenant(tenantId: string, tenant: { name: string; timezone: string }): Promise<Ctx> {
   const supabase = await createClient();
   const [agentQ, knowledge] = await Promise.all([
@@ -55,8 +74,15 @@ export async function compileForTenant(tenantId: string, tenant: { name: string;
   if (!knowledge.data || !content?.success) return { error: "no_knowledge", agent };
   const baseUrl = (await getConfig()).APP_BASE_URL;
   if (!baseUrl) return { error: "failed" };
+  let dest: Awaited<ReturnType<typeof loadDestination>>;
+  try {
+    dest = await loadDestination(tenantId);
+  } catch {
+    return { error: "failed" };
+  }
   return {
     agentId: agent.id,
+    destination: dest && { label: dest.label, phone: dest.phone },
     agent,
     knowledgeVersionId: knowledge.data.id as string,
     compile: {
@@ -66,6 +92,7 @@ export async function compileForTenant(tenantId: string, tenant: { name: string;
       translations: [],
       tools: { baseUrl },
       spanishEvalPassed: false,
+      transfer: { destination: dest?.phone ?? null, ourNumbers: dest?.ours ?? [], tenantPublicNumbers: [] },
     },
   };
 }
@@ -76,7 +103,7 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const [ctx, key] = await Promise.all([compileForTenant(tenantId, tenant), getConfig().then((c) => Boolean(c.PHONIC_API_KEY))]);
     if (ctx.error === "failed") return null;
     const hasKnowledge = !ctx.error;
-    if (!ctx.agent) return { missing: "agent", unfinished: null, live: null, hasChanges: false, hasKnowledge, canRollBack: false };
+    if (!ctx.agent) return { missing: "agent", unfinished: null, live: null, hasChanges: false, hasKnowledge, canRollBack: false, transfer: null };
     const connected = await hasToolCredential(tenantId, ctx.agent.id);
     const missing = !connected ? "agent" : !key ? "key" : null;
     const rels = await supabase
@@ -93,9 +120,28 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const live = rels.data.find((r) => r.status === "published");
     const liveConfig = live?.config as { agent?: unknown; tools?: unknown } | undefined;
     let hasChanges = unfinished !== null;
+    let transfer: PublishView["transfer"] = null;
     if (!ctx.error && !unfinished) {
       const c = compileForAgent(ctx.compile, ctx.agent.id);
       hasChanges = !liveConfig || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
+      // The number a transfer tool in a list of tools dials, by this agent's provider name.
+      const phoneIn = (tools: unknown): string | null => {
+        const t = Array.isArray(tools) ? (tools.find((x) => x?.name === providerToolName(TRANSFER_TOOL_NAME, ctx.agentId)) as { phone_number?: unknown } | undefined) : undefined;
+        return typeof t?.phone_number === "string" ? t.phone_number : null;
+      };
+      const livePhone = phoneIn(liveConfig?.tools);
+      const nextPhone = phoneIn(c.tools);
+      let liveLabel = livePhone;
+      if (livePhone !== null) {
+        const row = livePhone === ctx.destination?.phone ? null : await supabase.from("transfer_destinations").select("label").eq("tenant_id", tenantId).eq("phone_e164", livePhone).maybeSingle();
+        liveLabel = row === null ? (ctx.destination?.label ?? livePhone) : ((row.data?.label as string | undefined) ?? livePhone);
+      }
+      transfer = {
+        live: liveLabel,
+        next: nextPhone && (ctx.destination?.label ?? null),
+        changed: livePhone !== nextPhone,
+        why: !ctx.destination ? "no_number" : c.compiled.transfer?.rejected ? "number_unavailable" : ctx.compile.knowledge.emergency.escalateTo !== "transfer" ? "callback" : null,
+      };
     }
     return {
       missing,
@@ -103,6 +149,7 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
       live: live && !unfinished ? { version: ctx.agent.publishedVersion ?? 1, publishedAt: live.updated_at as string } : null,
       hasChanges,
       hasKnowledge,
+      transfer,
       // After an unfinished publish, Roll back sends the release that is still published again.
       canRollBack: unfinished === "publish" ? live !== undefined : rels.data.some((r) => r.status === "superseded"),
     };
@@ -163,6 +210,10 @@ export async function publishDeps(): Promise<PublishDeps | null> {
     phonic: createPhonicClient({ timeoutMs: 8000 }),
     load: loadStoredRelease,
     toolsBaseUrl: baseUrl.replace(/\/+$/, ""),
+    async transferDestination(tenantId) {
+      const d = await loadDestination(tenantId);
+      return d && validateTransferDestination(d.phone, d.ours, []).ok ? d.phone : null;
+    },
     hasToolCredential,
   };
 }

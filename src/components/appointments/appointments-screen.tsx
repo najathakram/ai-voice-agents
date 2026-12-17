@@ -1,5 +1,7 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -62,6 +64,7 @@ async function safely(call: () => Promise<VisitActionResult>): Promise<VisitActi
 export function AppointmentsScreen({ data }: { data: ScreenData }) {
   const { query, timeZone, role } = data;
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const wide = useWide();
   const needsId = useId();
 
@@ -74,6 +77,8 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
   // one at its old time) is still on screen and must not take another action.
   const [refreshing, startRefresh] = useTransition();
   const refresh = useCallback(() => startRefresh(() => router.refresh()), [router]);
+  // A refusal because this page is for another business keeps the page as it is: a refresh would swap it for the other business's.
+  const refreshUnlessStale = useCallback((res: VisitActionResult) => (res.ok || res.code !== "stale_tenant" ? refresh() : undefined), [refresh]);
   const [needsOpen, setNeedsOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [openId, setOpenId] = useState<string | null>(query.visitId);
@@ -122,18 +127,18 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
 
   const undoMove = useCallback(
     async (v: VisitVM, done: VisitOk) => {
-      const res = await safely(() => moveSlot({ id: v.row.id, startsAt: v.row.startsAt, expectedStartsAt: done.startsAt, expectedStaffId: done.staffId }));
+      const res = await safely(() => moveSlot({ tenantId, id: v.row.id, startsAt: v.row.startsAt, expectedStartsAt: done.startsAt, expectedStaffId: done.staffId }));
       say(res.ok ? undoneToast(res, timeZone) : undoRefusedToast(res.code, v.staffName), null);
-      refresh();
+      refreshUnlessStale(res);
     },
-    [refresh, say, timeZone],
+    [refreshUnlessStale, say, tenantId, timeZone],
   );
 
   /** One move, from the dialog, a card or a drag. Shows what the server answered, never what was hoped for. */
   const move = useCallback(
     async (v: VisitVM, startsAt: string, focusUndo = false): Promise<boolean> => {
       setBusyIds((s) => new Set(s).add(v.row.id));
-      const res = await safely(() => moveSlot({ id: v.row.id, startsAt, expectedStartsAt: v.row.startsAt, expectedStaffId: v.row.staffId }));
+      const res = await safely(() => moveSlot({ tenantId, id: v.row.id, startsAt, expectedStartsAt: v.row.startsAt, expectedStaffId: v.row.staffId }));
       setBusyIds((s) => {
         const next = new Set(s);
         next.delete(v.row.id);
@@ -141,10 +146,10 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       });
       if (res.ok) say(movedToast(res, timeZone), () => void undoMove(v, res), focusUndo);
       else say(refusedToast(res.code, v.row.startsAt, timeZone, v.staffName), null);
-      refresh();
+      refreshUnlessStale(res);
       return res.ok;
     },
-    [refresh, say, timeZone, undoMove],
+    [refreshUnlessStale, say, tenantId, timeZone, undoMove],
   );
 
   const answer = useCallback(
@@ -153,18 +158,18 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       const res = await safely(call);
       setActionBusy(false);
       if (!res.ok) say(reasonFor(res.code, v.staffName), null);
-      refresh();
+      refreshUnlessStale(res);
     },
-    [refresh, say],
+    [refreshUnlessStale, say],
   );
   const onCard = useCallback(
     (v: VisitVM, a: CardAction) => {
       if (a.kind === "use_seen") void move(v, a.startsAt);
-      else void answer(v, () => answerCalendarCard({ id: v.row.id, action: a.kind }));
+      else void answer(v, () => answerCalendarCard({ tenantId, id: v.row.id, action: a.kind }));
     },
-    [move, answer],
+    [move, answer, tenantId],
   );
-  const onResolve = useCallback((v: VisitVM, choice: "keep" | "cancel") => void answer(v, () => resolveSlot({ id: v.row.id, choice })), [answer]);
+  const onResolve = useCallback((v: VisitVM, choice: "keep" | "cancel") => void answer(v, () => resolveSlot({ tenantId, id: v.row.id, choice })), [answer, tenantId]);
 
   /** Cancel, Mark done or No show: the toast says what the server answered. A finish can be taken back from the toast. */
   const act = useCallback(
@@ -179,21 +184,21 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       const undo =
         res.ok && what !== "cancel"
           ? async () => {
-              const back = await safely(() => finishSlot({ id: v.row.id, outcome: "confirmed" }));
+              const back = await safely(() => finishSlot({ tenantId, id: v.row.id, outcome: "confirmed" }));
               say(back.ok ? SCREEN.backToBooked! : undoRefusedToast(back.code, v.staffName), null);
-              refresh();
+              refreshUnlessStale(back);
             }
           : null;
       say(res.ok ? doneText : failedToast(what, res.code, v.staffName), undo, undo !== null);
-      refresh();
+      refreshUnlessStale(res);
       return res.ok;
     },
-    [refresh, say],
+    [refreshUnlessStale, say, tenantId],
   );
-  const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ id: v.row.id }), SCREEN.cancelledToast!), [act]);
+  const onCancel = useCallback((v: VisitVM) => act(v, "cancel", () => cancelSlot({ tenantId, id: v.row.id }), SCREEN.cancelledToast!), [act, tenantId]);
   const onFinish = useCallback(
-    (v: VisitVM, outcome: "completed" | "no_show") => act(v, outcome === "completed" ? "finish" : "noShow", () => finishSlot({ id: v.row.id, outcome }), outcome === "completed" ? SCREEN.doneToast! : SCREEN.noShowToast!),
-    [act],
+    (v: VisitVM, outcome: "completed" | "no_show") => act(v, outcome === "completed" ? "finish" : "noShow", () => finishSlot({ tenantId, id: v.row.id, outcome }), outcome === "completed" ? SCREEN.doneToast! : SCREEN.noShowToast!),
+    [act, tenantId],
   );
 
   /** A new visit: hold, then confirm (see bookVisit). */
@@ -202,20 +207,20 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       setActionBusy(true);
       let contactId = input.contactId;
       if (contactId === "new") {
-        const c = await customerForVisit({ name: input.name, phone: input.phone, confirmId: input.confirmId }).catch(() => ({ ok: false as const, code: "failed" as const }));
+        const c = await customerForVisit({ tenantId, name: input.name, phone: input.phone, confirmId: input.confirmId }).catch(() => ({ ok: false as const, code: "failed" as const }));
         if (!c.ok) {
           setActionBusy(false);
           if (c.code === "confirm") return { contactId: c.contactId, name: c.name };
-          say(c.code === "invalid_phone" ? SCREEN.invalidPhone! : SCREEN.couldNotSaveCustomer!, null);
+          say(c.code === "invalid_phone" ? SCREEN.invalidPhone! : c.code === "stale_tenant" ? STALE_TENANT_TEXT : SCREEN.couldNotSaveCustomer!, null);
           return false;
         }
         contactId = c.contactId;
       }
       const r = await bookVisit(
         {
-          hold: (i) => safely(() => holdSlot({ ...i, idempotencyKey: crypto.randomUUID() })),
-          confirm: (id) => safely(() => confirmSlot({ id })),
-          cancel: (id) => safely(() => cancelSlot({ id })),
+          hold: (i) => safely(() => holdSlot({ tenantId, ...i, idempotencyKey: crypto.randomUUID() })),
+          confirm: (id) => safely(() => confirmSlot({ tenantId, id })),
+          cancel: (id) => safely(() => cancelSlot({ tenantId, id })),
         },
         { contactId, staffId: input.staffId, appointmentTypeId: input.appointmentTypeId, startsAt: input.startsAt, siteAddress: input.siteAddress, notes: input.notes },
         timeZone,
@@ -223,10 +228,10 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
       );
       setActionBusy(false);
       say(r.toast, null);
-      refresh();
+      if (r.toast !== STALE_TENANT_TEXT) refresh();
       return r.ok;
     },
-    [data.staff, refresh, say, timeZone],
+    [data.staff, refresh, say, tenantId, timeZone],
   );
 
   const drawerActions = useMemo(

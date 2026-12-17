@@ -15,14 +15,16 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => state.caller!.client }));
 vi.mock("@/modules/tenancy/context", async () => {
   const actual = await vi.importActual<typeof import("@/modules/tenancy/context")>("@/modules/tenancy/context");
+  const who = async (allowed: readonly MemberRole[]) => {
+    const c = state.caller;
+    if (!c) throw new actual.AuthorizationError("unauthenticated");
+    if (!allowed.includes(c.role)) throw new actual.AuthorizationError("forbidden");
+    return { userId: c.userId, memberships: [], active: { tenantId: state.tenantId, role: c.role } };
+  };
   return {
     ...actual,
-    requireRole: async (allowed: readonly MemberRole[]) => {
-      const c = state.caller;
-      if (!c) throw new actual.AuthorizationError("unauthenticated");
-      if (!allowed.includes(c.role)) throw new actual.AuthorizationError("forbidden");
-      return { userId: c.userId, memberships: [], active: { tenantId: state.tenantId, role: c.role } };
-    },
+    requireRole: (allowed: readonly MemberRole[]) => who(allowed),
+    requireRoleNoPageCheck: (allowed: readonly MemberRole[]) => who(allowed),
   };
 });
 
@@ -87,7 +89,7 @@ describe("call feedback through the server actions", () => {
     const before = await queryToday(owner.client, tenant.tenantId, { tab: "needs" });
     expect(before.items.map((i) => i.id)).not.toContain(id);
 
-    expect(await setCallFeedback({ callId: id, reason: "wrong_price" })).toEqual({ ok: true });
+    expect(await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "wrong_price" })).toEqual({ ok: true });
     expect(await followUp(id)).toBe("needs_action");
     const today = await queryToday(owner.client, tenant.tenantId, { tab: "needs" });
     expect(today.items.map((i) => i.id)).toContain(id);
@@ -98,24 +100,24 @@ describe("call feedback through the server actions", () => {
   it("changes the reason, and Remove (the Undo) withdraws it without undoing the follow-up", async () => {
     const id = await makeCall("change");
     as(owner);
-    await setCallFeedback({ callId: id, reason: "other" });
-    await setCallFeedback({ callId: id, reason: "booking_problem" });
+    await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "other" });
+    await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "booking_problem" });
     expect((await feedbackForCalls(tenant.tenantId, [id])).get(id)?.mine).toBe("booking_problem");
     const live = await db.from("call_feedback").select("id").eq("call_id", id).is("withdrawn_at", null);
     expect(live.data).toHaveLength(1);
 
-    expect(await withdrawCallFeedback({ callId: id })).toEqual({ ok: true });
+    expect(await withdrawCallFeedback({ tenantId: tenant.tenantId, callId: id })).toEqual({ ok: true });
     expect((await feedbackForCalls(tenant.tenantId, [id])).get(id)).toBeUndefined();
     expect(await followUp(id)).toBe("needs_action");
-    expect(await withdrawCallFeedback({ callId: id })).toEqual({ ok: false, code: "not_found" });
+    expect(await withdrawCallFeedback({ tenantId: tenant.tenantId, callId: id })).toEqual({ ok: false, code: "not_found" });
   });
 
   it("keeps each person's own feedback apart, but the need line shows the newest", async () => {
     const id = await makeCall("two");
     as(owner);
-    await setCallFeedback({ callId: id, reason: "wrong_information" });
+    await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "wrong_information" });
     as(staff);
-    await setCallFeedback({ callId: id, reason: "hard_to_understand" });
+    await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "hard_to_understand" });
     as(owner);
     const seenByOwner = (await feedbackForCalls(tenant.tenantId, [id])).get(id);
     expect(seenByOwner).toEqual({ mine: "wrong_information", latest: "hard_to_understand" });
@@ -127,9 +129,9 @@ describe("call feedback through the server actions", () => {
     try {
       const { data } = await db.from("calls").insert({ tenant_id: other.tenantId, agent_id: other.agentId, provider_conversation_id: `meas-x-${id}`, status: "completed" }).select("id").single();
       as(owner);
-      expect(await setCallFeedback({ callId: id, reason: "rude" })).toEqual({ ok: false, code: "invalid" });
-      expect(await setCallFeedback({ callId: data!.id, reason: "other" })).toEqual({ ok: false, code: "not_found" });
-      expect(await setCallFeedback({ callId: "00000000-0000-4000-8000-000000000000", reason: "other" })).toEqual({ ok: false, code: "not_found" });
+      expect(await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "rude" })).toEqual({ ok: false, code: "invalid" });
+      expect(await setCallFeedback({ tenantId: tenant.tenantId, callId: data!.id, reason: "other" })).toEqual({ ok: false, code: "not_found" });
+      expect(await setCallFeedback({ tenantId: tenant.tenantId, callId: "00000000-0000-4000-8000-000000000000", reason: "other" })).toEqual({ ok: false, code: "not_found" });
       expect(await followUp(id)).toBe("none");
     } finally {
       await deleteTenant(db, other.tenantId);
@@ -139,7 +141,7 @@ describe("call feedback through the server actions", () => {
   it("writes audit rows with ids and the reason enum only", async () => {
     const id = await makeCall("audit");
     as(owner);
-    await setCallFeedback({ callId: id, reason: "promised_something" });
+    await setCallFeedback({ tenantId: tenant.tenantId, callId: id, reason: "promised_something" });
     const { data } = await db.from("audit_log").select("action, metadata").eq("tenant_id", tenant.tenantId).eq("resource_id", id).order("id");
     expect(data!.map((r) => r.action)).toEqual(["call.feedback_set", "call.follow_up_status_set"]);
     for (const row of data!) {

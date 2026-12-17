@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -63,6 +64,7 @@ function previousIds(data: Record<string, unknown>): string[] | null {
 
 /** People who do visits: add, edit (name, role label, colour, team member, visit types), deactivate and reactivate. */
 export function PeopleSection({ people, types, staffTypes, members, google, show }: PeopleProps) {
+  const tenantId = useTenantStamp();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [deactivating, setDeactivating] = useState<StaffRow | null>(null);
   const [deactivateError, setDeactivateError] = useState<string | null>(null);
@@ -97,7 +99,7 @@ export function PeopleSection({ people, types, staffTypes, members, google, show
   async function setActive(p: StaffRow, active: boolean): Promise<boolean> {
     setBusy(p.id);
     try {
-      const r = await setStaffActive({ id: p.id, active });
+      const r = await setStaffActive({ tenantId, id: p.id, active });
       if (!r.ok) {
         if (active) show(settingsMessage(r.code, p.name), { failure: true });
         else setDeactivateError(settingsMessage(r.code, p.name));
@@ -105,7 +107,7 @@ export function PeopleSection({ people, types, staffTypes, members, google, show
       }
       show(active ? SETTINGS_SAVED.personOn(p.name) : SETTINGS_SAVED.personOff(p.name), {
         undo: async () => {
-          const back = await setStaffActive({ id: p.id, active: !active });
+          const back = await setStaffActive({ tenantId, id: p.id, active: !active });
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code, p.name), { failure: !back.ok });
         },
       });
@@ -262,6 +264,7 @@ function PersonDialog({
   onClose: () => void;
 }) {
   const ids = useId();
+  const tenantId = useTenantStamp();
   const [draft, setDraft] = useState<PersonDraft>(() => ({
     name: existing?.name ?? "",
     roleLabel: existing?.roleLabel ?? "",
@@ -316,7 +319,7 @@ function PersonDialog({
     try {
       let staffId = existing?.id ?? null;
       if (profileChanged) {
-        const r = await saveStaff({ staffId, name, roleLabel: draft.roleLabel.trim() || null, color: draft.color, userId: draft.userId || null });
+        const r = await saveStaff({ tenantId, staffId, name, roleLabel: draft.roleLabel.trim() || null, color: draft.color, userId: draft.userId || null });
         if (!r.ok) {
           setFormError(settingsMessage(r.code, name));
           return;
@@ -329,7 +332,7 @@ function PersonDialog({
           setFormError(settingsMessage("failed"));
           return;
         }
-        const t = await setStaffTypes({ staffId, typeIds: draft.typeIds });
+        const t = await setStaffTypes({ tenantId, staffId, typeIds: draft.typeIds });
         if (!t.ok) {
           // The person row is already saved. Say so, and what is left to do, instead of leaving the screen unsure.
           if (profileChanged) {
@@ -350,11 +353,11 @@ function PersonDialog({
       show(SETTINGS_SAVED.personSaved(name), {
         undo: async () => {
           if (profileChanged) {
-            const back = await saveStaff({ staffId: target, name: old.name, roleLabel: old.roleLabel, color: old.color, userId: old.userId });
+            const back = await saveStaff({ tenantId, staffId: target, name: old.name, roleLabel: old.roleLabel, color: old.color, userId: old.userId });
             if (!back.ok) return show(settingsMessage(back.code, old.name), { failure: true });
           }
           if (typesChanged) {
-            const back = await setStaffTypes({ staffId: target, typeIds: before ?? existingTypeIds });
+            const back = await setStaffTypes({ tenantId, staffId: target, typeIds: before ?? existingTypeIds });
             if (!back.ok) return show(settingsMessage(back.code, old.name), { failure: true });
           }
           show(SETTINGS_SAVED.undone);

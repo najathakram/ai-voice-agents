@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { formatPhone, normalizePhone } from "@/lib/format";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 
 /** Pure rules for the Business settings screen (no I/O), shared by the screen, the server action and the unit tests. */
 
@@ -21,7 +22,7 @@ export function voicemailForInput(e164: string | null): string {
 }
 
 export type BusinessField = "name" | "timezone" | "voicemail_number";
-export type BusinessFailCode = "forbidden" | "invalid" | "stale" | "failed";
+export type BusinessFailCode = "forbidden" | "stale_tenant" | "invalid" | "stale" | "failed";
 
 export interface BusinessValues {
   name: string;
@@ -65,6 +66,7 @@ export function parseSaveAnswer(data: unknown): SaveBusinessResult {
 
 /** Plain words for a failed save. Never a raw error. */
 export function businessMessage(code: BusinessFailCode, field?: BusinessField): string {
+  if (code === "stale_tenant") return STALE_TENANT_TEXT;
   if (code === "stale") return "Someone else changed these settings. Load the latest and try again.";
   if (code === "forbidden") return "Only an owner can change business settings.";
   if (code === "invalid") {
