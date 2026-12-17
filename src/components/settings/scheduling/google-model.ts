@@ -8,6 +8,11 @@ import type { ConnectionRow } from "@/modules/scheduling/types";
 
 export const SCHEDULING_FOOTNOTE = "Bookings sync to Google Calendar and are checked and repaired every few minutes.";
 
+/** The footnote, only while some calendar is connected: with none, nothing syncs and the sentence would be untrue. */
+export function schedulingFootnote(connections: readonly Pick<ConnectionRow, "status">[]): string | null {
+  return connections.some((c) => c.status === "connected") ? SCHEDULING_FOOTNOTE : null;
+}
+
 export interface GoogleRowInput {
   /** Google sign-in is set up for this workspace (client id, secret, encryption key and APP_BASE_URL). */
   configured: boolean;
