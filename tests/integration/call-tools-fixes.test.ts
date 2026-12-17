@@ -112,7 +112,8 @@ const rule = async (org: Org, over: Record<string, unknown>, approve = true) => 
   });
   if (error) throw new Error(error.message);
   if (approve) {
-    const r = await org.owner.rpc(RPC.pricingRuleApprove, { p_tenant_id: org.tenant.tenantId, p_rule_id: data });
+    const { updated_at } = (await db.from("pricing_rules").select("updated_at").eq("id", data).single()).data!;
+    const r = await org.owner.rpc(RPC.pricingRuleApprove, { p_tenant_id: org.tenant.tenantId, p_rule_id: data, p_expected_updated_at: updated_at });
     if (r.error) throw new Error(r.error.message);
   }
   return data as string;
