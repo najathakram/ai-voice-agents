@@ -20,12 +20,15 @@ export function TenantControls({
   status,
   hasOwner,
   firstOwnerInvitations,
+  stillToDo,
 }: {
   tenantId: string;
   name: string;
   status: TenantStatus;
   hasOwner: boolean;
   firstOwnerInvitations: { id: string; email: string }[];
+  /** Go-live steps not done yet; named in the Activate confirm. */
+  stillToDo?: string[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -39,7 +42,22 @@ export function TenantControls({
   // Set when a withdraw worked or was stale (the page refreshes): its button is still there when the dialog closes, but the refresh removes it.
   const withdrawn = useRef(false);
   const other = statusChange(status);
-  const changes: Change[] = [...(status === "onboarding" ? [ACTIVATE] : []), ...(other ? [other] : [])];
+  const changeButton = (c: Change) => (
+    <Button
+      key={c.verb}
+      type="button"
+      variant={c.to === "suspended" ? "destructive" : "default"}
+      className="min-h-11"
+      disabled={busy}
+      onClick={(e) => {
+        trigger.current = e.currentTarget;
+        setAsk({ change: c });
+        setOpen(true);
+      }}
+    >
+      {c.verb}
+    </Button>
+  );
 
   function say(text: string, isFailure = false) {
     setMessage(text);
@@ -99,24 +117,7 @@ export function TenantControls({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-2">
-        {changes.map((c) => (
-          <Button
-            key={c.verb}
-            type="button"
-            variant={c.to === "suspended" ? "destructive" : "default"}
-            className="min-h-11"
-            disabled={busy}
-            onClick={(e) => {
-              trigger.current = e.currentTarget;
-              setAsk({ change: c });
-              setOpen(true);
-            }}
-          >
-            {c.verb}
-          </Button>
-        ))}
-      </div>
+      {status === "onboarding" && <div className="flex flex-wrap gap-2">{changeButton(ACTIVATE)}</div>}
       {!hasOwner && firstOwnerInvitations.length > 0 && (
         <div className="flex max-w-md flex-col gap-2 border-t pt-4">
           <h2 className="text-base font-semibold">Open first owner invitations</h2>
@@ -156,6 +157,12 @@ export function TenantControls({
           </Button>
         </form>
       )}
+      {other && (
+        <div className="flex flex-col gap-2 border-t pt-4">
+          <h2 className="text-base font-semibold">More</h2>
+          <div className="flex flex-wrap gap-2">{changeButton(other)}</div>
+        </div>
+      )}
       <p role="status" className={failed ? "min-h-5 text-sm text-destructive" : "min-h-5 text-sm"}>
         {message}
       </p>
@@ -172,6 +179,9 @@ export function TenantControls({
             <DialogTitle>{ask && ("revoke" in ask ? "Withdraw this invitation?" : `${ask.change.verb} ${name}?`)}</DialogTitle>
             <DialogDescription>
               {ask && ("revoke" in ask ? `${ask.revoke.email} will no longer be able to join ${name} as owner.` : ask.change.confirm)}
+              {ask && "change" in ask && ask.change.to === "active" && status === "onboarding" && stillToDo && stillToDo.length > 0 && (
+                <span className="mt-2 block">Still to do: {stillToDo.join(", ")}.</span>
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-2">
