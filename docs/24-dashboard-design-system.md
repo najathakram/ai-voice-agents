@@ -62,7 +62,7 @@ Semantic names only. Components never use raw hex.
 Rules: accent is for things you can press and for selection, never for decoration. A status colour is never the accent.
 Avatars use five tints with dark ink of the same hue, at least 6.4:1 (measured 6.6 to 9.7): sky `#E2EAFB` / `#0A1230`, moss `#EAF2E1` / `#2F5718`, sand `#F3ECD9` / `#6B4E00`, clay `#F6E6DF` / `#7A3B1E`, slate `#E8EAEE` / `#2F3B4D`. They are picked from the name so a person keeps their colour.
 
-Dark theme: not shipped. Values are reserved (canvas `#101614`, card `#18201E`, text `#ECEFEA`, muted `#A3ADA7`, accent for actions `#7DBDAF`, logo dot `#E58A4A`, all measured at 7.2:1 or more) and need their own pass before release.
+Dark theme: not shipped. Values are reserved (canvas `#101614`, card `#18201E`, text `#ECEFEA`, muted `#A3ADA7`, accent for actions `#7DBDAF`, all measured at 7.2:1 or more) and need their own pass before release.
 
 ### 3.2 Type
 
