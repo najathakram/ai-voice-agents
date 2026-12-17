@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { canSubscribeNow, isBillingConnected } from "@/modules/billing/queries";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { canSubscribeNow, isBillingConnected, loadBillingState } from "@/modules/billing/queries";
 import { parsePlanRow } from "@/modules/billing/plan";
 
 const plan = (monthlyPriceId: string | null) =>
@@ -50,5 +51,34 @@ describe("billing is connected only for a key the adapter accepts (m8)", () => {
     expect(isBillingConnected(p, { APP_ENV: "local" })).toBe(false);
     expect(isBillingConnected(p, { STRIPE_SECRET_KEY: "whatever", APP_ENV: "local" })).toBe(false);
     expect(isBillingConnected(plan(null), { STRIPE_SECRET_KEY: "sk_test_abc", APP_ENV: "local" })).toBe(false);
+  });
+});
+
+describe("loadBillingState (the /setup reader for non-owners)", () => {
+  function fake(rows: unknown[]) {
+    const calls: Array<{ table: string; eq: [string, unknown][] }> = [];
+    const client = {
+      from(table: string) {
+        const call = { table, eq: [] as [string, unknown][] };
+        calls.push(call);
+        const q = { select: () => q, eq: (c: string, v: unknown) => (call.eq.push([c, v]), Promise.resolve({ data: rows, error: null })) };
+        return q;
+      },
+    };
+    return { calls, client: client as unknown as SupabaseClient };
+  }
+
+  it("reads only billing_subscriptions, scoped to the tenant, and derives the state and plan", async () => {
+    const { calls, client } = fake([{ id: "s1", status: "active", created_at: "2026-12-01T00:00:00Z", pause_collection: false, cancel_at_period_end: false, current_period_end: null, past_due_since: null }]);
+    const out = await loadBillingState("tenant-1", { client, plan: plan("price_m") });
+    expect(calls).toEqual([{ table: "billing_subscriptions", eq: [["tenant_id", "tenant-1"]] }]);
+    expect(out.state).toBe("active");
+    expect(out.plan).toMatchObject({ setupCents: 45_600, monthlyCents: 12_300, allowanceMinutes: 100 });
+  });
+
+  it("no rows is none, and a read error throws", async () => {
+    expect((await loadBillingState("t", { client: fake([]).client, plan: plan(null) })).state).toBe("none");
+    const failing = { from: () => ({ select: () => ({ eq: () => Promise.resolve({ data: null, error: { message: "x" } }) }) }) } as unknown as SupabaseClient;
+    await expect(loadBillingState("t", { client: failing, plan: plan(null) })).rejects.toThrow("billing read failed");
   });
 });
