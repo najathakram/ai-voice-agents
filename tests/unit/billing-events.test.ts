@@ -430,7 +430,7 @@ describe("invoice.paid (first payment)", () => {
     const h = harness({ stripe: stripeFor(noSetup, charge({ amountCapturedCents: 12_300 })), firstPayment: { recorded: true, d4: "created", d4Id: "d4-1", d4State: "held" } });
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: null });
-    expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_held"]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "setup_fee_held"]);
   });
 
   it("treats a setup figure larger than the amount paid as not found", async () => {
@@ -446,7 +446,24 @@ describe("invoice.paid (first payment)", () => {
       firstPayment: { recorded: true, d4: "none", reason: "currency_mismatch" },
     });
     await handleStripeInboxRow({ payload: paid }, h.deps);
-    expect(h.alerts.map((a) => a.kind)).toEqual(["currency_mismatch"]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "currency_mismatch"]);
+  });
+
+  it("raises new_business_paid with the business id once, for the staff only; the same invoice again gives the same key", async () => {
+    const h = harness({ stripe: stripeFor(invoice()) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.alerts).toEqual([{ kind: "new_business_paid", ids: { tenant_id: TENANT_A } }]);
+    const n = notificationForAlert("new_business_paid", { tenant_id: TENANT_A });
+    expect(n.dedupeKey).toBe(`alert:new_business_paid:tenant_id=${TENANT_A}`);
+    expect(audienceFor(n.kind)).toEqual(["platform_admin"]);
+    await handleStripeInboxRow({ payload: paid }, h.deps); // even if the store recorded it twice, the key is the same
+    expect(new Set(h.alerts.map((a) => notificationForAlert(a.kind, a.ids).dedupeKey)).size).toBe(1);
+  });
+
+  it("raises no new_business_paid for a duplicate or not-first payment (recorded is false)", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: { recorded: false, reason: "duplicate" } });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.alerts).toEqual([]);
   });
 
   it("a renewal invoice records nothing", async () => {

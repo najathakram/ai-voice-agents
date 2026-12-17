@@ -21,7 +21,8 @@ export type ConnectReason =
   | "tool_conflict"
   | "phonic_unavailable"
   | "failed"
-  | "forbidden";
+  | "forbidden"
+  | "payment_required";
 
 /** Plain sentences for the admin. None repeats a number, an id or a provider message, and none says what was or was not changed. */
 export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
@@ -44,6 +45,7 @@ export const CONNECT_MESSAGES: Record<ConnectReason, string> = {
   phonic_unavailable: "Phonic could not be reached.",
   failed: "It could not be saved. If it keeps failing, check that every database migration has been applied.",
   forbidden: "Your admin session ended. Sign in again.",
+  payment_required: "This business hasn't paid yet. Connect its number after its first payment.",
 };
 
 /** What the admin reads: the reason, then what state things are in. `changed`: something may have been written already. */

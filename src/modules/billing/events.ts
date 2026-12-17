@@ -45,7 +45,8 @@ export type BillingAlertKind =
   | "setup_fee_refunded"
   | "dispute_opened"
   | "stripe_inbox_dead"
-  | "billing_job_stale";
+  | "billing_job_stale"
+  | "new_business_paid";
 
 /**
  * Raises an alert. The ids are ids only (tenant, invoice, subscription, inbox row), never names or amounts. Alerts are
@@ -545,6 +546,8 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
     if (result.reason === "unknown_subscription") throw new Error("subscription_not_applied");
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
+  // Every first payment, self-created or not: staff connect the number after it. One key per business, so a replay adds none.
+  await ctx.alert("new_business_paid", { tenant_id: tenantId });
   if (result.d4 === "none" && result.reason === "currency_mismatch") {
     await ctx.alert("currency_mismatch", { tenant_id: tenantId, invoice_id: invoice.id });
   } else if (result.d4 === "created" && result.d4State === "held") {
