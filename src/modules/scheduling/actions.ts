@@ -6,8 +6,8 @@ import { z } from "zod";
 import { rangeFor } from "@/components/appointments/range";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { createClient } from "@/lib/supabase/server";
-import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
-import type { MemberRole } from "@/modules/tenancy/model";
+import { AuthorizationError, requireRole, requireRoleNoPageCheck } from "@/modules/tenancy/context";
+import { type MemberRole, sentTenantId } from "@/modules/tenancy/model";
 import { createServiceClient } from "@/server/supabase-admin";
 import { getConfig } from "@/server/config";
 import { answerCard, cancelVisit, confirmVisit, type Deps, finishVisit, holdVisit, moveVisit, resolveVisit } from "./book";
@@ -59,11 +59,12 @@ const ResolveSchema = z.object({ id, choice: z.enum(["keep", "cancel"]) });
 const CardSchema = z.object({ id, action: z.enum(["put_back", "keep", "cancel"]) });
 const FinishSchema = z.object({ id, outcome: z.enum(["completed", "no_show", "confirmed"]) });
 
-async function tenantFor(roles: readonly MemberRole[]): Promise<{ tenantId: string } | { code: "forbidden" | "failed" }> {
+async function tenantFor(roles: readonly MemberRole[], raw: unknown): Promise<{ tenantId: string } | { code: "forbidden" | "stale_tenant" | "failed" }> {
   try {
-    return { tenantId: (await requireRole(roles)).active.tenantId };
+    return { tenantId: (await requireRole(roles, sentTenantId(raw))).active.tenantId };
   } catch (e) {
-    return { code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+    if (e instanceof AuthorizationError) return { code: e.reason === "stale_tenant" ? "stale_tenant" : "forbidden" };
+    return { code: "failed" };
   }
 }
 
@@ -88,7 +89,7 @@ async function visitAction<S extends z.ZodType>(
 ): Promise<VisitActionResult> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const t = await tenantFor(roles);
+  const t = await tenantFor(roles, raw);
   if ("code" in t) return { ok: false, code: t.code };
   try {
     const d = await deps();
@@ -101,6 +102,7 @@ async function visitAction<S extends z.ZodType>(
 }
 
 export async function holdSlot(input: {
+  tenantId: string;
   staffId: string;
   appointmentTypeId: string;
   startsAt: string;
@@ -115,11 +117,12 @@ export async function holdSlot(input: {
 }
 
 /** Confirms a held visit. The answer's `status` is the truth: "confirmed" only after the calendar (if any) has it. */
-export async function confirmSlot(input: { id: string }): Promise<VisitActionResult> {
+export async function confirmSlot(input: { tenantId: string; id: string }): Promise<VisitActionResult> {
   return visitAction(VisitIdSchema, input, (d, tenantId, v) => confirmVisit(d, tenantId, v.id));
 }
 
 export async function moveSlot(input: {
+  tenantId: string;
   id: string;
   startsAt: string;
   staffId?: string | null;
@@ -129,11 +132,11 @@ export async function moveSlot(input: {
   return visitAction(MoveSchema, input, (d, tenantId, v) => moveVisit(d, { tenantId, ...v }));
 }
 
-export async function cancelSlot(input: { id: string; reason?: string | null }): Promise<VisitActionResult> {
+export async function cancelSlot(input: { tenantId: string; id: string; reason?: string | null }): Promise<VisitActionResult> {
   return visitAction(CancelSchema, input, (d, tenantId, v) => cancelVisit(d, tenantId, v.id, v.reason));
 }
 
-export async function finishSlot(input: { id: string; outcome: "completed" | "no_show" | "confirmed" }): Promise<VisitActionResult> {
+export async function finishSlot(input: { tenantId: string; id: string; outcome: "completed" | "no_show" | "confirmed" }): Promise<VisitActionResult> {
   return visitAction(FinishSchema, input, (d, tenantId, v) => finishVisit(d, tenantId, v.id, v.outcome));
 }
 
@@ -141,7 +144,7 @@ export async function finishSlot(input: { id: string; outcome: "completed" | "no
  * An owner or manager decides a visit that needs checking: `keep` (it becomes confirmed and the calendar is brought in
  * line) or `cancel`. Audited as a manual decision.
  */
-export async function resolveSlot(input: { id: string; choice: "keep" | "cancel" }): Promise<VisitActionResult> {
+export async function resolveSlot(input: { tenantId: string; id: string; choice: "keep" | "cancel" }): Promise<VisitActionResult> {
   return visitAction(ResolveSchema, input, (d, tenantId, v) => resolveVisit(d, tenantId, v.id, v.choice), MANAGE);
 }
 
@@ -150,7 +153,7 @@ export async function resolveSlot(input: { id: string; choice: "keep" | "cancel"
  * Calendar is corrected, or a deleted event is written again), `keep` ("Keep, not on Google": nothing more is written) or
  * `cancel` (the visit is cancelled). One answer clears every ask on the visit. Audited.
  */
-export async function answerCalendarCard(input: { id: string; action: "put_back" | "keep" | "cancel" }): Promise<VisitActionResult> {
+export async function answerCalendarCard(input: { tenantId: string; id: string; action: "put_back" | "keep" | "cancel" }): Promise<VisitActionResult> {
   return visitAction(CardSchema, input, (d, tenantId, v) => answerCard(d, tenantId, v.id, v.action), MANAGE);
 }
 
@@ -163,7 +166,7 @@ async function settings<S extends z.ZodType>(
 ): Promise<SettingsActionResult<{ data: Record<string, unknown> }>> {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const t = await tenantFor(MANAGE);
+  const t = await tenantFor(MANAGE, raw);
   if ("code" in t) return { ok: false, code: t.code };
   try {
     const supabase = await createClient();
@@ -198,15 +201,15 @@ const StaffTypesSchema = z.object({ staffId: id, typeIds: z.array(id).max(50) })
 const ClosedAddSchema = z.object({ day, reason: text(200) });
 const ClosedRemoveSchema = z.object({ day });
 
-export async function saveStaff(input: { staffId?: string | null; name: string; roleLabel?: string | null; color: string; userId?: string | null }) {
+export async function saveStaff(input: { tenantId: string; staffId?: string | null; name: string; roleLabel?: string | null; color: string; userId?: string | null }) {
   return settings(StaffSchema, input, (rpc, tenantId, v) =>
     rpc("staff_save", { p_tenant_id: tenantId, p_staff_id: v.staffId, p_name: v.name, p_role_label: v.roleLabel, p_color: v.color, p_user_id: v.userId }),
   );
 }
-export async function setStaffActive(input: { id: string; active: boolean }) {
+export async function setStaffActive(input: { tenantId: string; id: string; active: boolean }) {
   return settings(ActiveSchema, input, (rpc, tenantId, v) => rpc("staff_set_active", { p_tenant_id: tenantId, p_staff_id: v.id, p_active: v.active }));
 }
-export async function saveAppointmentType(input: z.input<typeof TypeSchema>) {
+export async function saveAppointmentType(input: z.input<typeof TypeSchema> & { tenantId: string }) {
   return settings(TypeSchema, input, (rpc, tenantId, v) =>
     rpc("appointment_type_save", {
       p_tenant_id: tenantId,
@@ -220,18 +223,18 @@ export async function saveAppointmentType(input: z.input<typeof TypeSchema>) {
     }),
   );
 }
-export async function setAppointmentTypeActive(input: { id: string; active: boolean }) {
+export async function setAppointmentTypeActive(input: { tenantId: string; id: string; active: boolean }) {
   return settings(ActiveSchema, input, (rpc, tenantId, v) => rpc("appointment_type_set_active", { p_tenant_id: tenantId, p_type_id: v.id, p_active: v.active }));
 }
 /** The answer's `data.previous_type_ids` is what the screen passes back for Undo. */
-export async function setStaffTypes(input: { staffId: string; typeIds: string[] }) {
+export async function setStaffTypes(input: { tenantId: string; staffId: string; typeIds: string[] }) {
   return settings(StaffTypesSchema, input, (rpc, tenantId, v) => rpc("staff_types_set", { p_tenant_id: tenantId, p_staff_id: v.staffId, p_type_ids: v.typeIds }));
 }
 /** The answer's `data.previous` is the old hours, for Undo. Weekday 0 = Sunday. */
-export async function setBusinessHours(input: { hours: Array<{ weekday: number; opens: string; closes: string }> }) {
+export async function setBusinessHours(input: { tenantId: string; hours: Array<{ weekday: number; opens: string; closes: string }> }) {
   return settings(HoursSchema, input, (rpc, tenantId, v) => rpc("business_hours_set", { p_tenant_id: tenantId, p_hours: v.hours }));
 }
-export async function addClosedDate(input: { day: string; reason?: string | null }) {
+export async function addClosedDate(input: { tenantId: string; day: string; reason?: string | null }) {
   return settings(ClosedAddSchema, input, (rpc, tenantId, v) => rpc("closed_date_add", { p_tenant_id: tenantId, p_day: v.day, p_reason: v.reason }));
 }
 /**
@@ -242,7 +245,7 @@ export async function countBookedVisits(input: { day: string }): Promise<{ ok: t
   const parsed = ClosedRemoveSchema.safeParse(input);
   if (!parsed.success) return { ok: false };
   try {
-    const { active } = await requireRole(MANAGE);
+    const { active } = await requireRoleNoPageCheck(MANAGE);
     const range = rangeFor("day", parsed.data.day, active.tenant.timezone);
     const { count, error } = await (await createClient())
       .from("appointments")
@@ -258,6 +261,6 @@ export async function countBookedVisits(input: { day: string }): Promise<{ ok: t
   }
 }
 /** The answer's `data.reason` lets the screen put the date back on Undo. */
-export async function removeClosedDate(input: { day: string }) {
+export async function removeClosedDate(input: { tenantId: string; day: string }) {
   return settings(ClosedRemoveSchema, input, (rpc, tenantId, v) => rpc("closed_date_remove", { p_tenant_id: tenantId, p_day: v.day }));
 }

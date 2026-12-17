@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,6 +22,7 @@ async function AlertsContent({ searchParams }: { searchParams: Search }) {
     isLead ? listCouldNotDeliver(supabase, ctx.active.tenantId, ctx.userId) : Promise.resolve(null),
   ]);
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <NotificationsScreen
       items={page.items}
       truncated={page.truncated}
@@ -29,6 +31,7 @@ async function AlertsContent({ searchParams }: { searchParams: Search }) {
       timeZone={ctx.active.tenant.timezone}
       nowIso={new Date().toISOString()}
     />
+    </TenantStamp>
   );
 }
 

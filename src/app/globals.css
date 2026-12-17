@@ -6,67 +6,85 @@
 /*
  * Design tokens: docs/24-dashboard-design-system.md, decision docs/adr/ADR-002-ui-design-system.md.
  * Light theme first. Semantic names only; components never use raw hex.
- * Contrast (WCAG 2.x, measured by scripts in evidence): foreground on background 15.3:1,
- * muted-foreground on background 5.95:1, primary-foreground on primary 6.43:1,
- * status text on soft fills >= 4.76:1, input border on card 3.5:1 (WCAG 1.4.11).
+ * Contrast (WCAG 2.x, measured, docs/27-brand.md): foreground on background 17.58:1, on card 18.39:1, on secondary 16.69:1;
+ * muted-foreground on background 8.99:1, on card 9.41:1, on secondary 8.54:1, on accent 7.79:1; primary-foreground on primary 6.05:1;
+ * primary on card 6.05:1, on background 5.78:1; info on info-soft 7.42:1; danger on danger-soft 7.30:1; success on its soft 5.39:1;
+ * warning on its soft 5.60:1; input border on card 3.99:1 (WCAG 1.4.11). Urgent calls use urgent #be123c on urgent-soft #ffe4e8 (5.24:1); danger is for failures.
  */
 :root {
   --radius: 0.625rem;
 
-  --background: #f7f8fa;
-  --foreground: #172033;
+  --background: #f7faff;
+  --foreground: #0a1230;
   --card: #ffffff;
-  --card-foreground: #172033;
+  --card-foreground: #0a1230;
   --popover: #ffffff;
-  --popover-foreground: #172033;
-  --primary: #3155c8;
+  --popover-foreground: #0a1230;
+  --primary: #1c59d8;
   --primary-foreground: #ffffff;
-  --secondary: #eef1f5;
-  --secondary-foreground: #172033;
-  --muted: #eef1f5;
-  --muted-foreground: #526174;
-  --accent: #eaeffb;
-  --accent-foreground: #1f3a8f;
-  --destructive: #c62a2f;
+  --secondary: #f0f4fd;
+  --secondary-foreground: #0a1230;
+  --muted: #f0f4fd;
+  --muted-foreground: #3a446e;
+  --accent: #e2eafb;
+  --accent-foreground: #0a1230;
+  --destructive: #9f1239;
   --destructive-foreground: #ffffff;
-  --border: #dfe4ea;
-  --input: #7f8a9b;
-  --ring: #3155c8;
+  --border: #d5deef;
+  --input: #6f7fa6;
+  --ring: #1c59d8;
 
   /* Status: green only for true success, amber for action required, red for failure. */
-  --success: #1d7a46;
-  --success-soft: #e7f5ed;
-  --warning: #9a5b00;
-  --warning-soft: #fdf3e1;
-  --danger: #c62a2f;
-  --danger-soft: #fdecec;
-  --info: #3155c8;
-  --info-soft: #eaeffb;
+  --success: #3b6d1f;
+  --success-soft: #eaf2e1;
+  --warning: #8a5300;
+  --warning-soft: #fbf0d9;
+  --danger: #9f1239;
+  --danger-soft: #fff1f3;
+  --urgent: #be123c;
+  --urgent-soft: #ffe4e8;
+  --info: #1646b4;
+  --info-soft: #f0f4fd;
 
-  --sidebar: #ffffff;
-  --sidebar-foreground: #172033;
-  --sidebar-primary: #3155c8;
+  --sidebar: #f0f4fd;
+  --sidebar-foreground: #0a1230;
+  --sidebar-primary: #1c59d8;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #eef1f5;
-  --sidebar-accent-foreground: #172033;
-  --sidebar-border: #dfe4ea;
-  --sidebar-ring: #3155c8;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #0a1230;
+  --sidebar-border: #d5deef;
+  --sidebar-ring: #1c59d8;
 
-  --chart-1: #3155c8;
-  --chart-2: #6b84d9;
-  --chart-3: #9aaae0;
-  --chart-4: #526174;
-  --chart-5: #a5b0bf;
+  --chart-1: #1c59d8;
+  --chart-2: #174bbb;
+  --chart-3: #98bcf0;
+  --chart-4: #0b1437;
+  --chart-5: #3a446e;
 }
 
 @theme inline {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.125rem;
+  --text-display--letter-spacing: -0.022em;
+  --text-display--font-weight: 700;
+  --text-headline: 1.0625rem;
+  --text-headline--line-height: 1.5rem;
+  --text-headline--letter-spacing: -0.011em;
+  --text-headline--font-weight: 600;
+  --text-meta: 0.8125rem;
+  --text-meta--line-height: 1.125rem;
+
+  --shadow-card: 0 1px 2px rgb(10 18 48 / 0.05), 0 2px 6px rgb(10 18 48 / 0.04);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -94,6 +112,8 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-urgent: var(--urgent);
+  --color-urgent-soft: var(--urgent-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
 
@@ -124,10 +144,23 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: "cv11", "ss01";
   }
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Translucent bar (tab bar, later the top bar). Solid when the person asks for less transparency or more contrast. */
+.material-bar {
+  background-color: color-mix(in oklab, var(--card) 82%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .material-bar {
+    background-color: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }
 
@@ -173,15 +206,15 @@
 }
 
 :root {
-  --appt-staff-blue: #3155c8;
-  --appt-staff-slate: #526174;
+  --appt-staff-blue: #1646b4;
+  --appt-staff-slate: #3a446e;
   --appt-staff-green: #1d7a46;
   --appt-staff-amber: #c2410c;
   --appt-staff-violet: #6d3fc0;
 }
 
 .dark {
-  --appt-staff-blue: #8da3ec;
+  --appt-staff-blue: #98bcf0;
   --appt-staff-slate: #a5b0bf;
   --appt-staff-green: #5cc489;
   --appt-staff-amber: #fb923c;

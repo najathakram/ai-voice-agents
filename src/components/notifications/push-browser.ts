@@ -21,13 +21,14 @@ export async function registration(): Promise<RegLike | null> {
   return (await Promise.race([navigator.serviceWorker.ready, timeout])) as RegLike | null;
 }
 
-export const browserApi: PushApi = {
+/** `tenantId` is the page's business stamp; every write sends it (Q76). */
+export const browserApi = (tenantId: string): PushApi => ({
   permission: () => Notification.permission,
   requestPermission: () => Notification.requestPermission(),
   registration,
   set: async (s) => {
-    const r = await setPushSubscription(s);
+    const r = await setPushSubscription({ ...s, tenantId });
     return r.ok ? { ok: true, showCaller: r.showCaller } : { ok: false };
   },
-  remove: (endpoint) => removePushSubscription({ endpoint }),
-};
+  remove: (endpoint) => removePushSubscription({ tenantId, endpoint }),
+});

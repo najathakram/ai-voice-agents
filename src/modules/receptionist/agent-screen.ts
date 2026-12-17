@@ -3,11 +3,14 @@
  * The database functions stay the authority (validation, roles); these only shape input and say errors in plain words.
  */
 import { normalizePhone } from "@/lib/format";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
+import type { PublishView } from "./publish-server";
 import { E164_RE } from "./transfer";
 import { PRICE_UNITS, type KnowledgeContent, type PriceUnit } from "./types";
 
 export type AgentCode =
   | "forbidden"
+  | "stale_tenant"
   | "invalid"
   | "stale"
   | "no_draft"
@@ -21,6 +24,7 @@ export type AgentCode =
   | "rollback_failed"
   | "fixed_lines_changed"
   | "cannot_restore"
+  | "transfer_changed"
   | "tool_conflict"
   | "tool_missing"
   | "braces"
@@ -31,6 +35,7 @@ export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: Ag
 
 const MESSAGES: Record<AgentCode, string> = {
   forbidden: "Only an owner can do that. Ask an owner.",
+  stale_tenant: STALE_TENANT_TEXT,
   invalid: "Check the highlighted details and try again.",
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
   price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
@@ -44,6 +49,7 @@ const MESSAGES: Record<AgentCode, string> = {
   publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",
   rollback_failed: "The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.",
   cannot_restore: "This version cannot be restored. Publish the current one instead. Nothing was sent.",
+  transfer_changed: "Your transfer number is not the one in that version, so it cannot be restored. Publish the current version instead. Nothing was sent.",
   tool_conflict: "Your receptionist was not changed. Try again; if it repeats, the platform admin needs to look.",
   tool_missing: "The connection to the phone service is missing a tool. Nothing was changed. A platform admin must repair the connection.",
   braces: "Remove the double curly brackets {{ and }} from the text; they are not allowed. Check the business name, the greeting and your answers.",
@@ -67,6 +73,7 @@ export function codeFromPublishReason(reason: string): AgentCode {
   if (reason === "not_found" || reason === "not_publishable") return "not_found";
   if (reason === "fixed_lines_changed") return "fixed_lines_changed";
   if (reason === "invalid_config" || reason === "transfer_not_allowed") return "cannot_restore";
+  if (reason === "transfer_changed") return "transfer_changed";
   if (reason === "tool_conflict") return "tool_conflict";
   if (reason === "tool_missing") return "tool_missing";
   if (reason === "not_connected") return "not_connected";
@@ -105,6 +112,10 @@ export function dollarsToCents(text: string): number | null {
   return m && whole <= 9_999_999 ? whole * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
 }
 
+/** The shape of a price as typed, whatever its size: a refused price of this shape is too large, not misspelled. */
+const WELL_FORMED = /^\s*\$?\s*([1-9]\d*|0|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?\s*$/;
+const TOO_LARGE = "The most you can enter is $9,999,999.";
+
 export function centsToDollars(cents: number): string {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 }
@@ -140,9 +151,9 @@ export function parsePriceForm(f: PriceForm): { ok: true; label: string; unit: P
   if (label.length < 1 || label.length > 120) return refuse("label");
   if (!(PRICE_UNITS as readonly string[]).includes(f.unit)) return refuse("unit");
   const minCents = dollarsToCents(f.minDollars);
-  if (minCents === null) return refuse("min");
+  if (minCents === null) return refuse("min", WELL_FORMED.test(f.minDollars) ? TOO_LARGE : PRICE_FIELD_MESSAGE.min);
   const maxCents = dollarsToCents(f.maxDollars);
-  if (maxCents === null) return refuse("max");
+  if (maxCents === null) return refuse("max", WELL_FORMED.test(f.maxDollars) ? TOO_LARGE : PRICE_FIELD_MESSAGE.max);
   if (maxCents < minCents) return refuse("max", PRICE_FIELD_MESSAGE.maxBelowMin);
   const assumptions = f.assumptions.trim();
   if (assumptions.length > 400) return refuse("assumptions");
@@ -173,4 +184,14 @@ export function parseTransferForm(f: { label: string; phone: string }): { ok: tr
     return { ok: false, field: "phone", message: "Enter a US or Canada phone number, such as (512) 555-0190. Premium-rate numbers (900 and 976) cannot be used." };
   }
   return { ok: true, label, phone };
+}
+
+const TRANSFER_WHY = { no_number: "you have not set a transfer number", number_unavailable: "that number cannot be used", callback: "emergencies are set to callback" } as const;
+
+/** One plain line on live transfer for the publish section: what callers get now, and what a publish would change. */
+export function transferNote(t: NonNullable<PublishView["transfer"]>): string {
+  if (t.live !== null && t.changed) return `Calls still transfer to ${t.live} until you publish.`;
+  if (t.live !== null) return `Live transfer is on, to ${t.live}.`;
+  if (t.next !== null) return `Live transfer to ${t.next} starts when you publish.`;
+  return `Live transfer is off: ${TRANSFER_WHY[t.why ?? "no_number"]}.`;
 }

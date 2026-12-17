@@ -4,6 +4,7 @@ import {
   disconnectDescription,
   googleRowModel,
   sharedAccountNote,
+  schedulingFootnote,
   sharedCalendarNote,
   SCHEDULING_FOOTNOTE,
 } from "@/components/settings/scheduling/google-model";
@@ -85,6 +86,14 @@ describe("shared calendar note", () => {
   });
   it("is carried on the row", () => {
     expect(googleRowModel({ ...base, connection: live(), sharedWith: ["Bob"] }).note).toBe("Bob uses this calendar too. A visit for either of you blocks the time for both.");
+  });
+});
+
+describe("the footnote (Q83 M2)", () => {
+  it("is said only while a calendar is connected, so it is never untrue", () => {
+    expect(schedulingFootnote([])).toBeNull();
+    expect(schedulingFootnote([{ status: "error" }, { status: "revoked" }])).toBeNull();
+    expect(schedulingFootnote([{ status: "error" }, { status: "connected" }])).toBe(SCHEDULING_FOOTNOTE);
   });
 });
 

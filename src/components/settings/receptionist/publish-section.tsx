@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -8,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { restoreFocusTo } from "@/components/customers/focus";
 import { formatDateTime } from "@/lib/format";
 import { publishReceptionist, rollBackReceptionist } from "@/modules/receptionist/agent-actions";
-import { agentMessage } from "@/modules/receptionist/agent-screen";
+import { agentMessage, transferNote } from "@/modules/receptionist/agent-screen";
 import type { PublishView } from "@/modules/receptionist/publish-server";
 
 const card = "flex flex-col gap-4 rounded-lg border bg-card p-4";
@@ -26,6 +27,7 @@ const UNFINISHED = {
 export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; view: PublishView | null; timezone: string }) {
   const ids = useId();
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const [ask, setAsk] = useState<Ask | null>(null);
   // `ask` is already null while the dialog closes, so the button to give focus back to is kept here.
   const lastAsk = useRef<Ask>("publish");
@@ -68,10 +70,10 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
     setBusy(true);
     setStatus(null);
     try {
-      const r = await (which === "rollback" ? rollBackReceptionist() : publishReceptionist());
+      const r = await (which === "rollback" ? rollBackReceptionist(tenantId) : publishReceptionist(tenantId));
       setStatus(r.ok ? { text: which === "rollback" ? (resend ? "Done. Callers hear the version that is published now." : "Rolled back. Callers hear the previous version.") : "Published. Callers hear the new version from their next call.", error: false } : { text: agentMessage(r.code), error: true });
       setAsk(null);
-      router.refresh();
+      if (r.ok || r.code !== "stale_tenant") router.refresh();
     } catch {
       setStatus({ text: agentMessage("failed"), error: true });
       setAsk(null);
@@ -113,8 +115,8 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
               !view.hasKnowledge ? "You have no published questions and answers yet." : view.live ? (view.hasChanges ? "You have published changes that callers do not hear yet." : "Callers hear everything you have published.") : ""
             }`}
       </p>
-      <p className="text-sm text-muted-foreground">
-        Live transfer to a person is not on yet. Your receptionist takes a message and offers a callback instead. Approved prices and business hours apply on calls straight away.
+      <p className="text-sm text-muted-foreground" data-testid="publish-transfer">
+        {view.transfer ? `${transferNote(view.transfer)} ` : ""}Approved prices and business hours apply on calls straight away.
       </p>
       {isOwner ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -143,7 +145,7 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
                 ? resend
                   ? "Callers will hear the version that was last published again, with its questions and answers. The update that did not finish is not sent. Your newer changes stay unsent until you publish."
                   : "Callers will hear the previous version again, with its questions and answers. Changes you published since then stop reaching callers until you publish again."
-                : `Callers will hear your published greeting, questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}. Live transfer stays off.`}
+                : `Callers will hear your published greeting, questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}.${view.transfer ? (view.transfer.next ? ` Live transfer goes to ${view.transfer.next}.` : " Live transfer stays off.") : ""}`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-2">

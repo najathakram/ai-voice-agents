@@ -27,11 +27,12 @@ const Ids = z.array(z.string().uuid()).min(1).max(20);
 
 type Fail = { ok: false; code: PauseFailCode };
 
-async function owner(): Promise<{ tenantId: string } | Fail> {
+async function owner(pageTenantId: string): Promise<{ tenantId: string } | Fail> {
   try {
-    return { tenantId: (await requireRole(["owner", "manager"])).active.tenantId };
+    return { tenantId: (await requireRole(["owner", "manager"], pageTenantId)).active.tenantId };
   } catch (e) {
-    return { ok: false, code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+    if (e instanceof AuthorizationError) return { ok: false, code: e.reason === "stale_tenant" ? "stale_tenant" : "forbidden" };
+    return { ok: false, code: "failed" };
   }
 }
 
@@ -42,8 +43,8 @@ function done() {
 }
 
 /** Pauses the receptionist now. */
-export async function pauseNow(): Promise<PauseResult<{ id: string; already: boolean }>> {
-  const who = await owner();
+export async function pauseNow(tenantId: string): Promise<PauseResult<{ id: string; already: boolean }>> {
+  const who = await owner(tenantId);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -61,10 +62,10 @@ export async function pauseNow(): Promise<PauseResult<{ id: string; already: boo
  * Ends the manual pause and any scheduled pause running now. Answers the ids it ended (for Undo). With `only` it ends
  * just those pauses: the Undo of "pause now" ends the pause it made and never a scheduled pause that began since.
  */
-export async function resumeNow(only?: string[]): Promise<PauseResult<{ ids: string[] }>> {
+export async function resumeNow(tenantId: string, only?: string[]): Promise<PauseResult<{ ids: string[] }>> {
   const parsedOnly = only === undefined ? undefined : Ids.safeParse(only);
   if (parsedOnly && !parsedOnly.success) return { ok: false, code: "invalid" };
-  const who = await owner();
+  const who = await owner(tenantId);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -82,10 +83,10 @@ export async function resumeNow(only?: string[]): Promise<PauseResult<{ ids: str
 }
 
 /** The Undo of a resume: puts back the pauses it ended (only for 60 seconds). */
-export async function reopenPause(ids: string[]): Promise<PauseResult<{ ids: string[] }>> {
+export async function reopenPause(tenantId: string, ids: string[]): Promise<PauseResult<{ ids: string[] }>> {
   const parsed = Ids.safeParse(ids);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const who = await owner();
+  const who = await owner(tenantId);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -100,10 +101,10 @@ export async function reopenPause(ids: string[]): Promise<PauseResult<{ ids: str
 }
 
 /** Schedules a pause from one day to another, both included, in the business's time zone. */
-export async function schedulePause(input: { firstDay: string; lastDay: string }): Promise<PauseResult<{ id: string }>> {
+export async function schedulePause(input: { tenantId: string; firstDay: string; lastDay: string }): Promise<PauseResult<{ id: string }>> {
   const parsed = z.object({ firstDay: Day, lastDay: Day }).safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const who = await owner();
+  const who = await owner(input.tenantId);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -125,10 +126,10 @@ export async function schedulePause(input: { firstDay: string; lastDay: string }
 }
 
 /** Cancels a scheduled pause that has not started. */
-export async function cancelScheduledPause(id: string): Promise<PauseResult<object>> {
+export async function cancelScheduledPause(tenantId: string, id: string): Promise<PauseResult<object>> {
   const parsed = z.string().uuid().safeParse(id);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const who = await owner();
+  const who = await owner(tenantId);
   if ("ok" in who) return who;
   try {
     const supabase = await createClient();
@@ -146,9 +147,9 @@ export async function cancelScheduledPause(id: string): Promise<PauseResult<obje
  * "Try again": asks the routing job's own step to run now for THIS business only (the one in the verified session,
  * never one from the request): the same claim, read, apply-only-what-differs and record as the scheduled tick.
  */
-export async function retryRouting(): Promise<{ ok: boolean }> {
-  const who = await owner();
-  if ("ok" in who) return { ok: false };
+export async function retryRouting(tenantId: string): Promise<{ ok: boolean; staleTenant?: true }> {
+  const who = await owner(tenantId);
+  if ("ok" in who) return { ok: false, ...(who.code === "stale_tenant" ? { staleTenant: true as const } : {}) };
   try {
     const result = await runRoutingTick(createServiceClient(), notConnectedRouting, { tenantId: who.tenantId });
     done();

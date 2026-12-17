@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { uniqueServiceKey } from "@/modules/pricing/service-key";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
+import { sentTenantId } from "@/modules/tenancy/model";
 import { type AgentResult, codeFromDbError, codeFromPublishReason, emptyContent, parsePriceForm, parseTransferForm, type PriceForm } from "./agent-screen";
 import { loadTransfer } from "./agent-queries";
 import { compileForTenant, publishDeps } from "./publish-server";
@@ -16,22 +17,24 @@ import { FaqSchema, KnowledgeContentSchema, RPC } from "./types";
 
 
 /** The signed-in member's own client and business (never one the caller names). Owner-only actions pass ["owner"]. */
-async function member(roles: readonly ("owner" | "manager")[]) {
+async function member(roles: readonly ("owner" | "manager")[], pageTenantId: string | null) {
   try {
-    const { active, userId } = await requireRole(roles);
+    const { active, userId } = await requireRole(roles, pageTenantId);
     return { userId, tenantId: active.tenantId, name: active.tenant.name, timezone: active.tenant.timezone, supabase: await createClient() };
   } catch (e) {
-    return e instanceof AuthorizationError ? ("forbidden" as const) : ("failed" as const);
+    if (e instanceof AuthorizationError) return e.reason === "stale_tenant" ? ("stale_tenant" as const) : ("forbidden" as const);
+    return "failed" as const;
   }
 }
 
 /** Reads the working copy, changes the question list, saves it as the draft (never live until an owner publishes). */
 async function writeFaqs(
+  pageTenantId: string | null,
   revision: number | null,
   change: (faqs: z.infer<typeof FaqSchema>[]) => z.infer<typeof FaqSchema>[] | null,
 ): Promise<AgentResult> {
   if (revision !== null && !Number.isInteger(revision)) return { ok: false, code: "invalid" };
-  const m = await member(["owner", "manager"]);
+  const m = await member(["owner", "manager"], pageTenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const { data, error } = await m.supabase
@@ -60,21 +63,21 @@ async function writeFaqs(
 }
 
 /** Adds a question (id from the screen) or replaces the one with that id. Owner or manager. */
-export async function saveFaq(input: { id: string; question: string; answer: string; revision: number | null }): Promise<AgentResult> {
+export async function saveFaq(input: { tenantId: string; id: string; question: string; answer: string; revision: number | null }): Promise<AgentResult> {
   const faq = FaqSchema.safeParse({ id: input.id, question: input.question, answer: input.answer });
   if (!faq.success) return { ok: false, code: "invalid" };
   // Phonic fills "{{name}}" in a prompt as a template variable, so it is refused here, early (and again at publish).
   if (faq.data.question.includes("{{") || faq.data.answer.includes("{{")) return { ok: false, code: "braces" };
-  return writeFaqs(input.revision, (all) => (all.some((f) => f.id === faq.data.id) ? all.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...all, faq.data]));
+  return writeFaqs(sentTenantId(input), input.revision, (all) => (all.some((f) => f.id === faq.data.id) ? all.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...all, faq.data]));
 }
 
-export async function removeFaq(input: { id: string; revision: number | null }): Promise<AgentResult> {
-  return writeFaqs(input.revision, (all) => (all.some((f) => f.id === input.id) ? all.filter((f) => f.id !== input.id) : null));
+export async function removeFaq(input: { tenantId: string; id: string; revision: number | null }): Promise<AgentResult> {
+  return writeFaqs(sentTenantId(input), input.revision, (all) => (all.some((f) => f.id === input.id) ? all.filter((f) => f.id !== input.id) : null));
 }
 
 /** Makes the draft the live knowledge. Owner only (the database checks again). */
-export async function publishKnowledge(): Promise<AgentResult> {
-  const m = await member(["owner"]);
+export async function publishKnowledge(tenantId: string): Promise<AgentResult> {
+  const m = await member(["owner"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const r = await m.supabase.rpc("knowledge_publish", { p_tenant_id: m.tenantId });
@@ -97,7 +100,7 @@ const PriceFormInput = z.object({
   validFrom: z.string(),
 });
 
-export async function savePriceRule(input: PriceForm): Promise<AgentResult> {
+export async function savePriceRule(tenantId: string, input: PriceForm): Promise<AgentResult> {
   const parsedForm = PriceFormInput.safeParse(input);
   if (!parsedForm.success) return { ok: false, code: "invalid" };
   const form = parsedForm.data;
@@ -105,7 +108,7 @@ export async function savePriceRule(input: PriceForm): Promise<AgentResult> {
   if (!p.ok) return { ok: false, code: "invalid", field: p.field, message: p.message };
   const id = form.id && z.string().uuid().safeParse(form.id).success ? form.id : undefined;
   if (form.id && !id) return { ok: false, code: "invalid" };
-  const m = await member(["owner", "manager"]);
+  const m = await member(["owner", "manager"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     // An edit keeps what this screen does not show (service key, Spanish text, quantity bounds, end date).
@@ -153,9 +156,9 @@ export async function savePriceRule(input: PriceForm): Promise<AgentResult> {
  * `was` is what the screen showed: a draft that someone approved meanwhile is live, so it is not deleted as "never quoted".
  * The pricing tool reads the table live, so it takes effect on the next call.
  */
-export async function retirePriceRule(ruleId: string, was: "draft" | "approved"): Promise<AgentResult> {
+export async function retirePriceRule(tenantId: string, ruleId: string, was: "draft" | "approved"): Promise<AgentResult> {
   if (!z.string().uuid().safeParse(ruleId).success || (was !== "draft" && was !== "approved")) return { ok: false, code: "invalid" };
-  const m = await member(["owner"]);
+  const m = await member(["owner"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const row = await m.supabase.from("pricing_rules").select("status").eq("id", ruleId).eq("tenant_id", m.tenantId).maybeSingle();
@@ -172,9 +175,9 @@ export async function retirePriceRule(ruleId: string, was: "draft" | "approved")
 }
 
 /** Approves a draft price rule: from then on the receptionist may quote it. Owner only. */
-export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
+export async function approvePriceRule(tenantId: string, ruleId: string): Promise<AgentResult> {
   if (!z.string().uuid().safeParse(ruleId).success) return { ok: false, code: "invalid" };
-  const m = await member(["owner"]);
+  const m = await member(["owner"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const r = await m.supabase.rpc("pricing_rule_approve", { p_tenant_id: m.tenantId, p_rule_id: ruleId });
@@ -191,12 +194,12 @@ export async function approvePriceRule(ruleId: string): Promise<AgentResult> {
  * previous number off all happen inside transfer_destination_save, in one transaction. A page that loaded another number than
  * the saved one is refused as stale (the knowledge save's wording). shortcut: checked here, not under the row lock, so two saves in the same moment can both pass; move the check into transfer_destination_save if businesses get several owners.
  */
-export async function saveTransfer(input: { label: string; phone: string; expectedPhone: string | null }): Promise<AgentResult> {
+export async function saveTransfer(input: { tenantId: string; label: string; phone: string; expectedPhone: string | null }): Promise<AgentResult> {
   if (typeof input?.label !== "string" || typeof input.phone !== "string") return { ok: false, code: "invalid" };
   if (input.expectedPhone !== null && typeof input.expectedPhone !== "string") return { ok: false, code: "invalid" };
   const parsed = parseTransferForm(input);
   if (!parsed.ok) return { ok: false, code: "invalid", field: parsed.field, message: parsed.message };
-  const m = await member(["owner"]);
+  const m = await member(["owner"], input.tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     // `expectedPhone` is the number this page loaded. If the saved number is another one now, this save would put the old one back.
@@ -213,12 +216,12 @@ export async function saveTransfer(input: { label: string; phone: string; expect
 }
 
 /**
- * Publish: a release from the business's PUBLISHED facts (transfer never included), approved by this owner, pushed to Phonic.
+ * Publish: a release from the business's PUBLISHED facts (and its active transfer number, when emergencies are set to transfer), approved by this owner, pushed to Phonic.
  * An approved release with the very same content from an earlier attempt is reused, so a retry after a crash pushes the same
  * bytes and does not pile up releases. Owner only.
  */
-export async function publishReceptionist(): Promise<AgentResult> {
-  const m = await member(["owner"]);
+export async function publishReceptionist(tenantId: string): Promise<AgentResult> {
+  const m = await member(["owner"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const ctx = await compileForTenant(m.tenantId, { name: m.name, timezone: m.timezone });
@@ -264,8 +267,8 @@ export async function publishReceptionist(): Promise<AgentResult> {
  * decides otherwise: after an unfinished roll back the same marked release goes out again; after an unfinished publish the
  * release still published in our records goes out again (the older superseded one is not what callers last heard).
  */
-export async function rollBackReceptionist(): Promise<AgentResult> {
-  const m = await member(["owner"]);
+export async function rollBackReceptionist(tenantId: string): Promise<AgentResult> {
+  const m = await member(["owner"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
     const { data: agent, error: agentError } = await m.supabase

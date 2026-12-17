@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { TeamScreen } from "@/components/team/team-screen";
@@ -21,7 +22,11 @@ async function TeamContent() {
       </div>
     );
   }
-  return <TeamScreen canEdit={active.role === "owner"} members={roster.members} invitations={roster.invitations} />;
+  return (
+    <TenantStamp id={active.tenantId}>
+      <TeamScreen canEdit={active.role === "owner"} members={roster.members} invitations={roster.invitations} />
+    </TenantStamp>
+  );
 }
 
 export default function TeamSettingsPage() {

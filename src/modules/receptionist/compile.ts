@@ -7,7 +7,7 @@ import type { Phonic } from "phonic";
 import { DAY_NAMES, FIXED_LINES, MONTH_NAMES, PROMPT_SAFETY, PROMPT_SWITCH, fixedLinesSnapshot, spanishLinesReviewed } from "./fixed-lines";
 import { pickSpanish, sha256Hex } from "./i18n";
 import { BOOKING_REVIEW, SKILLS, SKILL_BOOKING_V2 } from "./skills";
-import { compileTransfer, type TransferCompiled, type TransferInput } from "./transfer";
+import { TRANSFER_TOOL_NAME, compileTransfer, type TransferCompiled, type TransferInput, type TransferToolConfig } from "./transfer";
 import {
   EMERGENCY_KINDS,
   KNOWLEDGE_TOPICS,
@@ -26,7 +26,7 @@ export interface CompileInput {
   translations: readonly TranslationRow[];
   tools: { baseUrl: string };
   spanishEvalPassed: boolean;
-  /** The tenant's ONE active approved transfer destination. Omitted: no transfer tool is considered. */
+  /** The tenant's ONE active approved transfer destination. Omitted: no transfer tool is considered. It is used only when `knowledge.emergency.escalateTo` is "transfer". */
   transfer?: TransferInput;
   /** Rewrites OUR fixed prompt lines (not the business's own words): the provider tool names of one agent (P51). */
   renameTools?: (fixedText: string) => string;
@@ -60,8 +60,10 @@ export interface AgentBody {
   default_language: "en";
   additional_languages: Lang[];
   multilingual_mode: "request";
-  tools: ToolName[];
+  tools: (ToolName | typeof TRANSFER_TOOL_NAME)[];
 }
+
+export type CompiledTool = ToolDefinition | TransferToolConfig;
 
 export interface SpanishCoverage {
   ready: number;
@@ -71,12 +73,12 @@ export interface SpanishCoverage {
 
 export interface CompileResult {
   agent: AgentBody;
-  tools: ToolDefinition[];
+  tools: CompiledTool[];
   fixedLinesSha256: string;
   fixedLines: ReturnType<typeof fixedLinesSnapshot>;
   spanishCoverage: SpanishCoverage;
   additionalLanguages: Lang[];
-  /** Present only when `transfer` was given. Compiled, never pushed (L4, BLK-02). */
+  /** Present only when `transfer` was given: what the destination compiled to. The tool is in `tools` only when emergencies are set to transfer too. */
   transfer?: TransferCompiled;
 }
 
@@ -241,6 +243,10 @@ function spanishGate(
 }
 
 const ENGLISH_ONLY = "Answer in English. Pass lang en to every tool.";
+// Instructions to the model, not words it says, so English only: it answers in the caller's language.
+const TRANSFER_EMERGENCY =
+  `After the safety line, tell the caller you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, use the callback tool so someone calls the caller back right away.`;
+const TRANSFER_HANDOFF = `When a caller asks for a person, tell them you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, offer a callback.`;
 const SPANISH_FACTS_RULE =
   "For a caller speaking Spanish, company facts, hours and prices come only from the tools; never translate the English facts yourself.";
 
@@ -260,7 +266,7 @@ function factsSummary(k: KnowledgeContent, companyName: string): string {
   return lines.join("\n");
 }
 
-function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean): string {
+function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, transfer: boolean): string {
   const k = input.knowledge;
   const fx = input.renameTools ?? ((t: string) => t);
   const never = k.neverSay.length > 0 ? ["Never say:", ...k.neverSay.map((n) => `- ${n}`)].join("\n") : "";
@@ -281,9 +287,11 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean): 
   ];
   if (k.emergency.script) emergencyLines.push(`Extra owner guidance for emergencies, said after the safety line: ${k.emergency.script}`);
   emergencyLines.push(
-    k.emergency.escalateTo === "transfer"
-      ? fx("After the safety line, ask whether the caller wants someone to call them back right away, and use the callback tool.")
-      : fx("After the safety line, use the callback tool so someone calls the caller back right away."),
+    transfer
+      ? fx(TRANSFER_EMERGENCY)
+      : k.emergency.escalateTo === "transfer"
+        ? fx("After the safety line, ask whether the caller wants someone to call them back right away, and use the callback tool.")
+        : fx("After the safety line, use the callback tool so someone calls the caller back right away."),
   );
   const parts = [
     `You are the virtual receptionist for ${input.tenant.name}. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.`,
@@ -293,6 +301,7 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean): 
     fx(PROMPT_SAFETY),
     emergencyLines.join("\n"),
   ];
+  if (transfer) parts.push(fx(TRANSFER_HANDOFF));
   if (never) parts.push(never);
   return parts.join("\n\n");
 }
@@ -304,13 +313,16 @@ export function currentFixedLinesSha256(): string {
 export function compileAgent(input: CompileInput): CompileResult {
   const k = input.knowledge;
   const booking = bookingApproved();
-  const tools = toolDefinitions(input.tools.baseUrl, booking);
+  const transfer = input.transfer ? compileTransfer(input.transfer) : undefined;
+  // The tool and both prompt lines exist together, only for a usable destination with emergencies set to transfer.
+  const live = k.emergency.escalateTo === "transfer" ? (transfer?.tool ?? null) : null;
+  const tools: CompiledTool[] = [...toolDefinitions(input.tools.baseUrl, booking), ...(live ? [live] : [])];
   const gate = spanishGate(k, input.translations, input.publishedAt, input.spanishEvalPassed);
   const welcome = k.recordingNotice ? `${k.greeting} ${k.recordingNotice}` : k.greeting;
   const agent: AgentBody = {
     generate_welcome_message: false,
     welcome_message: welcome,
-    system_prompt: systemPrompt(input, gate.additional.includes("es"), booking),
+    system_prompt: systemPrompt(input, gate.additional.includes("es"), booking, live !== null),
     timezone: input.tenant.timezone,
     default_language: "en",
     additional_languages: gate.additional,
@@ -324,6 +336,6 @@ export function compileAgent(input: CompileInput): CompileResult {
     fixedLines: fixedLinesSnapshot(),
     spanishCoverage: gate.coverage,
     additionalLanguages: gate.additional,
-    ...(input.transfer ? { transfer: compileTransfer(input.transfer) } : {}),
+    ...(transfer ? { transfer } : {}),
   };
 }

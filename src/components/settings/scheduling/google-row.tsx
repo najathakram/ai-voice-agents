@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { appointmentsHref } from "@/components/appointments/model";
@@ -44,6 +45,7 @@ export function GoogleRow({
   timeZone: string;
   show: ToastHost["show"];
 }) {
+  const tenantId = useTenantStamp();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState<"check" | "disconnect" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +61,7 @@ export function GoogleRow({
     if (busy) return;
     setBusy("check");
     try {
-      const r = await checkGoogleNow({ staffId: person.id });
+      const r = await checkGoogleNow({ tenantId, staffId: person.id });
       if (r.ok) show(r.waiting ? GOOGLE_TOASTS.checkWaiting(person.name) : GOOGLE_TOASTS.checkAsked(person.name));
       else show(googleActionFailure(r.code), { failure: true });
     } catch {
@@ -74,7 +76,7 @@ export function GoogleRow({
     setBusy("disconnect");
     setError(null);
     try {
-      const r = await disconnectGoogle({ staffId: person.id });
+      const r = await disconnectGoogle({ tenantId, staffId: person.id });
       if (r.ok) {
         setConfirming(false);
         show(GOOGLE_TOASTS.disconnected(person.name));

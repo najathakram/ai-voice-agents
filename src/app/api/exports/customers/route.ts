@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { parseFilter } from "@/components/customers/href";
 import { tenantToday } from "@/modules/customers/present";
 import { listCustomers } from "@/modules/customers/queries";
-import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
+import { AuthorizationError, requireRoleNoPageCheck } from "@/modules/tenancy/context";
 
 /**
  * The customers CSV: the list the person is looking at (filter, search), newest activity first, up to 5,000 rows, read page after page.
@@ -22,7 +22,7 @@ function refuse(status: number, error: string) {
 export async function GET(request: NextRequest) {
   let ctx;
   try {
-    ctx = await requireRole(["owner", "manager"]);
+    ctx = await requireRoleNoPageCheck(["owner", "manager"]);
   } catch (e) {
     if (e instanceof AuthorizationError) return e.reason === "unauthenticated" ? refuse(401, "unauthorized") : refuse(403, "forbidden");
     throw e;

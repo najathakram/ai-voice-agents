@@ -100,7 +100,11 @@ const googleFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 
 // ---------------------------------------------------------------- helpers
-const as = (m: Member) => void (h.client = m.client);
+let T = ""; // the business the signed-in person's page is for
+const as = (m: Member) => {
+  h.client = m.client;
+  T = m === ownerB ? b.tenantId : a.tenantId;
+};
 
 async function mk(t: SyntheticTenant, role: "owner" | "manager" | "staff"): Promise<Member> {
   const m = await createMemberSession(db, t.tenantId, role);
@@ -610,7 +614,7 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     const [conn] = await connectionsOf(staff);
     calls.length = 0;
     as(ownerA);
-    expect(await disconnectGoogle({ staffId: staff })).toEqual({ ok: true });
+    expect(await disconnectGoogle({ tenantId: T, staffId: staff })).toEqual({ ok: true });
     expect(revokeCalls()).toHaveLength(1);
     expect(revokeCalls()[0]!.form.get("token")).toBe(REFRESH);
     expect((await connectionsOf(staff))[0]).toMatchObject({ id: conn!.id, status: "revoked" });
@@ -628,7 +632,7 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     expect(ca!.account_email).toBe(cb!.account_email);
     calls.length = 0;
     as(ownerA);
-    expect(await disconnectGoogle({ staffId: alice })).toEqual({ ok: true });
+    expect(await disconnectGoogle({ tenantId: T, staffId: alice })).toEqual({ ok: true });
     // Google's grant is left alone: Bob's refresh token still works.
     expect(revokeCalls()).toHaveLength(0);
     // Alice's own connection ends here, and her token is deleted.
@@ -639,7 +643,7 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     expect(await tokenRowOf(cb!.id as string)).toBe(1);
     // When Bob is the last person on the account, his Disconnect does revoke.
     calls.length = 0;
-    expect(await disconnectGoogle({ staffId: bob })).toEqual({ ok: true });
+    expect(await disconnectGoogle({ tenantId: T, staffId: bob })).toEqual({ ok: true });
     expect(revokeCalls()).toHaveLength(1);
     expect((await connectionsOf(bob))[0]!.status).toBe("revoked");
   });
@@ -652,7 +656,7 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     const [cb] = await connectionsOf(bob);
     calls.length = 0;
     as(ownerA);
-    expect(await disconnectGoogle({ staffId: alice })).toEqual({ ok: true });
+    expect(await disconnectGoogle({ tenantId: T, staffId: alice })).toEqual({ ok: true });
     expect(revokeCalls()).toHaveLength(1);
     expect((await connectionsOf(bob))[0]).toMatchObject({ id: cb!.id, status: "connected" });
     expect(await tokenRowOf(cb!.id as string)).toBe(1);
@@ -669,7 +673,7 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     expect(ca!.account_email).toBe(cb!.account_email);
     calls.length = 0;
     as(ownerA);
-    expect(await disconnectGoogle({ staffId: inA })).toEqual({ ok: true });
+    expect(await disconnectGoogle({ tenantId: T, staffId: inA })).toEqual({ ok: true });
     expect(revokeCalls()).toHaveLength(0);
     expect((await connectionsOf(inA))[0]).toMatchObject({ id: ca!.id, status: "revoked" });
     expect(await tokenRowOf(ca!.id as string)).toBe(0);
@@ -678,7 +682,7 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     // Once B is the last connection on the account, its Disconnect does revoke.
     calls.length = 0;
     as(ownerB);
-    expect(await disconnectGoogle({ staffId: inB })).toEqual({ ok: true });
+    expect(await disconnectGoogle({ tenantId: T, staffId: inB })).toEqual({ ok: true });
     expect(revokeCalls()).toHaveLength(1);
     expect((await connectionsOf(inB))[0]!.status).toBe("revoked");
   });
@@ -687,9 +691,9 @@ describe("disconnect (M1: Google's revoke removes the grant for a whole account)
     const staff = await newStaff(a.tenantId, "Guarded");
     expect((await connect(ownerA, staff)).result).toBe("connected");
     as(managerA);
-    expect(await disconnectGoogle({ staffId: staff })).toEqual({ ok: false, code: "forbidden" });
+    expect(await disconnectGoogle({ tenantId: T, staffId: staff })).toEqual({ ok: false, code: "forbidden" });
     as(ownerB);
-    expect(await disconnectGoogle({ staffId: staff })).toEqual({ ok: false, code: "not_found" });
+    expect(await disconnectGoogle({ tenantId: T, staffId: staff })).toEqual({ ok: false, code: "not_found" });
     expect((await connectionsOf(staff))[0]!.status).toBe("connected");
   });
 });
@@ -704,11 +708,11 @@ describe("check now (m1: owner only)", () => {
     const nextOf = async () => new Date((await db.from("calendar_connections").select("next_reconcile_at").eq("id", conn!.id as string).single()).data!.next_reconcile_at as string).getTime();
 
     as(managerA);
-    expect(await checkGoogleNow({ staffId: staff })).toEqual({ ok: false, code: "forbidden" });
+    expect(await checkGoogleNow({ tenantId: T, staffId: staff })).toEqual({ ok: false, code: "forbidden" });
     expect(await nextOf()).toBe(new Date(later).getTime());
 
     as(ownerA);
-    const r = await checkGoogleNow({ staffId: staff });
+    const r = await checkGoogleNow({ tenantId: T, staffId: staff });
     expect(r.ok).toBe(true);
     expect(await nextOf()).toBeLessThanOrEqual(Date.now() + 1000);
   });

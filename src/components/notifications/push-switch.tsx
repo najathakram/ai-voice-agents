@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { setPushDetail } from "@/modules/notifications/actions";
 import { failureText } from "@/modules/notifications/present";
 import { browserApi, readPushEnv } from "./push-browser";
@@ -19,12 +20,14 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
   const [env, setEnv] = useState<PushEnv | null>(null);
   const [state, setState] = useState<PushState>(OFF);
   const [busy, setBusy] = useState(false);
+  const tenantId = useTenantStamp();
+  const api = useMemo(() => browserApi(tenantId), [tenantId]);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
       const e = readPushEnv(pushKey !== null);
-      const s = pushKey !== null && disabledReason(e) === null ? await syncOnLoad(browserApi, pushKey) : OFF;
+      const s = pushKey !== null && disabledReason(e) === null ? await syncOnLoad(api, pushKey) : OFF;
       if (alive) {
         setEnv(e);
         setState(s);
@@ -38,7 +41,7 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
       alive = false;
       document.removeEventListener("visibilitychange", recheck);
     };
-  }, [pushKey]);
+  }, [pushKey, api]);
 
   const reason = env ? disabledReason(env) : null;
 
@@ -47,13 +50,13 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
     setBusy(true);
     try {
       if (next) {
-        const r = await turnOn(browserApi, pushKey);
+        const r = await turnOn(api, pushKey);
         if (r === "failed") return notify(failureText("failed"), { failure: true });
         if (r === "not_granted") return notify(PUSH_COPY.notTurnedOn, { failure: true });
         setState(r);
         return notify(PUSH_COPY.on);
       }
-      await turnOff(browserApi);
+      await turnOff(api);
       setState(OFF);
       notify(PUSH_COPY.off);
     } catch {
@@ -66,8 +69,8 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
 
   async function flipCaller(next: boolean) {
     setState((s) => ({ ...s, showCaller: next }));
-    const endpoint = await currentEndpoint(browserApi);
-    const r = endpoint ? await setPushDetail({ endpoint, show: next }) : { ok: false as const, code: "failed" };
+    const endpoint = await currentEndpoint(api);
+    const r = endpoint ? await setPushDetail({ tenantId, endpoint, show: next }) : { ok: false as const, code: "failed" };
     if (!r.ok) {
       setState((s) => ({ ...s, showCaller: !next }));
       notify(failureText(r.code), { failure: true });

@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { saveContact } from "@/modules/customers/actions";
 import { freeSlots } from "@/modules/scheduling/queries";
 import { googleResolver } from "@/modules/scheduling/resolver";
-import { requireMembership } from "@/modules/tenancy/context";
+import { AuthorizationError, requireMembership, requireRole } from "@/modules/tenancy/context";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 
@@ -90,12 +90,19 @@ async function holderOf(tenantId: string, phone: string): Promise<Holder | null>
  * holder, and book on the repeat that carries `confirmId`. The server takes the customer from the number, never from the
  * client: `confirmId` only counts when it is the id the server finds. Never a raw error.
  */
-export async function customerForVisit(input: { name: string; phone: string; confirmId?: string }): Promise<
-  { ok: true; contactId: string } | { ok: false; code: "invalid_phone" | "failed" } | { ok: false; code: "confirm"; contactId: string; name: string | null }
+export async function customerForVisit(input: { tenantId: string; name: string; phone: string; confirmId?: string }): Promise<
+  { ok: true; contactId: string } | { ok: false; code: "invalid_phone" | "stale_tenant" | "failed" } | { ok: false; code: "confirm"; contactId: string; name: string | null }
 > {
   const phone = normalizePhone(input.phone);
   if (!phone) return { ok: false, code: "invalid_phone" };
-  const ctx = await requireMembership();
+  let ctx;
+  try {
+    ctx = await requireRole(["owner", "manager", "staff"], input.tenantId);
+  } catch (e) {
+    if (e instanceof AuthorizationError && e.reason === "stale_tenant") return { ok: false, code: "stale_tenant" };
+    await requireMembership(); // signed out or no business: redirect, as before
+    return { ok: false, code: "failed" };
+  }
   try {
     const tenantId = ctx.active.tenantId;
     const typed = input.name.trim().toLowerCase();
@@ -106,7 +113,7 @@ export async function customerForVisit(input: { name: string; phone: string; con
     const found = await (await createClient()).from("contacts").select("id, name").eq("tenant_id", tenantId).eq("phone_e164", phone).is("merged_into_id", null).limit(1).maybeSingle();
     if (found.error) return { ok: false, code: "failed" };
     if (found.data) return decide(found.data as Holder);
-    const saved = await saveContact({ name: input.name, phone });
+    const saved = await saveContact({ tenantId: input.tenantId, name: input.name, phone });
     if (saved.ok) return { ok: true, contactId: saved.contactId };
     const holder = saved.code === "phone_in_use" ? await holderOf(tenantId, phone) : null;
     return holder ? decide(holder) : { ok: false, code: "failed" };

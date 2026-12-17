@@ -29,7 +29,7 @@ vi.mock("@/modules/tenancy/context", async () => {
   const actual = await vi.importActual<typeof import("@/modules/tenancy/context")>("@/modules/tenancy/context");
   return {
     ...actual,
-    requireRole: async (allowed: readonly MemberRole[]) => {
+    requireRoleNoPageCheck: async (allowed: readonly MemberRole[]) => {
       const c = state.caller;
       if (!c) throw new actual.AuthorizationError("unauthenticated");
       if (!allowed.includes(c.role)) throw new actual.AuthorizationError("forbidden");

@@ -156,7 +156,7 @@ describe("deleteCustomerRecords", () => {
     for (const who of [managerA, staffA]) {
       state.caller = who;
       state.tenantId = tenantA.tenantId;
-      expect(await deleteCustomerRecords({ contactId: target.contactId })).toEqual({ ok: false, code: "forbidden" });
+      expect(await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId })).toEqual({ ok: false, code: "forbidden" });
       // The database says no on its own, past the action's check.
       const direct = await who.client.rpc("contact_delete_records", { p_tenant_id: tenantA.tenantId, p_contact_id: target.contactId });
       expect(direct.error).toBeNull();
@@ -169,7 +169,7 @@ describe("deleteCustomerRecords", () => {
     const target = await seed(tenantA, "Cross Cleo", "+15550170002");
     state.caller = ownerB;
     state.tenantId = tenantB.tenantId;
-    expect(await deleteCustomerRecords({ contactId: target.contactId })).toEqual({ ok: false, code: "not_found" });
+    expect(await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId })).toEqual({ ok: false, code: "not_found" });
     // Naming business A while signed in to B is refused by the database as well.
     const direct = await ownerB.client.rpc("contact_delete_records", { p_tenant_id: tenantA.tenantId, p_contact_id: target.contactId });
     expect(direct.data).toBeNull();
@@ -179,7 +179,7 @@ describe("deleteCustomerRecords", () => {
   it("rejects a malformed id before anything runs", async () => {
     state.caller = ownerA;
     state.tenantId = tenantA.tenantId;
-    expect(await deleteCustomerRecords({ contactId: "not-a-uuid" })).toEqual({ ok: false, code: "invalid" });
+    expect(await deleteCustomerRecords({ tenantId: state.tenantId, contactId: "not-a-uuid" })).toEqual({ ok: false, code: "invalid" });
   });
 
   it("deletes the customer's records and recording, keeps every other customer's, and says what stays on the calendar", async () => {
@@ -189,7 +189,7 @@ describe("deleteCustomerRecords", () => {
     state.caller = ownerA;
     state.tenantId = tenantA.tenantId;
 
-    const r = await deleteCustomerRecords({ contactId: target.contactId });
+    const r = await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId });
     expect(r).toEqual({
       ok: true,
       deleted: { customers: 1, calls: 1, callsKeptBlank: 0, transcriptTurns: 1, texts: 1, jobs: 1, visits: 1, notes: 1 },
@@ -208,7 +208,7 @@ describe("deleteCustomerRecords", () => {
     expect(JSON.stringify(audit![0]!.metadata)).not.toMatch(/Gail|\+1555|audio|del-/);
 
     // Asked twice: the second finds nothing and writes nothing.
-    expect(await deleteCustomerRecords({ contactId: target.contactId })).toEqual({ ok: false, code: "not_found" });
+    expect(await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId })).toEqual({ ok: false, code: "not_found" });
     const { data: again } = await db.from("audit_log").select("id").eq("tenant_id", tenantA.tenantId).eq("action", "contact.records_deleted");
     expect(again).toHaveLength(1);
   });
@@ -224,7 +224,7 @@ describe("deleteCustomerRecords", () => {
     must(await db.storage.from("recordings").upload(key, new Uint8Array([1]), { contentType: "audio/wav", upsert: true }), "upload");
     state.caller = ownerA;
     state.tenantId = tenantA.tenantId;
-    const r = await deleteCustomerRecords({ contactId: target.contactId });
+    const r = await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId });
     expect(r).toMatchObject({ ok: true, deleted: { calls: 2 }, recordingsNotRemoved: 0 });
     expect(await stored(key)).toBe(false);
     expect(await stored(target.key)).toBe(false);
@@ -236,7 +236,7 @@ describe("deleteCustomerRecords", () => {
     state.tenantId = tenantA.tenantId;
     storage.mode = mode;
     try {
-      const r = await deleteCustomerRecords({ contactId: target.contactId });
+      const r = await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId });
       expect(r).toMatchObject({ ok: true, deleted: { customers: 1, calls: 1 }, recordingsNotRemoved: 1 });
     } finally {
       storage.mode = "ok";
@@ -258,7 +258,7 @@ describe("deleteCustomerRecords", () => {
     must(await db.from("tool_calls").insert({ tenant_id: tenantA.tenantId, provider_conversation_id: conv, tool: "callback", request_key: `rk-${callId}`, lang: "en", result: { callback: "+15550170009" } }), "tool call");
     state.caller = ownerA;
     state.tenantId = tenantA.tenantId;
-    expect(await deleteCustomerRecords({ contactId: target.contactId })).toMatchObject({ ok: true, deleted: { calls: 2, callsKeptBlank: 0 } });
+    expect(await deleteCustomerRecords({ tenantId: state.tenantId, contactId: target.contactId })).toMatchObject({ ok: true, deleted: { calls: 2, callsKeptBlank: 0 } });
     expect(await count("calls", "id", callId)).toBe(0);
     expect(await count("tool_calls", "provider_conversation_id", conv)).toBe(0);
   });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useCallback, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -82,6 +83,7 @@ function ReadOnly({ settings }: { settings: BusinessScreenSettings }) {
 
 function Editor({ settings }: { settings: BusinessScreenSettings }) {
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const ids = useId();
   const [base, setBase] = useState<Draft>(() => toDraft(settings));
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
@@ -139,7 +141,7 @@ function Editor({ settings }: { settings: BusinessScreenSettings }) {
   async function send(values: { name: string; timezone: string; voicemailNumber: string }, undoing: boolean) {
     setSaving(true);
     try {
-      const result = await saveBusinessSettings({ ...values, expectedUpdatedAt: version });
+      const result = await saveBusinessSettings({ tenantId, ...values, expectedUpdatedAt: version });
       if (result.ok) {
         const saved = normalizeVoicemail(values.voicemailNumber);
         const next: Draft = { name: values.name.trim(), timezone: values.timezone, voicemail: saved.ok ? voicemailForInput(saved.value) : values.voicemailNumber };

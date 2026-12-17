@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { Suspense } from "react";
 import { PhoneIncoming } from "lucide-react";
@@ -74,6 +75,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
   const help = outcomeHelp(outcome);
 
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <div className="flex flex-col gap-4">
       <ScreenRefresh updatedAt={formatClock(new Date(now).toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />
       {measures && (
@@ -222,6 +224,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
         </>
       )}
     </div>
+    </TenantStamp>
   );
 }
 

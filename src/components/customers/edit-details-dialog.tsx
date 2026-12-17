@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -103,6 +104,7 @@ function DetailsForm({
   onCreated?: (contactId: string) => void;
 }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Errors>({});
   const [phoneInUse, setPhoneInUse] = useState<{ kept: string | null; keptId: string | null } | null>(null);
@@ -138,10 +140,10 @@ function DetailsForm({
     setConflict(false);
     const previous = { contactId: d.id, name: d.name, phone: d.phoneE164, email: d.email, address: d.address };
     startTransition(async () => {
-      const r = await perform(() => saveContact({ contactId: creating ? null : d.id, ...v, expectedVersion }), {
+      const r = await perform(() => saveContact({ tenantId, contactId: creating ? null : d.id, ...v, expectedVersion }), {
         success: creating ? "Customer added." : "Details saved.",
         // Nothing to put back for a new customer: Undo of an add would be a delete, which has its own confirmation.
-        undo: creating ? undefined : () => () => saveContact(previous),
+        undo: creating ? undefined : () => () => saveContact({ tenantId, ...previous }),
         quietFail: true,
       });
       if (r.ok && creating) {

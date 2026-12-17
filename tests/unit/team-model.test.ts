@@ -18,6 +18,7 @@ import {
   parseSetRoleAnswer,
   parseSimpleAnswer,
   roleLabel,
+  roleWithArticle,
   sendStateText,
   soleOwnerId,
   teamMessage,
@@ -158,6 +159,14 @@ describe("words", () => {
     expect(ROLE_OPTIONS.map((o) => o.value)).toEqual(["owner", "manager", "staff"]);
     expect(roleLabel("manager")).toBe("Manager");
     for (const o of ROLE_OPTIONS) expect(o.line.startsWith(o.label)).toBe(true);
+  });
+});
+
+describe("roleWithArticle (Q83 M12)", () => {
+  it("names each role as a person would", () => {
+    expect(roleWithArticle("owner")).toBe("an owner");
+    expect(roleWithArticle("manager")).toBe("a manager");
+    expect(roleWithArticle("staff")).toBe("a staff member");
   });
 });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,7 @@ export function TextAlerts({
   notify: Notice;
 }) {
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const verified = phone?.state === "verified";
   const [on, setOn] = useState(smsOn && verified);
   const [step, setStep] = useState<Step>(sentAtFrom(phone) !== null ? "code" : "idle");
@@ -86,7 +88,7 @@ export function TextAlerts({
 
   async function save(next: boolean) {
     setBusy(true);
-    const r = await setTextAlerts({ on: next }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    const r = await setTextAlerts({ tenantId, on: next }).catch(() => ({ ok: false as const, code: "failed" as const }));
     setBusy(false);
     if (!r.ok) {
       notify(failureText(r.code), { failure: true });
@@ -97,7 +99,7 @@ export function TextAlerts({
     router.refresh();
     notify(next ? "Text alerts are on." : "Text alerts are off.", {
       undo: async () => {
-        const back = await setTextAlerts({ on: !next });
+        const back = await setTextAlerts({ tenantId, on: !next });
         if (back.ok) setOn(!next);
         return back.ok;
       },
@@ -107,7 +109,7 @@ export function TextAlerts({
   async function sendCode() {
     setError(null);
     setBusy(true);
-    const r = await startPhoneVerify({ phone: number }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    const r = await startPhoneVerify({ tenantId, phone: number }).catch(() => ({ ok: false as const, code: "failed" as const }));
     setBusy(false);
     if (!r.ok) {
       // "Sent a moment ago" keeps the code box open: the earlier code still works.
@@ -129,7 +131,7 @@ export function TextAlerts({
   async function checkCode() {
     setError(null);
     setBusy(true);
-    const r = await confirmPhone({ code }).catch(() => ({ ok: false as const, code: "failed" as const, triesLeft: undefined }));
+    const r = await confirmPhone({ tenantId, code }).catch(() => ({ ok: false as const, code: "failed" as const, triesLeft: undefined }));
     if (!r.ok) {
       setBusy(false);
       setError((await sessionEnded()) ? SIGNED_OUT_MESSAGE : verifyConfirmError(r.code, r.triesLeft));
