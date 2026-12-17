@@ -71,6 +71,11 @@ async function rpcAs(org: Org, fn: string, args: Record<string, unknown>) {
   return data;
 }
 
+const draftKeys = async (org: Org) => {
+  const d = (await db.from("knowledge_versions").select("id, revision").eq("tenant_id", org.tenant.tenantId).eq("status", "draft").single()).data!;
+  return { p_expected_revision: d.revision as number, p_expected_draft_id: d.id as string };
+};
+
 async function publish(org: Org, c: KnowledgeContent, reviewEs: Record<string, string> = {}) {
   await rpcAs(org, RPC.knowledgeDraftSave, { p_content: c });
   for (const [path, es] of Object.entries(reviewEs)) {
@@ -78,7 +83,7 @@ async function publish(org: Org, c: KnowledgeContent, reviewEs: Record<string, s
     if (en === null) throw new Error("test helper only reviews about and serviceArea.summary");
     await rpcAs(org, RPC.knowledgeTranslationReview, { p_path: path, p_en_sha256: sha256Hex(en), p_es_text: es });
   }
-  await rpcAs(org, RPC.knowledgePublish, {});
+  await rpcAs(org, RPC.knowledgePublish, await draftKeys(org));
 }
 
 async function rule(org: Org, over: Record<string, unknown>, approve: boolean) {
@@ -93,7 +98,10 @@ async function rule(org: Org, over: Record<string, unknown>, approve: boolean) {
       ...over,
     },
   })) as string;
-  if (approve) await rpcAs(org, RPC.pricingRuleApprove, { p_rule_id: id });
+  if (approve) {
+    const { updated_at } = (await db.from("pricing_rules").select("updated_at").eq("id", id).single()).data!;
+    await rpcAs(org, RPC.pricingRuleApprove, { p_rule_id: id, p_expected_updated_at: updated_at });
+  }
   return id;
 }
 
@@ -247,7 +255,7 @@ describe("knowledge", () => {
       expect(r.body).toMatchObject({ status: "ok", say: "Arreglamos drenajes rápido." });
       // A new English text with no new review: the old Spanish is stale and is not served.
       await rpcAs(org, RPC.knowledgeDraftSave, { p_content: content("We fix drains and pipes.") });
-      await rpcAs(org, RPC.knowledgePublish, {});
+      await rpcAs(org, RPC.knowledgePublish, await draftKeys(org));
       const stale = await call(knowledge, org, conv(), { topic: "about", lang: "es" });
       expect(stale.body?.data?.reason).toBe("no_translation");
     } finally {
