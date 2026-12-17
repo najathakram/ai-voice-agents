@@ -40,8 +40,8 @@ describe("requireMembership with no business", () => {
     await expect(requireMembership()).rejects.toThrow("redirect:/admin");
   });
 
-  it("sends anyone else to the no-membership notice", async () => {
+  it("sends anyone else to /welcome, which makes a business only for a form sign-up and otherwise shows the no-membership notice", async () => {
     h.client = await signedIn(plain);
-    await expect(requireMembership()).rejects.toThrow("redirect:/auth/error?reason=no_membership");
+    await expect(requireMembership()).rejects.toThrow("redirect:/welcome");
   });
 });

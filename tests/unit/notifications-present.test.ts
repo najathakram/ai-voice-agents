@@ -41,7 +41,7 @@ function allCopy(): string[] {
   out.push(...Object.values(SENDER_LABEL), TRY_AGAIN_SMS_WARNING, emailStatusLine(true), emailStatusLine(false));
   for (const r of TEXT_SKIP_REASONS) out.push(skipReasonText(r));
   out.push(skipReasonText(null), skipReasonText("something_new"), skipReasonText("not_a_member"));
-  for (const c of ["invalid_phone", "stopped", "already_verified", "too_soon", "too_many", "forbidden", "other"]) out.push(verifyStartError(c));
+  for (const c of ["invalid_phone", "stopped", "already_verified", "too_soon", "too_many", "forbidden", "payment_required", "other"]) out.push(verifyStartError(c));
   for (const c of ["wrong_code", "expired", "too_many_tries", "no_code", "invalid", "forbidden", "other"]) out.push(verifyConfirmError(c, 2));
   for (const s of ["waiting", "held", "sending", "unknown", "sent", "delivered", "undelivered", "failed", "skipped"] as const) out.push(callTextLine(s, "bad_number").text);
   return out;
@@ -252,6 +252,9 @@ describe("phone proof", () => {
   it("says in plain words when a number cannot get texts", () => {
     expect(verifyStartError("invalid_phone")).toBe("That number cannot get texts. Check it, or use a mobile number.");
     expect(verifyStartError("stopped")).toContain("START");
+  });
+  it("tells an unpaid business when text alerts start", () => {
+    expect(verifyStartError("payment_required")).toBe("Text alerts start once you've paid at Go live.");
   });
   it("counts the tries left", () => {
     expect(verifyConfirmError("wrong_code", 2)).toBe("That code is not right. 2 tries left.");
