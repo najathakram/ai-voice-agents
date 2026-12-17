@@ -33,7 +33,7 @@ export function CountHeadline({
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <h1 ref={headingRef} tabIndex={-1} className="text-2xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <h1 ref={headingRef} tabIndex={-1} className="text-display focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {count === 0 ? (
           <span ref={numRef} className="inline-block">You are all caught up</span>
         ) : (
@@ -42,7 +42,7 @@ export function CountHeadline({
           </>
         )}
       </h1>
-      <p className="text-sm text-muted-foreground">
+      <p className="text-meta text-muted-foreground">
         {answered7d} {answered7d === 1 ? "call" : "calls"} answered in the last 7 days.
       </p>
       {updated}

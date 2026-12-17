@@ -167,7 +167,7 @@ export function NotificationsScreen({
                         onClick={() => opened(n.id, isRead)}
                         className="flex min-h-14 min-w-0 flex-1 basis-0 items-start gap-3 px-4 py-3 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
-                        <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", isRead ? "bg-transparent" : n.urgent ? "bg-destructive" : "bg-primary")} />
+                        <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", isRead ? "bg-transparent" : n.urgent ? "bg-urgent" : "bg-primary")} />
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className={cn("text-sm break-words", !isRead && "font-semibold")}>
                             {!isRead && <span className="sr-only">Unread: </span>}
