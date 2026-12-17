@@ -1,6 +1,6 @@
 # Product requirements (PRD) and use cases
 ## Goal
-Recover missed calls and convert qualified inquiries into appointments while preserving human control. Audience: any business that talks to its customers by phone, such as contractors, clinics, salons, law and accounting offices, property managers and repair shops. First release is a managed service, not a self-service voice builder.
+Recover missed calls and convert qualified inquiries into appointments while preserving human control. Audience: oiee is for contractors: plumbers, roofers, builders, electricians and HVAC companies. It also fits any business that takes calls from customers, such as clinics, salons, cleaners, law and accounting offices, property managers and repair shops. First release is a managed service, not a self-service voice builder.
 ## Actors
 Owner (billing/settings/all tenant data), manager (leads, bookings, calls, approved knowledge), staff (assigned bookings/leads), viewer (read-only), platform admin (tenant provisioning and support), service agent (narrow tool scopes), caller (no portal access).
 ## Functional requirements

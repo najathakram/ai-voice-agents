@@ -1,5 +1,5 @@
 # 13 | Software Requirements Specification (SRS)
-Scope: managed overflow receptionist for first paying customer. Any business that talks to its customers by phone can be a customer. The product is multi-tenant from day one, but onboarding is performed by platform staff. Roles: caller, owner, manager, estimator/staff, platform admin and service identity.
+Scope: managed overflow receptionist for first paying customer. oiee is for contractors: plumbers, roofers, builders, electricians and HVAC companies. It also fits any business that takes calls from customers, such as clinics, salons, cleaners, law and accounting offices, property managers and repair shops. The product is multi-tenant from day one, but onboarding is performed by platform staff. Roles: caller, owner, manager, estimator/staff, platform admin and service identity.
 
 | ID | Shall requirement | Priority | Acceptance |
 |---|---|---|---|
