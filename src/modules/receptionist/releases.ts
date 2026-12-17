@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { PhonicWriter } from "@/integrations/phonic/client";
 import { allToolDefinitions, compileAgent, currentFixedLinesSha256, type CompileInput } from "./compile";
-import { TRANSFER_TOOL_NAME } from "./transfer";
+import { E164_RE, TRANSFER_TOOL_NAME, transferToolConfig } from "./transfer";
 import { providerPrompt, providerTool, providerToolName, toProviderConfig } from "./tool-names";
 import { RPC, SERVICE_RPC } from "./types";
 
@@ -50,7 +50,7 @@ export async function createRelease(
     p_tenant_id: input.tenantId,
     p_agent_id: input.agentId,
     p_knowledge_version_id: input.knowledgeVersionId,
-    p_config: { agent, tools, ...(compiled.transfer ? { transfer: compiled.transfer } : {}) },
+    p_config: { agent, tools },
     p_fixed_lines_sha256: compiled.fixedLinesSha256,
     p_fixed_lines: compiled.fixedLines,
     p_spanish_coverage: compiled.spanishCoverage,
@@ -103,6 +103,8 @@ export interface PublishDeps {
   load(tenantId: string, releaseId: string): Promise<StoredRelease | null>;
   /** Our own https origin; the stored tool definitions must match the ones built for it exactly. */
   toolsBaseUrl: string;
+  /** The business's active transfer number if it may be used (not one of our numbers), else null. Read now, never from the release. */
+  transferDestination(tenantId: string): Promise<string | null>;
   /** Whether the agent has a non-revoked tool credential: the connect step minted it and wrote it into this agent's tools. Publishing never handles the secret. */
   hasToolCredential(tenantId: string, agentId: string): Promise<boolean>;
 }
@@ -113,6 +115,7 @@ export type PublishReason =
   | "fixed_lines_changed"
   | "invalid_config"
   | "transfer_not_allowed"
+  | "transfer_changed"
   | "not_connected"
   | "tool_conflict"
   | "tool_missing"
@@ -141,22 +144,34 @@ const StoredConfig = z.object({
 
 /**
  * Checks the stored config before any call: every tool is exactly one of our fixed definitions under this agent's provider
- * name (no header, no secret), the agent lists exactly those tools, and no transfer
- * (BLK-02: the transfer tool is never pushed, and the prompt must not promise it). The stored `transfer` key is ignored.
+ * name (no header, no secret), the agent lists exactly those tools, and the transfer tool only when it is exactly the tool for
+ * `transferTo`, the business's active destination now (P60: the stored config never chooses the number). A prompt that names the
+ * transfer tool without the tool is refused. The stored `transfer` key is ignored.
  */
-export function checkStoredConfig(config: unknown, toolsBaseUrl: string, agentId: string): ReleaseResult<z.infer<typeof StoredConfig>> {
+export function checkStoredConfig(config: unknown, toolsBaseUrl: string, agentId: string, transferTo: string | null): ReleaseResult<z.infer<typeof StoredConfig>> {
   const parsed = StoredConfig.safeParse(config);
   if (!parsed.success) return { ok: false, reason: "invalid_config" };
   const { agent, tools } = parsed.data;
-  if (agent.tools.includes(TRANSFER_TOOL_NAME) || agent.system_prompt.includes(TRANSFER_TOOL_NAME) || tools.some((t) => t.name === TRANSFER_TOOL_NAME)) {
+  const transferName = providerToolName(TRANSFER_TOOL_NAME, agentId);
+  const transferTool = tools.find((t) => t.name === transferName);
+  // The plain name is never ours (provider names carry a suffix); the provider name needs its tool.
+  if (agent.tools.includes(TRANSFER_TOOL_NAME) || tools.some((t) => t.name === TRANSFER_TOOL_NAME) || (!transferTool && agent.system_prompt.includes(TRANSFER_TOOL_NAME))) {
     return { ok: false, reason: "transfer_not_allowed" };
+  }
+  if (transferTool) {
+    if (!agent.tools.includes(transferName)) return { ok: false, reason: "transfer_not_allowed" };
+    const wanted = (to: unknown) => typeof to === "string" && E164_RE.test(to) && isDeepStrictEqual(transferTool, providerTool(transferToolConfig(to), agentId));
+    if (!(transferTo !== null && wanted(transferTo))) {
+      // A well-formed tool for another number: the number was changed or switched off since this release went out.
+      return { ok: false, reason: wanted(transferTool.phone_number) ? "transfer_changed" : "transfer_not_allowed" };
+    }
   }
   // Each stored tool is one of our fixed definitions under THIS agent's provider name, and nothing else.
   const known = new Map(allToolDefinitions(toolsBaseUrl).map((t) => [providerToolName(t.name, agentId), providerTool(t, agentId)]));
   const names = tools.map((t) => t.name);
   // A "{{" in the prompt or welcome message would be filled in as a template variable by Phonic.
   if (agent.system_prompt.includes("{{") || agent.welcome_message.includes("{{")) return { ok: false, reason: "invalid_config" };
-  if (new Set(names).size !== names.length || tools.some((t) => !isDeepStrictEqual(t, known.get(t.name as string)))) {
+  if (new Set(names).size !== names.length || tools.some((t) => t !== transferTool && !isDeepStrictEqual(t, known.get(t.name as string)))) {
     return { ok: false, reason: "invalid_config" };
   }
   if (!isDeepStrictEqual([...agent.tools].sort(), [...names].sort())) return { ok: false, reason: "invalid_config" };
@@ -165,6 +180,7 @@ export function checkStoredConfig(config: unknown, toolsBaseUrl: string, agentId
 
 // endpoint_headers is not compared and never sent by a publish: it holds the secret the connect step wrote.
 const TOOL_FIELDS = ["description", "type", "execution_mode", "endpoint_method", "endpoint_url", "endpoint_timeout_ms"] as const;
+const TRANSFER_TYPE = "built_in_transfer_to_phone_number";
 const PARAM_FIELDS = ["type", "description", "is_required", "location", "enum_values"] as const;
 
 export const originOf = (url: unknown): string | null => {
@@ -177,6 +193,8 @@ export const originOf = (url: unknown): string | null => {
 
 /** Phonic's copy of a tool and ours say the same thing (parameters matched by name: Phonic does not keep their order). */
 function sameTool(existing: Record<string, unknown>, ours: Record<string, unknown>): boolean {
+  // The built-in transfer tool has no endpoint or parameters: every field we send is compared.
+  if (ours.type === TRANSFER_TYPE) return Object.keys(ours).every((f) => isDeepStrictEqual(existing[f], ours[f]));
   if (!TOOL_FIELDS.every((f) => isDeepStrictEqual(existing[f], ours[f]))) return false;
   const theirs = existing.parameters;
   const mine = ours.parameters;
@@ -210,7 +228,7 @@ export async function publishRelease(
   if (!sendable(first.status)) return { ok: false, reason: "not_publishable" };
   const guard = rollbackGuard(first, { fixedLinesSha256: currentFixedLinesSha256() });
   if (!guard.ok) return guard;
-  const checked = checkStoredConfig(first.config, deps.toolsBaseUrl, first.agentId);
+  const checked = checkStoredConfig(first.config, deps.toolsBaseUrl, first.agentId, await deps.transferDestination(tenantId));
   if (!checked.ok) return checked;
   if (!(await deps.hasToolCredential(tenantId, first.agentId))) return { ok: false, reason: "not_connected" };
 
@@ -229,19 +247,25 @@ export async function publishRelease(
     if (!rel || !sendable(rel.status)) return { ok: false, reason: "not_publishable" };
     const { agent, tools } = checked.value;
 
-    // Reads only: the agent, then every tool. A publish updates the connection's tools by id and never creates one: a missing
+    // Reads only: the agent, then every tool. A publish updates the connection's tools by id and creates none (but the transfer tool): a missing
     // tool means the connection is broken, and only a platform admin's repair (which also writes the headers) fixes that.
     const before = await deps.phonic.getAgent(rel.providerAgentId);
     if (!before.ok) return fail("push_failed", `push_${before.reason}`);
     if (!before.data.project) return fail("push_failed", "push_no_project");
     const project = before.data.project;
-    const writes: { tool: Record<string, unknown>; id: string }[] = [];
+    const writes: { tool: Record<string, unknown>; id: string | null }[] = [];
     for (const tool of tools) {
       const got = await deps.phonic.getTool(tool.name as string, project);
+      const builtIn = tool.type === TRANSFER_TYPE;
+      // The transfer tool is the one tool a publish creates: it has no endpoint and no secret, so connect never writes it.
+      if (!got.ok && got.reason === "not_found" && builtIn) {
+        writes.push({ tool, id: null });
+        continue;
+      }
       if (!got.ok && got.reason === "not_found") return fail("tool_missing");
       if (!got.ok) return fail("push_failed", `push_${got.reason}`);
       const ours = originOf(tool.endpoint_url);
-      if (ours === null || originOf(got.data.fields.endpoint_url) !== ours) return fail("tool_conflict");
+      if (!builtIn && (ours === null || originOf(got.data.fields.endpoint_url) !== ours)) return fail("tool_conflict");
       if (!sameTool(got.data.fields, tool)) writes.push({ tool, id: got.data.id });
     }
 
@@ -249,7 +273,7 @@ export async function publishRelease(
     if (begun.error) return fail("push_failed", "push_begin_failed");
     for (const w of writes) {
       // PATCH is partial: the stored tool has no endpoint_headers, so the secret the connect step wrote stays as it is.
-      const r = await deps.phonic.updateTool(w.id, w.tool);
+      const r = w.id === null ? await deps.phonic.createTool(project, w.tool as { name: string }) : await deps.phonic.updateTool(w.id, w.tool);
       if (!r.ok) return r.reason === "conflict" ? fail("tool_conflict", "push_conflict") : fail("push_failed", `push_${r.reason}`);
     }
     const patched = await deps.phonic.updateAgent(rel.providerAgentId, agent);

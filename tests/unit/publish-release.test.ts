@@ -3,7 +3,7 @@ import { createPhonicClient, type PhonicResult, type PhonicWriter } from "@/inte
 import { allToolDefinitions, compileAgent, currentFixedLinesSha256, type CompileInput } from "@/modules/receptionist/compile";
 import { compileForAgent, publishRelease, type PublishDeps, type StoredRelease } from "@/modules/receptionist/releases";
 import { providerToolName } from "@/modules/receptionist/tool-names";
-import { TRANSFER_TOOL_NAME } from "@/modules/receptionist/transfer";
+import { TRANSFER_TOOL_NAME, transferToolConfig } from "@/modules/receptionist/transfer";
 import { KnowledgeContentSchema, SERVICE_RPC } from "@/modules/receptionist/types";
 
 const TENANT = "00000000-0000-4000-8000-000000000001";
@@ -38,6 +38,13 @@ const storedConfig = (input = compileInput("Example Plumbing")) => {
   return { agent, tools };
 };
 const pn = (tool: string) => providerToolName(tool, AGENT);
+/** A release made while emergencies were set to transfer and `phone` was the active number. */
+const liveConfig = (phone: string) => {
+  const c = compileInput("Example Plumbing");
+  return storedConfig({ ...c, knowledge: { ...c.knowledge, emergency: { script: "", escalateTo: "transfer" } }, transfer: { destination: phone, ourNumbers: [], tenantPublicNumbers: [] } });
+};
+const N1 = "+15550100111";
+const N2 = "+15550100222";
 
 type Call = { op: string; arg?: unknown };
 type Opts = {
@@ -56,6 +63,8 @@ type Opts = {
   readBack?: Partial<{ system_prompt: string; welcome_message: string; tools: string[]; generateWelcomeMessage: boolean | null }>;
   markError?: boolean;
   beginError?: boolean;
+  /** The business's active transfer number now (what the deps read); null: none or not usable. */
+  transferTo?: string | null;
 };
 const PROJECT_NAME = "main";
 function world(opts: Opts = {}) {
@@ -137,6 +146,7 @@ function world(opts: Opts = {}) {
     phonic,
     load: async () => rel,
     toolsBaseUrl: BASE,
+    transferDestination: async () => opts.transferTo ?? null,
     hasToolCredential: async (t, a) => {
       creds.push({ t, a });
       return opts.credential ?? true;
@@ -484,5 +494,79 @@ describe("Phonic client writes (fetch seam)", () => {
     // an empty key is "not configured" through the same path as a missing one
     expect(await c.getAgent("a")).toEqual({ ok: false, reason: "not_configured" });
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("P60 live transfer", () => {
+  const TN = providerToolName(TRANSFER_TOOL_NAME, AGENT);
+  const stored = (w: { rel: StoredRelease }) => (w.rel.config as { tools: Record<string, unknown>[]; agent: { tools: string[]; system_prompt: string } });
+  const refused = async (config: unknown, transferTo: string | null, reason: string) => {
+    const w = world({ config, transferTo });
+    expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason });
+    expect(w.calls).toEqual([]); // before the lease, before any Phonic call
+  };
+
+  it("pushes the built-in tool: created in the agent's project after the marker, then listed on the agent, with no endpoint or secret", async () => {
+    const w = world({ config: liveConfig(N1), transferTo: N1, missing: [TN] });
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: true, value: { version: 3 } });
+    const order = all(w);
+    expect(order.indexOf(`create:${TN}`)).toBeGreaterThan(order.indexOf(`rpc:${SERVICE_RPC.agentReleasePublishBegin}`));
+    expect(order.indexOf(`create:${TN}`)).toBeLessThan(order.indexOf("agent"));
+    const made = w.calls.find((c) => c.op === `create:${TN}`)!.arg as { project: string; tool: Record<string, unknown> };
+    expect(made.project).toBe(PROJECT_NAME);
+    expect(made.tool).toEqual({ ...transferToolConfig(N1), name: TN });
+    expect(JSON.stringify(made.tool)).not.toMatch(/endpoint|header|secret/);
+    expect((w.calls.find((c) => c.op === "agent")!.arg as { body: { tools: string[] } }).body.tools).toContain(TN);
+  });
+
+  it("writes nothing for a transfer tool Phonic already holds exactly, and updates it by id when its number differs", async () => {
+    const same = world({ config: liveConfig(N1), transferTo: N1 });
+    expect((await publishRelease(same.deps, TENANT, REL)).ok).toBe(true);
+    expect(ops(same).filter((o) => /^(create|update)/.test(o))).toEqual([]);
+    const old = world({ config: liveConfig(N1), transferTo: N1, existing: { [TN]: { ...sameFieldsAsOurs({ rel: { config: liveConfig(N1) } as StoredRelease }, TN), phone_number: N2 } } });
+    expect((await publishRelease(old.deps, TENANT, REL)).ok).toBe(true);
+    expect(ops(old).filter((o) => /^(create|update)/.test(o))).toEqual([`update:tool_id_${TN}`]);
+    expect((old.calls.find((c) => c.op === `update:tool_id_${TN}`)!.arg as { tool: { phone_number: string } }).tool.phone_number).toBe(N1);
+  });
+
+  it("a custom tool is still never created, even when the transfer tool is", async () => {
+    const w = world({ config: liveConfig(N1), transferTo: N1, missing: [TN, pn("pricing")] });
+    expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_missing" });
+    expect(ops(w).some((o) => o.startsWith("create:"))).toBe(false);
+  });
+
+  it("refuses a roll back to a release whose number is not the active one now, or when there is no active number, before any call", async () => {
+    await refused(liveConfig(N1), N2, "transfer_changed");
+    await refused(liveConfig(N1), null, "transfer_changed");
+  });
+
+  it("refuses a tampered transfer tool: extra fields, another description, a missing flag, a malformed number", async () => {
+    const good = liveConfig(N1);
+    const tamper = (edit: (t: Record<string, unknown>) => Record<string, unknown>) => ({ ...good, tools: good.tools.map((t) => (t.name === TN ? edit({ ...t }) : t)) });
+    await refused(tamper((t) => ({ ...t, dtmf: "1" })), N1, "transfer_not_allowed");
+    await refused(tamper((t) => ({ ...t, sip: { uri: "sip:x@example.test" } })), N1, "transfer_not_allowed");
+    await refused(tamper((t) => ({ ...t, on_transfer_no_answer: "keep_retrying" })), N1, "transfer_not_allowed");
+    await refused(tamper((t) => ({ ...t, description: "Transfer everything." })), N1, "transfer_not_allowed");
+    await refused(tamper((t) => ({ ...t, phone_number: null })), N1, "transfer_not_allowed");
+    await refused(tamper((t) => ({ ...t, phone_number: "0123" })), N1, "transfer_not_allowed");
+    // Another well-formed number is the old-number case: refused with the changed reason.
+    await refused(tamper((t) => ({ ...t, phone_number: N2 })), N1, "transfer_changed");
+  });
+
+  it("refuses a transfer tool the agent does not list, an agent that lists it without the tool, and a prompt that names it without the tool", async () => {
+    const good = liveConfig(N1);
+    await refused({ agent: { ...good.agent, tools: good.agent.tools.filter((n) => n !== TN) }, tools: good.tools }, N1, "transfer_not_allowed");
+    await refused({ agent: good.agent, tools: good.tools.filter((t) => t.name !== TN) }, N1, "transfer_not_allowed"); // its prompt names the tool
+    const plain = storedConfig();
+    for (const name of [TN, TRANSFER_TOOL_NAME]) {
+      await refused({ agent: { ...plain.agent, system_prompt: `${plain.agent.system_prompt}\nUse ${name} to put the caller through.` }, tools: plain.tools }, N1, "transfer_not_allowed");
+    }
+  });
+
+  it("a release without the tool publishes while a number is active (turning transfer off is allowed), and a transfer key is still ignored", async () => {
+    const w = world({ transferTo: N1 });
+    expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
+    expect(JSON.stringify(w.calls)).not.toContain(TN);
+    expect(stored(w).tools.some((t) => t.name === TN)).toBe(false);
   });
 });
