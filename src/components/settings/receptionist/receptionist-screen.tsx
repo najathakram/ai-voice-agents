@@ -214,7 +214,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
           {p.hasDraft ? "Draft: not published" : p.isLive ? "Published" : "Nothing published yet"}
         </Badge>
       </div>
-      <p className="text-sm text-muted-foreground">Facts your receptionist can tell callers, such as “Do you charge for estimates?”. It says only what you write here.</p>
+      <p className="text-sm text-muted-foreground">Facts your receptionist can tell callers, such as “Do you take walk-ins?”. It says only what you write here.</p>
       {p.faqs.length === 0 ? <p className="text-sm">No questions yet.</p> : null}
       <ul className="flex flex-col gap-3">
         {p.faqs.map((f) => (

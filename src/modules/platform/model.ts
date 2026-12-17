@@ -44,7 +44,7 @@ export const TIMEZONE_OPTIONS: readonly { value: string; label: string }[] = [
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-/** "Alpha Roofing & Sons" becomes "alpha-roofing-sons". Only a suggestion: the person can edit it and the database checks it. */
+/** "Alpha Services & Sons" becomes "alpha-services-sons". Only a suggestion: the person can edit it and the database checks it. */
 export function slugify(name: string): string {
   return name
     .normalize("NFKD")
