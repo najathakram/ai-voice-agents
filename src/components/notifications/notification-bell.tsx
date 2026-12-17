@@ -135,7 +135,7 @@ export function NotificationBell() {
                     >
                       <span
                         aria-hidden="true"
-                        className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : n.urgent ? "bg-destructive" : "bg-primary")}
+                        className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : n.urgent ? "bg-urgent" : "bg-primary")}
                       />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className={cn("text-sm break-words", !n.read && "font-semibold")}>

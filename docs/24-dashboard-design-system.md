@@ -55,7 +55,8 @@ Semantic names only. Components never use raw hex.
 | `accent` / `accent-foreground` | `#E2EAFB` / `#0A1230` | Tinted button, selected row, avatar | 15.2:1 |
 | `success` / `-soft` | `#3B6D1F` / `#EAF2E1` | Booked, done, connected | 6.2:1 on card, 5.4:1 on soft |
 | `warning` / `-soft` | `#8A5300` / `#FBF0D9` | Needs you, waiting | 6.3:1 on card, 5.6:1 on soft |
-| `danger`, `destructive` / `-soft` | `#9F1239` / `#FFF1F3` | Failed, urgent, destructive | 8.0:1 on card, 7.3:1 on soft |
+| `danger`, `destructive` / `-soft` | `#9F1239` / `#FFF1F3` | Failed, destructive | 8.0:1 on card, 7.3:1 on soft |
+| `urgent` / `-soft` | `#BE123C` / `#FFE4E8` | Urgent call badge, line and dot (matches the website) | 6.3:1 on card, 5.24:1 on soft |
 | `info` / `-soft` | `#1646B4` / `#F0F4FD` | Neutral notice | 7.4:1 |
 | `chart-1` to `chart-5` | `#1C59D8`, `#174BBB`, `#98BCF0`, `#0B1437`, `#3A446E` | Chart series | |
 

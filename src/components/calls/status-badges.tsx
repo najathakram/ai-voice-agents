@@ -60,7 +60,7 @@ export function NeedBadge({ transferNotChecked = false }: { transferNotChecked?:
 /** An emergency report (calls.urgency). Words and an icon, never colour alone. */
 export function UrgentBadge() {
   return (
-    <span className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap", tone.danger)}>
+    <span className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap", "bg-urgent-soft text-urgent")}>
       <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
       Urgent
     </span>

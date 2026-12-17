@@ -84,7 +84,7 @@ export function QueueCard({
             </span>
           </div>
           {item.reason && (
-            <p className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", item.reason === "urgent" ? "text-danger" : "text-warning")}>
+            <p className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", item.reason === "urgent" ? "text-urgent" : "text-warning")}>
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
               <span className="min-w-0">
                 {item.reason === "flagged" && item.feedbackReason ? feedbackNeedLine(item.feedbackReason) : NEED_REASON_LABEL[item.reason]}
