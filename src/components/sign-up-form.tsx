@@ -15,7 +15,7 @@ import {
   signUpErrorText,
 } from "@/modules/tenancy/signup-copy";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const LINK = "underline underline-offset-4";
 
@@ -32,6 +32,14 @@ export function SignUpForm() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
+  // Both screens put their heading here, so a screen reader hears the new screen when "Check your email" replaces the form and back.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(sent);
+  useEffect(() => {
+    if (shown.current === sent) return;
+    shown.current = sent;
+    heading.current?.focus();
+  }, [sent]);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -86,7 +94,7 @@ export function SignUpForm() {
         {sent ? (
           <>
             <CardHeader>
-              <h1 className="text-2xl leading-none font-semibold">Check your email</h1>
+              <h1 ref={heading} tabIndex={-1} className="text-2xl leading-none font-semibold outline-none">Check your email</h1>
               <CardDescription>
                 We sent a link to <span className="font-medium break-all text-foreground">{email.trim()}</span>. Open it to finish creating your account.
               </CardDescription>
@@ -112,7 +120,7 @@ export function SignUpForm() {
         ) : (
           <>
             <CardHeader>
-              <h1 className="text-2xl leading-none font-semibold">Create your account</h1>
+              <h1 ref={heading} tabIndex={-1} className="text-2xl leading-none font-semibold outline-none">Create your account</h1>
               <CardDescription>Set up your receptionist in a few minutes.</CardDescription>
             </CardHeader>
             <CardContent>

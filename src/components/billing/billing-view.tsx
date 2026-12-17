@@ -71,7 +71,7 @@ export function BillingView({
         {showPlanTerms && <p className="text-sm text-muted-foreground">{planTerms(data.plan)}</p>}
         {showPlanTerms && !confirming && <AgreementLine />}
         <BillingActions state={data.state} connected={data.connected} hasCustomer={data.hasCustomer} canSubscribe={data.canSubscribe && !confirming} />
-        {data.state !== "none" && (
+        {(data.state === "none" || data.state === "incomplete" || data.state === "lapsed") && (
           <Link href="/setup" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             {NEXT_GO_LIVE_TEXT}
           </Link>

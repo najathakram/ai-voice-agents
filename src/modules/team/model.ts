@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_ROLES, type MemberRole, STALE_TENANT_TEXT } from "@/modules/tenancy/model";
+import { MEMBER_ROLES, type MemberRole, STALE_TENANT_TEXT, UUID_RE } from "@/modules/tenancy/model";
 
 /** Pure rules for the team screens (no I/O), shared by the screens, the server actions and the unit tests. */
 
@@ -309,4 +309,4 @@ export function inviteRedirectTo(baseUrl: string, invitationId: string): string 
   return `${base}/auth/confirm?next=${encodeURIComponent("/join")}&inv=${encodeURIComponent(invitationId)}`;
 }
 
-export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export { UUID_RE };

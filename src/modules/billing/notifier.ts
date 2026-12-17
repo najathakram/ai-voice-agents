@@ -26,6 +26,7 @@ export const BILLING_NOTIFICATION_KINDS = [
   "overage_not_billed",
   "billing_attention",
   "billing_lapsed",
+  "new_business_paid",
 ] as const;
 export type BillingNotificationKind = (typeof BILLING_NOTIFICATION_KINDS)[number];
 
@@ -48,6 +49,7 @@ const AUDIENCE: Record<BillingNotificationKind, readonly NotificationAudience[]>
   overage_not_billed: ["platform_admin"],
   billing_attention: ["platform_admin"],
   billing_lapsed: ["owner", "platform_admin"],
+  new_business_paid: ["platform_admin"], // the staff go-live trigger; the owner sees the payment on Billing
 };
 
 export function audienceFor(kind: BillingNotificationKind): readonly NotificationAudience[] {
@@ -219,6 +221,7 @@ const ALERT_KIND: Record<BillingAlertKind, BillingNotificationKind> = {
   dispute_opened: "billing_attention",
   stripe_inbox_dead: "billing_attention",
   billing_job_stale: "billing_job_stale",
+  new_business_paid: "new_business_paid",
 };
 
 /** One alert per subscription per spell of non-payment: the key names the spell, because the receiver keeps a key forever. */

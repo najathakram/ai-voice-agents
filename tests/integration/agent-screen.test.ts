@@ -85,11 +85,13 @@ describe("FAQ facts", () => {
 
   it("only an owner publishes, and then the question is live", async () => {
     as(manager, a);
-    expect(await A.publishKnowledge(T)).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.publishKnowledge(T, 1, null)).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
-    expect(await A.publishKnowledge(T)).toEqual({ ok: true });
+    const { revision, draftId } = (await Q.loadKnowledge(a.tenantId))!;
+    expect(await A.publishKnowledge(T, revision! - 1, draftId)).toEqual({ ok: false, code: "changed" }); // the draft was saved again since the screen showed it
+    expect(await A.publishKnowledge(T, revision, draftId)).toEqual({ ok: true });
     expect(await faqIds(a, "published")).toEqual(["free-estimates"]);
-    expect(await A.publishKnowledge(T)).toEqual({ ok: false, code: "no_draft" });
+    expect(await A.publishKnowledge(T, null, null)).toEqual({ ok: false, code: "no_draft" });
     // Editing live content starts a draft from it; live stays as it was.
     expect(await A.saveFaq({ tenantId: T, id: "deposit", question: "Deposit?", answer: "No.", revision: null })).toEqual({ ok: true });
     expect(await faqIds(a, "draft")).toEqual(["free-estimates", "deposit"]);
@@ -112,11 +114,20 @@ describe("price rules", () => {
     let rules = (await Q.loadPriceRules(a.tenantId))!;
     expect(rules).toHaveLength(1);
     expect(rules[0]).toMatchObject({ status: "draft", minCents: 10000, maxCents: 25050, serviceKey: "drain-clearing-synthetic" });
-    expect(await A.approvePriceRule(T, rules[0]!.id)).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.approvePriceRule(T, rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "forbidden" });
     as(staff, a);
     expect(await A.savePriceRule(T, RULE)).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
-    expect(await A.approvePriceRule(T, rules[0]!.id)).toEqual({ ok: true });
+    // A manager changes the figures after the owner's screen loaded: approving the old view is refused, and nothing is approved.
+    as(manager, a);
+    expect(await A.savePriceRule(T, { ...RULE, id: rules[0]!.id, maxDollars: "251" })).toEqual({ ok: true });
+    as(owner, a);
+    expect(await A.approvePriceRule(T, rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "changed" });
+    expect((await Q.loadPriceRules(a.tenantId))![0]!.status).toBe("draft");
+    rules = (await Q.loadPriceRules(a.tenantId))!;
+    expect(await A.savePriceRule(T, { ...RULE, id: rules[0]!.id })).toEqual({ ok: true }); // back to the original figures
+    rules = (await Q.loadPriceRules(a.tenantId))!;
+    expect(await A.approvePriceRule(T, rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: true });
     expect((await Q.loadPriceRules(a.tenantId))![0]!.status).toBe("approved");
     expect(await A.savePriceRule(T, { ...RULE, id: rules[0]!.id, maxDollars: "300" })).toEqual({ ok: true });
     rules = (await Q.loadPriceRules(a.tenantId))!;
@@ -130,10 +141,10 @@ describe("price rules", () => {
     const form = { ...RULE, label: "Water heater (synthetic)" };
     expect(await A.savePriceRule(T, form)).toEqual({ ok: true });
     const first = (await Q.loadPriceRules(a.tenantId))!.find((r) => r.serviceKey === key)!;
-    expect(await A.approvePriceRule(T, first.id)).toEqual({ ok: true });
+    expect(await A.approvePriceRule(T, first.id, first.updatedAt)).toEqual({ ok: true });
     expect(await A.savePriceRule(T, { ...form, id: first.id, minDollars: "400", maxDollars: "500" })).toEqual({ ok: true });
     const draft = (await Q.loadPriceRules(a.tenantId))!.find((r) => r.serviceKey === key && r.status === "draft")!;
-    expect(await A.approvePriceRule(T, draft.id)).toEqual({ ok: true });
+    expect(await A.approvePriceRule(T, draft.id, draft.updatedAt)).toEqual({ ok: true });
     const { data } = await db.from("pricing_rules").select("id, status, min_cents, max_cents, valid_from").eq("tenant_id", a.tenantId).eq("service_key", key);
     expect(data!.find((r) => r.id === first.id)!.status).toBe("retired");
     expect(data!.filter((r) => r.status === "approved")).toHaveLength(1);
@@ -150,7 +161,7 @@ describe("price rules", () => {
     expect(await A.savePriceRule(T, { ...RULE, maxDollars: "50" })).toMatchObject({ ok: false, code: "invalid", field: "max" });
     const [mine] = (await Q.loadPriceRules(a.tenantId))!;
     as(otherOwner, b);
-    expect(await A.approvePriceRule(T, mine!.id)).toEqual({ ok: false, code: "not_found" });
+    expect(await A.approvePriceRule(T, mine!.id, mine!.updatedAt)).toEqual({ ok: false, code: "not_found" });
     expect(await A.savePriceRule(T, { ...RULE, id: mine!.id })).toEqual({ ok: false, code: "not_found" });
   });
 });

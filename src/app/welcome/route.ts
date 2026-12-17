@@ -14,12 +14,27 @@ export async function GET() {
   await connection();
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
-  if (!data?.claims?.sub) redirect(signInPathFor("/welcome"));
+  const sub = data?.claims?.sub;
+  if (!sub) redirect(signInPathFor("/welcome"));
 
   const { data: answer, error } = await supabase.rpc("signup_create_business");
   const result = error ? { kind: "refused" as const } : parseSignupAnswer(answer);
   if (result.kind === "invited") redirect("/join");
   if (result.kind === "refused") redirect("/auth/error?reason=no_membership");
+
+  // The answer also covers a replay for a business that is now suspended or whose membership is switched off. Read the
+  // membership as the person (RLS hides a suspended business) so those people get the no-access page, not a /setup loop.
+  const { data: rows, error: readError } = await supabase
+    .from("memberships")
+    .select("tenant_id, tenants!inner(status)")
+    .eq("tenant_id", result.tenantId)
+    .eq("user_id", sub)
+    .eq("active", true);
+  const usable = (rows ?? []).some((r) => {
+    const t = Array.isArray(r.tenants) ? r.tenants[0] : r.tenants;
+    return t && t.status !== "suspended";
+  });
+  if (readError || !usable) redirect("/auth/error?reason=no_membership");
 
   // Only a preference: chooseActiveMembership checks it against the person's memberships on every read.
   const c = activeTenantCookie(result.tenantId);

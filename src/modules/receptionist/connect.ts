@@ -95,6 +95,12 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: s
   if (typed !== null && !E164.test(typed)) return { ok: false, reason: "invalid_number", changed: false };
   if (!(await deps.hasKey())) return { ok: false, reason: "no_key", changed: false };
   if (!deps.toolsBaseUrl) return { ok: false, reason: "no_base_url", changed: false };
+  // A self-created business connects only after its first payment; repair of an existing connection is exempt. Fails closed (L-048).
+  if (!options.repair) {
+    const spend = await deps.service.rpc(SERVICE_RPC.tenantMaySpend, { p_tenant: tenantId });
+    if (spend.error || typeof spend.data !== "boolean") return { ok: false, reason: "failed", changed: false };
+    if (!spend.data) return { ok: false, reason: "payment_required", changed: false };
+  }
   const name = `agent-connect:${tenantId}`;
   const startedAt = Date.now(); // before the lease call: waiting for it counts against the write window
   const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: name, p_seconds: LEASE_SECONDS });

@@ -51,14 +51,19 @@ describe("Billing screen for a business that has not paid", () => {
     expect(html).toContain("Checkout was canceled");
   });
 
-  it("no agreement line and no 'Next: go live' while the state is none", () => {
-    expect(render("none")).not.toContain("Next: go live");
+  it("'Next: go live' links to /setup for a business that is not paying: none, incomplete, lapsed", () => {
+    for (const state of ["none", "incomplete", "lapsed"] as const) {
+      const html = render(state);
+      expect(html).toContain("Next: go live");
+      expect(html).toContain('href="/setup"');
+    }
   });
 
-  it("state active shows 'Next: go live' linking to /setup, and no agreement line", () => {
-    const html = render("active");
-    expect(html).toContain("Next: go live");
-    expect(html).toContain('href="/setup"');
-    expect(html).not.toContain("By continuing you agree");
+  it("no 'Next: go live' for a business that is paying, ending, in grace or paused, and no agreement line", () => {
+    for (const state of ["active", "ending", "grace", "collection_paused"] as const) {
+      const html = render(state);
+      expect(html).not.toContain("Next: go live");
+      expect(html).not.toContain("By continuing you agree");
+    }
   });
 });

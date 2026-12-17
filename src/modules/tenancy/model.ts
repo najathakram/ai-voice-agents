@@ -81,11 +81,11 @@ export function sentTenantId(input: unknown): string | null {
   return typeof v === "string" ? v : null;
 }
 
-const SIGNUP_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What `signup_create_business()` answered: a business to open, an invitation to accept first, or nothing for this person. */
 export function parseSignupAnswer(data: unknown): { kind: "ok"; tenantId: string } | { kind: "invited" } | { kind: "refused" } {
   const a = (typeof data === "object" && data !== null ? data : {}) as { ok?: unknown; tenant_id?: unknown; error?: unknown };
-  if (a.ok === true && typeof a.tenant_id === "string" && SIGNUP_UUID.test(a.tenant_id)) return { kind: "ok", tenantId: a.tenant_id };
+  if (a.ok === true && typeof a.tenant_id === "string" && UUID_RE.test(a.tenant_id)) return { kind: "ok", tenantId: a.tenant_id };
   return a.error === "invited" ? { kind: "invited" } : { kind: "refused" };
 }

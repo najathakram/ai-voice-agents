@@ -76,9 +76,9 @@ select results_eq($$select is_new, existing_result is null from public.tool_call
   $$values (true, true)$$, 'availability asked again after a minute is run again, never replayed');
 
 select is((select is_new from public.tool_call_begin_service(pg_temp.t(), 'conv-39-e', 'book_visit', 'k1', 'en', null)), true, 'book_visit: first begin is new');
-select public.tool_call_finish_service(pg_temp.t(), (select id from public.tool_calls where tenant_id = pg_temp.t() and provider_conversation_id = 'conv-39-e'), 'error', null, '{"status":"error","say":"x"}'::jsonb, 5);
+select public.tool_call_finish_service(pg_temp.t(), (select id from public.tool_calls where tenant_id = pg_temp.t() and provider_conversation_id = 'conv-39-e'), 'ok', null, '{"status":"ok","say":"x"}'::jsonb, 5);
 select results_eq($$select is_new, existing_result ->> 'status' from public.tool_call_begin_service(pg_temp.t(), 'conv-39-e', 'book_visit', 'k1', 'en', null)$$,
-  $$values (false, 'error')$$, 'book_visit keeps its own rule: its stored answer is replayed, an error included');
+  $$values (false, 'ok')$$, 'book_visit keeps its own rule: a confirmed booking is replayed (a refusal or an error runs again: 045)');
 
 -- ------------------------------------------------------------ "A new job" when the call is filled in
 insert into public.contacts (id, tenant_id, name, phone_e164) values
