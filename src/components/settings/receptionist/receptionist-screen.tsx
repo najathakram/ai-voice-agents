@@ -26,6 +26,7 @@ export interface ReceptionistScreenProps {
   faqs: { id: string; question: string; answer: string }[];
   /** The draft's revision, or null when there is no draft. */
   revision: number | null;
+  draftId: string | null;
   hasDraft: boolean;
   isLive: boolean;
   /** Null when the knowledge could not be read. */
@@ -261,7 +262,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId), "Published."))}>
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Published."))}>
             Publish
           </Button>
         </div>
@@ -335,7 +336,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 {r.status === "approved" ? "Change" : "Edit"}
               </Button>
               {r.status === "draft" ? (
-                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id), "Approved. Your receptionist can quote it.")}>
+                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id, r.updatedAt), "Approved. Your receptionist can quote it.")}>
                   Approve
                 </Button>
               ) : null}

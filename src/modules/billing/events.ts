@@ -45,7 +45,8 @@ export type BillingAlertKind =
   | "setup_fee_refunded"
   | "dispute_opened"
   | "stripe_inbox_dead"
-  | "billing_job_stale";
+  | "billing_job_stale"
+  | "new_business_paid";
 
 /**
  * Raises an alert. The ids are ids only (tenant, invoice, subscription, inbox row), never names or amounts. Alerts are
@@ -550,6 +551,9 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   } else if (result.d4 === "created" && result.d4State === "held") {
     await ctx.alert("setup_fee_held", { tenant_id: tenantId, invoice_id: invoice.id, ...(result.d4Id ? { d4_id: result.d4Id } : {}) });
   }
+  // Every first payment, self-created or not: staff connect the number after it. Raised after the money alerts so a
+  // failure here cannot lose them. One key per business, so a replay adds none.
+  await ctx.alert("new_business_paid", { tenant_id: tenantId });
   return { tenantId, outcome: "first_payment_recorded" };
 }
 

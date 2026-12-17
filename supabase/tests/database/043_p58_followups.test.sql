@@ -36,9 +36,9 @@ select is((select count(*)::int from information_schema.routine_privileges
 -- ------------------------------------------------------------ business B's owner acts on business A
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-0000000058b1","role":"authenticated"}';
-select throws_ok($$select public.pricing_rule_approve('11111111-1111-4111-8111-111111111158', 'd1000000-0000-4000-8000-000000005801')$$,
+select throws_ok($$select public.pricing_rule_approve('11111111-1111-4111-8111-111111111158', 'd1000000-0000-4000-8000-000000005801', now())$$,
   '42501', 'not_allowed', 'B owner cannot approve a price in A');
-select throws_ok($$select public.pricing_rule_approve('22222222-2222-4222-8222-222222222258', 'd1000000-0000-4000-8000-000000005801')$$,
+select throws_ok($$select public.pricing_rule_approve('22222222-2222-4222-8222-222222222258', 'd1000000-0000-4000-8000-000000005801', now())$$,
   'P0002', 'not_found', 'B owner cannot approve A''s rule by naming B');
 select throws_ok($$select public.transfer_destination_save('11111111-1111-4111-8111-111111111158', 'Mine now', '+15550158002')$$,
   '42501', 'not_allowed', 'B owner cannot set A''s transfer number');
@@ -75,7 +75,8 @@ select lives_ok($$update public.pricing_rules set status = 'retired' where tenan
   'the approved rule retires');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-0000000058a1","role":"authenticated"}';
-select is(public.pricing_rule_approve('11111111-1111-4111-8111-111111111158', 'd1000000-0000-4000-8000-000000005801'), true, 'the owner of A approves A''s rule');
+select is(public.pricing_rule_approve('11111111-1111-4111-8111-111111111158', 'd1000000-0000-4000-8000-000000005801',
+  (select updated_at from public.pricing_rules where id = 'd1000000-0000-4000-8000-000000005801')), true, 'the owner of A approves A''s rule');
 reset role;
 select is((select status from public.pricing_rules where id = 'd1000000-0000-4000-8000-000000005801'), 'approved', 'it is approved');
 
