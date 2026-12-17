@@ -22,10 +22,10 @@ describe("QueueCard says why once", () => {
     expect(out).not.toContain("Callback requested");
   });
 
-  it("urgent: one danger need line and no Urgent badge", () => {
+  it("urgent: one urgent need line and no Urgent badge", () => {
     const out = html({ reason: "urgent" });
     expect(count(out, "Urgent call. Call them back now.")).toBe(1);
-    expect(out).toContain("text-danger");
+    expect(out).toContain("text-urgent");
     expect(count(out, "Urgent")).toBe(1);
   });
 
