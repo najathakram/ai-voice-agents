@@ -546,13 +546,14 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
     if (result.reason === "unknown_subscription") throw new Error("subscription_not_applied");
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
-  // Every first payment, self-created or not: staff connect the number after it. One key per business, so a replay adds none.
-  await ctx.alert("new_business_paid", { tenant_id: tenantId });
   if (result.d4 === "none" && result.reason === "currency_mismatch") {
     await ctx.alert("currency_mismatch", { tenant_id: tenantId, invoice_id: invoice.id });
   } else if (result.d4 === "created" && result.d4State === "held") {
     await ctx.alert("setup_fee_held", { tenant_id: tenantId, invoice_id: invoice.id, ...(result.d4Id ? { d4_id: result.d4Id } : {}) });
   }
+  // Every first payment, self-created or not: staff connect the number after it. Raised after the money alerts so a
+  // failure here cannot lose them. One key per business, so a replay adds none.
+  await ctx.alert("new_business_paid", { tenant_id: tenantId });
   return { tenantId, outcome: "first_payment_recorded" };
 }
 

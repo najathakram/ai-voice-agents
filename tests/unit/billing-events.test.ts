@@ -430,7 +430,7 @@ describe("invoice.paid (first payment)", () => {
     const h = harness({ stripe: stripeFor(noSetup, charge({ amountCapturedCents: 12_300 })), firstPayment: { recorded: true, d4: "created", d4Id: "d4-1", d4State: "held" } });
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: null });
-    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "setup_fee_held"]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_held", "new_business_paid"]);
   });
 
   it("treats a setup figure larger than the amount paid as not found", async () => {
@@ -446,7 +446,7 @@ describe("invoice.paid (first payment)", () => {
       firstPayment: { recorded: true, d4: "none", reason: "currency_mismatch" },
     });
     await handleStripeInboxRow({ payload: paid }, h.deps);
-    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "currency_mismatch"]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["currency_mismatch", "new_business_paid"]);
   });
 
   it("raises new_business_paid with the business id once, for the staff only; the same invoice again gives the same key", async () => {
