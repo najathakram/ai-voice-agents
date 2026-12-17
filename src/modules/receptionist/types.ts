@@ -221,6 +221,7 @@ export const SERVICE_RPC = {
   toolKnowledge: "tool_knowledge_service", // (p_tenant_id, p_agent_id) -> table(version, content, published_at): the knowledge of the agent's published release, else the published knowledge row (P50)
   agentConnect: "agent_connect_service", // (p_tenant_id, p_agent_id, p_provider_project, p_provider_project_name, p_provider_agent_id, p_number, p_secret_hash|null, p_actor, p_lease uuid) -> jsonb; one transaction, needs the live 'agent-connect:<tenant>' lease (P51)
   agentConnectRevoke: "agent_connect_revoke_service", // (p_tenant_id, p_agent_id, p_lease uuid, p_actor) revokes the live tool credentials before the new secret is written to Phonic (P51)
+  tenantMaySpend: "tenant_may_spend_service", // (p_tenant uuid) -> boolean; false for a self-created business that has not paid (self-signup)
   jobLeaseAcquire: "job_lease_acquire_service", // (p_name text, p_seconds int) -> token uuid or null
   jobLeaseRelease: "job_lease_release_service", // (p_name text, p_token uuid)
   callTransferChecks: "call_transfer_checks_service", // (p_tenant_id, p_call_id) transfer follow-up and loop audit (S3-L7)

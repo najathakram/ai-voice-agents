@@ -45,6 +45,8 @@ function world(
     held?: boolean;
     revoke?: { data: unknown; error: { message: string } | null };
     connect?: { data: unknown; error: { message: string } | null };
+    /** What tenant_may_spend_service answers (default: may spend, like an admin-created or a paid business). */
+    spend?: { data: unknown; error: { message: string } | null };
   } = {},
 ): World {
   const calls: Call[] = [];
@@ -88,6 +90,7 @@ function world(
     service: {
       async rpc(fn, args) {
         rpcs.push({ fn, args });
+        if (fn === SERVICE_RPC.tenantMaySpend) return o.spend ?? { data: true, error: null };
         if (fn === SERVICE_RPC.jobLeaseAcquire) return { data: o.lease === undefined ? LEASE : o.lease, error: null };
         if (fn === SERVICE_RPC.agentConnect) return o.connect ?? { data: { state: "connected" }, error: null };
         if (fn === SERVICE_RPC.agentConnectRevoke) return o.revoke ?? { data: null, error: null };
@@ -113,13 +116,51 @@ const connectArgs = (w: World) => w.rpcs.find((r) => r.fn === SERVICE_RPC.agentC
 const argOf = <T>(w: World, op: string, n = 0) => w.calls.filter((c) => c.op === op)[n]!.arg as T;
 const ACTIVE: AgentRow = { id: ROW_ID, status: "active", providerAgentId: "agent_phonic_live", providerProject: PROJECT_ID, number: NUMBER };
 
+describe("connectAgent: a business that has not paid", () => {
+  const UNPAID = { data: false, error: null };
+  it("an unpaid self-created business is refused with payment_required before the lease and with 0 Phonic calls", async () => {
+    const w = world({ spend: UNPAID });
+    expect(await connectAgent(w.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "payment_required", changed: false });
+    expect(w.calls).toEqual([]);
+    expect(w.rpcs).toEqual([{ fn: SERVICE_RPC.tenantMaySpend, args: { p_tenant: TENANT } }]);
+  });
+  it("a number change on an active unpaid business is refused too", async () => {
+    const w = world({ spend: UNPAID, row: ACTIVE });
+    expect(await connectAgent(w.deps, TENANT, "+15125550188")).toEqual({ ok: false, reason: "payment_required", changed: false });
+    expect(w.calls).toEqual([]);
+  });
+  it("an admin-created or paid business (the database says it may spend) connects as before", async () => {
+    const w = world({ spend: { data: true, error: null } });
+    expect((await connectAgent(w.deps, TENANT, NUMBER)).ok).toBe(true);
+    expect(fns(w)[0]).toBe(SERVICE_RPC.tenantMaySpend);
+  });
+  it("repair is exempt: no spend check at all", async () => {
+    const w = world({ spend: UNPAID, row: ACTIVE });
+    expect((await connectAgent(w.deps, TENANT, null, { repair: true })).ok).toBe(true);
+    expect(fns(w)).not.toContain(SERVICE_RPC.tenantMaySpend);
+  });
+  it("an answer it cannot read (a database error, or not true) fails closed with nothing written", async () => {
+    for (const spend of [{ data: null, error: { message: "boom" } }, { data: null, error: null }, { data: "true", error: null }]) {
+      const w = world({ spend });
+      expect((await connectAgent(w.deps, TENANT, NUMBER)).ok).toBe(false);
+      expect(w.calls).toEqual([]);
+      expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend]);
+    }
+  });
+  it("the key check still comes first", async () => {
+    const w = world({ spend: UNPAID, key: false });
+    expect(await connectAgent(w.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "no_key", changed: false });
+    expect(w.rpcs).toEqual([]);
+  });
+});
+
 describe("connectAgent", () => {
   it("fresh: lease, look by slug (none), create the holding agent, read the project id, revoke nothing, write all seven tools with the bearer, one database call with only the hash", async () => {
     const w = world();
     const out = await connectAgent(w.deps, TENANT, NUMBER);
     expect(out).toEqual({ ok: true, value: { state: "connected", agentId: NEW_ID } });
     expect(ops(w)).toEqual(["getAgent", "createAgent", "getAgent", ...TOOLS.flatMap(() => ["getTool", "createTool"])]);
-    expect(fns(w)).toEqual([SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]); // no row yet: nothing to revoke
+    expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend, SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]); // no row yet: nothing to revoke
     expect(argOf<{ nameOrId: string; project: string }>(w, "getAgent")).toEqual({ nameOrId: agentSlug(TENANT), project: "main" });
     expect(agentSlug(TENANT)).toBe(`oiee-${TENANT}`);
     expect(agentSlug(TENANT)).toMatch(/^[a-z0-9-]+$/);
@@ -163,8 +204,8 @@ describe("connectAgent", () => {
   it("a draft row keeps its id: the revoke, the bearer, the tool names and the database call all use it", async () => {
     const w = world({ row: { id: ROW_ID, status: "draft", providerAgentId: "agent_demo_placeholder", providerProject: "proj_demo_placeholder", number: null } });
     expect(await connectAgent(w.deps, TENANT, NUMBER)).toMatchObject({ ok: true, value: { agentId: ROW_ID } });
-    expect(fns(w)).toEqual([SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnectRevoke, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]);
-    expect(w.rpcs[1]!.args).toEqual({ p_tenant_id: TENANT, p_agent_id: ROW_ID, p_lease: LEASE, p_actor: "00000000-0000-4000-8000-0000000000dd" });
+    expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend, SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnectRevoke, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]);
+    expect(w.rpcs[2]!.args).toEqual({ p_tenant_id: TENANT, p_agent_id: ROW_ID, p_lease: LEASE, p_actor: "00000000-0000-4000-8000-0000000000dd" });
     const first = argOf<{ tool: Record<string, unknown> }>(w, "createTool").tool;
     expect(first.endpoint_headers).toEqual({ Authorization: `Bearer ${ROW_ID}.${SECRET}` });
     expect(String(first.name).endsWith(`_${ROW_ID.replace(/-/g, "").slice(0, 12)}`)).toBe(true);
@@ -215,7 +256,7 @@ describe("connectAgent", () => {
     const w = world({ found: { ok: true, data: { id: "agent_phonic_theirs", projectId: PROJECT_ID, project: "main", generateWelcomeMessage: null, system_prompt: null, welcome_message: null, tools: [] } }, owner: OTHER });
     expect(await connectAgent(w.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "agent_taken", changed: false });
     expect(ops(w)).toEqual(["getAgent"]);
-    expect(fns(w)).toEqual([SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.jobLeaseRelease]);
+    expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend, SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.jobLeaseRelease]);
   });
 
   it("a number another row holds is refused before any Phonic call; the database refusal maps the same way", async () => {
@@ -265,7 +306,7 @@ describe("connectAgent", () => {
     const w = world({ lease: null });
     expect(await connectAgent(w.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "in_progress", changed: false });
     expect(w.calls).toEqual([]);
-    expect(fns(w)).toEqual([SERVICE_RPC.jobLeaseAcquire]);
+    expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend, SERVICE_RPC.jobLeaseAcquire]);
   });
 
   it("an active agent is never replaced: only its number moves, no secret, no tool, no revoke", async () => {
