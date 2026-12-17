@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
-import { centsToDollars, codeFromDbError, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
+import { agentMessage, centsToDollars, codeFromDbError, codeFromPublishReason, transferNote, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
 
 describe("agent screen model", () => {
   it("an empty knowledge document passes the same schema the database mirrors", () => {
@@ -66,5 +66,25 @@ describe("agent screen model", () => {
     expect(codeFromDbError({ code: "P0002", message: "no_draft" })).toBe("no_draft");
     expect(codeFromDbError({ code: "22023", message: "number_unavailable" })).toBe("number_unavailable");
     expect(codeFromDbError({ code: "XX000" })).toBe("failed");
+  });
+});
+
+describe("P60 transfer note", () => {
+  const t = (over: Partial<NonNullable<Parameters<typeof transferNote>[0]>>) => ({ live: null, next: null, changed: false, why: null, ...over });
+  it("says plainly whether live transfer is on, where it goes, and why not", () => {
+    expect(transferNote(t({ live: "Front desk", next: "Front desk" }))).toBe("Live transfer is on, to Front desk.");
+    expect(transferNote(t({ next: "Front desk", changed: true }))).toBe("Live transfer to Front desk starts when you publish.");
+    expect(transferNote(t({ why: "no_number" }))).toBe("Live transfer is off: you have not set a transfer number.");
+    expect(transferNote(t({ why: "callback" }))).toBe("Live transfer is off: emergencies are set to callback.");
+    expect(transferNote(t({ why: "number_unavailable" }))).toBe("Live transfer is off: that number cannot be used.");
+  });
+  it("after the number was changed or switched off, calls still go to the published one until Publish", () => {
+    expect(transferNote(t({ live: "Front desk", next: "Cell", changed: true }))).toBe("Calls still transfer to Front desk until you publish.");
+    expect(transferNote(t({ live: "Front desk", next: null, changed: true, why: "no_number" }))).toBe("Calls still transfer to Front desk until you publish.");
+  });
+  it("a refused restore of a release with another transfer number says why", () => {
+    expect(codeFromPublishReason("transfer_changed")).toBe("transfer_changed");
+    expect(agentMessage("transfer_changed")).toMatch(/transfer number/);
+    expect(codeFromPublishReason("transfer_not_allowed")).toBe("cannot_restore");
   });
 });

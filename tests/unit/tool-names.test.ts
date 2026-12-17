@@ -25,6 +25,21 @@ describe("provider tool names", () => {
     expect(out).toBe(`Use the knowledge_${SUFFIX} tool. Then call book_visit_${SUFFIX} and check_availability_${SUFFIX}. Never say a lead is a pricing guess.`);
   });
 
+  it("the transfer tool, its place on the agent and both prompt lines move to the provider name together", () => {
+    const knowledge = KnowledgeContentSchema.parse({
+      companyName: "Acme Roofing", greeting: "Hello from Acme.", recordingNotice: null, about: "", services: [], serviceArea: { summary: "", zips: [] },
+      faqs: [], policies: [], emergency: { script: "", escalateTo: "transfer" }, neverSay: [],
+    });
+    const p = compileForAgent(
+      { tenant: { name: "Acme Roofing", timezone: "America/Chicago" }, knowledge, publishedAt: new Date(0), translations: [], tools: { baseUrl: "https://app.example.test" }, spanishEvalPassed: false, transfer: { destination: "+15550100123", ourNumbers: [], tenantPublicNumbers: [] } },
+      AGENT,
+    );
+    expect(p.agent.tools).toContain(`transfer_to_team_${SUFFIX}`);
+    expect(p.tools.at(-1)).toMatchObject({ name: `transfer_to_team_${SUFFIX}`, type: "built_in_transfer_to_phone_number", phone_number: "+15550100123" });
+    expect(p.agent.system_prompt.match(/transfer_to_team(?!_[0-9a-f]{12})/g)).toBeNull();
+    expect(p.agent.system_prompt.match(new RegExp(`transfer_to_team_${SUFFIX}`, "g"))).toHaveLength(2);
+  });
+
   it("a compiled config (booking approved, so all seven tools) names no plain tool anywhere: not in the agent's list, the tools, or the prompt", () => {
     const saved = { ...BOOKING_REVIEW };
     BOOKING_REVIEW.approvedBy = "owner";
@@ -40,7 +55,7 @@ describe("provider tool names", () => {
     expect(p.agent.tools).toEqual(c.agent.tools.map((n) => `${n}_${SUFFIX}`));
     expect(p.tools.map((t) => t.name)).toEqual(c.tools.map((t) => `${t.name}_${SUFFIX}`));
     expect(JSON.stringify(p.tools)).not.toContain("endpoint_headers");
-    for (const t of p.tools) expect(t.endpoint_url).toMatch(/\/api\/tools\/[a-z_]+$/); // routes keep the plain name
+    for (const t of p.tools as unknown as { endpoint_url: string }[]) expect(t.endpoint_url).toMatch(/\/api\/tools\/[a-z_]+$/); // routes keep the plain name
     expect(p.agent.system_prompt).not.toMatch(/\b(knowledge|pricing|lead|callback|emergency) tool\b/);
     expect(p.agent.system_prompt).not.toMatch(/\b(check_availability|book_visit)\b(?!_[0-9a-f]{12})/);
     expect(p.agent.system_prompt).toContain(`book_visit_${SUFFIX}`);

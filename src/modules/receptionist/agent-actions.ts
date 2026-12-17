@@ -213,7 +213,7 @@ export async function saveTransfer(input: { label: string; phone: string; expect
 }
 
 /**
- * Publish: a release from the business's PUBLISHED facts (transfer never included), approved by this owner, pushed to Phonic.
+ * Publish: a release from the business's PUBLISHED facts (and its active transfer number, when emergencies are set to transfer), approved by this owner, pushed to Phonic.
  * An approved release with the very same content from an earlier attempt is reused, so a retry after a crash pushes the same
  * bytes and does not pile up releases. Owner only.
  */
