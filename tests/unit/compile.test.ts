@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RESERVED_PARAMETER_NAMES, bookingApproved, bookingCanonical, compileAgent, type CompileInput } from "@/modules/receptionist/compile";
+import { RESERVED_PARAMETER_NAMES, bookingApproved, bookingCanonical, compileAgent, type CompileInput, type CompiledTool, type ToolDefinition } from "@/modules/receptionist/compile";
 import { FIXED_LINES, PROMPT_SAFETY, PROMPT_SWITCH, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
 import { BOOKING_REVIEW, SKILL_BOOKING_V2 } from "@/modules/receptionist/skills";
 import { KnowledgeContentSchema, corePathsOf, pathsOf, type KnowledgeContent, type TranslationRow } from "@/modules/receptionist/types";
 
 const PUBLISHED = "2026-12-05T12:00:00Z";
+/** Without a transfer destination every tool is one of our webhook tools. */
+const hooks = (tools: CompiledTool[]) => tools as ToolDefinition[];
 
 const FULL: KnowledgeContent = KnowledgeContentSchema.parse({
   companyName: "Example Plumbing",
@@ -96,6 +98,17 @@ describe("compileAgent", () => {
       "For a caller speaking Spanish, company facts, hours and prices come only from the tools; never translate the English facts yourself.",
     );
     expect(agent.system_prompt).toContain("Approved facts:");
+  });
+
+  it("P60 with Spanish on: the transfer lines are English instructions, once each, and the Spanish safety lines stay", () => {
+    review();
+    const transfer = { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] };
+    const knowledge = { ...FULL, emergency: { ...FULL.emergency, escalateTo: "transfer" as const } };
+    const { agent } = compileAgent(input({ knowledge, translations: coreRows(knowledge), spanishEvalPassed: true, transfer }));
+    expect(agent.additional_languages).toEqual(["es"]);
+    expect(agent.system_prompt.match(/connecting them to the team, then use transfer_to_team/g)).toHaveLength(2);
+    expect(agent.system_prompt).toContain(FIXED_LINES.safety_gas.es);
+    expect(agent.tools).toContain("transfer_to_team");
   });
 
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {
@@ -193,7 +206,8 @@ describe("compileAgent", () => {
   });
 
   it("tool definitions: custom_webhook POST, no header, lang on every tool, no reserved names", () => {
-    const { tools, agent } = compileAgent(input());
+    const { tools: all, agent } = compileAgent(input());
+    const tools = hooks(all);
     expect(tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
     expect(agent.tools).toEqual(tools.map((t) => t.name));
     for (const t of tools) {
@@ -212,7 +226,7 @@ describe("compileAgent", () => {
   });
 
   it("a trailing slash on the base url does not double up", () => {
-    expect(compileAgent(input({ tools: { baseUrl: "https://app.example.test/" } })).tools[0]?.endpoint_url).toBe(
+    expect(hooks(compileAgent(input({ tools: { baseUrl: "https://app.example.test/" } })).tools)[0]?.endpoint_url).toBe(
       "https://app.example.test/api/tools/knowledge",
     );
   });
@@ -280,12 +294,12 @@ describe("compileAgent: booking gate (Q45)", () => {
 
   it("the booking tools pass the same shape rules: no header, lang, no reserved names, boolean only on caller_confirmed", () => {
     approve();
-    for (const t of compileAgent(input()).tools.slice(5)) {
+    for (const t of hooks(compileAgent(input()).tools).slice(5)) {
       expect(t).not.toHaveProperty("endpoint_headers"); // the secret is written by connect, never compiled
       expect(t.parameters.find((p) => p.name === "lang")?.is_required).toBe(true);
       for (const p of t.parameters) expect((RESERVED_PARAMETER_NAMES as readonly string[]).includes(p.name), `${t.name}.${p.name}`).toBe(false);
     }
-    const book = compileAgent(input()).tools.find((t) => t.name === "book_visit");
+    const book = hooks(compileAgent(input()).tools).find((t) => t.name === "book_visit");
     expect(book?.parameters.filter((p) => p.type === "boolean").map((p) => p.name)).toEqual(["caller_confirmed"]);
   });
 });

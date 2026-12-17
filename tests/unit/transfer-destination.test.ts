@@ -85,12 +85,52 @@ describe("compileTransfer and compileAgent", () => {
     ...(transfer ? { transfer } : {}),
   });
 
-  it("compileAgent adds the transfer tool only for a valid destination and leaves the webhook tools alone", () => {
-    const ok = compileAgent(base({ destination: "+15125550142", ourNumbers: OURS, tenantPublicNumbers: BUSINESS }));
+  const withEmergency = (escalateTo: "callback" | "transfer"): CompileInput => ({ ...base(), knowledge: { ...knowledge, emergency: { script: "", escalateTo } } });
+  const GOOD = { destination: "+15125550142", ourNumbers: OURS, tenantPublicNumbers: BUSINESS };
+  const hasTransfer = (r: ReturnType<typeof compileAgent>) => r.tools.some((t) => t.name === "transfer_to_team") || r.agent.tools.includes("transfer_to_team");
+  const mentions = (r: ReturnType<typeof compileAgent>) => /transfer_to_team|connecting them to the team/.test(r.agent.system_prompt);
+
+  it("compileAgent reports the destination but adds no tool and no prompt line unless emergencies are set to transfer", () => {
+    const ok = compileAgent({ ...base(GOOD) });
     expect(ok.transfer?.tool?.phone_number).toBe("+15125550142");
     expect(ok.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
+    expect(hasTransfer(ok) || mentions(ok)).toBe(false);
     const bad = compileAgent(base({ destination: "+15125550199", ourNumbers: OURS, tenantPublicNumbers: BUSINESS }));
     expect(bad.transfer).toEqual({ tool: null, rejected: "number_unavailable" });
     expect("transfer" in compileAgent(base())).toBe(false);
+  });
+
+  it("no destination: no tool and no prompt line, even with emergencies set to transfer", () => {
+    for (const input of [withEmergency("transfer"), { ...withEmergency("transfer"), transfer: { destination: null, ourNumbers: OURS, tenantPublicNumbers: BUSINESS } }]) {
+      const r = compileAgent(input);
+      expect(hasTransfer(r) || mentions(r)).toBe(false);
+    }
+  });
+
+  it("a destination with emergencies set to callback: no tool and no prompt line", () => {
+    const r = compileAgent({ ...withEmergency("callback"), transfer: GOOD });
+    expect(hasTransfer(r) || mentions(r)).toBe(false);
+  });
+
+  it("our own number as the destination: no tool and no prompt line", () => {
+    const r = compileAgent({ ...withEmergency("transfer"), transfer: { ...GOOD, destination: "+15125550101" } });
+    expect(r.transfer).toEqual({ tool: null, rejected: "number_unavailable" });
+    expect(hasTransfer(r) || mentions(r)).toBe(false);
+  });
+
+  it("a destination with emergencies set to transfer: the tool is last, listed on the agent, and both prompt lines name it", () => {
+    const r = compileAgent({ ...withEmergency("transfer"), transfer: GOOD });
+    expect(r.tools.at(-1)).toEqual(transferToolConfig("+15125550142"));
+    expect(r.agent.tools).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "transfer_to_team"]);
+    const prompt = r.agent.system_prompt;
+    expect(prompt).toContain("After the safety line, tell the caller you are connecting them to the team, then use transfer_to_team. If nobody answers, use the callback tool");
+    expect(prompt).toContain("When a caller asks for a person, tell them you are connecting them to the team, then use transfer_to_team. If nobody answers, offer a callback.");
+    expect(prompt).not.toContain("ask whether the caller wants someone to call them back");
+    expect(prompt).not.toContain("+15125550142"); // the number lives in the tool, never in the prompt
+  });
+
+  it("the same input compiles to the same bytes", () => {
+    const input = { ...withEmergency("transfer"), transfer: GOOD };
+    expect(JSON.stringify(compileAgent(input))).toBe(JSON.stringify(compileAgent(input)));
   });
 });

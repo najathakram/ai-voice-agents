@@ -27,8 +27,11 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }));
 
 const A = await import("@/modules/receptionist/agent-actions");
-const { loadPublishView } = await import("@/modules/receptionist/publish-server");
+const { loadPublishView, compileForTenant, publishDeps } = await import("@/modules/receptionist/publish-server");
+const { transferNote } = await import("@/modules/receptionist/agent-screen");
 const { SERVICE_RPC } = await import("@/modules/receptionist/types");
+const { emptyContent } = await import("@/modules/receptionist/agent-screen");
+const emptyKnowledge = () => emptyContent("Other Business");
 const { allToolDefinitions } = await import("@/modules/receptionist/compile");
 const { providerTool, providerToolName } = await import("@/modules/receptionist/tool-names");
 const { POST: knowledge } = await import("@/app/api/tools/knowledge/route");
@@ -349,5 +352,116 @@ describe("publish and roll back through the real actions", () => {
 
   it("an answer with {{ is refused where it is typed", async () => {
     expect(await A.saveFaq({ tenantId: t.tenantId, id: "x", question: "Hours?", answer: "Say {{system_time}}", revision: null })).toEqual({ ok: false, code: "braces" });
+  });
+});
+
+describe("P60 live transfer, end to end", () => {
+  const TN = () => providerToolName("transfer_to_team", t.agentId);
+  const FRONT = "+14155550241";
+  const CELL = "+14155550242";
+  const setEmergency = async (escalateTo: "callback" | "transfer") => {
+    const kv = (await db.from("knowledge_versions").select("id, content").eq("tenant_id", t.tenantId).eq("status", "published").single()).data!;
+    const content = kv.content as { emergency: object };
+    await db.from("knowledge_versions").update({ content: { ...content, emergency: { ...content.emergency, escalateTo } } }).eq("id", kv.id);
+  };
+  const note = async () => {
+    const v = (await view()).transfer;
+    return v && transferNote(v);
+  };
+  const phoneOnPhonic = () => (phonic.tools.get(TN()) as { phone_number?: string } | undefined)?.phone_number;
+
+  it("no number, or a number with emergencies set to callback: no tool, no prompt line, and the page says why", async () => {
+    await setFacts("Transfer base answer.");
+    await setEmergency("transfer");
+    expect(await note()).toBe("Live transfer is off: you have not set a transfer number.");
+    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(phonic.tools.has(TN())).toBe(false);
+    expect(phonic.agentTools).not.toContain(TN());
+    expect(phonic.prompt).not.toContain("transfer_to_team");
+
+    expect(await A.saveTransfer({ label: "Front desk", phone: FRONT, expectedPhone: null })).toEqual({ ok: true });
+    await setEmergency("callback");
+    expect(await note()).toBe("Live transfer is off: emergencies are set to callback.");
+    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(phonic.tools.has(TN())).toBe(false);
+    expect(phonic.prompt).not.toContain("transfer_to_team");
+  });
+
+  it("a number with emergencies set to transfer: Publish creates the built-in tool, lists it on the agent and the prompt names it", async () => {
+    await setEmergency("transfer");
+    expect(await view()).toMatchObject({ hasChanges: true });
+    expect(await note()).toBe("Live transfer to Front desk starts when you publish.");
+    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(phonic.tools.get(TN())).toMatchObject({ type: "built_in_transfer_to_phone_number", phone_number: FRONT, on_transfer_no_answer: "return_to_assistant" });
+    expect(JSON.stringify(phonic.tools.get(TN()))).not.toMatch(/endpoint|Bearer/);
+    expect(phonic.agentTools).toContain(TN());
+    expect(phonic.prompt).toContain(`then use ${TN()}`);
+    expect(phonic.prompt).toBe((await published()).prompt);
+    expect(await view()).toMatchObject({ hasChanges: false });
+    expect(await note()).toBe("Live transfer is on, to Front desk.");
+  });
+
+  it("the number changed after publishing: the page says calls still go to the old one, shows unpublished changes, and a rollback to it is refused", async () => {
+    expect(await A.saveTransfer({ label: "Cell", phone: CELL, expectedPhone: FRONT })).toEqual({ ok: true });
+    expect(await view()).toMatchObject({ hasChanges: true, unfinished: null });
+    expect(await note()).toBe("Calls still transfer to Front desk until you publish.");
+    expect(phoneOnPhonic()).toBe(FRONT); // nothing was pushed by the save
+    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(phoneOnPhonic()).toBe(CELL);
+    expect(await note()).toBe("Live transfer is on, to Cell.");
+    // The previous release dials the old number: it is refused, nothing is sent, and callers still reach Cell.
+    const patches = phonic.patchBodies.length;
+    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "transfer_changed" });
+    expect(phonic.patchBodies).toHaveLength(patches);
+    expect(phoneOnPhonic()).toBe(CELL);
+    expect(await marker()).toBeNull();
+  });
+
+  it("switched off after publishing: the page warns, shows unpublished changes, and Publish takes the tool off the agent", async () => {
+    expect((await owner.client.rpc("transfer_destination_set_active", { p_tenant_id: t.tenantId, p_id: (await db.from("transfer_destinations").select("id").eq("tenant_id", t.tenantId).eq("active", true).single()).data!.id, p_active: false })).error).toBeNull();
+    expect(await view()).toMatchObject({ hasChanges: true });
+    expect(await note()).toBe("Calls still transfer to Cell until you publish.");
+    expect(phonic.agentTools).toContain(TN());
+    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(phonic.agentTools).not.toContain(TN());
+    expect(phonic.prompt).not.toContain("transfer_to_team");
+    expect(await note()).toBe("Live transfer is off: you have not set a transfer number.");
+  });
+
+  it("a number that is one of ours is never put in a release, and the page says it cannot be used", async () => {
+    const ours = "+14155550243";
+    expect(await A.saveTransfer({ label: "Desk", phone: ours, expectedPhone: null })).toEqual({ ok: true });
+    await db.from("phone_numbers").insert({ tenant_id: t.tenantId, public_number: "+14155550244", forwarding_did: ours }); // it became one of ours after it was saved
+    expect(await note()).toBe("Live transfer is off: that number cannot be used.");
+    await setFacts("Our number answer.");
+    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(phonic.agentTools).not.toContain(TN());
+    expect(phonic.prompt).not.toContain("transfer_to_team");
+    expect(JSON.stringify((await db.from("agent_releases").select("config").eq("tenant_id", t.tenantId).eq("status", "published").single()).data)).not.toContain(ours);
+    await db.from("phone_numbers").delete().eq("tenant_id", t.tenantId);
+  });
+
+  it("tenant isolation: another business's compile and publish check never see this business's number", async () => {
+    const other = await createTenant(db, "pub-act-other");
+    const m = await createMemberSession(db, other.tenantId, "owner");
+    userIds.push(m.userId);
+    try {
+      await db.from("knowledge_versions").insert({ tenant_id: other.tenantId, version: 1, status: "published", content: { ...emptyKnowledge(), emergency: { script: "", escalateTo: "transfer" } }, published_at: new Date().toISOString() });
+      expect((await db.from("transfer_destinations").select("phone_e164").eq("tenant_id", t.tenantId).eq("active", true)).data).toHaveLength(1); // this business has one
+      const deps = (await publishDeps())!;
+      expect(await deps.transferDestination(other.tenantId)).toBeNull();
+      expect(await deps.transferDestination(t.tenantId)).not.toBeNull();
+      h.client = m.client;
+      h.jar.set("active_tenant", other.tenantId);
+      const ctx = await compileForTenant(other.tenantId, { name: "Other", timezone: "America/Chicago" });
+      expect(ctx.error).toBeUndefined();
+      if (!ctx.error) {
+        expect(ctx.destination).toBeNull();
+        expect(ctx.compile.transfer).toEqual({ destination: null, ourNumbers: [], tenantPublicNumbers: [] });
+      }
+    } finally {
+      as(owner);
+      await deleteTenant(db, other.tenantId);
+    }
   });
 });

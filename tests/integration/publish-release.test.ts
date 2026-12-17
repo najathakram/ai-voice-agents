@@ -89,6 +89,7 @@ const depsFor = (phonic: ReturnType<typeof fakePhonic>) => ({
   phonic: phonic.writer,
   load: loadStoredRelease,
   toolsBaseUrl: "https://app.example.test",
+  transferDestination: async () => null,
   hasToolCredential,
 });
 
