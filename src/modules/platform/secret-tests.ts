@@ -1,4 +1,5 @@
 import type { PlatformSecretName } from "@/server/config";
+import { vapidPublicKey } from "@/modules/notifications/vapid";
 import type { ProviderId } from "./keys-model";
 
 /**
@@ -78,6 +79,13 @@ function google(c: Creds): TestResult {
   return problems.length ? fail(problems.join(" ")) : pass("The values look right. This checks the format only; nothing was sent to Google.");
 }
 
+function webpush(c: Creds): TestResult {
+  if (!c.VAPID_PRIVATE_KEY) return fail("The VAPID private key is not set.");
+  return vapidPublicKey(c.VAPID_PRIVATE_KEY)
+    ? pass("The key is a valid push key. This checks the key only; nothing was sent.")
+    : fail("That is not a valid push key. It must be the private key from npx web-push generate-vapid-keys, copied whole.");
+}
+
 /** `Name <a@b.com>` or `a@b.com` to `b.com` (lower case), or null. */
 export function senderDomain(from: string | undefined): string | null {
   const m = from?.match(/@([^\s>@]+)>?\s*$/);
@@ -102,12 +110,13 @@ async function resend(c: Creds, doer: Doer): Promise<TestResult> {
 }
 
 export async function runProviderTest(provider: ProviderId, creds: Creds, doer: Doer = realDoer): Promise<TestResult> {
-  const names = { stripe: "Stripe", twilio: "Twilio", phonic: "Phonic", google: "Google", resend: "Resend" } as const;
+  const names = { stripe: "Stripe", twilio: "Twilio", phonic: "Phonic", google: "Google", resend: "Resend", webpush: "Push alerts" } as const;
   try {
     if (provider === "stripe") return await stripe(creds, doer);
     if (provider === "twilio") return await twilio(creds, doer);
     if (provider === "phonic") return await phonic(creds, doer);
     if (provider === "resend") return await resend(creds, doer);
+    if (provider === "webpush") return webpush(creds);
     return google(creds);
   } catch {
     return unreachable(names[provider]);

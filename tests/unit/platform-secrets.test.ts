@@ -31,6 +31,7 @@ describe("saveSecret refusals (nothing is sent, nothing is cached away)", () => 
     ["a Stripe webhook secret without whsec_", "STRIPE_WEBHOOK_SECRET", "sk_test_fake1234", "format", staging],
     ["a Phonic webhook secret without whsec_", "PHONIC_WEBHOOK_SECRET", "fake1234", "format", staging],
     ["a Messaging Service id without MG", "TWILIO_PLATFORM_MESSAGING_SERVICE_SID", "AC00000000", "format", staging],
+    ["a push key that is not 32 bytes of URL-safe base64", "VAPID_PRIVATE_KEY", "abc", "format", staging],
     ["no key root in hosting", "RESEND_API_KEY", "re_fake1234", "key_root", { ...staging, TOKEN_ENCRYPTION_KEY: undefined }],
     ["a key root that is not 32 bytes", "RESEND_API_KEY", "re_fake1234", "key_root", { ...staging, TOKEN_ENCRYPTION_KEY: "c2hvcnQ=" }],
   ])("%s", async (_label, name, value, reason, env) => {

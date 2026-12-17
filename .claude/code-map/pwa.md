@@ -1,12 +1,12 @@
 # PWA / installable app (slice S8, ADR-005)
 - src/app/manifest.ts: `manifest(): MetadataRoute.Manifest` (oiee, standalone, 3 icons); served `/manifest.webmanifest`
 - src/app/offline/page.tsx: static, session-free offline page ("You are offline", link "Try again" `/`)
-- public/sw.js: static-only worker; `cacheable(response)` (200, not redirected, basic); `trim` never evicts PRECACHE; `policyFor(request)` -> "static" | "navigate" | "pass"; `PRECACHE` (3 paths); cache `static-v1`; navigations never stored; rollback recipe in header
+- public/sw.js: static-only worker; `cacheable(response)` (200, not redirected, basic); `trim` never evicts PRECACHE; `policyFor(request)` -> "static" | "navigate" | "pass"; `PRECACHE` (3 paths); cache `static-v1`; navigations never stored; `push` shows the payload (title, body, tag) and `notificationclick` opens a same-origin `data.url` (else `/`), nothing cached or logged (P61, tests/unit/pwa-sw-policy); rollback recipe in header
 - public/icons/: icon.svg, icon-maskable.svg (art); icon-192/512, icon-maskable-512, apple-touch-icon PNGs (rendered)
 - scripts/render-icons.mjs: SVG -> PNG with `@playwright/test` chromium; `CHROMIUM_PATH` override
 - src/components/pwa/install-mode.ts: `installMode({hasPrompt,isStandalone,isIos})` -> "prompt"|"ios-steps"|"hidden"
 - pwa/install-store.ts: `createInstallStore()`, `installStore` (module singleton, started at load and by PwaClient): `start(target)`, `subscribe`, `getEvent`, `isInstalled`, `clear`; event is single use
-- pwa/install-app.tsx: `InstallApp` sidebar item (reads installStore; iOS steps dialog; hides after one prompt); rendered in app-shell/user-menu.tsx `SignOutButton`
+- pwa/install-app.tsx: exports `ios()`, `standalone()` (used by notifications/push-browser.ts); `InstallApp` sidebar item (reads installStore; iOS steps dialog; hides after one prompt); rendered in app-shell/user-menu.tsx `SignOutButton`
 - pwa/pwa-client.tsx: `PwaClient` registers /sw.js (production only) and starts the install store; renders nothing; mounted in app/layout.tsx
 - pwa/offline-bar.tsx: `OfflineBar` (in-flow, polite live region without role=status, `data-testid=offline-bar`); rendered in (app)/layout.tsx inside SidebarInset above the header
 - Cross-refs: next.config.ts (`/sw.js` no-cache header, CSP worker-src/manifest-src, form-action allows self and https://accounts.google.com for the Connect redirect, asserted in tests/unit/pwa-headers.test.ts), lib/route-access.ts (`/sw.js`, `/offline` public), root metadata (icons.apple, appleWebApp)

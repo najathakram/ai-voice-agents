@@ -73,3 +73,39 @@ self.addEventListener("fetch", (event) => {
   if (policy === "navigate") event.respondWith(handleNavigate(event.request));
   else if (policy === "static") event.respondWith(handleStatic(event.request));
 });
+
+// Push (P61). The payload is the alert line and the business name (and, only on a device whose owner chose it, the caller);
+// nothing from it is cached or logged. The worker always shows something: a push with no visible effect is revoked by the browser.
+self.addEventListener("push", (event) => {
+  let p = {};
+  try {
+    p = event.data ? event.data.json() : {};
+  } catch {
+    p = {};
+  }
+  if (!p || typeof p !== "object") p = {};
+  event.waitUntil(
+    self.registration.showNotification(typeof p.title === "string" && p.title ? p.title : "oiee", {
+      body: typeof p.body === "string" ? p.body : "",
+      tag: typeof p.tag === "string" ? p.tag : undefined,
+      icon: "/icons/icon-192.png",
+      data: { url: typeof p.url === "string" ? p.url : "/" },
+    }),
+  );
+});
+
+// A tap opens the alert's address when it is on this site, and the app otherwise.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  let target = self.location.origin + "/";
+  try {
+    const raw = event.notification.data && event.notification.data.url;
+    if (typeof raw === "string") {
+      const u = new URL(raw, self.location.origin);
+      if (u.origin === self.location.origin) target = u.href;
+    }
+  } catch {
+    // an address that does not parse opens the app
+  }
+  event.waitUntil(self.clients.openWindow(target));
+});

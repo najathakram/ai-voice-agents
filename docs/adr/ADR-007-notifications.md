@@ -29,6 +29,13 @@ Caller texts are held between 9 pm and 8 am. "Local time" is the business time z
 - Live text sending needs the owner's approval of the sender setup and `TEXTS_LIVE=on`; until then the screens say "Texts not set up yet" and nothing is sent.
 
 ## Not built
-- Quiet hours for owner alerts, push notifications, and a per business alert schedule.
+- Quiet hours for owner alerts and a per business alert schedule. (Push alerts were built in P61: see "Push alerts" below.)
 - A "could not confirm" text to the caller and Try again for caller texts (needs a provider lookup by number and date).
 - A page for visits and calendars: those alerts open Today until it exists.
+
+## Push alerts (P61)
+- Push is a third outbox channel, `push`, sent with `web-push` 4.0.0 (`src/modules/notifications/push.ts`). An AFTER INSERT trigger on `notifications` queues the row for an active owner or manager who has a device in that business, for three kinds only: `urgent_call`, `call_needs_you`, `visit_booked`. Staff never get push.
+- The lock screen shows the alert line and the business name. A device whose person turned on "Show who called on the lock screen" (per device, off by default, stored on its subscription row) also gets the caller's name or number and the one-line reason. Nothing is cached by the service worker or logged.
+- The claim takes `p_channels` (default email and sms), so a build that does not know push never claims a push row. A push row is skipped as `too_late` after 1 hour, the same hour as the TTL given to the push service.
+- Only a 404 or 410 from the push service removes a device. Apple documents 410 for an expired subscription but does not guarantee it, so a device that signed out can keep its row for a while.
+- One VAPID private key per environment, pasted on /admin/keys (`VAPID_PRIVATE_KEY`); the public key is derived from it. Changing it turns push off on every device until each person turns it on again.

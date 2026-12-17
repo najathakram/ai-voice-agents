@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 import { createClient } from "@/lib/supabase/server";
 import { getConfig } from "@/server/config";
+import { vapidFrom } from "@/modules/notifications/vapid";
 import { effectivePrefs, memberPhone, platformSenderState } from "@/modules/notifications/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 
@@ -28,6 +29,7 @@ async function SettingsContent() {
       isLead={isLead}
       senderState={senderState}
       phone={phone}
+      pushKey={isLead ? (vapidFrom(env.VAPID_PRIVATE_KEY, env.APP_BASE_URL)?.publicKey ?? null) : null}
     />
   );
 }

@@ -150,6 +150,22 @@ test.describe("alerts", () => {
     await expect(page.getByRole("switch", { name: "Text me about urgent calls" })).toHaveCount(0);
     // Staff are only sent the jobs assigned to them, so only that kind is listed.
     await expect(page.getByRole("switch")).toHaveCount(1);
+    // P61: push alerts are for owners and managers only.
+    await expect(page.getByRole("heading", { name: "Push alerts" })).toHaveCount(0);
+    await expect(page.getByRole("switch", { name: "Alerts on this device" })).toHaveCount(0);
+  });
+
+  test("push alerts: an owner sees the section, the switch is off and disabled, and the line under it says why", async ({ browser, page }) => {
+    await signInAs(browser, page, owner);
+    await page.goto("/settings/notifications");
+    await expect(page.getByRole("heading", { name: "Push alerts" })).toBeVisible();
+    const sw = page.getByRole("switch", { name: "Alerts on this device" });
+    await expect(sw).toHaveAttribute("aria-checked", "false");
+    await expect(sw).toBeDisabled();
+    // The test environment has no push key, so the first reason applies (no iPhone or browser reason can come before it).
+    await expect(page.getByTestId("push-reason")).toHaveText("Push alerts are not set up yet.");
+    await expect(page.getByRole("switch", { name: "Show who called on the lock screen" })).toHaveCount(0);
+    await expectNoSeriousA11yViolations(page);
   });
 
   test("another business cannot read or change these alerts", async () => {

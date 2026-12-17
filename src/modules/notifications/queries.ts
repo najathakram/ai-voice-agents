@@ -160,6 +160,8 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
       .eq("tenant_id", tenantId)
       .eq("user_id", userId)
       .eq("kind", "alert")
+      // Push is invisible here: a phone that could not be reached is not something the person can act on (P61).
+      .in("channel", ["email", "sms"])
       .in("status", TROUBLE_STATUSES)
       .gte("created_at", since)
       .order("created_at", { ascending: false })

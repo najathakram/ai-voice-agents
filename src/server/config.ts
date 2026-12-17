@@ -20,6 +20,7 @@ export const PLATFORM_SECRET_NAMES = [
   "GOOGLE_CLIENT_SECRET",
   "RESEND_API_KEY",
   "EMAIL_FROM",
+  "VAPID_PRIVATE_KEY",
 ] as const;
 export type PlatformSecretName = (typeof PLATFORM_SECRET_NAMES)[number];
 
