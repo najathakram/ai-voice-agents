@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-198 tasks: 0 in progress; 20 waiting on the owner; 23 queued; 0 waiting for the merge; 155 done.
+199 tasks: 0 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 155 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## Waiting on the owner (20)
+## Waiting on the owner (21)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -31,6 +31,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 18 | Q58 | MINOR: no retention period exists, but the app mentions a retention policy | Hourly job that only counts until it is switched on; build from the decision record | DEFERRED | Q56 Q51 | 4h | 2026-12-16 | Round 1 backend hunter 2026-12-14. By reading: only webhooks (30 days) and usage signals (180 days) expire. The panel set the periods; switching deletion on is the owner's decision; panel 2026-12-14 (Full, factory/briefs/2026-12-15-r1-refund-retention/decis... |
 | 19 | Q60 | MINOR: the Customers page count takes 2.4 s at 8,000 customers | Count from open jobs instead of every customer | DEFERRED | nothing | 2h | 2026-12-16 | Round 1 backend hunter 2026-12-14. Measured on synthetic load; nothing fails at that size. Lead ruling 2026-12-14: wait until a business nears 3,000 customers |
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-17 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7) |
+| 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-20 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject) |
 
 ## Queue, in the order it will be done (23)
 
@@ -57,8 +58,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | Q91 | MAJOR: the website call-back form has no backend; every request is dropped | A public, rate-limited route that stores the request and alerts platform admins; blocks the site going public | NOT_STARTED | nothing | 4h | 2026-12-18 | Alignment audit 2026-12-16 (row 36) |
 | 20 | Q92 | MAJOR: Privacy and Terms pages do not exist; the site links go nowhere | Public /privacy and /terms routes; the legal text is the owner's | NOT_STARTED | nothing | 1h | owner | Alignment audit 2026-12-16 (row 37) |
 | 21 | Q93 | Voice booking: a staging test call books a real visit, then the owner signs the booking review | Staging call books into a test Google Calendar; owner signs BOOKING_REVIEW; site booking claim becomes true | NOT_STARTED | Q45 | 3h | 2026-12-18 | Owner 2026-12-16: test, then switch on; today callers hear booking is unavailable |
-| 22 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | NOT_STARTED | nothing | 2d | 2026-12-20 | Owner 2026-12-16: build it now; today transfer is off by design |
-| 23 | P61 | Push notifications to the installed phone app for new calls and bookings | Web push channel with per-user opt-in; keys entered through the dashboard; iPhone only when installed to the home screen | NOT_STARTED | nothing | 1d | 2026-12-19 | Owner 2026-12-16: build push; today alerts are bell, email, urgent text |
+| 22 | P61 | Push notifications to the installed phone app for new calls and bookings | Web push channel with per-user opt-in; keys entered through the dashboard; iPhone only when installed to the home screen | NOT_STARTED | nothing | 1d | 2026-12-19 | Owner 2026-12-16: build push; today alerts are bell, email, urgent text |
+| 23 | Q94 | Review minors from PRs 117 and 121: go-live list counts staff invitations as owner ones; Receptionist step links to #phone; verify-loop test misses /admin/operations; built-in transfer tool PATCH skips the type check | Pass firstOwnerInvitations.length; plain text step; add the path; refuse a same-named tool of another type | NOT_STARTED | nothing | 1h | 2026-12-18 | Opus reviews 2026-12-16 (PR 117 PASS, PR 121 PASS), none blocking |
 
 ## Done (155)
 
