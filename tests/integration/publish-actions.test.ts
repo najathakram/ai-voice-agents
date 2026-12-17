@@ -374,15 +374,15 @@ describe("P60 live transfer, end to end", () => {
     await setFacts("Transfer base answer.");
     await setEmergency("transfer");
     expect(await note()).toBe("Live transfer is off: you have not set a transfer number.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phonic.tools.has(TN())).toBe(false);
     expect(phonic.agentTools).not.toContain(TN());
     expect(phonic.prompt).not.toContain("transfer_to_team");
 
-    expect(await A.saveTransfer({ label: "Front desk", phone: FRONT, expectedPhone: null })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: t.tenantId, label: "Front desk", phone: FRONT, expectedPhone: null })).toEqual({ ok: true });
     await setEmergency("callback");
     expect(await note()).toBe("Live transfer is off: emergencies are set to callback.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phonic.tools.has(TN())).toBe(false);
     expect(phonic.prompt).not.toContain("transfer_to_team");
   });
@@ -391,7 +391,7 @@ describe("P60 live transfer, end to end", () => {
     await setEmergency("transfer");
     expect(await view()).toMatchObject({ hasChanges: true });
     expect(await note()).toBe("Live transfer to Front desk starts when you publish.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phonic.tools.get(TN())).toMatchObject({ type: "built_in_transfer_to_phone_number", phone_number: FRONT, on_transfer_no_answer: "return_to_assistant" });
     expect(JSON.stringify(phonic.tools.get(TN()))).not.toMatch(/endpoint|Bearer/);
     expect(phonic.agentTools).toContain(TN());
@@ -402,16 +402,16 @@ describe("P60 live transfer, end to end", () => {
   });
 
   it("the number changed after publishing: the page says calls still go to the old one, shows unpublished changes, and a rollback to it is refused", async () => {
-    expect(await A.saveTransfer({ label: "Cell", phone: CELL, expectedPhone: FRONT })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: t.tenantId, label: "Cell", phone: CELL, expectedPhone: FRONT })).toEqual({ ok: true });
     expect(await view()).toMatchObject({ hasChanges: true, unfinished: null });
     expect(await note()).toBe("Calls still transfer to Front desk until you publish.");
     expect(phoneOnPhonic()).toBe(FRONT); // nothing was pushed by the save
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phoneOnPhonic()).toBe(CELL);
     expect(await note()).toBe("Live transfer is on, to Cell.");
     // The previous release dials the old number: it is refused, nothing is sent, and callers still reach Cell.
     const patches = phonic.patchBodies.length;
-    expect(await A.rollBackReceptionist()).toEqual({ ok: false, code: "transfer_changed" });
+    expect(await A.rollBackReceptionist(t.tenantId)).toEqual({ ok: false, code: "transfer_changed" });
     expect(phonic.patchBodies).toHaveLength(patches);
     expect(phoneOnPhonic()).toBe(CELL);
     expect(await marker()).toBeNull();
@@ -422,7 +422,7 @@ describe("P60 live transfer, end to end", () => {
     expect(await view()).toMatchObject({ hasChanges: true });
     expect(await note()).toBe("Calls still transfer to Cell until you publish.");
     expect(phonic.agentTools).toContain(TN());
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phonic.agentTools).not.toContain(TN());
     expect(phonic.prompt).not.toContain("transfer_to_team");
     expect(await note()).toBe("Live transfer is off: you have not set a transfer number.");
@@ -430,11 +430,11 @@ describe("P60 live transfer, end to end", () => {
 
   it("a number that is one of ours is never put in a release, and the page says it cannot be used", async () => {
     const ours = "+14155550243";
-    expect(await A.saveTransfer({ label: "Desk", phone: ours, expectedPhone: null })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: t.tenantId, label: "Desk", phone: ours, expectedPhone: null })).toEqual({ ok: true });
     await db.from("phone_numbers").insert({ tenant_id: t.tenantId, public_number: "+14155550244", forwarding_did: ours }); // it became one of ours after it was saved
     expect(await note()).toBe("Live transfer is off: that number cannot be used.");
     await setFacts("Our number answer.");
-    expect(await A.publishReceptionist()).toEqual({ ok: true });
+    expect(await A.publishReceptionist(t.tenantId)).toEqual({ ok: true });
     expect(phonic.agentTools).not.toContain(TN());
     expect(phonic.prompt).not.toContain("transfer_to_team");
     expect(JSON.stringify((await db.from("agent_releases").select("config").eq("tenant_id", t.tenantId).eq("status", "published").single()).data)).not.toContain(ours);
