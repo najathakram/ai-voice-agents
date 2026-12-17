@@ -105,6 +105,12 @@ export function LoginForm({
                 {isLoading ? "Signing in…" : "Sign in"}
               </Button>
             </div>
+            <div className="mt-4 text-center text-sm">
+              New to oiee?{" "}
+              <Link href="/auth/sign-up" className="underline underline-offset-4">
+                Create an account
+              </Link>
+            </div>
           </form>
         </CardContent>
       </Card>

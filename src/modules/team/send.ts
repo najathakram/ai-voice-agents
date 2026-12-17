@@ -16,7 +16,7 @@ export function appBaseUrl(): string | null {
 
 export type SendResult =
   | { status: "done"; state: SendState; error: SendErrorCode | null }
-  | { status: "not_found" | "too_soon" | "failed" };
+  | { status: "not_found" | "too_soon" | "payment_required" | "failed" };
 
 /**
  * The one path an invitation email takes (new invitation, Resend, and the expired-link "Send me a new link"):

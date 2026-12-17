@@ -267,7 +267,8 @@ function refundCanceled(i: RefundCopyInput): RefundCopy {
 
 // ---------------------------------------------------------------- notices on the page
 
-export const CHECKOUT_SUCCESS_NOTICE = "Thank you. Your payment can take a minute to show here.";
+export const CHECKOUT_SUCCESS_NOTICE = "Thank you. We're confirming your payment. This takes a few seconds.";
+export const NEXT_GO_LIVE_TEXT = "Next: go live";
 export const CHECKOUT_CANCELED_NOTICE = "Checkout was canceled. No plan was started.";
 export const LOAD_ERROR_TEXT = "We could not load your billing details. Nothing was changed.";
 export const ACTION_ERROR_TEXT = "That did not work. Nothing was changed. Try again in a moment.";

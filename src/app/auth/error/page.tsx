@@ -43,6 +43,11 @@ async function ErrorCard({
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">{message}</p>
         {offerNewLink && inv && <NewLinkOffer invitationId={inv} />}
+        {reason === "link_invalid" && !inv && (
+          <Link href="/auth/sign-up" className="text-sm underline underline-offset-4">
+            Start again
+          </Link>
+        )}
         {noAccess ? (
           <AuthSignOut />
         ) : (

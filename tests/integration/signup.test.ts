@@ -7,6 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 import { serviceClient } from "../support/local-db";
+import { MAILPIT, waitForMail } from "../support/team";
 
 const db = serviceClient();
 
@@ -59,5 +60,42 @@ describe("signup_create_business", () => {
     const { count: phones } = await db.from("member_text_phones").select("tenant_id", { count: "exact", head: true }).eq("tenant_id", tenantId);
     expect(deliveries).toBe(0);
     expect(phones).toBe(0);
+  });
+});
+
+describe("sign-up through the real path", () => {
+  it("sign up, follow the token_hash link from the caught email, call the function, and see only the new business", async () => {
+    const email = `signup-${randomUUID().slice(0, 8)}@synthetic.test`;
+    const password = `Syn-${randomBytes(12).toString("base64url")}9a`;
+    const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const up = await client.auth.signUp({ email, password, options: { data: { business_name: "Real Path Roofing (synthetic)", time_zone: "America/Denver" } } });
+    expect(up.error).toBeNull();
+    // Confirmations are on: no session until the link is followed.
+    expect(up.data.session).toBeNull();
+
+    const mail = await waitForMail(email);
+    const message = (await (await fetch(`${MAILPIT}/api/v1/message/${mail.id}`)).json()) as { HTML: string };
+    const link = /href="([^"]*\/auth\/confirm\?[^"]*)"/.exec(message.HTML)?.[1]?.replaceAll("&amp;", "&");
+    expect(link).toBeTruthy();
+    const url = new URL(link!);
+    expect(url.pathname).toBe("/auth/confirm");
+    expect(url.searchParams.get("type")).toBe("email");
+    expect(url.searchParams.get("next")).toBe("/welcome");
+    const tokenHash = url.searchParams.get("token_hash");
+    expect(tokenHash).toBeTruthy();
+
+    // What /auth/confirm does with the link, here with a client that has never seen this person (a fresh device).
+    const verified = await client.auth.verifyOtp({ token_hash: tokenHash!, type: "email" });
+    expect(verified.error).toBeNull();
+
+    const made = await client.rpc("signup_create_business");
+    expect(made.error).toBeNull();
+    const answer = made.data as { ok: boolean; tenant_id: string; created: boolean };
+    expect(answer).toMatchObject({ ok: true, created: true });
+
+    const { data: visible } = await client.from("tenants").select("id");
+    expect(visible).toEqual([{ id: answer.tenant_id }]);
   });
 });
