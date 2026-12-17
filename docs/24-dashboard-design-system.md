@@ -23,7 +23,7 @@ demo data) and the code agree on why:
 The colours and the accessibility groundwork are sound (semantic tokens, measured contrast, 44 px targets, keyboard order).
 So revision 2 kept the palette and changed hierarchy, structure and craft.
 
-Revision 3 changes only colour and type. The palette moves from software blue to "copper and patina": deep green for actions, a copper dot in the logo, warm stone neutrals. Blue is what every new AI product wears, and deep green reads as settled and safe to a trade owner. The font moves from Inter to the device's own font. It is sharper on each screen, follows the text size setting and loads nothing. The full reasoning and the measured numbers are in `docs/27-brand.md`. Where the two files differ on colour or type, the brand file wins.
+Revision 3 changes only colour and type. On owner decision 2026-12-16 it uses the website brand: Clear sky blue, the Pickup logo and Figtree, replacing the copper and patina palette and the device font. The full reasoning and the measured numbers are in `docs/27-brand.md`. Where the two files differ on colour or type, the brand file wins.
 
 ## 2. Principles
 
@@ -44,28 +44,29 @@ Semantic names only. Components never use raw hex.
 
 | Token | Value | Use | Contrast |
 |---|---|---|---|
-| `background` | `#F6F5F1` (was `#f2f4f7`) | The canvas behind everything | |
+| `background` | `#F7FAFF` | The canvas behind everything | |
 | `card`, `popover` | `#FFFFFF` | Surfaces: groups, cards, sheets | |
-| `foreground` | `#17201D` (was `#172033`) | Text | 15.3:1 on canvas, 16.7:1 on card |
-| `muted-foreground` | `#5A615D` (was `#526174`) | Second lines, meta, help | 5.8:1 on canvas, 6.4:1 on card |
-| `secondary`, `muted` | `#EDEBE5` (was `#e9ecf1`) | Quiet fills: plain buttons, chips, skeletons | muted text 5.3:1 |
-| `border` | `#E2DFD7` (was `#e4e7ec`) | Hairlines between rows. Never a box around a box | |
-| `input` | `#8A877E` (was `#7f8a9b`) | Field borders | 3.6:1 on card, 3.3:1 on canvas |
-| `primary`, `ring` | `#0F665B` (was `#3155c8`) | The one accent: filled button, links, selection, focus | white on it 6.8:1; as text 6.3:1 on canvas |
-| `accent` / `accent-foreground` | `#E6F1EE` / `#0A433C` (was `#eaeffb` / `#1f3a8f`) | Tinted button, selected row, avatar | 9.7:1 |
-| `success` / `-soft` | `#3B6D1F` / `#EAF2E1` (was `#1d7a46` / `#e7f5ed`) | Booked, done, connected | 6.2:1 on card, 5.4:1 on soft |
-| `warning` / `-soft` | `#8A5300` / `#FBF0D9` (was `#9a5b00` / `#fdf3e1`) | Needs you, waiting | 6.3:1 on card, 5.6:1 on soft |
-| `danger`, `destructive` / `-soft` | `#B3261E` / `#FBE9E7` (was `#c62a2f` / `#fdecec`) | Failed, urgent, destructive | 6.5:1 on card, 5.6:1 on soft |
-| `info` / `-soft` | `#0F665B` / `#E6F1EE` (was `#3155c8` / `#eaeffb`) | Neutral notice | 5.9:1 |
+| `foreground` | `#0A1230` | Text | 17.6:1 on canvas, 18.4:1 on card |
+| `muted-foreground` | `#3A446E` | Second lines, meta, help | 9.0:1 on canvas, 9.4:1 on card |
+| `secondary`, `muted`, `sidebar` | `#F0F4FD` | Quiet fills: plain buttons, chips, skeletons | muted text 8.5:1 |
+| `border` | `#D5DEEF` | Hairlines between rows. Never a box around a box | |
+| `input` | `#6F7FA6` | Field borders | 4.0:1 on card, 3.8:1 on canvas |
+| `primary`, `ring` | `#1C59D8` | The one accent: filled button, selection, focus | white on it 6.1:1; as text 5.8:1 on canvas |
+| `accent` / `accent-foreground` | `#E2EAFB` / `#0A1230` | Tinted button, selected row, avatar | 15.2:1 |
+| `success` / `-soft` | `#3B6D1F` / `#EAF2E1` | Booked, done, connected | 6.2:1 on card, 5.4:1 on soft |
+| `warning` / `-soft` | `#8A5300` / `#FBF0D9` | Needs you, waiting | 6.3:1 on card, 5.6:1 on soft |
+| `danger`, `destructive` / `-soft` | `#9F1239` / `#FFF1F3` | Failed, urgent, destructive | 8.0:1 on card, 7.3:1 on soft |
+| `info` / `-soft` | `#1646B4` / `#F0F4FD` | Neutral notice | 7.4:1 |
+| `chart-1` to `chart-5` | `#1C59D8`, `#174BBB`, `#98BCF0`, `#0B1437`, `#3A446E` | Chart series | |
 
-Rules: accent is for things you can press and for selection, never for decoration. A status colour is never the accent. Copper is only the logo dot, never a button, warning or chart colour.
-Avatars use five tints with dark ink of the same hue, at least 6.4:1 (measured 6.6 to 9.7): patina `#E6F1EE` / `#0A433C`, moss `#EAF2E1` / `#2F5718`, sand `#F3ECD9` / `#6B4E00`, clay `#F6E6DF` / `#7A3B1E`, slate `#E8EAEE` / `#2F3B4D`. They are picked from the name so a person keeps their colour.
+Rules: accent is for things you can press and for selection, never for decoration. A status colour is never the accent.
+Avatars use five tints with dark ink of the same hue, at least 6.4:1 (measured 6.6 to 9.7): sky `#E2EAFB` / `#0A1230`, moss `#EAF2E1` / `#2F5718`, sand `#F3ECD9` / `#6B4E00`, clay `#F6E6DF` / `#7A3B1E`, slate `#E8EAEE` / `#2F3B4D`. They are picked from the name so a person keeps their colour.
 
 Dark theme: not shipped. Values are reserved (canvas `#101614`, card `#18201E`, text `#ECEFEA`, muted `#A3ADA7`, accent for actions `#7DBDAF`, logo dot `#E58A4A`, all measured at 7.2:1 or more) and need their own pass before release.
 
 ### 3.2 Type
 
-The device's own font (San Francisco on iPhone and Mac, Segoe on Windows, Roboto on Android), with no web font loaded. Inter is removed. Stack: `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`. Print and the website use Atkinson Hyperlegible Next, not loaded in the app. Tabular numbers (`font-variant-numeric: tabular-nums`) for times, durations, counts and money. Sizes are in `rem` so the reader's text size setting scales the layout.
+Figtree, loaded with `next/font/google` at weights 400, 500, 600 and 700 (no runtime request). Stack: `var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`. Tabular numbers (`font-variant-numeric: tabular-nums`) for times, durations, counts and money. Sizes are in `rem` so the reader's text size setting scales the layout.
 
 | Style | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|

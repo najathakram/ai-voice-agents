@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
+import { Figtree } from "next/font/google";
 import { PwaClient } from "@/components/pwa/pwa-client";
 import "./globals.css";
+
+const figtree = Figtree({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-figtree", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "oiee", template: "%s | oiee" },
@@ -14,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f6f5f1",
+  themeColor: "#f7faff",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -22,7 +25,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" className={figtree.variable}>
       <body className="min-h-svh font-sans">
         <PwaClient register={process.env.NODE_ENV === "production"} />
         {children}

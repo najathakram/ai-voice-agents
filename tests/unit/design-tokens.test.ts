@@ -24,7 +24,7 @@ describe("design tokens", () => {
   });
   it("globals.css carries the palette, type, shadow and bar tokens", () => {
     const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
-    for (const s of ["--background: #f6f5f1", "--text-display: 1.75rem", "--shadow-card:", ".material-bar"]) {
+    for (const s of ["--background: #f7faff", "--text-display: 1.75rem", "--shadow-card:", ".material-bar"]) {
       expect(css).toContain(s);
     }
   });

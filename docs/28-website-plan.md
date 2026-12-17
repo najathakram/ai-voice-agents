@@ -190,7 +190,7 @@ One column. No menu. In this order:
 
 ## 7. Design and motion
 
-**Look.** The brand in `docs/27-brand.md`: warm stone ground, deep patina green for the one action colour, copper only in the logo dot, the four-letter box as the logo. Large plain type in Atkinson Hyperlegible Next, chosen because it stays readable on a phone in daylight. No stock photos of smiling tradespeople. The pictures are real screens of the app with example data, and the call itself shown as a short written conversation.
+**Look.** The brand in `docs/27-brand.md`: Clear sky blue ground and one brand blue `#1C59D8` for the action colour, the Pickup logo. Large plain type in Figtree, chosen because it stays readable on a phone in daylight. No stock photos of smiling tradespeople. The pictures are real screens of the app with example data, and the call itself shown as a short written conversation.
 
 **Phone first.** Most visitors are on a phone. On a phone a bar stays at the bottom with the two actions: "Hear it" and "Get set up".
 
@@ -198,7 +198,7 @@ One column. No menu. In this order:
 
 | Moment | What moves | How |
 | --- | --- | --- |
-| Top of Home | The copper dot of the logo rings twice like a desk bell. A call card settles into place. Plays once, about two seconds. | One GSAP timeline |
+| Top of Home | The lifted arc of the Pickup mark lifts once like a call being answered. A call card settles into place. Plays once, about two seconds. | One GSAP timeline |
 | "What happens on a call" | On a desktop the section holds still while you scroll. The conversation builds line by line on the left as the five steps advance on the right. On a phone the steps simply appear one by one. | ScrollTrigger, pinned from 1024 px up only |
 | "One afternoon" | The "without" column ends on a missed-call mark. The "with" column ends on the booked card. | A short staggered reveal |
 

@@ -6,63 +6,62 @@
 /*
  * Design tokens: docs/24-dashboard-design-system.md, decision docs/adr/ADR-002-ui-design-system.md.
  * Light theme first. Semantic names only; components never use raw hex.
- * Contrast (WCAG 2.x, measured, docs/27-brand.md section 3.5): foreground on background 15.27:1, on card 16.66:1,
- * on secondary 13.97:1; muted-foreground on background 5.83:1, on card 6.36:1, on secondary 5.33:1, on accent 5.51:1;
- * primary-foreground on primary 6.84:1; primary on card 6.84:1, on background 6.27:1, on secondary 5.73:1;
- * accent-foreground on accent 9.67:1; status text on soft fills at least 5.39:1 and on card at least 6.19:1;
- * warning text on accent 5.48:1; input border on card 3.59:1 (WCAG 1.4.11).
+ * Contrast (WCAG 2.x, measured, docs/27-brand.md): foreground on background 17.58:1, on card 18.39:1, on secondary 16.69:1;
+ * muted-foreground on background 8.99:1, on card 9.41:1, on secondary 8.54:1, on accent 7.79:1; primary-foreground on primary 6.05:1;
+ * primary on card 6.05:1, on background 5.78:1; info on info-soft 7.42:1; danger on danger-soft 7.30:1; success on its soft 5.39:1;
+ * warning on its soft 5.60:1; input border on card 3.99:1 (WCAG 1.4.11). Urgent calls use danger (#9f1239), not a separate token.
  */
 :root {
   --radius: 0.625rem;
 
-  --background: #f6f5f1;
-  --foreground: #17201d;
+  --background: #f7faff;
+  --foreground: #0a1230;
   --card: #ffffff;
-  --card-foreground: #17201d;
+  --card-foreground: #0a1230;
   --popover: #ffffff;
-  --popover-foreground: #17201d;
-  --primary: #0f665b;
+  --popover-foreground: #0a1230;
+  --primary: #1c59d8;
   --primary-foreground: #ffffff;
-  --secondary: #edebe5;
-  --secondary-foreground: #17201d;
-  --muted: #edebe5;
-  --muted-foreground: #5a615d;
-  --accent: #e6f1ee;
-  --accent-foreground: #0a433c;
-  --destructive: #b3261e;
+  --secondary: #f0f4fd;
+  --secondary-foreground: #0a1230;
+  --muted: #f0f4fd;
+  --muted-foreground: #3a446e;
+  --accent: #e2eafb;
+  --accent-foreground: #0a1230;
+  --destructive: #9f1239;
   --destructive-foreground: #ffffff;
-  --border: #e2dfd7;
-  --input: #8a877e;
-  --ring: #0f665b;
+  --border: #d5deef;
+  --input: #6f7fa6;
+  --ring: #1c59d8;
 
   /* Status: green only for true success, amber for action required, red for failure. */
   --success: #3b6d1f;
   --success-soft: #eaf2e1;
   --warning: #8a5300;
   --warning-soft: #fbf0d9;
-  --danger: #b3261e;
-  --danger-soft: #fbe9e7;
-  --info: #0f665b;
-  --info-soft: #e6f1ee;
+  --danger: #9f1239;
+  --danger-soft: #fff1f3;
+  --info: #1646b4;
+  --info-soft: #f0f4fd;
 
-  --sidebar: #edebe5;
-  --sidebar-foreground: #17201d;
-  --sidebar-primary: #0f665b;
+  --sidebar: #f0f4fd;
+  --sidebar-foreground: #0a1230;
+  --sidebar-primary: #1c59d8;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #ffffff;
-  --sidebar-accent-foreground: #17201d;
-  --sidebar-border: #e2dfd7;
-  --sidebar-ring: #0f665b;
+  --sidebar-accent-foreground: #0a1230;
+  --sidebar-border: #d5deef;
+  --sidebar-ring: #1c59d8;
 
-  --chart-1: #3155c8;
-  --chart-2: #6b84d9;
-  --chart-3: #9aaae0;
-  --chart-4: #526174;
-  --chart-5: #a5b0bf;
+  --chart-1: #1c59d8;
+  --chart-2: #174bbb;
+  --chart-3: #98bcf0;
+  --chart-4: #0b1437;
+  --chart-5: #3a446e;
 }
 
 @theme inline {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-sm: calc(var(--radius) - 4px);
@@ -81,7 +80,7 @@
   --text-meta: 0.8125rem;
   --text-meta--line-height: 1.125rem;
 
-  --shadow-card: 0 1px 2px rgb(23 32 29 / 0.05), 0 2px 6px rgb(23 32 29 / 0.04);
+  --shadow-card: 0 1px 2px rgb(10 18 48 / 0.05), 0 2px 6px rgb(10 18 48 / 0.04);
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 

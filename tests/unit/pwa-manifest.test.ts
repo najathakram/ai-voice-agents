@@ -13,8 +13,8 @@ describe("web app manifest", () => {
     expect(m.start_url).toBe("/");
     expect(m.scope).toBe("/");
     expect(m.display).toBe("standalone");
-    expect(m.background_color).toBe("#f6f5f1");
-    expect(m.theme_color).toBe("#f6f5f1");
+    expect(m.background_color).toBe("#f7faff");
+    expect(m.theme_color).toBe("#f7faff");
   });
   it("lists 192, 512 and one maskable icon", () => {
     const icons = m.icons ?? [];
