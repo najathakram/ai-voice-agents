@@ -63,11 +63,11 @@ Semantic names only. Components never use raw hex.
 Rules: accent is for things you can press and for selection, never for decoration. A status colour is never the accent.
 Avatars use five tints with dark ink of the same hue, at least 6.4:1 (measured 6.6 to 9.7): sky `#E2EAFB` / `#0A1230`, moss `#EAF2E1` / `#2F5718`, sand `#F3ECD9` / `#6B4E00`, clay `#F6E6DF` / `#7A3B1E`, slate `#E8EAEE` / `#2F3B4D`. They are picked from the name so a person keeps their colour.
 
-Dark theme: not shipped. Values are reserved (canvas `#101614`, card `#18201E`, text `#ECEFEA`, muted `#A3ADA7`, accent for actions `#7DBDAF`, all measured at 7.2:1 or more) and need their own pass before release.
+Dark theme: not shipped. Its values were drawn for the retired patina palette and will be derived again from the blue palette, measured at 7:1 or more, before it ships.
 
 ### 3.2 Type
 
-Figtree, loaded with `next/font/google` at weights 400, 500, 600 and 700 (no runtime request). Stack: `var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`. Tabular numbers (`font-variant-numeric: tabular-nums`) for times, durations, counts and money. Sizes are in `rem` so the reader's text size setting scales the layout.
+Figtree, loaded with `next/font/google` at weights 400, 500, 600 and 700 (no runtime request). Stack: `var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`. Tabular numbers (`font-variant-numeric: tabular-nums`) for times, durations, counts and money. Sizes are in `rem` so the reader's text size setting scales the layout. `globals.css` defines `display`, `headline` and `meta` today; the other styles are planned and are added when a component first needs one.
 
 | Style | Size / line | Weight | Tracking | Use |
 |---|---|---|---|---|
@@ -90,6 +90,8 @@ Rules: hierarchy comes from size, weight and colour together. A row has at most 
 - **Materials:** the top bar and the phone tab bar are translucent (`background` at 80%, blur 20 px) so content scrolls under them. With `prefers-reduced-transparency` or `prefers-contrast: more` they are solid with a hairline.
 
 ### 3.4 Motion
+
+`globals.css` defines `ease-out` and `shadow-card` today; the duration tokens, `ease-in-out` and `shadow-overlay` are planned and are added when a component first needs one.
 
 | Token | Value | Use |
 |---|---|---|

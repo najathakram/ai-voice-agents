@@ -206,15 +206,15 @@
 }
 
 :root {
-  --appt-staff-blue: #3155c8;
-  --appt-staff-slate: #526174;
+  --appt-staff-blue: #1646b4;
+  --appt-staff-slate: #3a446e;
   --appt-staff-green: #1d7a46;
   --appt-staff-amber: #c2410c;
   --appt-staff-violet: #6d3fc0;
 }
 
 .dark {
-  --appt-staff-blue: #8da3ec;
+  --appt-staff-blue: #98bcf0;
   --appt-staff-slate: #a5b0bf;
   --appt-staff-green: #5cc489;
   --appt-staff-amber: #fb923c;
