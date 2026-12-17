@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RESERVED_PARAMETER_NAMES, bookingApproved, bookingCanonical, compileAgent, type CompileInput, type CompiledTool, type ToolDefinition } from "@/modules/receptionist/compile";
 import { FIXED_LINES, PROMPT_SAFETY, PROMPT_SWITCH, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
-import { BOOKING_REVIEW, SKILL_BOOKING_V2 } from "@/modules/receptionist/skills";
+import { BOOKING_REVIEW, SKILL_BOOKING_V2, SKILLS } from "@/modules/receptionist/skills";
 import { KnowledgeContentSchema, corePathsOf, pathsOf, type KnowledgeContent, type TranslationRow } from "@/modules/receptionist/types";
 
 const PUBLISHED = "2026-12-05T12:00:00Z";
@@ -199,6 +199,15 @@ describe("compileAgent", () => {
       expect(agent.system_prompt).not.toMatch(/\bpesos\b/i);
     }
     expect(compileAgent(input()).agent.system_prompt).toContain("We are the cheapest");
+  });
+
+  it("the skills are written for any customer-facing business: no trade words, no en or em dashes, intake compiled in", () => {
+    const text = Object.values(SKILLS).join("\n");
+    expect(text).not.toMatch(/construction|\btrade\b|measurement|material|bid\b|estimator|project|property/i);
+    expect(text).not.toMatch(/[–—]/);
+    const prompt = compileAgent(input()).agent.system_prompt;
+    expect(prompt).toContain(SKILLS.intake);
+    expect(prompt).toContain(SKILLS.discovery);
   });
 
   it("booking is described as not available", () => {

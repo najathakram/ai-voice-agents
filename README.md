@@ -7,6 +7,8 @@ For autonomous implementation, start with `FACTORY-START.md` and `CLAUDE-FACTORY
 # AI receptionist | Production engineering handoff
 Revision 2.0 | 9 December 2026 | Proposed, not deployed
 
+**Who it is for:** oiee is for contractors: plumbers, roofers, builders, electricians and HVAC companies. It also fits any business that takes calls from customers, such as clinics, salons, cleaners, law and accounting offices, property managers and repair shops.
+
 **Start here:** Read `CLAUDE.md`, `START-CLAUDE.md`, `docs/00-decisions.md`, and `docs/13-srs.md`. The original planning documents are updated and supplemented here. This package is a specification, not application source code. No customer secrets, data, vendor accounts or production routing have been configured.
 
 ## Deliverables

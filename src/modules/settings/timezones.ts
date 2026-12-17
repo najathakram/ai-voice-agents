@@ -1,4 +1,4 @@
-/** Time zones offered on the Business screen: the ones a North American trade business uses. The database accepts any valid zone. */
+/** Time zones offered on the Business screen: the ones a North American business uses. The database accepts any valid zone. */
 export const TIMEZONE_CHOICES: readonly { value: string; label: string }[] = [
   { value: "America/New_York", label: "Eastern Time (New York)" },
   { value: "America/Chicago", label: "Central Time (Chicago)" },
