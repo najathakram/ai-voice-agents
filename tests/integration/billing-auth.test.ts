@@ -19,9 +19,10 @@ vi.mock("@/modules/tenancy/context", async () => {
   const actual = await vi.importActual<typeof import("@/modules/tenancy/context")>("@/modules/tenancy/context");
   return {
     ...actual,
-    requireRole: async (allowed: readonly MemberRole[]) => {
+    requireRole: async (allowed: readonly MemberRole[], expectedTenantId?: string | null) => {
       const c = state.caller;
       if (!c) throw new actual.AuthorizationError("unauthenticated");
+      if (expectedTenantId !== state.tenantId) throw new actual.AuthorizationError("stale_tenant");
       if (!allowed.includes(c.role)) throw new actual.AuthorizationError("forbidden");
       return {
         userId: c.userId,
@@ -54,8 +55,12 @@ afterAll(async () => {
   await deleteTenant(db, tenant.tenantId);
 });
 
-const post = (path: string, body = "{}") =>
-  new NextRequest(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body });
+const post = (path: string, body = "{}", tenantHeader: string | null = state.tenantId) =>
+  new NextRequest(`http://localhost${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(tenantHeader ? { "x-tenant-id": tenantHeader } : {}) },
+    body,
+  });
 
 function as(role: MemberRole | null) {
   state.caller = role ? callers.get(role)! : null;
@@ -87,6 +92,20 @@ describe.each([
     as("owner");
     const res = await call();
     expect([401, 403]).not.toContain(res.status);
+  });
+});
+
+describe("a page left open for another business", () => {
+  it.each([
+    ["checkout", () => checkout.POST(post("/api/billing/checkout", "{}", null))],
+    ["portal", () => portal.POST(post("/api/billing/portal", "{}", null))],
+    ["checkout (another business)", () => checkout.POST(post("/api/billing/checkout", "{}", "00000000-0000-4000-8000-000000000000"))],
+    ["portal (another business)", () => portal.POST(post("/api/billing/portal", "{}", "00000000-0000-4000-8000-000000000000"))],
+  ])("%s without the open business's id answers 409 stale_tenant before any Stripe work", async (_n, call) => {
+    as("owner");
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "stale_tenant" });
   });
 });
 

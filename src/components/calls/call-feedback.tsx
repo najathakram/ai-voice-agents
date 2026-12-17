@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useNotify } from "@/components/calls/notice-host";
 import { useTodayActions } from "@/components/today/today-queue";
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { failureMessage } from "@/components/customers/messages";
 import { recordSignal } from "@/lib/signals";
 import { FEEDBACK_LABEL, FEEDBACK_REASONS, type FeedbackReason } from "@/modules/calls/feedback";
@@ -17,6 +18,7 @@ import type { ActionResult } from "@/modules/customers/result";
  */
 export function CallFeedback({ callId, mine }: { callId: string; mine: FeedbackReason | null }) {
   const notify = useNotify();
+  const tenantId = useTenantStamp();
   const area = useTodayActions() ? "today" : "calls";
   const [current, setCurrent] = useState<FeedbackReason | null>(mine);
   const [open, setOpen] = useState(false);
@@ -42,7 +44,7 @@ export function CallFeedback({ callId, mine }: { callId: string; mine: FeedbackR
 
   async function save(reason: FeedbackReason | null): Promise<ActionResult> {
     try {
-      return reason ? await setCallFeedback({ callId, reason }) : await withdrawCallFeedback({ callId });
+      return reason ? await setCallFeedback({ tenantId, callId, reason }) : await withdrawCallFeedback({ tenantId, callId });
     } catch {
       return { ok: false, code: "failed" };
     }

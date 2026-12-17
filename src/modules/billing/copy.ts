@@ -1,3 +1,4 @@
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { formatCents, type Rounding } from "./money";
 import type { BillingState, OverageMode, RefundState } from "./types";
 
@@ -288,6 +289,8 @@ export function billingActionError(code: string | null): string {
       return "There is nothing to manage yet. Subscribe first.";
     case "forbidden":
       return "Only the owner can change billing.";
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     default:
       return ACTION_ERROR_TEXT;
   }

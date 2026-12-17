@@ -113,7 +113,7 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   const section = publishSection(page);
   await expect(section.getByTestId("publish-state")).toHaveText("Live: version 1");
   await expect(section).toContainText("You have published changes that callers do not hear yet.");
-  await expect(section).toContainText("Live transfer to a person is not on yet");
+  await expect(section).toContainText("Live transfer is off: you have not set a transfer number.");
   await expectNoSeriousA11yViolations(page);
 
   // Keyboard: the button opens the confirm step, which says what callers will hear; Escape closes it and focus comes back.

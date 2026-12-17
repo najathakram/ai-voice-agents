@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STALE_REFUND_TEXT, emptyListText, lengthText, parseRefundReview, refundFailText, windowIsOver } from "@/modules/platform/refund-review";
+import { STALE_REFUND_TEXT, emptyListText, lengthText, parseRefundReview, refundFailText, releaseAmount, windowIsOver } from "@/modules/platform/refund-review";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const base = {
@@ -21,6 +21,18 @@ describe("the refund card's read (Q51)", () => {
     expect(refundFailText("stale", false)).not.toBe(STALE_REFUND_TEXT);
     expect(refundFailText("stale", false)).not.toContain("calls below");
     expect(refundFailText("failed", true)).not.toBe(STALE_REFUND_TEXT);
+  });
+
+  it("the amount field takes the forms the rest of the app takes, and a refusal says why (Q85)", () => {
+    expect(releaseAmount("599")).toEqual({ cents: 59_900, issue: null });
+    expect(releaseAmount("$599")).toEqual({ cents: 59_900, issue: null });
+    expect(releaseAmount("1,000.50")).toEqual({ cents: 100_050, issue: null });
+    expect(releaseAmount("599.00")).toEqual({ cents: 59_900, issue: null });
+    expect(releaseAmount("abc")).toEqual({ cents: null, issue: "Enter the amount in dollars, such as 599 or 1,000.50." });
+    expect(releaseAmount("")).toMatchObject({ cents: null, issue: expect.stringContaining("such as 599") });
+    expect(releaseAmount("0")).toEqual({ cents: null, issue: "Enter an amount above $0." });
+    expect(releaseAmount("1,000,000.01")).toEqual({ cents: null, issue: "The most you can send back is $1,000,000.00." });
+    expect(releaseAmount("1,000,000")).toEqual({ cents: 100_000_000, issue: null });
   });
 
   it("accepts the database answer, calls the refusal absent and anything else unreadable", () => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { retryDelivery } from "@/modules/notifications/actions";
@@ -42,6 +43,7 @@ export function CouldNotDeliver({
   notify: Notice;
   onChanged: () => void;
 }) {
+  const tenantId = useTenantStamp();
   const [busy, setBusy] = useState<string | null>(null);
   // Rows the database refused as too old, oldest first: a page left open past the limit still offered the button.
   const [refused, setRefused] = useState<readonly string[]>([]);
@@ -55,7 +57,7 @@ export function CouldNotDeliver({
   async function again(id: string) {
     setBusy(id);
     try {
-      const r = await retryDelivery({ deliveryId: id });
+      const r = await retryDelivery({ tenantId, deliveryId: id });
       if (r.ok) {
         notify("We will try again.");
         onChanged();

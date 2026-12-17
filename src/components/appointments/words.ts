@@ -1,4 +1,4 @@
-import type { MemberRole } from "@/modules/tenancy/model";
+import { type MemberRole, STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import type { VisitOk } from "@/modules/scheduling/book";
 import type { CalendarLeftover, ScheduleError } from "@/modules/scheduling/types";
 import { dayOf } from "./range";
@@ -47,6 +47,7 @@ const REASONS: Record<ScheduleError, string> = {
   calendar_unavailable: "Google Calendar did not answer. Try again in a few minutes.",
   calendar_failed: "Google Calendar did not answer. Try again in a few minutes.",
   forbidden: "You do not have permission to move visits.",
+  stale_tenant: STALE_TENANT_TEXT,
   not_found: "This visit no longer exists.",
   invalid: "Could not move the visit.",
   hold_expired: "Could not move the visit.",
@@ -82,11 +83,13 @@ export function undoneToast(r: VisitOk, timeZone: string): string {
 }
 
 export function undoRefusedToast(code: ScheduleError, staffName?: string): string {
+  if (code === "stale_tenant") return STALE_TENANT_TEXT;
   // Only the reasons that fit any undo; the rest of the move words would talk about moving.
   return SPECIFIC.includes(code) ? `Could not undo. ${reasonFor(code, staffName)}` : "Could not undo.";
 }
 
 export function refusedToast(code: ScheduleError, backAtIso: string, timeZone: string, staffName?: string): string {
+  if (code === "stale_tenant") return STALE_TENANT_TEXT;
   // "The visit is back" is only true when our move was refused. A changed, missing or closed visit is somewhere else.
   if (code === "changed" || code === "not_found" || code === "invalid_state") return reasonFor(code, staffName);
   return `${reasonFor(code, staffName)} The visit is back at ${whenLabel(backAtIso, timeZone)}.`;
@@ -97,6 +100,7 @@ const COULD_NOT = { cancel: "Could not cancel the visit.", finish: "Could not ma
 
 /** Why a cancel, mark-done, no show or new visit was refused (the move words in REASONS talk about moving). */
 export function failedToast(what: keyof typeof COULD_NOT, code: ScheduleError, staffName?: string): string {
+  if (code === "stale_tenant") return STALE_TENANT_TEXT;
   if (SPECIFIC.includes(code)) return reasonFor(code, staffName);
   if (code === "too_early") return "This visit has not started yet.";
   if (code === "forbidden") return "You do not have permission to do that.";

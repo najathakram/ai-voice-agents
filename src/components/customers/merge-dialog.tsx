@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -42,6 +43,7 @@ type Found = { q: string; items: PickerItem[] | null };
 
 function MergeBody({ intoId, intoTitle, initialQuery, onMerged, close }: { intoId: string; intoTitle: string; initialQuery: string; onMerged?: () => void; close: () => void }) {
   const { perform } = useCustomerActions();
+  const tenantId = useTenantStamp();
   const [q, setQ] = useState(initialQuery);
   const [found, setFound] = useState<Found | null>(null);
   const [picked, setPicked] = useState<PickerItem | null>(null);
@@ -71,9 +73,9 @@ function MergeBody({ intoId, intoTitle, initialQuery, onMerged, close }: { intoI
     const from = picked;
     setFailed(null);
     startTransition(async () => {
-      const r = await perform(() => mergeContacts({ fromId: from.id, intoId }), {
+      const r = await perform(() => mergeContacts({ tenantId, fromId: from.id, intoId }), {
         success: "Merged. You can undo this.",
-        undo: () => () => unmergeContact({ contactId: from.id }),
+        undo: () => () => unmergeContact({ tenantId, contactId: from.id }),
         // The dialog is modal, so a toast behind it would not be announced: the failure is said here, beside the button.
         quietFail: true,
       });

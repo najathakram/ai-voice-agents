@@ -191,9 +191,22 @@ describe("rows", () => {
   it("opens a call page for a call and Customers for a lead", () => {
     expect(subjectHref("call", "abc")).toBe("/calls/abc");
     expect(subjectHref("lead", "x")).toBe("/customers");
+    expect(subjectHref("appointment", "x")).toBe("/appointments");
     expect(subjectHref("system", null)).toBeNull();
     // A live urgent call has no call row yet: it opens Today.
     expect(subjectHref("call", null)).toBe("/");
+  });
+  it("opens the customer of a job and the visit on its own day (Q84)", () => {
+    expect(subjectHref("lead", "job1", { contactId: "c1", visitAt: null, timeZone: "UTC" })).toBe("/customers?c=c1&j=job1");
+    // 02:00 UTC on Dec 14 is still Dec 13 in Chicago: the visit is looked up on the day the business sees.
+    expect(subjectHref("appointment", "v1", { contactId: null, visitAt: "2026-12-14T02:00:00Z", timeZone: "America/Chicago" })).toBe("/appointments?view=week&date=2026-12-13&v=v1");
+    expect(subjectHref("appointment", "v1", { contactId: null, visitAt: null, timeZone: "UTC" })).toBe("/appointments");
+  });
+  it("counts the plan in minutes, as Billing does (Q83 M8)", () => {
+    for (const k of ["usage_80", "usage_100"] as const) {
+      expect(KIND_INFO[k].sentence).toMatch(/minutes\.$/);
+      expect(KIND_INFO[k].sentence).not.toMatch(/calls/);
+    }
   });
   it("shows relative time, then the date", () => {
     const now = new Date("2026-12-11T15:00:00Z");

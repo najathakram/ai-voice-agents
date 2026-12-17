@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { GoogleActionResult } from "@/components/settings/scheduling/google-model";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
+import { sentTenantId } from "@/modules/tenancy/model";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { checkNowCore, disconnectCore, googleHttp } from "./connect";
@@ -17,18 +18,19 @@ import { checkNowCore, disconnectCore, googleHttp } from "./connect";
  */
 const Input = z.object({ staffId: z.uuid() });
 
-async function tenantFor(roles: readonly ("owner" | "manager")[]): Promise<{ tenantId: string } | { code: "forbidden" | "failed" }> {
+async function tenantFor(roles: readonly ("owner" | "manager")[], raw: unknown): Promise<{ tenantId: string } | { code: "forbidden" | "stale_tenant" | "failed" }> {
   try {
-    return { tenantId: (await requireRole(roles)).active.tenantId };
+    return { tenantId: (await requireRole(roles, sentTenantId(raw))).active.tenantId };
   } catch (e) {
-    return { code: e instanceof AuthorizationError ? "forbidden" : "failed" };
+    if (e instanceof AuthorizationError) return { code: e.reason === "stale_tenant" ? "stale_tenant" : "forbidden" };
+    return { code: "failed" };
   }
 }
 
-export async function disconnectGoogle(input: { staffId: string }): Promise<GoogleActionResult> {
+export async function disconnectGoogle(input: { tenantId: string; staffId: string }): Promise<GoogleActionResult> {
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const t = await tenantFor(["owner"]);
+  const t = await tenantFor(["owner"], input);
   if ("code" in t) return { ok: false, code: t.code };
   try {
     const result = await disconnectCore(createServiceClient(), googleConfigFrom(await getConfig()), t.tenantId, parsed.data.staffId, googleHttp());
@@ -39,10 +41,10 @@ export async function disconnectGoogle(input: { staffId: string }): Promise<Goog
   }
 }
 
-export async function checkGoogleNow(input: { staffId: string }): Promise<GoogleActionResult> {
+export async function checkGoogleNow(input: { tenantId: string; staffId: string }): Promise<GoogleActionResult> {
   const parsed = Input.safeParse(input);
   if (!parsed.success) return { ok: false, code: "invalid" };
-  const t = await tenantFor(["owner"]);
+  const t = await tenantFor(["owner"], input);
   if ("code" in t) return { ok: false, code: t.code };
   try {
     const result = await checkNowCore(createServiceClient(), t.tenantId, parsed.data.staffId);

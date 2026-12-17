@@ -23,6 +23,7 @@ const Q = await import("@/modules/receptionist/agent-queries");
 
 const db = serviceClient();
 type Member = { client: SupabaseClient; userId: string };
+let T = ""; // the business the current caller's page is for
 let a: SyntheticTenant;
 let b: SyntheticTenant;
 let owner: Member;
@@ -33,6 +34,7 @@ const userIds: string[] = [];
 const as = (m: Member, tenant: SyntheticTenant) => {
   h.client = m.client;
   h.jar.set("active_tenant", tenant.tenantId);
+  T = tenant.tenantId;
 };
 const faqIds = async (t: SyntheticTenant, status: string) => {
   const { data } = await db.from("knowledge_versions").select("content").eq("tenant_id", t.tenantId).eq("status", status).maybeSingle();
@@ -61,37 +63,37 @@ afterAll(async () => {
 describe("FAQ facts", () => {
   it("a manager adds a question: it lands as a draft, not live; staff cannot", async () => {
     as(staff, a);
-    expect(await A.saveFaq({ id: "free-estimates", question: "Free estimates?", answer: "Yes.", revision: null })).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Yes.", revision: null })).toEqual({ ok: false, code: "forbidden" });
     as(manager, a);
-    expect(await A.saveFaq({ id: "free-estimates", question: "Free estimates?", answer: "Yes, free.", revision: null })).toEqual({ ok: true });
+    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Yes, free.", revision: null })).toEqual({ ok: true });
     expect(await faqIds(a, "draft")).toEqual(["free-estimates"]);
     expect(await faqIds(a, "published")).toEqual([]);
   });
 
   it("a stale revision is refused; the right one edits in place; remove works", async () => {
     as(owner, a);
-    expect(await A.saveFaq({ id: "hours", question: "Open Sundays?", answer: "No.", revision: null })).toEqual({ ok: false, code: "stale" });
+    expect(await A.saveFaq({ tenantId: T, id: "hours", question: "Open Sundays?", answer: "No.", revision: null })).toEqual({ ok: false, code: "stale" });
     const k = await Q.loadKnowledge(a.tenantId);
     expect(k).toMatchObject({ hasDraft: true, isLive: false, revision: 1 });
-    expect(await A.saveFaq({ id: "free-estimates", question: "Free estimates?", answer: "Always free.", revision: 1 })).toEqual({ ok: true });
+    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Always free.", revision: 1 })).toEqual({ ok: true });
     expect((await Q.loadKnowledge(a.tenantId))!.content!.faqs).toEqual([{ id: "free-estimates", question: "Free estimates?", answer: "Always free." }]);
-    expect(await A.saveFaq({ id: "sundays", question: "Open Sundays?", answer: "No.", revision: 2 })).toEqual({ ok: true });
-    expect(await A.removeFaq({ id: "sundays", revision: 3 })).toEqual({ ok: true });
-    expect(await A.removeFaq({ id: "nope", revision: 4 })).toEqual({ ok: false, code: "not_found" });
-    expect(await A.saveFaq({ id: "x", question: "", answer: "y", revision: 4 })).toEqual({ ok: false, code: "invalid" });
+    expect(await A.saveFaq({ tenantId: T, id: "sundays", question: "Open Sundays?", answer: "No.", revision: 2 })).toEqual({ ok: true });
+    expect(await A.removeFaq({ tenantId: T, id: "sundays", revision: 3 })).toEqual({ ok: true });
+    expect(await A.removeFaq({ tenantId: T, id: "nope", revision: 4 })).toEqual({ ok: false, code: "not_found" });
+    expect(await A.saveFaq({ tenantId: T, id: "x", question: "", answer: "y", revision: 4 })).toEqual({ ok: false, code: "invalid" });
   });
 
   it("only an owner publishes, and then the question is live", async () => {
     as(manager, a);
-    expect(await A.publishKnowledge(1, null)).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.publishKnowledge(T, 1, null)).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
     const { revision, draftId } = (await Q.loadKnowledge(a.tenantId))!;
-    expect(await A.publishKnowledge(revision! - 1, draftId)).toEqual({ ok: false, code: "changed" }); // the draft was saved again since the screen showed it
-    expect(await A.publishKnowledge(revision, draftId)).toEqual({ ok: true });
+    expect(await A.publishKnowledge(T, revision! - 1, draftId)).toEqual({ ok: false, code: "changed" }); // the draft was saved again since the screen showed it
+    expect(await A.publishKnowledge(T, revision, draftId)).toEqual({ ok: true });
     expect(await faqIds(a, "published")).toEqual(["free-estimates"]);
-    expect(await A.publishKnowledge(null, null)).toEqual({ ok: false, code: "no_draft" });
+    expect(await A.publishKnowledge(T, null, null)).toEqual({ ok: false, code: "no_draft" });
     // Editing live content starts a draft from it; live stays as it was.
-    expect(await A.saveFaq({ id: "deposit", question: "Deposit?", answer: "No.", revision: null })).toEqual({ ok: true });
+    expect(await A.saveFaq({ tenantId: T, id: "deposit", question: "Deposit?", answer: "No.", revision: null })).toEqual({ ok: true });
     expect(await faqIds(a, "draft")).toEqual(["free-estimates", "deposit"]);
     expect(await faqIds(a, "published")).toEqual(["free-estimates"]);
   });
@@ -100,7 +102,7 @@ describe("FAQ facts", () => {
     as(otherOwner, b);
     expect((await Q.loadKnowledge(b.tenantId))!.content).toBeNull();
     h.jar.set("active_tenant", a.tenantId); // a cookie naming a business they are not in picks their own
-    expect(await A.removeFaq({ id: "deposit", revision: null })).toMatchObject({ ok: false });
+    expect(await A.removeFaq({ tenantId: T, id: "deposit", revision: null })).toMatchObject({ ok: false });
     expect(await faqIds(a, "draft")).toContain("deposit");
   });
 });
@@ -108,26 +110,26 @@ describe("FAQ facts", () => {
 describe("price rules", () => {
   it("a manager saves a draft; only an owner approves; approved edits start a new draft", async () => {
     as(manager, a);
-    expect(await A.savePriceRule(RULE)).toEqual({ ok: true });
+    expect(await A.savePriceRule(T, RULE)).toEqual({ ok: true });
     let rules = (await Q.loadPriceRules(a.tenantId))!;
     expect(rules).toHaveLength(1);
     expect(rules[0]).toMatchObject({ status: "draft", minCents: 10000, maxCents: 25050, serviceKey: "drain-clearing-synthetic" });
-    expect(await A.approvePriceRule(rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.approvePriceRule(T, rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "forbidden" });
     as(staff, a);
-    expect(await A.savePriceRule(RULE)).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.savePriceRule(T, RULE)).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
     // A manager changes the figures after the owner's screen loaded: approving the old view is refused, and nothing is approved.
     as(manager, a);
-    expect(await A.savePriceRule({ ...RULE, id: rules[0]!.id, maxDollars: "251" })).toEqual({ ok: true });
+    expect(await A.savePriceRule(T, { ...RULE, id: rules[0]!.id, maxDollars: "251" })).toEqual({ ok: true });
     as(owner, a);
-    expect(await A.approvePriceRule(rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "changed" });
+    expect(await A.approvePriceRule(T, rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: false, code: "changed" });
     expect((await Q.loadPriceRules(a.tenantId))![0]!.status).toBe("draft");
     rules = (await Q.loadPriceRules(a.tenantId))!;
-    expect(await A.savePriceRule({ ...RULE, id: rules[0]!.id })).toEqual({ ok: true }); // back to the original figures
+    expect(await A.savePriceRule(T, { ...RULE, id: rules[0]!.id })).toEqual({ ok: true }); // back to the original figures
     rules = (await Q.loadPriceRules(a.tenantId))!;
-    expect(await A.approvePriceRule(rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: true });
+    expect(await A.approvePriceRule(T, rules[0]!.id, rules[0]!.updatedAt)).toEqual({ ok: true });
     expect((await Q.loadPriceRules(a.tenantId))![0]!.status).toBe("approved");
-    expect(await A.savePriceRule({ ...RULE, id: rules[0]!.id, maxDollars: "300" })).toEqual({ ok: true });
+    expect(await A.savePriceRule(T, { ...RULE, id: rules[0]!.id, maxDollars: "300" })).toEqual({ ok: true });
     rules = (await Q.loadPriceRules(a.tenantId))!;
     expect(rules.map((r) => [r.status, r.maxCents]).sort()).toEqual([["approved", 25050], ["draft", 30000]]);
     expect(rules[0]!.serviceKey).toBe(rules[1]!.serviceKey);
@@ -137,12 +139,12 @@ describe("price rules", () => {
     as(owner, a);
     const key = "water-heater-synthetic";
     const form = { ...RULE, label: "Water heater (synthetic)" };
-    expect(await A.savePriceRule(form)).toEqual({ ok: true });
+    expect(await A.savePriceRule(T, form)).toEqual({ ok: true });
     const first = (await Q.loadPriceRules(a.tenantId))!.find((r) => r.serviceKey === key)!;
-    expect(await A.approvePriceRule(first.id, first.updatedAt)).toEqual({ ok: true });
-    expect(await A.savePriceRule({ ...form, id: first.id, minDollars: "400", maxDollars: "500" })).toEqual({ ok: true });
+    expect(await A.approvePriceRule(T, first.id, first.updatedAt)).toEqual({ ok: true });
+    expect(await A.savePriceRule(T, { ...form, id: first.id, minDollars: "400", maxDollars: "500" })).toEqual({ ok: true });
     const draft = (await Q.loadPriceRules(a.tenantId))!.find((r) => r.serviceKey === key && r.status === "draft")!;
-    expect(await A.approvePriceRule(draft.id, draft.updatedAt)).toEqual({ ok: true });
+    expect(await A.approvePriceRule(T, draft.id, draft.updatedAt)).toEqual({ ok: true });
     const { data } = await db.from("pricing_rules").select("id, status, min_cents, max_cents, valid_from").eq("tenant_id", a.tenantId).eq("service_key", key);
     expect(data!.find((r) => r.id === first.id)!.status).toBe("retired");
     expect(data!.filter((r) => r.status === "approved")).toHaveLength(1);
@@ -156,52 +158,52 @@ describe("price rules", () => {
 
   it("bad input and another business's rule id are refused", async () => {
     as(owner, a);
-    expect(await A.savePriceRule({ ...RULE, maxDollars: "50" })).toMatchObject({ ok: false, code: "invalid", field: "max" });
+    expect(await A.savePriceRule(T, { ...RULE, maxDollars: "50" })).toMatchObject({ ok: false, code: "invalid", field: "max" });
     const [mine] = (await Q.loadPriceRules(a.tenantId))!;
     as(otherOwner, b);
-    expect(await A.approvePriceRule(mine!.id, mine!.updatedAt)).toEqual({ ok: false, code: "not_found" });
-    expect(await A.savePriceRule({ ...RULE, id: mine!.id })).toEqual({ ok: false, code: "not_found" });
+    expect(await A.approvePriceRule(T, mine!.id, mine!.updatedAt)).toEqual({ ok: false, code: "not_found" });
+    expect(await A.savePriceRule(T, { ...RULE, id: mine!.id })).toEqual({ ok: false, code: "not_found" });
   });
 });
 
 describe("transfer number", () => {
   it("owner saves, then changes it; bad formats and our own numbers are refused; manager cannot", async () => {
     as(manager, a);
-    expect(await A.saveTransfer({ label: "Office", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.saveTransfer({ tenantId: T, label: "Office", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: false, code: "forbidden" });
     as(owner, a);
     const refused = { ok: false, code: "invalid", field: "phone", message: "Enter a US or Canada phone number, such as (512) 555-0190. Premium-rate numbers (900 and 976) cannot be used." };
-    for (const phone of ["555-0101", "(900) 555-0190", "+442071838750", "+12129760190"]) expect(await A.saveTransfer({ label: "Office", phone, expectedPhone: null })).toEqual(refused);
-    expect(await A.saveTransfer({ label: " ", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: false, code: "invalid", field: "label", message: "Enter a name, up to 80 characters." });
+    for (const phone of ["555-0101", "(900) 555-0190", "+442071838750", "+12129760190"]) expect(await A.saveTransfer({ tenantId: T, label: "Office", phone, expectedPhone: null })).toEqual(refused);
+    expect(await A.saveTransfer({ tenantId: T, label: " ", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: false, code: "invalid", field: "label", message: "Enter a name, up to 80 characters." });
     expect(await Q.loadTransfer(a.tenantId)).toBeNull();
-    expect(await A.saveTransfer({ label: "Office", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: T, label: "Office", phone: "+14155550101", expectedPhone: null })).toEqual({ ok: true });
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Office", phone: "+14155550101" });
-    expect(await A.saveTransfer({ label: "Mobile", phone: "+14155550102", expectedPhone: "+14155550101" })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: T, label: "Mobile", phone: "+14155550102", expectedPhone: "+14155550101" })).toEqual({ ok: true });
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Mobile", phone: "+14155550102" });
 
     await db.from("phone_numbers").insert({ tenant_id: a.tenantId, public_number: "+14155550131", forwarding_did: "+14155550132" });
-    expect(await A.saveTransfer({ label: "Loop", phone: "+14155550132", expectedPhone: "+14155550102" })).toEqual({ ok: false, code: "number_unavailable" });
+    expect(await A.saveTransfer({ tenantId: T, label: "Loop", phone: "+14155550132", expectedPhone: "+14155550102" })).toEqual({ ok: false, code: "number_unavailable" });
     // The failed change did not leave the business without a number.
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ phone: "+14155550102" });
     const { data } = await db.from("transfer_destinations").select("phone_e164").eq("tenant_id", a.tenantId).eq("active", true);
     expect(data).toEqual([{ phone_e164: "+14155550102" }]);
     // Wrong types are refused, not a 500.
     expect(await A.saveTransfer({ label: 5, phone: null } as never)).toEqual({ ok: false, code: "invalid" });
-    expect(await A.savePriceRule({ label: 5 } as never)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await A.savePriceRule(T, { label: 5 } as never)).toMatchObject({ ok: false, code: "invalid" });
   });
 
   it("P58-b: a save from a stale page is refused, so renaming the number never puts an older number back", async () => {
     as(owner, a);
     // Another owner changes the number while this person's page still shows +14155550102.
-    expect(await A.saveTransfer({ label: "Cell", phone: "+14155550103", expectedPhone: "+14155550102" })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: T, label: "Cell", phone: "+14155550103", expectedPhone: "+14155550102" })).toEqual({ ok: true });
     // The stale page saves only a new name: it sends back the old number it loaded.
-    expect(await A.saveTransfer({ label: "Renamed", phone: "+14155550102", expectedPhone: "+14155550102" })).toEqual({ ok: false, code: "stale" });
+    expect(await A.saveTransfer({ tenantId: T, label: "Renamed", phone: "+14155550102", expectedPhone: "+14155550102" })).toEqual({ ok: false, code: "stale" });
     // A page that saw no number at all is just as stale.
-    expect(await A.saveTransfer({ label: "First", phone: "+14155550104", expectedPhone: null })).toEqual({ ok: false, code: "stale" });
+    expect(await A.saveTransfer({ tenantId: T, label: "First", phone: "+14155550104", expectedPhone: null })).toEqual({ ok: false, code: "stale" });
     expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Cell", phone: "+14155550103" });
     const { data } = await db.from("transfer_destinations").select("phone_e164").eq("tenant_id", a.tenantId).eq("active", true);
     expect(data).toEqual([{ phone_e164: "+14155550103" }]);
     // The current page saves a new name fine.
-    expect(await A.saveTransfer({ label: "Renamed", phone: "+14155550103", expectedPhone: "+14155550103" })).toEqual({ ok: true });
+    expect(await A.saveTransfer({ tenantId: T, label: "Renamed", phone: "+14155550103", expectedPhone: "+14155550103" })).toEqual({ ok: true });
     expect(await A.saveTransfer({ label: "Odd", phone: "+14155550103", expectedPhone: 5 } as never)).toEqual({ ok: false, code: "invalid" });
   });
 });

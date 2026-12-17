@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { BusinessSettingsForm } from "@/components/settings/business-settings";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
@@ -24,10 +25,12 @@ async function BusinessContent() {
     );
   }
   return (
+    <TenantStamp id={active.tenantId}>
     <BusinessSettingsForm
       canEdit={active.role === "owner"}
       settings={{ ...settings, voicemailDisplay: voicemailForInput(settings.voicemailNumber), timezoneLabel: timeZoneLabel(settings.timezone) }}
     />
+    </TenantStamp>
   );
 }
 

@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { PauseScreen, type PauseScreenHistory, type PauseScreenScheduled } from "@/components/pause/pause-screen";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
@@ -58,6 +59,7 @@ async function PauseContent() {
   }));
 
   return (
+    <TenantStamp id={active.tenantId}>
     <PauseScreen
       view={view}
       paused={state.paused}
@@ -69,6 +71,7 @@ async function PauseContent() {
       scheduled={scheduledItems}
       history={historyItems}
     />
+    </TenantStamp>
   );
 }
 

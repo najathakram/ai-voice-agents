@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AppointmentTypeRow, BusinessHoursRow, ScheduleError, StaffColor } from "@/modules/scheduling/types";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 
 /**
  * The pure rules of the Scheduling settings screen: wording, limits, week shapes. No React, no network, so every
@@ -15,16 +16,16 @@ export const STAFF_LABEL_MAX = 60;
 export const COLOR_LABEL: Record<StaffColor, string> = { blue: "Blue", slate: "Slate", green: "Green", amber: "Amber", violet: "Violet" };
 
 /**
- * One semantic token per colour name (docs/24: no raw colours). No token is violet, so Violet uses the light
- * periwinkle chart-3, which is visibly lighter than Blue (info); a `--staff-violet` token is the follow-up. The colour
- * is always shown next to its name, never alone.
+ * One semantic token per colour name (docs/24: no raw colours). No theme token is violet, so Violet uses the
+ * calendar's own `--appt-staff-violet`, the colour its visits are drawn in. The colour is always shown next to its
+ * name, never alone.
  */
 export const COLOR_CLASS: Record<StaffColor, string> = {
   blue: "bg-info",
   slate: "bg-muted-foreground",
   green: "bg-success",
   amber: "bg-warning",
-  violet: "bg-chart-3",
+  violet: "bg-[var(--appt-staff-violet)]",
 };
 
 export interface MemberOption {
@@ -366,6 +367,8 @@ export function settingsMessage(code: ScheduleError, name?: string): string {
       return "That no longer exists. Reload the page to see the latest.";
     case "forbidden":
       return "Only owners and managers can change scheduling settings.";
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     default:
       return "That did not save. Try again.";
   }

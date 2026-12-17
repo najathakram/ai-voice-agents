@@ -6,6 +6,10 @@
  * `NotificationKind` comes from ./types (B2). The text skip reasons are kept here as plain strings on purpose: the
  * database stores them as `^[a-z0-9_]{1,40}$`, so an unknown one must still get a calm sentence.
  */
+import { appointmentsHref } from "@/components/appointments/model";
+import { dayOf } from "@/components/appointments/range";
+import { customersHref } from "@/components/customers/href";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { NOTIFICATION_KINDS, type NotificationKind } from "./types";
 
 export { NOTIFICATION_KINDS };
@@ -103,8 +107,8 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
     sentence: "Texts to your phone keep failing, so we use email instead.",
     line: "Urgent texts are not reaching you",
   },
-  usage_80: { name: "Most of your plan is used", sentence: "You have used most of this month's calls.", line: "You have used most of this month's plan" },
-  usage_100: { name: "Your plan is used up", sentence: "You have used all of this month's calls.", line: "You have used all of this month's plan" },
+  usage_80: { name: "Most of your plan is used", sentence: "You have used most of this month's minutes.", line: "You have used most of this month's plan" },
+  usage_100: { name: "Your plan is used up", sentence: "You have used all of this month's minutes.", line: "You have used all of this month's plan" },
   payment_failed: { name: "A payment did not go through", sentence: "Your last payment failed.", line: "A payment did not go through" },
   billing_lapsed: {
     name: "Your plan is not active",
@@ -164,15 +168,23 @@ export function notificationLine(kind: NotificationKind, reason: UrgentReasonCod
   return occurrences > 1 ? `${base} (${occurrences} times)` : base;
 }
 
-/** Where a row opens. Visits and calendars have no page of their own yet, so they open Today. */
-export function subjectHref(subjectType: SubjectType, subjectId: string | null): string | null {
+/** What the row's job or visit adds to its link (read with the alert): the job's customer, the visit's start, the business's zone. */
+export interface SubjectDetail {
+  contactId: string | null;
+  visitAt: string | null;
+  timeZone: string;
+}
+
+/** Where a row opens: a call, the customer of a job, the visit on its own day in Appointments. A calendar has no page of its own, so it opens Today. */
+export function subjectHref(subjectType: SubjectType, subjectId: string | null, detail?: SubjectDetail): string | null {
   switch (subjectType) {
     case "call":
       // A live urgent call has no call row yet: Today is where it shows first.
       return subjectId ? `/calls/${subjectId}` : "/";
     case "lead":
-      return "/customers";
+      return detail?.contactId && subjectId ? customersHref({ c: detail.contactId, j: subjectId }) : "/customers";
     case "appointment":
+      return detail?.visitAt && subjectId ? appointmentsHref({ view: "week", date: dayOf(detail.visitAt, detail.timeZone), visitId: subjectId }) : "/appointments";
     case "calendar_connection":
       return "/";
     default:
@@ -348,6 +360,8 @@ export function resendSecondsLeft(sentAtMs: number | null, nowMs: number): numbe
 /** Plain answers to "send me a code". `invalid_phone`, `stopped` and the like say the number cannot get texts. */
 export function verifyStartError(code: string): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "invalid_phone":
       return "That number cannot get texts. Check it, or use a mobile number.";
     case "stopped":
@@ -369,6 +383,8 @@ export function verifyStartError(code: string): string {
 
 export function verifyConfirmError(code: string, triesLeft?: number | null): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "wrong_code":
       return triesLeft != null && triesLeft > 0
         ? `That code is not right. ${triesLeft} ${triesLeft === 1 ? "try" : "tries"} left.`
@@ -391,6 +407,8 @@ export function verifyConfirmError(code: string, triesLeft?: number | null): str
 /** Plain words for a failed save. Never a raw database message. */
 export function failureText(code: string): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "forbidden":
       return "You are not allowed to change that.";
     case "not_found":

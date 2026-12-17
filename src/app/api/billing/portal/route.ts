@@ -15,8 +15,10 @@ export async function POST(request: NextRequest) {
 
   let ctx;
   try {
-    ctx = await requireRole(["owner"]);
+    ctx = await requireRole(["owner"], request.headers.get("x-tenant-id"));
   } catch (error) {
+    // The page that sent this was rendered for another business: nothing is started (no Stripe call).
+    if (error instanceof AuthorizationError && error.reason === "stale_tenant") return NextResponse.json({ error: "stale_tenant" }, { status: 409, headers });
     if (error instanceof AuthorizationError) {
       return NextResponse.json(
         { error: error.reason === "unauthenticated" ? "unauthenticated" : "forbidden" },

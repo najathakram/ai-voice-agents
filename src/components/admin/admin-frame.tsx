@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { AdminNav } from "@/components/admin/admin-nav";
 import { AuthSignOut } from "@/components/auth-sign-out";
 
 /**
@@ -14,17 +14,7 @@ export function AdminFrame({ children }: { children: React.ReactNode }) {
             <p className="text-sm font-semibold">Platform admin</p>
             <p className="text-xs text-muted-foreground">Everything you open here is recorded.</p>
           </div>
-          <nav aria-label="Platform admin" className="flex items-center gap-4 text-sm">
-            <Link href="/admin" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
-              Businesses
-            </Link>
-            <Link href="/admin/keys" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
-              Provider keys
-            </Link>
-            <Link href="/account/security" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
-              Security
-            </Link>
-          </nav>
+          <AdminNav />
           <div className="ml-auto w-32">
             <AuthSignOut variant="outline" />
           </div>

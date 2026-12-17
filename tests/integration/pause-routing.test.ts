@@ -39,6 +39,7 @@ const { localDate } = await import("@/modules/pause/present");
 
 const db = serviceClient();
 type Member = { client: SupabaseClient; userId: string };
+let T = ""; // the business the current caller's page is for
 let a: SyntheticTenant;
 let b: SyntheticTenant;
 let owner: Member;
@@ -52,6 +53,7 @@ const VM2 = "+15550100142";
 const as = (m: Member) => {
   h.client = m.client;
   h.jar.clear();
+  T = m === outsider ? b.tenantId : a.tenantId;
 };
 const today = () => localDate(new Date().toISOString(), "America/New_York");
 const openRows = async (tenantId: string) =>
@@ -83,8 +85,8 @@ afterAll(async () => {
 describe("pause through the actions", () => {
   it("pausing needs a voicemail number, and writes nothing without one", async () => {
     as(owner);
-    expect(await pauseNow()).toEqual({ ok: false, code: "needs_voicemail_number" });
-    expect(await schedulePause({ firstDay: addDays(today(), 3), lastDay: addDays(today(), 4) })).toEqual({ ok: false, code: "needs_voicemail_number" });
+    expect(await pauseNow(T)).toEqual({ ok: false, code: "needs_voicemail_number" });
+    expect(await schedulePause({ tenantId: T, firstDay: addDays(today(), 3), lastDay: addDays(today(), 4) })).toEqual({ ok: false, code: "needs_voicemail_number" });
     expect(await openRows(a.tenantId)).toHaveLength(0);
     await db.from("tenants").update({ voicemail_number: VM }).eq("id", a.tenantId);
     await db.from("tenants").update({ voicemail_number: VM }).eq("id", b.tenantId);
@@ -92,14 +94,14 @@ describe("pause through the actions", () => {
 
   it("staff cannot pause; a manager can; the second pause is not a second row", async () => {
     as(staff);
-    expect(await pauseNow()).toEqual({ ok: false, code: "forbidden" });
-    expect(await resumeNow()).toEqual({ ok: false, code: "forbidden" });
+    expect(await pauseNow(T)).toEqual({ ok: false, code: "forbidden" });
+    expect(await resumeNow(T)).toEqual({ ok: false, code: "forbidden" });
     expect(await openRows(a.tenantId)).toHaveLength(0);
 
     as(manager);
-    const first = await pauseNow();
+    const first = await pauseNow(T);
     expect(first).toMatchObject({ ok: true, already: false });
-    const second = await pauseNow();
+    const second = await pauseNow(T);
     expect(second).toMatchObject({ ok: true, already: true });
     expect(await openRows(a.tenantId)).toHaveLength(1);
     expect(await audit(a.tenantId, "pause.started")).toHaveLength(1);
@@ -107,10 +109,10 @@ describe("pause through the actions", () => {
 
   it("[X] the business is the one in the session: owner B pausing leaves A alone and the reverse", async () => {
     as(outsider);
-    expect(await pauseNow()).toMatchObject({ ok: true });
+    expect(await pauseNow(T)).toMatchObject({ ok: true });
     expect(await openRows(b.tenantId)).toHaveLength(1);
     expect(await openRows(a.tenantId)).toHaveLength(1);
-    expect(await resumeNow()).toMatchObject({ ok: true });
+    expect(await resumeNow(T)).toMatchObject({ ok: true });
     expect(await openRows(b.tenantId)).toHaveLength(0);
     expect(await openRows(a.tenantId)).toHaveLength(1);
     // Straight through the database, naming the other business: refused.
@@ -122,53 +124,53 @@ describe("pause through the actions", () => {
 
   it("resume answers the ids it ended, and Undo puts them back within 60 seconds", async () => {
     as(owner);
-    const r = await resumeNow();
+    const r = await resumeNow(T);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.ids).toHaveLength(1);
     expect(await openRows(a.tenantId)).toHaveLength(0);
-    const back = await reopenPause(r.ids);
+    const back = await reopenPause(T, r.ids);
     expect(back).toMatchObject({ ok: true });
     expect(await openRows(a.tenantId)).toHaveLength(1);
     expect(await audit(a.tenantId, "pause.reopened")).toHaveLength(1);
-    expect(await resumeNow()).toMatchObject({ ok: true });
+    expect(await resumeNow(T)).toMatchObject({ ok: true });
   });
 
   it("Undo of a pause ends only the pause it made, never a scheduled pause that is running", async () => {
     as(owner);
-    const made = await pauseNow();
+    const made = await pauseNow(T);
     expect(made).toMatchObject({ ok: true, already: false });
     if (!made.ok) return;
-    const running = await schedulePause({ firstDay: today(), lastDay: today() });
+    const running = await schedulePause({ tenantId: T, firstDay: today(), lastDay: today() });
     expect(running).toMatchObject({ ok: true });
-    const undone = await resumeNow([made.id]);
+    const undone = await resumeNow(T, [made.id]);
     expect(undone).toEqual({ ok: true, ids: [made.id] });
     const left = await openRows(a.tenantId);
     expect(left.map((x) => x.kind)).toEqual(["scheduled"]);
     // Resume with no list ends what is running now, and leaves the room clean.
-    expect(await resumeNow()).toMatchObject({ ok: true });
+    expect(await resumeNow(T)).toMatchObject({ ok: true });
     expect(await openRows(a.tenantId)).toHaveLength(0);
   });
 
   it("schedule, list, cancel; a pause that has started cannot be cancelled", async () => {
     as(owner);
-    const later = await schedulePause({ firstDay: addDays(today(), 10), lastDay: addDays(today(), 12) });
+    const later = await schedulePause({ tenantId: T, firstDay: addDays(today(), 10), lastDay: addDays(today(), 12) });
     expect(later).toMatchObject({ ok: true });
-    const overlap = await schedulePause({ firstDay: addDays(today(), 12), lastDay: addDays(today(), 14) });
+    const overlap = await schedulePause({ tenantId: T, firstDay: addDays(today(), 12), lastDay: addDays(today(), 14) });
     expect(overlap).toEqual({ ok: false, code: "overlaps" });
     const listed = await loadScheduledPauses(a.tenantId);
     expect(listed.map((p) => p.firstDay)).toEqual([addDays(today(), 10)]);
     expect(listed[0]!.timezone).toBe("America/New_York");
     if (!later.ok) return;
-    expect(await cancelScheduledPause(later.id)).toEqual({ ok: true });
-    expect(await cancelScheduledPause(later.id)).toEqual({ ok: false, code: "forbidden" });
+    expect(await cancelScheduledPause(T, later.id)).toEqual({ ok: true });
+    expect(await cancelScheduledPause(T, later.id)).toEqual({ ok: false, code: "forbidden" });
     expect(await loadScheduledPauses(a.tenantId)).toHaveLength(0);
 
-    const running = await schedulePause({ firstDay: today(), lastDay: today() });
+    const running = await schedulePause({ tenantId: T, firstDay: today(), lastDay: today() });
     expect(running).toMatchObject({ ok: true });
-    if (running.ok) expect(await cancelScheduledPause(running.id)).toEqual({ ok: false, code: "in_progress" });
+    if (running.ok) expect(await cancelScheduledPause(T, running.id)).toEqual({ ok: false, code: "in_progress" });
     // Resume ends the running one (and leaves nothing paused).
-    const ended = await resumeNow();
+    const ended = await resumeNow(T);
     expect(ended.ok && ended.ids.length).toBe(1);
   });
 
@@ -219,7 +221,7 @@ describe("pause through the actions", () => {
     // Leave A clean for the routing tests: cancel what is left that has not started.
     for (const row of (await openRows(a.tenantId)).filter((x) => x.kind === "scheduled")) {
       as(owner);
-      await cancelScheduledPause(row.id as string);
+      await cancelScheduledPause(T, row.id as string);
     }
   });
 });
@@ -240,7 +242,7 @@ describe("the routing tick against the database", () => {
 
   it("with no provider lever the tick records 'not connected' and the screens say not active yet", async () => {
     as(owner);
-    expect(await pauseNow()).toMatchObject({ ok: true });
+    expect(await pauseNow(T)).toMatchObject({ ok: true });
     const r = await runRoutingTick(db, notConnectedRouting, { tenantId: a.tenantId });
     expect(r).toMatchObject({ checked: 1, notConnected: 1, applied: 0 });
     expect((await routingRow(a.tenantId))?.adapter_status).toBe("not_connected");
@@ -248,13 +250,13 @@ describe("the routing tick against the database", () => {
     expect(loaded?.view.key).toBe("not_active");
     expect(loaded?.view.title).toBe("Pause saved, not active yet");
     expect(JSON.stringify(loaded?.view)).not.toMatch(/calls go to your voicemail/i);
-    await resumeNow();
+    await resumeNow(T);
   });
 
   it("applies a pause once, shows it only when read back, and leaves it alone on the next tick", async () => {
     const provider = createFakeRouting();
     as(owner);
-    expect(await pauseNow()).toMatchObject({ ok: true });
+    expect(await pauseNow(T)).toMatchObject({ ok: true });
     const first = await runRoutingTick(db, provider, { tenantId: a.tenantId });
     expect(first).toMatchObject({ applied: 1, reapplied: 0 });
     expect(provider.state.get(a.tenantId)).toEqual({ paused: true, forwardTo: VM });
@@ -329,19 +331,19 @@ describe("the routing tick against the database", () => {
     const provider = createFakeRouting();
     provider.setExternally(a.tenantId, { paused: true, forwardTo: VM2 });
     as(owner);
-    expect(await resumeNow()).toMatchObject({ ok: true });
+    expect(await resumeNow(T)).toMatchObject({ ok: true });
     const r = await runRoutingTick(db, provider, { tenantId: a.tenantId });
     expect(r).toMatchObject({ applied: 1 });
     expect(provider.state.get(a.tenantId)).toEqual({ paused: false, forwardTo: null });
 
-    expect(await pauseNow()).toMatchObject({ ok: true });
+    expect(await pauseNow(T)).toMatchObject({ ok: true });
     await runRoutingTick(db, provider, { tenantId: a.tenantId });
     expect((await loadPauseView(a.tenantId))?.view.key).toBe("paused");
     // Nothing has read the provider for 20 minutes: the screen no longer says calls go to voicemail.
     const stale = await loadPauseView(a.tenantId, new Date(Date.now() + 20 * 60_000));
     expect(stale?.view.key).toBe("could_not");
     expect(`${stale?.view.title} ${stale?.view.detail}`).not.toMatch(/calls go to your voicemail/i);
-    await resumeNow();
+    await resumeNow(T);
   });
 
   it("a second tick on a business that is claimed leaves it alone until the turn is recorded or expires", async () => {
@@ -385,10 +387,10 @@ describe("the routing tick against the database", () => {
   it("only the named business is touched by a single-business tick", async () => {
     const provider = createFakeRouting();
     as(outsider);
-    expect(await pauseNow()).toMatchObject({ ok: true });
+    expect(await pauseNow(T)).toMatchObject({ ok: true });
     await runRoutingTick(db, provider, { tenantId: a.tenantId });
     expect(provider.reads.every((id) => id === a.tenantId)).toBe(true);
     expect(provider.state.get(b.tenantId)).toBeUndefined();
-    await resumeNow();
+    await resumeNow(T);
   });
 });

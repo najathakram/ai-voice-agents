@@ -2,8 +2,9 @@
  * Live transfer to ONE approved number (S3 row L7, contracts 1.10).
  * Pure helpers. The same rules run in SQL at destination save (migration 20261212010100, E.164 is ^\+[1-9][0-9]{7,14}$ in both).
  * The transfer follow-up rule lives only in SQL (call_transfer_checks_service); nothing here duplicates it.
- * The tool is compiled but its config is never pushed until a real test call covers busy,
- * no answer, voicemail and reject (L4, BLK-02).
+ * P60: a release carries the tool (and a publish pushes it) only for the business's active destination when emergencies are
+ * set to transfer. The code path is live; a staging test call covering busy, no answer, voicemail and reject (L4, BLK-02)
+ * is still required before production.
  */
 
 export const E164_RE = /^\+[1-9]\d{7,14}$/;
@@ -29,7 +30,7 @@ export function validateTransferDestination(
 
 export const TRANSFER_TOOL_NAME = "transfer_to_team";
 
-/** Exact Phonic tool fields. No phone_number null, no sip, no dtmf, no keep_retrying, no post_transfer_message. */
+/** Exact Phonic tool fields (checked against https://docs.phonic.co/api-reference/tools/create on 2026-12-16). No phone_number null, no sip, no dtmf, no keep_retrying, no post_transfer_message. */
 export interface TransferToolConfig {
   name: typeof TRANSFER_TOOL_NAME;
   description: string;

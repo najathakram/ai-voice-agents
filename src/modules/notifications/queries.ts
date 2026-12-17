@@ -24,6 +24,9 @@ export interface NotificationItem {
   /** Call alerts only: why the call needs you, read from the call itself. Null keeps the general words. */
   callReason: CallAlertReason | null;
   occurrences: number;
+  /** A new job's customer, and a visit's start: where the alert opens. Null when the row is gone or not readable. */
+  contactId: string | null;
+  visitAt: string | null;
   /** The number to call back. Filled for owners and managers only, and only on kinds that say to call. */
   phoneE164: string | null;
   read: boolean;
@@ -66,6 +69,16 @@ async function withEvents(client: SupabaseClient, tenantId: string, notes: NoteR
       callReasons.set(c.id, callAlertReason({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status }));
     }
   }
+  // The same kind of batched read for the job and visit alerts: a failed read keeps the list pages as the link.
+  const idsOf = (type: string) => [...new Set([...byId.values()].filter((e) => e.subject_type === type && e.subject_id).map((e) => e.subject_id as string))];
+  const contactOf = new Map<string, string>();
+  const visitAt = new Map<string, string>();
+  const [leads, visits] = await Promise.all([
+    idsOf("lead").length ? client.from("leads").select("id, contact_id").eq("tenant_id", tenantId).in("id", idsOf("lead")) : null,
+    idsOf("appointment").length ? client.from("appointments").select("id, starts_at").eq("tenant_id", tenantId).in("id", idsOf("appointment")) : null,
+  ]);
+  for (const l of (leads?.error ? [] : leads?.data ?? []) as { id: string; contact_id: string }[]) contactOf.set(l.id, l.contact_id);
+  for (const a of (visits?.error ? [] : visits?.data ?? []) as { id: string; starts_at: string }[]) visitAt.set(a.id, a.starts_at);
   const items: NotificationItem[] = [];
   for (const n of notes) {
     const e = byId.get(n.event_id);
@@ -80,6 +93,8 @@ async function withEvents(client: SupabaseClient, tenantId: string, notes: NoteR
       reason: (e.reason as UrgentReasonCode | null) ?? null,
       callReason: (e.subject_id && callReasons.get(e.subject_id)) || null,
       occurrences: e.occurrences,
+      contactId: (e.subject_type === "lead" && e.subject_id && contactOf.get(e.subject_id)) || null,
+      visitAt: (e.subject_type === "appointment" && e.subject_id && visitAt.get(e.subject_id)) || null,
       phoneE164: lead && showsCallBack(e.kind, e.phone_e164) ? e.phone_e164 : null,
       read: n.read_at !== null,
       createdAt: n.created_at,

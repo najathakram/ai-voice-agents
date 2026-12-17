@@ -33,7 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }))
 const actions = await import("@/modules/team/actions");
 const { setInviteMailerForTests } = await import("@/modules/team/mailer");
 const { loadRoster } = await import("@/modules/team/queries");
-const { requireRole } = await import("@/modules/tenancy/context");
+const { requireRoleNoPageCheck } = await import("@/modules/tenancy/context");
 
 const db = serviceClient();
 type Member = { client: SupabaseClient; userId: string };
@@ -105,8 +105,8 @@ describe("invite and send", () => {
     as(owner);
     const existing = await person(undefined, false);
     const fresh = unique("fresh");
-    const r1 = await actions.inviteMember({ email: existing.email, role: "staff" });
-    const r2 = await actions.inviteMember({ email: fresh, role: "staff" });
+    const r1 = await actions.inviteMember({ tenantId: a.tenantId, email: existing.email, role: "staff" });
+    const r2 = await actions.inviteMember({ tenantId: a.tenantId, email: fresh, role: "staff" });
     expect(r1).toMatchObject({ ok: true, sendState: "sent", sendError: null });
     expect(r2).toMatchObject({ ok: true, sendState: "sent", sendError: null });
     expect(fake.calls.map((c) => [c.kind, c.email])).toEqual([
@@ -125,7 +125,7 @@ describe("invite and send", () => {
     as(owner);
     const email = unique("failsend");
     fake.state.next = { ok: false, code: "send_failed" };
-    const r = await actions.inviteMember({ email, role: "manager" });
+    const r = await actions.inviteMember({ tenantId: a.tenantId, email, role: "manager" });
     expect(r).toMatchObject({ ok: true, sendState: "failed", sendError: "send_failed" });
     const id = await inviteId(a.tenantId, email);
     const row = (await db.from("invitations").select("last_send_error, send_count").eq("id", id).single()).data!;
@@ -134,10 +134,10 @@ describe("invite and send", () => {
     expect(roster?.invitations.find((i) => i.email === email)).toMatchObject({ sendState: "failed", sendError: "send_failed" });
 
     // Inside the gap a second send is refused; after it, Resend works and there is still exactly one open invitation.
-    expect(await actions.resendInvitation({ invitationId: id })).toEqual({ ok: false, code: "too_soon" });
+    expect(await actions.resendInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "too_soon" });
     await allowResend(db, id);
     fake.state.next = { ok: true };
-    expect(await actions.resendInvitation({ invitationId: id })).toMatchObject({ ok: true, sendState: "sent" });
+    expect(await actions.resendInvitation({ tenantId: a.tenantId, invitationId: id })).toMatchObject({ ok: true, sendState: "sent" });
     expect(await openInvites(a.tenantId, email)).toHaveLength(1);
     expect((await db.from("invitations").select("last_send_error").eq("id", id).single()).data!.last_send_error).toBeNull();
   });
@@ -146,7 +146,7 @@ describe("invite and send", () => {
     as(owner);
     const email = unique("throws");
     fake.state.throws = true;
-    const r = await actions.inviteMember({ email, role: "staff" });
+    const r = await actions.inviteMember({ tenantId: a.tenantId, email, role: "staff" });
     expect(r).toMatchObject({ ok: true, sendState: "unknown" });
     const row = (await db.from("invitations").select("last_sent_at, send_started_at").eq("id", await inviteId(a.tenantId, email)).single()).data!;
     expect(row.send_started_at).not.toBeNull();
@@ -157,9 +157,9 @@ describe("invite and send", () => {
     const email = unique("nope");
     for (const who of [manager, staff]) {
       as(who);
-      expect(await actions.inviteMember({ email, role: "staff" })).toEqual({ ok: false, code: "forbidden" });
-      expect(await actions.removeMember({ userId: owner.userId })).toEqual({ ok: false, code: "forbidden" });
-      expect(await actions.changeMemberRole({ userId: owner.userId, role: "staff", expectedRole: "owner" })).toEqual({ ok: false, code: "forbidden" });
+      expect(await actions.inviteMember({ tenantId: a.tenantId, email, role: "staff" })).toEqual({ ok: false, code: "forbidden" });
+      expect(await actions.removeMember({ tenantId: a.tenantId, userId: owner.userId })).toEqual({ ok: false, code: "forbidden" });
+      expect(await actions.changeMemberRole({ tenantId: a.tenantId, userId: owner.userId, role: "staff", expectedRole: "owner" })).toEqual({ ok: false, code: "forbidden" });
     }
     expect(await openInvites(a.tenantId, email)).toHaveLength(0);
     as(manager);
@@ -171,14 +171,14 @@ describe("invite and send", () => {
   it("[X] the owner of A cannot read B's roster, cancel B's invitation or send it", async () => {
     as(ownerB);
     const email = unique("bravo");
-    await actions.inviteMember({ email, role: "staff" });
+    await actions.inviteMember({ tenantId: b.tenantId, email, role: "staff" });
     const id = await inviteId(b.tenantId, email);
     as(owner);
     expect(await loadRoster(b.tenantId, "America/New_York")).toBeNull();
     const rpc = await owner.client.rpc("invitation_revoke", { p_tenant_id: b.tenantId, p_invitation_id: id });
     expect(rpc.data).toEqual({ error: "not_found" });
-    expect(await actions.cancelInvitation({ invitationId: id })).toEqual({ ok: false, code: "forbidden" });
-    expect(await actions.resendInvitation({ invitationId: id })).toEqual({ ok: false, code: "forbidden" });
+    expect(await actions.cancelInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "forbidden" });
+    expect(await actions.resendInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "forbidden" });
     expect(await openInvites(b.tenantId, email)).toHaveLength(1);
   });
 });
@@ -187,7 +187,7 @@ describe("joining", () => {
   it("an invite opened by a different signed-in user is refused and stays open", async () => {
     as(owner);
     const invited = await person(undefined, false);
-    await actions.inviteMember({ email: invited.email, role: "manager" });
+    await actions.inviteMember({ tenantId: a.tenantId, email: invited.email, role: "manager" });
     const id = await inviteId(a.tenantId, invited.email);
     as(stranger);
     expect(await actions.acceptInvitation({ invitationId: id })).toEqual({ ok: false, code: "not_found" });
@@ -198,7 +198,7 @@ describe("joining", () => {
   it("[X] an invitation for A cannot be accepted into B or reused; joining opens that business and only that one", async () => {
     as(owner);
     const invited = await person();
-    await actions.inviteMember({ email: invited.email, role: "manager" });
+    await actions.inviteMember({ tenantId: a.tenantId, email: invited.email, role: "manager" });
     const id = await inviteId(a.tenantId, invited.email);
     as(invited, b.tenantId);
     expect(await actions.acceptInvitation({ invitationId: id })).toEqual({ ok: true });
@@ -211,7 +211,7 @@ describe("joining", () => {
     expect(audit).toHaveLength(1);
     // And the person who joined sees that business and nothing of the other.
     as(invited, a.tenantId);
-    expect((await requireRole(["owner", "manager", "staff"])).active.tenantId).toBe(a.tenantId);
+    expect((await requireRoleNoPageCheck(["owner", "manager", "staff"])).active.tenantId).toBe(a.tenantId);
     expect((await invited.client.from("tenants").select("id")).data?.map((t) => t.id)).toEqual([a.tenantId]);
   });
 
@@ -219,7 +219,7 @@ describe("joining", () => {
     const p = await person();
     await db.from("memberships").insert({ tenant_id: a.tenantId, user_id: p.userId, role: "manager", active: false });
     as(owner);
-    await actions.inviteMember({ email: p.email, role: "staff" });
+    await actions.inviteMember({ tenantId: a.tenantId, email: p.email, role: "staff" });
     as(p);
     expect(await actions.acceptInvitation({ invitationId: await inviteId(a.tenantId, p.email) })).toEqual({ ok: true });
     expect(await membership(a.tenantId, p.userId)).toEqual({ role: "staff", active: true });
@@ -231,7 +231,7 @@ describe("joining", () => {
   it("an invite opened after the auth link expired gets a new link to its own address and joins on day 6; day 8 is refused", async () => {
     as(owner);
     const day6 = await person();
-    await actions.inviteMember({ email: day6.email, role: "manager" });
+    await actions.inviteMember({ tenantId: a.tenantId, email: day6.email, role: "manager" });
     const id6 = await inviteId(a.tenantId, day6.email);
     await setInvitationAge(db, id6, 6, 1);
     await allowResend(db, id6);
@@ -246,7 +246,7 @@ describe("joining", () => {
 
     as(owner);
     const day8 = stranger; // no membership, no invitation of their own so far: reused to keep sign-ins down (L-021)
-    await actions.inviteMember({ email: day8.email, role: "manager" });
+    await actions.inviteMember({ tenantId: a.tenantId, email: day8.email, role: "manager" });
     const id8 = await inviteId(a.tenantId, day8.email);
     await setInvitationAge(db, id8, 8, -1);
     await allowResend(db, id8);
@@ -261,7 +261,7 @@ describe("joining", () => {
   it("'Send me a new link' answers the same for an unknown id, never mails a typed address, waits 10 minutes between sends and stops after 5 in all", async () => {
     as(owner);
     const email = unique("again");
-    await actions.inviteMember({ email, role: "staff" });
+    await actions.inviteMember({ tenantId: a.tenantId, email, role: "staff" });
     const id = await inviteId(a.tenantId, email);
     fake.calls.length = 0;
     expect(await actions.requestNewLink({ invitationId: "11111111-1111-4111-8111-111111111111" })).toEqual({ ok: true });
@@ -280,7 +280,7 @@ describe("joining", () => {
     expect(await actions.requestNewLink({ invitationId: id })).toEqual({ ok: true });
     expect(fake.calls).toHaveLength(0);
     as(owner);
-    expect(await actions.resendInvitation({ invitationId: id })).toMatchObject({ ok: true, sendState: "sent" });
+    expect(await actions.resendInvitation({ tenantId: a.tenantId, invitationId: id })).toMatchObject({ ok: true, sendState: "sent" });
     expect(fake.calls.map((c) => c.email)).toEqual([email]);
   });
 
@@ -288,7 +288,7 @@ describe("joining", () => {
     as(owner);
     const a1 = unique("limit");
     fake.state.next = { ok: false, code: "send_failed" };
-    const r = await actions.inviteMember({ email: a1, role: "staff" });
+    const r = await actions.inviteMember({ tenantId: a.tenantId, email: a1, role: "staff" });
     expect(r).toMatchObject({ ok: true, sendState: "failed", sendError: "send_failed" });
     const roster = await loadRoster(a.tenantId, "America/New_York");
     expect(roster?.invitations.find((i) => i.email === a1)?.sendError).toBe("send_failed");
@@ -299,28 +299,28 @@ describe("roles and removal", () => {
   it("a role change returns the old role for Undo, and Undo puts it back", async () => {
     const m = roleMember;
     as(owner);
-    const r = await actions.changeMemberRole({ userId: m.userId, role: "manager", expectedRole: "staff" });
+    const r = await actions.changeMemberRole({ tenantId: a.tenantId, userId: m.userId, role: "manager", expectedRole: "staff" });
     expect(r).toEqual({ ok: true, changed: true, previousRole: "staff" });
-    expect(await actions.changeMemberRole({ userId: m.userId, role: "staff", expectedRole: "staff" })).toEqual({ ok: false, code: "stale" });
-    expect(await actions.changeMemberRole({ userId: m.userId, role: "staff", expectedRole: "manager" })).toMatchObject({ ok: true });
+    expect(await actions.changeMemberRole({ tenantId: a.tenantId, userId: m.userId, role: "staff", expectedRole: "staff" })).toEqual({ ok: false, code: "stale" });
+    expect(await actions.changeMemberRole({ tenantId: a.tenantId, userId: m.userId, role: "staff", expectedRole: "manager" })).toMatchObject({ ok: true });
     expect(await membership(a.tenantId, m.userId)).toEqual({ role: "staff", active: true });
   });
 
   it("remove and Undo; a removed member who signs in again stays removed", async () => {
     const m = roleMember; // left as staff by the test above
     as(m, a.tenantId);
-    expect((await requireRole(["owner", "manager", "staff"])).active.tenantId).toBe(a.tenantId);
+    expect((await requireRoleNoPageCheck(["owner", "manager", "staff"])).active.tenantId).toBe(a.tenantId);
     as(owner);
-    const r = await actions.removeMember({ userId: m.userId });
+    const r = await actions.removeMember({ tenantId: a.tenantId, userId: m.userId });
     expect(r).toEqual({ ok: true, role: "staff" });
     expect(await membership(a.tenantId, m.userId)).toEqual({ role: "staff", active: false });
     // The same session, a new request: no membership, and no rows.
     as(m, a.tenantId);
-    await expect(requireRole(["owner", "manager", "staff"])).rejects.toMatchObject({ reason: "no_membership" });
+    await expect(requireRoleNoPageCheck(["owner", "manager", "staff"])).rejects.toMatchObject({ reason: "no_membership" });
     expect((await m.client.from("calls").select("id")).data).toEqual([]);
     // Undo within the window brings them back with the role they had.
     as(owner);
-    expect(await actions.restoreMember({ userId: m.userId, role: "staff" })).toEqual({ ok: true });
+    expect(await actions.restoreMember({ tenantId: a.tenantId, userId: m.userId, role: "staff" })).toEqual({ ok: true });
     expect(await membership(a.tenantId, m.userId)).toEqual({ role: "staff", active: true });
   });
 
@@ -329,8 +329,8 @@ describe("roles and removal", () => {
     tenants.push(t);
     const solo = await mk(t, "owner");
     as(solo, t.tenantId);
-    expect(await actions.changeMemberRole({ userId: solo.userId, role: "manager", expectedRole: "owner" })).toEqual({ ok: false, code: "last_owner" });
-    expect(await actions.removeMember({ userId: solo.userId })).toEqual({ ok: false, code: "last_owner" });
+    expect(await actions.changeMemberRole({ tenantId: t.tenantId, userId: solo.userId, role: "manager", expectedRole: "owner" })).toEqual({ ok: false, code: "last_owner" });
+    expect(await actions.removeMember({ tenantId: t.tenantId, userId: solo.userId })).toEqual({ ok: false, code: "last_owner" });
     expect(await membership(t.tenantId, solo.userId)).toEqual({ role: "owner", active: true });
   });
 
@@ -363,7 +363,7 @@ describe("the service functions are not reachable by a member", () => {
   it("a member session cannot claim a send, record one, or read the open check", async () => {
     as(owner);
     const email = unique("svc");
-    await actions.inviteMember({ email, role: "staff" });
+    await actions.inviteMember({ tenantId: a.tenantId, email, role: "staff" });
     const id = await inviteId(a.tenantId, email);
     for (const [fn, args] of [
       ["invitation_send_target_service", { p_invitation_id: id }],

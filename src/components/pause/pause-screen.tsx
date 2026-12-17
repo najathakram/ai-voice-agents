@@ -3,6 +3,7 @@
 import { useCallback, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +50,7 @@ type Shown = ToastState & { text: string };
 export function PauseScreen(props: PauseScreenProps) {
   const { view, paused, kind, hasVoicemail, routingActive, today, zoneLabel, scheduled, history } = props;
   const router = useRouter();
+  const tenantId = useTenantStamp();
   const ids = useId();
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<Shown | null>(null);
@@ -66,15 +68,24 @@ export function PauseScreen(props: PauseScreenProps) {
     setToast({ key: toastKey.current, text, message: text, undo: withUndo, kind: tone });
   }, []);
 
-  const refresh = useCallback(() => router.refresh(), [router]);
+  // A refusal because this page is for another business keeps the page as it is: a refresh would swap it for the other business's.
+  const stale = useRef(false);
+  const say = (code: Parameters<typeof pauseMessage>[0]) => {
+    if (code === "stale_tenant") stale.current = true;
+    return pauseMessage(code);
+  };
+  const refresh = useCallback(() => {
+    if (stale.current) stale.current = false;
+    else router.refresh();
+  }, [router]);
 
   async function putBack(pausedIds: string[]) {
     setBusy(true);
     try {
-      const r = await reopenPause(pausedIds);
+      const r = await reopenPause(tenantId, pausedIds);
       setUndo(null);
       if (r.ok) showToast("Pause put back.", false);
-      else showToast(pauseMessage(r.code), false, "failure");
+      else showToast(say(r.code), false, "failure");
     } catch {
       showToast(pauseMessage("failed"), false, "failure");
     } finally {
@@ -87,10 +98,10 @@ export function PauseScreen(props: PauseScreenProps) {
   async function takeBack(pauseId: string) {
     setBusy(true);
     try {
-      const r = await resumeNow([pauseId]);
+      const r = await resumeNow(tenantId, [pauseId]);
       setUndo(null);
       if (r.ok) showToast("Pause taken back.", false);
-      else showToast(pauseMessage(r.code), false, "failure");
+      else showToast(say(r.code), false, "failure");
     } catch {
       showToast(pauseMessage("failed"), false, "failure");
     } finally {
@@ -104,9 +115,9 @@ export function PauseScreen(props: PauseScreenProps) {
     setBusy(true);
     try {
       if (paused) {
-        const r = await resumeNow();
+        const r = await resumeNow(tenantId);
         if (!r.ok) {
-          showToast(pauseMessage(r.code), false, "failure");
+          showToast(say(r.code), false, "failure");
         } else if (r.ids.length === 0) {
           showToast("Nothing was paused.", false);
         } else {
@@ -114,9 +125,9 @@ export function PauseScreen(props: PauseScreenProps) {
           showToast("Pause ended.", true);
         }
       } else {
-        const r = await pauseNow();
+        const r = await pauseNow(tenantId);
         if (!r.ok) {
-          showToast(pauseMessage(r.code), false, "failure");
+          showToast(say(r.code), false, "failure");
         } else if (r.already) {
           showToast("Already paused.", false);
         } else {
@@ -136,8 +147,9 @@ export function PauseScreen(props: PauseScreenProps) {
     if (busy) return;
     setBusy(true);
     try {
-      const r = await retryRouting();
-      showToast(r.ok ? "Checked again." : "Still not working. We keep trying.", false, r.ok ? "success" : "failure");
+      const r = await retryRouting(tenantId);
+      if (r.staleTenant) stale.current = true;
+      showToast(r.ok ? "Checked again." : r.staleTenant ? pauseMessage("stale_tenant") : "Still not working. We keep trying.", false, r.ok ? "success" : "failure");
     } catch {
       showToast(pauseMessage("failed"), false, "failure");
     } finally {
@@ -160,7 +172,7 @@ export function PauseScreen(props: PauseScreenProps) {
     setErrors({});
     setBusy(true);
     try {
-      const r = await schedulePause({ firstDay, lastDay });
+      const r = await schedulePause({ tenantId, firstDay, lastDay });
       if (r.ok) {
         setFirstDay("");
         setLastDay("");
@@ -169,7 +181,7 @@ export function PauseScreen(props: PauseScreenProps) {
       } else if (r.code === "invalid" && r.field) {
         setErrors({ [r.field]: pauseMessage("invalid") });
       } else {
-        setFormError(pauseMessage(r.code));
+        setFormError(say(r.code));
       }
     } catch {
       setFormError(pauseMessage("failed"));
@@ -183,10 +195,10 @@ export function PauseScreen(props: PauseScreenProps) {
     if (busy) return;
     setBusy(true);
     try {
-      const r = await cancelScheduledPause(id);
+      const r = await cancelScheduledPause(tenantId, id);
       setUndo(null);
       if (r.ok) showToast("Scheduled pause cancelled.", false);
-      else showToast(pauseMessage(r.code), false, "failure");
+      else showToast(say(r.code), false, "failure");
     } catch {
       showToast(pauseMessage("failed"), false, "failure");
     } finally {

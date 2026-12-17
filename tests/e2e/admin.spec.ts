@@ -120,12 +120,19 @@ test("the code check refuses a wrong code and opens the console with the right o
   await expect(page.getByRole("heading", { level: 1, name: "Businesses" })).toBeVisible();
   await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toBeVisible();
   await expect(page.getByTestId("admin-tenants").filter({ visible: true }).getByText(world.tenantName)).toBeVisible();
-  // The start page also says how billing stands. The e2e server has no alert address, and says so without showing one.
+  // The start page leads with the list; the numbers live on Operations.
+  await expect(page.getByTestId("admin-tenants").filter({ visible: true })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Platform admin" });
+  await expect(nav.getByRole("link", { name: "Businesses" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("admin-metrics")).toHaveCount(0);
+  await nav.getByRole("link", { name: "Operations" }).click();
+  await expect(page).toHaveURL(/\/admin\/operations$/);
+  // Operations also says how billing stands. The e2e server has no alert address, and says so without showing one.
   const billing = page.getByTestId("admin-billing-health").filter({ visible: true });
   await expect(billing.getByRole("heading", { name: "Billing" })).toBeVisible();
   await expect(billing).toContainText("The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.");
   await expect(billing).toContainText("The billing job");
-  // The staff metrics panel sits on the start page, for this admin only.
+  // The staff metrics panel sits on Operations, for this admin only.
   await expect(page.getByTestId("admin-metrics").filter({ visible: true }).getByRole("heading", { name: "Operations" })).toBeVisible();
   world.aal2 = (await page.context().storageState()).cookies;
   await expectNoSeriousA11yViolations(page);
@@ -137,7 +144,7 @@ test("the code check refuses a wrong code and opens the console with the right o
 test("a person who is not an admin gets the ordinary not found page", async ({ page }) => {
   const staff = await createMemberSessionCreds(db(), world.tenantId, "staff", `staff ${world.suffix}`);
   await signInWithForm(page, staff);
-  for (const path of ["/admin", "/admin/verify", `/admin/tenants/${world.tenantId}`]) {
+  for (const path of ["/admin", "/admin/verify", "/admin/operations", `/admin/tenants/${world.tenantId}`]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
     await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toHaveCount(0);
@@ -183,6 +190,7 @@ test("the owner creates a business and invites its first owner", async ({ page }
 test("suspend and resume go through a confirm dialog and are recorded", async ({ page }) => {
   await open(page, "aal2", `/admin/tenants/${world.tenantId}`);
   await expect(page.getByRole("heading", { level: 1, name: world.tenantName })).toBeVisible();
+  await expect(page.getByTestId("admin-go-live")).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
   const status = async () => (await db().from("tenants").select("status").eq("id", world.tenantId).single()).data?.status;
   const message = (text: string) => page.getByRole("status").filter({ visible: true }).filter({ hasText: text });
@@ -327,6 +335,7 @@ test("a business that is setting up has an Activate button behind a confirm dial
   const status = async () => (await db().from("tenants").select("status").eq("id", tenant.id).single()).data?.status;
   const activate = page.getByRole("button", { name: "Activate", exact: true });
   await controlReady(activate);
+  await expect(page.getByTestId("admin-go-live").getByRole("heading", { name: "Before going live" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
   await activate.click();
   const dialog = page.getByRole("dialog");
@@ -341,6 +350,7 @@ test("a business that is setting up has an Activate button behind a confirm dial
   await expect.poll(status).toBe("active");
   await expect(page.getByRole("button", { name: "Activate", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Suspend", exact: true })).toBeVisible();
+  await expect(page.getByTestId("admin-go-live")).toHaveCount(0);
   const { data: rows } = await db().from("audit_log").select("metadata").eq("tenant_id", tenant.id).eq("action", "platform.tenant_status_changed");
   expect(rows?.map((r) => r.metadata)).toEqual([{ from: "onboarding", to: "active" }]);
 });

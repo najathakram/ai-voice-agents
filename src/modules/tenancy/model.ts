@@ -71,3 +71,12 @@ export function activeTenantCookie(tenantId: string) {
     options: { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/", maxAge: ACTIVE_TENANT_COOKIE_MAX_AGE },
   };
 }
+
+/** What a person sees when a page left open for another business tries to save (`stale_tenant`). Nothing was saved. */
+export const STALE_TENANT_TEXT = "Not saved. You switched business in another tab, so this page is out of date. Reload this page to continue.";
+
+/** The business id a page sent with a save (the `tenantId` of its input); null when it is missing or not text, which the server refuses. */
+export function sentTenantId(input: unknown): string | null {
+  const v = typeof input === "object" && input !== null ? (input as { tenantId?: unknown }).tenantId : null;
+  return typeof v === "string" ? v : null;
+}

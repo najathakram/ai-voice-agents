@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { acceptInvitation } from "@/modules/team/actions";
-import { roleLabel } from "@/modules/team/model";
+import { roleWithArticle } from "@/modules/team/model";
 import type { MyInvitationView } from "@/modules/team/queries";
 
 const FAILED: Record<string, string> = {
@@ -52,7 +52,7 @@ export function JoinList({ invitations }: { invitations: MyInvitationView[] }) {
                 <p className="text-sm text-muted-foreground">This invitation has run out. Ask the owner to invite you again.</p>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  You will join as {roleLabel(i.role).toLowerCase() === "owner" ? "an owner" : `a ${roleLabel(i.role).toLowerCase()}`}. Open until {i.expiresLabel}.
+                  You will join as {roleWithArticle(i.role)}. Open until {i.expiresLabel}.
                 </p>
               )}
             </div>

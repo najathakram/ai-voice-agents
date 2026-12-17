@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
 import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
+import { formatCents } from "@/modules/billing/money";
 import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
@@ -46,7 +48,7 @@ const badField = (fe: FieldError, field: string, id: string) => (fe?.field === f
 function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
   return fe?.field === field ? <p id={id} role="alert" className="text-sm text-destructive">{fe.message}</p> : null;
 }
-const money = (c: number) => `$${centsToDollars(c)}`;
+const money = formatCents;
 
 type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
 
@@ -77,8 +79,8 @@ function useRun() {
       } else setStatus(r.ok ? { text: done, error: false } : { text: agentMessage(r.code), error: true });
       if (r.ok) then?.();
       // After a failure too: the page shows what the database holds now (a refused save changed nothing). Not after a stale
-      // refusal: a refresh would remount the form and drop the typed text, so the message says how to get the newer version.
-      if (r.ok || r.code !== "stale") router.refresh();
+      // refusal (or a page for another business): a refresh would remount the form and drop the typed text, so the message says what to do.
+      if (r.ok || (r.code !== "stale" && r.code !== "stale_tenant")) router.refresh();
       return r.ok;
     } finally {
       setBusy(false);
@@ -202,6 +204,7 @@ function Faqs(p: ReceptionistScreenProps) {
 
 function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
   const { ids, busy, status, run } = p;
+  const tenantId = useTenantStamp();
   const { editing, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
   const canPublish = p.isOwner && p.hasDraft;
   return (
@@ -223,7 +226,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
               <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => open({ id: f.id, question: f.question, answer: f.answer })} aria-label={`Edit: ${f.question}`}>
                 Edit
               </Button>
-              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Remove: ${f.question}`} onClick={() => ask(() => void run(() => removeFaq({ id: f.id, revision: p.revision }), "Question removed from the draft."))}>
+              <Button type="button" variant="outline" className="min-h-11" disabled={busy} aria-label={`Remove: ${f.question}`} onClick={() => ask(() => void run(() => removeFaq({ tenantId, id: f.id, revision: p.revision }), "Question removed from the draft."))}>
                 Remove
               </Button>
             </div>
@@ -236,7 +239,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
           onSubmit={(e) => {
             e.preventDefault();
             const id = editing.id ?? slugId(editing.question, p.faqs.map((f) => f.id));
-            void run(() => saveFaq({ id, question: editing.question, answer: editing.answer, revision: p.revision }), "Saved as a draft.", close);
+            void run(() => saveFaq({ tenantId, id, question: editing.question, answer: editing.answer, revision: p.revision }), "Saved as a draft.", close);
           }}
         >
           <div className="flex flex-col gap-1.5">
@@ -259,7 +262,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(p.revision, p.draftId), "Published."))}>
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Published."))}>
             Publish
           </Button>
         </div>
@@ -284,6 +287,7 @@ interface PriceDraft {
 
 function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow[] | null; today: string }) {
   const ids = useId();
+  const tenantId = useTenantStamp();
   const { busy, status, fieldError: fe, run, clearFieldError } = useRun();
   const { editing, setEditing, asking, begin, open, close, keep, discard } = useEditing<PriceDraft>(clearFieldError);
   const [retiring, setRetiring] = useState<PriceRow | null>(null);
@@ -332,7 +336,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 {r.status === "approved" ? "Change" : "Edit"}
               </Button>
               {r.status === "draft" ? (
-                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(r.id, r.updatedAt), "Approved. Your receptionist can quote it.")}>
+                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id, r.updatedAt), "Approved. Your receptionist can quote it.")}>
                   Approve
                 </Button>
               ) : null}
@@ -351,7 +355,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
           onSubmit={(e) => {
             e.preventDefault();
             void run(
-              () => savePriceRule(editing),
+              () => savePriceRule(tenantId, editing),
               "Saved as a draft. It is not quoted until an owner approves it.",
               close,
             );
@@ -432,7 +436,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
               onClick={() => {
                 const r = retiring;
                 setRetiring(null);
-                if (r) void run(() => retirePriceRule(r.id, r.status), r.status === "approved" ? "Price withdrawn. Your receptionist no longer quotes it." : "Draft deleted.");
+                if (r) void run(() => retirePriceRule(tenantId, r.id, r.status), r.status === "approved" ? "Price withdrawn. Your receptionist no longer quotes it." : "Draft deleted.");
               }}
             >
               {retiring?.status === "approved" ? "Withdraw" : "Delete"}
@@ -446,6 +450,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
 
 function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferView | null | undefined }) {
   const ids = useId();
+  const tenantId = useTenantStamp();
   const { busy, status, fieldError: fe, run } = useRun();
   // What was typed, or null while untouched: an untouched form follows the stored number, so another owner's change shows.
   const [typedLabel, setTypedLabel] = useState<string | null>(null);
@@ -467,7 +472,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => saveTransfer({ label, phone, expectedPhone: transfer?.phone ?? null }), "Transfer number saved.", () => {
+            void run(() => saveTransfer({ tenantId, label, phone, expectedPhone: transfer?.phone ?? null }), "Transfer number saved.", () => {
               setTypedLabel(null);
               setTypedPhone(null);
             });

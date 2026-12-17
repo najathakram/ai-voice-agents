@@ -1,3 +1,4 @@
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CallDetailView } from "@/components/calls/call-detail-view";
@@ -110,6 +111,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
     }));
 
   return (
+    <TenantStamp id={ctx.active.tenantId}>
     <div className="flex flex-col gap-6">
       <Suspense fallback={null}>
         <PauseBanner tenantId={ctx.active.tenantId} role={ctx.active.role} />
@@ -135,6 +137,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
         )}
       </TodayQueue>
     </div>
+    </TenantStamp>
   );
 }
 

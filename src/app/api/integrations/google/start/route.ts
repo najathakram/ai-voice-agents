@@ -3,7 +3,7 @@ import { z } from "zod";
 import { buildAuthorizationUrl } from "@/integrations/google/oauth";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { beginConnect, googleRedirectUri, googleResultHref, newNonce, personGoneHtml, startRequestGate, STATE_COOKIE, stateCookieOptions, type GoogleOutcome } from "@/modules/scheduling/connect";
-import { requireRole } from "@/modules/tenancy/context";
+import { requireRoleNoPageCheck } from "@/modules/tenancy/context";
 import { getConfig } from "@/server/config";
 import type { ServerEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
 
     let ctx;
     try {
-      ctx = await requireRole(["owner"]);
+      ctx = await requireRoleNoPageCheck(["owner"]);
     } catch {
       return result("refused");
     }

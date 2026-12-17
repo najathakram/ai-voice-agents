@@ -68,7 +68,7 @@ afterAll(async () => {
 describe("mergeContacts through the server action", () => {
   it("is refused for staff, and nothing is merged", async () => {
     as(staff);
-    expect(await mergeContacts({ fromId: contactB, intoId: contactA })).toEqual({ ok: false, code: "forbidden" });
+    expect(await mergeContacts({ tenantId: tenant.tenantId, fromId: contactB, intoId: contactA })).toEqual({ ok: false, code: "forbidden" });
     const { data } = await db.from("contacts").select("merged_into_id").eq("id", contactB).single();
     expect(data!.merged_into_id).toBeNull();
   });
@@ -77,7 +77,7 @@ describe("mergeContacts through the server action", () => {
 describe("notes of other people", () => {
   async function ownerNote(body: string): Promise<string> {
     as(owner);
-    const r = await addNote({ contactId: contactA, body });
+    const r = await addNote({ tenantId: tenant.tenantId, contactId: contactA, body });
     if (!r.ok) throw new Error("setup: note not added");
     return r.eventId;
   }
@@ -86,27 +86,27 @@ describe("notes of other people", () => {
   it("staff cannot edit, delete or restore a note someone else wrote, and the answer says it is not allowed", async () => {
     const id = await ownerNote("Owner wrote this");
     as(staff);
-    expect(await editNote({ eventId: id, body: "Changed by staff" })).toEqual({ ok: false, code: "forbidden" });
-    expect(await deleteNote({ eventId: id })).toEqual({ ok: false, code: "forbidden" });
-    expect(await restoreNote({ eventId: id })).toEqual({ ok: false, code: "forbidden" });
+    expect(await editNote({ tenantId: tenant.tenantId, eventId: id, body: "Changed by staff" })).toEqual({ ok: false, code: "forbidden" });
+    expect(await deleteNote({ tenantId: tenant.tenantId, eventId: id })).toEqual({ ok: false, code: "forbidden" });
+    expect(await restoreNote({ tenantId: tenant.tenantId, eventId: id })).toEqual({ ok: false, code: "forbidden" });
     expect(await bodyOf(id)).toEqual({ body: "Owner wrote this", deleted_at: null });
   });
 
   it("staff cannot touch another staff member's note either", async () => {
     as(otherStaff);
-    const added = await addNote({ contactId: contactA, body: "Other staff note" });
+    const added = await addNote({ tenantId: tenant.tenantId, contactId: contactA, body: "Other staff note" });
     if (!added.ok) throw new Error("setup");
     as(staff);
-    expect(await editNote({ eventId: added.eventId, body: "Nope" })).toEqual({ ok: false, code: "forbidden" });
+    expect(await editNote({ tenantId: tenant.tenantId, eventId: added.eventId, body: "Nope" })).toEqual({ ok: false, code: "forbidden" });
   });
 
   it("an owner can change a staff member's note, and staff can change their own", async () => {
     as(staff);
-    const own = await addNote({ contactId: contactA, body: "Mine" });
+    const own = await addNote({ tenantId: tenant.tenantId, contactId: contactA, body: "Mine" });
     if (!own.ok) throw new Error("setup");
-    expect(await editNote({ eventId: own.eventId, body: "Mine, edited" })).toEqual({ ok: true });
+    expect(await editNote({ tenantId: tenant.tenantId, eventId: own.eventId, body: "Mine, edited" })).toEqual({ ok: true });
     as(owner);
-    expect(await editNote({ eventId: own.eventId, body: "Owner edit" })).toEqual({ ok: true });
+    expect(await editNote({ tenantId: tenant.tenantId, eventId: own.eventId, body: "Owner edit" })).toEqual({ ok: true });
     expect((await bodyOf(own.eventId)).body).toBe("Owner edit");
   });
 
@@ -120,9 +120,9 @@ describe("notes of other people", () => {
         .select("id")
         .single();
       as(staff);
-      expect(await editNote({ eventId: randomUUID(), body: "x" })).toEqual({ ok: false, code: "not_found" });
-      expect(await editNote({ eventId: ev!.id, body: "x" })).toEqual({ ok: false, code: "not_found" });
-      expect(await deleteNote({ eventId: ev!.id })).toEqual({ ok: false, code: "not_found" });
+      expect(await editNote({ tenantId: tenant.tenantId, eventId: randomUUID(), body: "x" })).toEqual({ ok: false, code: "not_found" });
+      expect(await editNote({ tenantId: tenant.tenantId, eventId: ev!.id, body: "x" })).toEqual({ ok: false, code: "not_found" });
+      expect(await deleteNote({ tenantId: tenant.tenantId, eventId: ev!.id })).toEqual({ ok: false, code: "not_found" });
     } finally {
       await deleteTenant(db, other.tenantId);
     }

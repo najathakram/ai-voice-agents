@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEMBER_ROLES, type MemberRole } from "@/modules/tenancy/model";
+import { MEMBER_ROLES, type MemberRole, STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 
 /** Pure rules for the team screens (no I/O), shared by the screens, the server actions and the unit tests. */
 
@@ -11,6 +11,11 @@ export const ROLE_OPTIONS: readonly { value: MemberRole; label: string; line: st
 
 export function roleLabel(role: MemberRole): string {
   return ROLE_OPTIONS.find((r) => r.value === role)?.label ?? role;
+}
+
+/** "an owner", "a manager", "a staff member": the role as a person says it after "join as". */
+export function roleWithArticle(role: MemberRole): string {
+  return role === "owner" ? "an owner" : role === "staff" ? "a staff member" : `a ${roleLabel(role).toLowerCase()}`;
 }
 
 export type SendState = "sent" | "failed" | "unknown" | "sending" | "not_sent";
@@ -95,6 +100,7 @@ export function soleOwnerId(members: readonly TeamMember[]): string | null {
 // ---------------------------------------------------------------- answers of the write functions
 export type TeamFailCode =
   | "forbidden"
+  | "stale_tenant"
   | "invalid"
   | "already_member"
   | "already_invited"
@@ -107,6 +113,8 @@ export type TeamFailCode =
 
 export function teamMessage(code: TeamFailCode): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "forbidden":
       return "Only an owner can change the team.";
     case "invalid":

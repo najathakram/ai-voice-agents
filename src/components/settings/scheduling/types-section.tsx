@@ -1,5 +1,6 @@
 "use client";
 
+import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -31,6 +32,7 @@ const FIELD_ORDER: TypeField[] = ["name", "duration", "before", "after", "lead",
 
 /** Visit types: name, length, time kept before and after, and how soon and how far ahead the receptionist may book. */
 export function TypesSection({ types, show }: { types: AppointmentTypeRow[]; show: ToastHost["show"] }) {
+  const tenantId = useTenantStamp();
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [turningOff, setTurningOff] = useState<AppointmentTypeRow | null>(null);
   const [offError, setOffError] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export function TypesSection({ types, show }: { types: AppointmentTypeRow[]; sho
   async function setActive(t: AppointmentTypeRow, active: boolean): Promise<boolean> {
     setBusy(t.id);
     try {
-      const r = await setAppointmentTypeActive({ id: t.id, active });
+      const r = await setAppointmentTypeActive({ tenantId, id: t.id, active });
       if (!r.ok) {
         if (active) show(settingsMessage(r.code, t.name), { failure: true });
         else setOffError(settingsMessage(r.code, t.name));
@@ -51,7 +53,7 @@ export function TypesSection({ types, show }: { types: AppointmentTypeRow[]; sho
       }
       show(active ? SETTINGS_SAVED.typeOn(t.name) : SETTINGS_SAVED.typeOff(t.name), {
         undo: async () => {
-          const back = await setAppointmentTypeActive({ id: t.id, active: !active });
+          const back = await setAppointmentTypeActive({ tenantId, id: t.id, active: !active });
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code, t.name), { failure: !back.ok });
         },
       });
@@ -156,6 +158,7 @@ export function TypesSection({ types, show }: { types: AppointmentTypeRow[]; sho
 }
 
 function TypeDialog({ existing, show, returnKey, onClose }: { existing: AppointmentTypeRow | null; show: ToastHost["show"]; returnKey: string; onClose: () => void }) {
+  const tenantId = useTenantStamp();
   const ids = useId();
   const [draft, setDraft] = useState<TypeDraft>(() => (existing ? typeToDraft(existing) : NEW_TYPE_DRAFT));
   const [errors, setErrors] = useState<Partial<Record<TypeField, string>>>({});
@@ -189,7 +192,7 @@ function TypeDialog({ existing, show, returnKey, onClose }: { existing: Appointm
     setSaving(true);
     setFormError(null);
     try {
-      const r = await saveAppointmentType({ typeId: existing?.id ?? null, ...values });
+      const r = await saveAppointmentType({ tenantId, typeId: existing?.id ?? null, ...values });
       if (!r.ok) {
         setFormError(settingsMessage(r.code, values.name));
         return;
@@ -202,7 +205,7 @@ function TypeDialog({ existing, show, returnKey, onClose }: { existing: Appointm
       const old = valuesOfType(existing);
       show(SETTINGS_SAVED.typeSaved(values.name), {
         undo: async () => {
-          const back = await saveAppointmentType({ typeId: existing.id, ...old });
+          const back = await saveAppointmentType({ tenantId, typeId: existing.id, ...old });
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code, old.name), { failure: !back.ok });
         },
       });

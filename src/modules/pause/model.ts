@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import type { HistoryEntry, PauseState, RoutingRow, ScheduledPause } from "./types";
 
 /** Parsing what the database answers (Zod, as the other modules do: there is no generated types file). */
@@ -105,6 +106,7 @@ export function parseHistory(data: unknown): HistoryEntry[] {
 
 export type PauseFailCode =
   | "forbidden"
+  | "stale_tenant"
   | "needs_voicemail_number"
   | "invalid"
   | "too_long"
@@ -155,6 +157,8 @@ export function parseOk(data: unknown): PauseResult<object> {
 /** Plain words for a change that did not happen. Never a raw error. */
 export function pauseMessage(code: PauseFailCode): string {
   switch (code) {
+    case "stale_tenant":
+      return STALE_TENANT_TEXT;
     case "forbidden":
       return "Only an owner or a manager can pause the receptionist.";
     case "needs_voicemail_number":
