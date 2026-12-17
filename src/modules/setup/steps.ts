@@ -1,0 +1,73 @@
+import { formatCents } from "@/modules/billing/money";
+import type { BillingState } from "@/modules/billing/types";
+import type { MemberRole } from "@/modules/tenancy/model";
+
+export interface SetupLink {
+  label: string;
+  href: string;
+}
+
+export interface SetupStep {
+  title: string;
+  body: string;
+  links: SetupLink[];
+  /** Show "By continuing you agree to the Terms and Privacy Policy" above the links. */
+  agreement: boolean;
+}
+
+export interface SetupPlan {
+  setupCents: number;
+  monthlyCents: number;
+  allowanceMinutes: number;
+}
+
+// The amounts come from the active plan row, never from this file (billing decision). Whole dollars read better here.
+const dollars = (cents: number) => formatCents(cents).replace(/\.00$/, "");
+
+/** The /setup page's words (amendment R11). Pure: no done marks, so nothing can show done out of order. */
+export function setupView({ billingState, role, plan }: { billingState: BillingState; role: MemberRole; plan: SetupPlan }) {
+  let pay: Omit<SetupStep, "title">;
+  if (billingState !== "none") {
+    pay = {
+      body: "Thank you, we have your payment. We're connecting your number, usually within one business day. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
+      links: [
+        { label: "Publish", href: "/settings/receptionist" },
+        { label: "Forwarding", href: "/settings/forwarding" },
+      ],
+      agreement: false,
+    };
+  } else if (role === "owner") {
+    pay = {
+      body: `When you're ready, pay ${dollars(plan.setupCents + plan.monthlyCents)}. That's the ${dollars(plan.setupCents)} one-time setup and your first ${dollars(plan.monthlyCents)} month with ${plan.allowanceMinutes.toLocaleString("en-US")} minutes.`,
+      links: [{ label: "Go live", href: "/billing" }],
+      agreement: true,
+    };
+  } else {
+    pay = { body: "Only an owner can pay.", links: [], agreement: false };
+  }
+  const steps: SetupStep[] = [
+    {
+      title: "Your business",
+      body: "Add your business details, your opening hours and the services your customers ask about. Your receptionist uses them to answer calls.",
+      links: [
+        { label: "Business details", href: "/settings/business" },
+        { label: "Scheduling", href: "/settings/scheduling" },
+      ],
+      agreement: false,
+    },
+    {
+      title: "What callers hear",
+      body: "Add the questions your customers ask and the answers you want callers to hear. Only what you publish is spoken on calls.",
+      links: [{ label: "Your receptionist", href: "/settings/receptionist" }],
+      agreement: false,
+    },
+    {
+      title: "Your oiee number",
+      body: "oiee gives your business its own phone number. Calls your team can't answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within one business day of payment. It shows in Forwarding when it's ready.",
+      links: [{ label: "Forwarding", href: "/settings/forwarding" }],
+      agreement: false,
+    },
+    { title: "Go live", ...pay },
+  ];
+  return { intro: "Set up oiee in four steps. You pay nothing until you go live.", steps };
+}
