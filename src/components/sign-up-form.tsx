@@ -11,6 +11,7 @@ import {
   SIGNUP_PASSWORD_HINT,
   SIGNUP_PRICE_LINE,
   SIGNUP_RESEND_WAIT_SECONDS,
+  isExistingAccount,
   signUpErrorText,
 } from "@/modules/tenancy/signup-copy";
 import Link from "next/link";
@@ -51,7 +52,8 @@ export function SignUpForm() {
         password,
         options: { data: { business_name: name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
       });
-      if (error) setMessage(signUpErrorText((error as { code?: string }).code));
+      const code = (error as { code?: string } | null)?.code;
+      if (error && !isExistingAccount(code)) setMessage(signUpErrorText(code));
       else {
         setSent(true);
         setWait(SIGNUP_RESEND_WAIT_SECONDS);
@@ -68,8 +70,10 @@ export function SignUpForm() {
     setMessage("");
     try {
       const { error } = await createClient().auth.resend({ type: "signup", email: email.trim() });
-      setMessage(error ? SIGNUP_MAIL_FAILED_TEXT : "We sent it again.");
-      if (!error) setWait(SIGNUP_RESEND_WAIT_SECONDS);
+      // Only a send limit reads as a failure: any other answer (including "this address already has an account") looks the same.
+      const limited = /rate_limit/.test((error as { code?: string } | null)?.code ?? "");
+      setMessage(limited ? SIGNUP_MAIL_FAILED_TEXT : "We sent it again.");
+      if (!limited) setWait(SIGNUP_RESEND_WAIT_SECONDS);
     } catch {
       setMessage(SIGNUP_MAIL_FAILED_TEXT);
     }

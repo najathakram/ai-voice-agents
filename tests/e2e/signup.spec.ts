@@ -35,13 +35,16 @@ async function linkFromMail(email: string): Promise<string> {
   const message = (await (await fetch(`${MAILPIT}/api/v1/message/${mail.id}`)).json()) as { HTML: string };
   const href = /href="([^"]*\/auth\/confirm\?[^"]*)"/.exec(message.HTML)?.[1];
   if (!href) throw new Error("no confirmation link in the email");
-  return href.replaceAll("&amp;", "&");
+  // The email carries the Site URL (port 3000 locally); the suite's server is elsewhere, so keep only the path and query.
+  const url = new URL(href.replaceAll("&amp;", "&"));
+  return `${url.pathname}${url.search}`;
 }
 
 test("the form has three fields, the price line and the agreement line, and no serious accessibility problems", async ({ page }) => {
   await page.goto("/auth/sign-up");
   await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(2);
+  // Business name, Email and Password (a password box reads as a textbox to the browser): no fourth field.
+  await expect(page.getByRole("textbox")).toHaveCount(3);
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await expect(page.getByText("No payment until you go live.")).toBeVisible();
   await expect(page.getByText("By continuing you agree to the")).toBeVisible();
