@@ -30,7 +30,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | Refresh | src/components/refresh/screen-refresh.tsx | refresh on tab visible and every 60 s while visible; "Updated <time>" |
 | Session | src/lib/session.ts | `sessionEnded()` (true on 400, 401 or 403 from `getUser`; a network error is false) |
 | Redirect | src/lib/safe-redirect.ts | `safeRedirectPath` (no //, backslash, encoded slash, dot segments, /auth targets, > 512 chars), `signInPathFor` |
-| Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out |
+| Pages | src/app/{error,not-found}.tsx, src/app/auth/error | root error and not-found; no-access page with Sign out (`auth/error/messages.ts` `errorMessage(reason, suspended)`: a suspended business is named, "contact us") |
 | Docs gate | scripts/validate-{code-map,lessons}.mjs, .claude/hooks/docs-sync.mjs, scripts/lib/unmeasured-merges.mjs | `pnpm check:docs`; Stop hook blocks when committed source is ahead of map, lessons or status; unmeasuredMerges(root, file): merges after the last metrics change that added no row (one git log, numstat); every git child runs without GIT_* |
 | Customers versions | src/components/customers/loaded-version.ts, saved-now.tsx | `startState` (a draft keeps the version it was loaded at), `reconcile` (adopt own save, unchanged-field refresh, or own-version steps only), conflict panel "Saved now" |
 | Customers search | src/modules/customers/search.ts | keeps apostrophes; header echoes the query |

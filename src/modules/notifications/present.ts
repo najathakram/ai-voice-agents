@@ -6,6 +6,9 @@
  * `NotificationKind` comes from ./types (B2). The text skip reasons are kept here as plain strings on purpose: the
  * database stores them as `^[a-z0-9_]{1,40}$`, so an unknown one must still get a calm sentence.
  */
+import { appointmentsHref } from "@/components/appointments/model";
+import { dayOf } from "@/components/appointments/range";
+import { customersHref } from "@/components/customers/href";
 import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { NOTIFICATION_KINDS, type NotificationKind } from "./types";
 
@@ -104,8 +107,8 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
     sentence: "Texts to your phone keep failing, so we use email instead.",
     line: "Urgent texts are not reaching you",
   },
-  usage_80: { name: "Most of your plan is used", sentence: "You have used most of this month's calls.", line: "You have used most of this month's plan" },
-  usage_100: { name: "Your plan is used up", sentence: "You have used all of this month's calls.", line: "You have used all of this month's plan" },
+  usage_80: { name: "Most of your plan is used", sentence: "You have used most of this month's minutes.", line: "You have used most of this month's plan" },
+  usage_100: { name: "Your plan is used up", sentence: "You have used all of this month's minutes.", line: "You have used all of this month's plan" },
   payment_failed: { name: "A payment did not go through", sentence: "Your last payment failed.", line: "A payment did not go through" },
   billing_lapsed: {
     name: "Your plan is not active",
@@ -165,15 +168,23 @@ export function notificationLine(kind: NotificationKind, reason: UrgentReasonCod
   return occurrences > 1 ? `${base} (${occurrences} times)` : base;
 }
 
-/** Where a row opens. Visits and calendars have no page of their own yet, so they open Today. */
-export function subjectHref(subjectType: SubjectType, subjectId: string | null): string | null {
+/** What the row's job or visit adds to its link (read with the alert): the job's customer, the visit's start, the business's zone. */
+export interface SubjectDetail {
+  contactId: string | null;
+  visitAt: string | null;
+  timeZone: string;
+}
+
+/** Where a row opens: a call, the customer of a job, the visit on its own day in Appointments. A calendar has no page of its own, so it opens Today. */
+export function subjectHref(subjectType: SubjectType, subjectId: string | null, detail?: SubjectDetail): string | null {
   switch (subjectType) {
     case "call":
       // A live urgent call has no call row yet: Today is where it shows first.
       return subjectId ? `/calls/${subjectId}` : "/";
     case "lead":
-      return "/customers";
+      return detail?.contactId && subjectId ? customersHref({ c: detail.contactId, j: subjectId }) : "/customers";
     case "appointment":
+      return detail?.visitAt && subjectId ? appointmentsHref({ view: "week", date: dayOf(detail.visitAt, detail.timeZone), visitId: subjectId }) : "/appointments";
     case "calendar_connection":
       return "/";
     default:

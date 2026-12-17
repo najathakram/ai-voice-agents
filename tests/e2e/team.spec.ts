@@ -122,6 +122,7 @@ test("invite a new person, they follow the link, press Join, and land in the bus
   await p.goto(await confirmPath(db(), email, "magiclink", inv!.id as string));
   await expect(p).toHaveURL(/\/join$/);
   await expect(p.getByRole("heading", { level: 1, name: "Join a business" })).toBeVisible();
+  await expect(p.getByTestId("join-invitations")).toContainText("You will join as a manager.");
   await expectNoSeriousA11yViolations(p);
   await p.getByRole("button", { name: /^Join/ }).click();
   await expect(p).toHaveURL(/\/(\?pane=[0-9a-f-]{36})?$/);

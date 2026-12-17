@@ -33,9 +33,9 @@ async function signInAs(browser: Browser, page: Page, creds: Creds) {
   await page.context().addCookies(cookies);
 }
 
-type Kind = "usage_80" | "usage_100" | "payment_failed" | "call_needs_you";
+type Kind = "usage_80" | "usage_100" | "payment_failed" | "call_needs_you" | "new_job";
 
-async function seedAlert(userId: string, kind: Kind, subject: { type: "system" | "call"; id?: string } = { type: "system" }) {
+async function seedAlert(userId: string, kind: Kind, subject: { type: "system" | "call" | "lead"; id?: string } = { type: "system" }) {
   const db = serviceClient();
   const event = await db
     .from("notification_events")
@@ -53,6 +53,7 @@ const LINE = {
   usage_100: "You have used all of this month's plan",
   payment_failed: "A payment did not go through",
   call_needs_you: "A call needs you",
+  new_job: "A new job came in",
 } as const;
 
 async function setPlatformSender(state: "ready" | "not_set_up") {
@@ -114,6 +115,19 @@ test.describe("alerts", () => {
     await expect(page).toHaveURL(new RegExp(`/calls/${callId}$`));
     await page.goto("/notifications?filter=unread");
     await expect(page.getByTestId("alert-row").filter({ hasText: LINE.call_needs_you })).toHaveCount(0);
+  });
+
+  test("a new job alert opens the customer of that job (Q84)", async ({ browser, page }, info) => {
+    const db = serviceClient();
+    const contact = await db.from("contacts").insert({ tenant_id: world.alpha.tenantId, name: `Jo Alerts ${info.project.name}` }).select("id").single();
+    if (contact.error) throw contact.error;
+    const lead = await db.from("leads").insert({ tenant_id: world.alpha.tenantId, contact_id: contact.data.id, scope: "Leaking gutter" }).select("id").single();
+    if (lead.error) throw lead.error;
+    await seedAlert(owner.userId, "new_job", { type: "lead", id: lead.data.id });
+    await signInAs(browser, page, owner);
+    await page.goto("/notifications?filter=unread");
+    await page.getByTestId("alert-row").filter({ visible: true }).filter({ hasText: LINE.new_job }).getByRole("link").first().click();
+    await expect(page).toHaveURL(new RegExp(`/customers\\?c=${contact.data.id}&j=${lead.data.id}$`));
   });
 
   test("an alert about a system matter opens the Alerts page", async ({ browser, page }) => {

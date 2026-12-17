@@ -14,6 +14,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
 import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
+import { formatCents } from "@/modules/billing/money";
 import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
@@ -46,7 +47,7 @@ const badField = (fe: FieldError, field: string, id: string) => (fe?.field === f
 function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
   return fe?.field === field ? <p id={id} role="alert" className="text-sm text-destructive">{fe.message}</p> : null;
 }
-const money = (c: number) => `$${centsToDollars(c)}`;
+const money = formatCents;
 
 type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
 

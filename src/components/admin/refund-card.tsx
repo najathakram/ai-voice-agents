@@ -10,7 +10,7 @@ import { formatDateTime } from "@/lib/format";
 import { formatCents } from "@/modules/billing/money";
 import { approveRefund, closeRefund, confirmFirstCall, releaseRefund, reopenRefund } from "@/modules/platform/actions";
 import { platformMessage } from "@/modules/platform/model";
-import { LABEL_TEXT, MISSING_CALLS_TEXT, emptyListText, lengthText, refundFailText, type RefundReview } from "@/modules/platform/refund-review";
+import { LABEL_TEXT, MISSING_CALLS_TEXT, emptyListText, lengthText, refundFailText, releaseAmount, type RefundReview } from "@/modules/platform/refund-review";
 
 type Ask = "approve" | "confirm" | "close" | "release" | "reopen";
 
@@ -26,6 +26,8 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
+  // The refused move needed the call list: its words point at the list only while the list is still there.
+  const [listNote, setListNote] = useState(false);
   const [dollars, setDollars] = useState(review ? (review.amount_cents / 100).toFixed(2) : "");
 
   if (!review) {
@@ -47,9 +49,13 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
   const showList = state === "eligible" || canDecide;
   const empty = emptyListText(review);
 
-  function say(text: string, isFailure = false) {
+  const released = releaseAmount(dollars);
+  const hasCalls = review.candidates.length > 0;
+
+  function say(text: string, isFailure = false, needsList = false) {
     setMessage(text);
     setFailed(isFailure);
+    setListNote(needsList);
   }
 
   async function run() {
@@ -64,11 +70,12 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
             : ask === "close"
               ? await closeRefund({ tenantId, refundId: review!.id })
               : ask === "release"
-                ? await releaseRefund({ tenantId, refundId: review!.id, amountCents: Math.round(Number(dollars) * 100) })
+                ? await releaseRefund({ tenantId, refundId: review!.id, amountCents: released.cents ?? 0 })
                 : await reopenRefund({ tenantId, refundId: review!.id, from: state === "canceled" ? "canceled" : "ended_live" });
       setAsk(null);
       if (!r.ok) {
-        say(refundFailText(r.code, showList && (ask === "approve" || ask === "confirm")), true);
+        const needsList = showList && (ask === "approve" || ask === "confirm");
+        say(ask === "release" && r.code === "invalid" ? "That amount is more than is left of the setup fee payment. Lower it and try again." : refundFailText(r.code, needsList), true, needsList && r.code === "stale");
         setPicked(null);
         router.refresh();
         return;
@@ -104,7 +111,7 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
     },
     release: {
       title: `Send the refund for ${name} back for approval?`,
-      body: `It goes back to Waiting for your decision, for ${formatCents(Math.round(Number(dollars) * 100) || 0)}.`,
+      body: `It goes back to Waiting for your decision, for ${formatCents(released.cents ?? 0)}.`,
       go: "Send back for approval",
     },
     reopen: {
@@ -113,7 +120,6 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
       go: "Check again",
     },
   };
-  const releaseOk = Number(dollars) > 0 && Number.isFinite(Number(dollars));
 
   return (
     <section aria-labelledby="refund-card" className="flex flex-col gap-3 rounded-lg border bg-card p-4" data-testid="refund-card" data-refund-state={state}>
@@ -172,7 +178,20 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
       {state === "held" && (
         <div className="grid max-w-xs gap-2">
           <Label htmlFor="refund-amount">Amount to refund</Label>
-          <Input id="refund-amount" inputMode="decimal" value={dollars} onChange={(e) => setDollars(e.target.value)} className="h-11 text-base md:text-sm" />
+          <Input
+            id="refund-amount"
+            inputMode="decimal"
+            value={dollars}
+            onChange={(e) => setDollars(e.target.value)}
+            aria-invalid={released.issue !== null}
+            aria-describedby={released.issue ? "refund-amount-note" : undefined}
+            className="h-11 text-base md:text-sm"
+          />
+          {released.issue && (
+            <p id="refund-amount-note" className="text-sm text-destructive">
+              {released.issue}
+            </p>
+          )}
         </div>
       )}
       <div className="flex flex-wrap gap-2">
@@ -181,14 +200,14 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
             Approve refund of {amount}
           </Button>
         )}
-        {canDecide && (
+        {canDecide && hasCalls && (
           <Button type="button" variant="outline" className="min-h-11" disabled={busy || !call} onClick={() => setAsk("confirm")}>
             No refund: this was a real call
           </Button>
         )}
         {state === "held" && (
           <>
-            <Button type="button" variant="outline" className="min-h-11" disabled={busy || !releaseOk} onClick={() => setAsk("release")}>
+            <Button type="button" variant="outline" className="min-h-11" disabled={busy || released.cents === null} onClick={() => setAsk("release")}>
               Send back for approval
             </Button>
             <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => setAsk("close")}>
@@ -202,9 +221,9 @@ export function RefundCard({ tenantId, name, timeZone, review, windowOver }: { t
           </Button>
         )}
       </div>
-      {canDecide && !call && <p className="text-sm text-muted-foreground">Pick the call first to end the refund.</p>}
+      {canDecide && hasCalls && !call && <p className="text-sm text-muted-foreground">Pick the call first to end the refund.</p>}
       <p role="status" className={failed ? "min-h-5 text-sm text-destructive" : "min-h-5 text-sm"}>
-        {message}
+        {listNote && !(showList && hasCalls) ? platformMessage("stale") : message}
       </p>
       <Dialog open={ask !== null} onOpenChange={(o) => !busy && !o && setAsk(null)}>
         <DialogContent>
