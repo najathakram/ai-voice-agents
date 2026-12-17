@@ -322,6 +322,21 @@ describe("what may be booked (11 to 17)", () => {
     expect(await visitsOf(c)).toEqual([]);
   }, T);
 
+  it("13b: a refusal is not replayed: the same body after the outside block is gone books the visit, and a confirmed one is replayed", async () => {
+    const { env, staff, day } = await scene(true);
+    const c = conv();
+    const { starts } = await offered(c, day);
+    const busy = [{ start: starts[1]!, end: new Date(Date.parse(starts[1]!) + 3600_000).toISOString() }];
+    env.fake.busy.set(env.calOf(staff), busy);
+    expect((await post(book, c, bookParams(starts[1]!))).body).toMatchObject({ status: "unavailable", data: { reason: "slot_taken" } });
+    env.fake.busy.set(env.calOf(staff), []);
+    expect((await post(book, c, bookParams(starts[1]!))).body?.status).toBe("ok");
+    await settled(c);
+    expect(await visitsOf(c)).toHaveLength(1);
+    expect((await post(book, c, bookParams(starts[1]!))).body?.status).toBe("ok");
+    expect(await visitsOf(c)).toHaveLength(1);
+  }, T);
+
   it("14: the same body twice at once: one visit and one event; again later: the stored answer; another spelling of the name: the same visit", async () => {
     const { env, c, starts } = await (async () => {
       const s = await scene(true);

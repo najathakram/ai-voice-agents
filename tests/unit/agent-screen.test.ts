@@ -68,6 +68,10 @@ describe("agent screen model", () => {
     expect(codeFromDbError({ code: "55000", message: "not_draft" })).toBe("not_found");
     expect(codeFromDbError({ code: "55000", message: "something else" })).toBe("invalid");
   });
+  it("a price or draft changed by someone else says so truthfully (the screen reloads, so no copy advice)", () => {
+    expect(agentMessage("changed")).toBe("This changed after the page loaded. Check the new version, then try again.");
+    expect(agentMessage("changed")).not.toContain("Your text is still here");
+  });
   it("database errors map to plain codes", () => {
     expect(codeFromDbError({ code: "42501" })).toBe("forbidden");
     expect(codeFromDbError({ code: "55006" })).toBe("stale");

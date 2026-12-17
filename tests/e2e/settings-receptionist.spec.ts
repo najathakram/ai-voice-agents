@@ -142,6 +142,7 @@ test("Q63: saving, removing and publishing a question keeps what is typed in the
   await page.getByLabel("Answer", { exact: true }).fill("Yes.");
   await page.getByRole("button", { name: "Save draft" }).first().click();
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
+  await expect(page.getByText(q)).toBeVisible(); // the list is the new revision; the message shows a moment before it, and Publish sends the revision on screen
   await page.getByRole("button", { name: "Publish", exact: true }).first().click();
   await expect(page.getByText("Published.", { exact: true })).toBeVisible();
   await keeps();
