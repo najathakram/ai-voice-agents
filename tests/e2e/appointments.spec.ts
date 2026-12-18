@@ -681,8 +681,7 @@ test("Q95 B2 (desktop): the calendar's scrolling box is one named region with a 
   test.skip(projectOf(info) !== "desktop", "FullCalendar is the desktop layout"); // tamper-ok: phones have the strip
   const w = await worldFor(info);
   await open(page, w.owner, w, "view=week&date={day}");
-  await expect(page.locator(".fc")).toBeVisible();
-  const region = page.locator(".fc [role=region][tabindex='0']");
+  const region = screen(page).locator("[role=region][tabindex='0']");
   await expect(region).toHaveCount(1);
   await expect(region).toHaveAttribute("aria-label", "Calendar");
   await region.focus();

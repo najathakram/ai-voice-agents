@@ -219,8 +219,9 @@ test("a soft navigation in a stale tab updates itself to the open business", asy
   await switchTo(b, other.name);
   await a.getByRole("link", { name: "Scheduling" }).filter(vis).first().click();
   await expect(a.getByTestId("tenant-switcher")).toContainText(other.name, { timeout: 15_000 });
-  await expect(a.getByTestId("stale-shell")).toHaveCount(0);
-  await expect(a.getByTestId("sched-hours")).toBeVisible();
+  // L-034: a streamed page can keep a hidden copy of what it first showed, so only the visible note counts.
+  await expect(a.getByTestId("stale-shell").filter(vis)).toHaveCount(0);
+  await expect(a.getByTestId("sched-hours").filter(vis)).toBeVisible();
   await context.close();
 });
 
