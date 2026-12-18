@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(16);
+select plan(15);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('e0000000-0000-4000-8000-0000000000e1', 'clr-admin@synthetic.test', 'authenticated', 'authenticated', '{}', now()),
