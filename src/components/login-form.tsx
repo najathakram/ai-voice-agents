@@ -1,6 +1,8 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { useCaptcha } from "@/components/auth/captcha";
+import { NEEDS_TOKEN, signInWithCaptcha } from "@/lib/auth-captcha";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeRedirectPath } from "@/lib/safe-redirect";
-import { loginErrorText } from "@/modules/tenancy/signup-copy";
+import { authAnswerText, loginErrorText } from "@/modules/tenancy/signup-copy";
 import { useState } from "react";
 
 export function LoginForm({
@@ -26,6 +28,7 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const captcha = useCaptcha();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -36,11 +39,9 @@ export function LoginForm({
     setError(null);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (error) throw error;
+      const result = await signInWithCaptcha(supabase.auth, captcha, email, password);
+      if (result === NEEDS_TOKEN) return setError(authAnswerText("captcha"));
+      if (result.error) throw result.error;
       // Back to the page they were going to; anything that is not a same-site path lands on Today.
       router.push(safeRedirectPath(searchParams.get("next")));
     } catch (error: unknown) {
@@ -92,6 +93,7 @@ export function LoginForm({
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
+              {captcha.widget}
               {error && (
                 <p role="alert" className="text-sm text-destructive">
                   {error}

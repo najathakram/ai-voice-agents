@@ -1,5 +1,7 @@
 "use client";
 
+import { useCaptcha } from "@/components/auth/captcha";
+import { NEEDS_TOKEN, resendSignUpWithCaptcha, signUpWithCaptcha } from "@/lib/auth-captcha";
 import { createClient } from "@/lib/supabase/client";
 import { AgreementLine } from "@/components/legal/agreement-line";
 import { Button } from "@/components/ui/button";
@@ -34,6 +36,7 @@ export function SignUpForm() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
+  const captcha = useCaptcha();
   // Both screens put their heading here, so a screen reader hears the new screen when "Check your email" replaces the form and back.
   const heading = useRef<HTMLHeadingElement>(null);
   const shown = useRef(sent);
@@ -59,12 +62,12 @@ export function SignUpForm() {
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await createClient().auth.signUp({
+      const result = await signUpWithCaptcha(createClient().auth, captcha, {
         email: email.trim(),
         password,
-        options: { data: { business_name: name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
+        data: { business_name: name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
       });
-      const answer = authAnswer(error);
+      const answer = result === NEEDS_TOKEN ? "captcha" : authAnswer(result.error);
       if (answer === "sent") {
         setSent(true);
         setWait(SIGNUP_RESEND_WAIT_SECONDS);
@@ -80,8 +83,8 @@ export function SignUpForm() {
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await createClient().auth.resend({ type: "signup", email: email.trim() });
-      const answer = authAnswer(error);
+      const result = await resendSignUpWithCaptcha(createClient().auth, captcha, email.trim());
+      const answer = result === NEEDS_TOKEN ? "captcha" : authAnswer(result.error);
       // Same as the first send: a limit or a failure on our side reads as sent, so the line never tells which addresses have accounts.
       setMessage(answer === "sent" ? SIGNUP_RESENT_TEXT : authAnswerText(answer));
       if (answer === "sent") setWait(SIGNUP_RESEND_WAIT_SECONDS);
@@ -111,6 +114,7 @@ export function SignUpForm() {
                   Wrong address? Change it
                 </button>
               </div>
+              {captcha.widget}
               <p role="status" aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{message}</p>
               <p className="text-sm text-muted-foreground">{SIGNUP_HELP_LINE}</p>
               <p className="text-sm text-muted-foreground">
@@ -157,6 +161,7 @@ export function SignUpForm() {
                       </Button>
                     </div>
                   </div>
+                  {captcha.widget}
                   <p role="status" aria-live="polite" className="min-h-5 text-sm text-destructive">{message}</p>
                   <div className="flex flex-col gap-3">
                     <p className="text-sm">{SIGNUP_PRICE_LINE}</p>

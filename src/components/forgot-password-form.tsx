@@ -1,6 +1,8 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { useCaptcha } from "@/components/auth/captcha";
+import { NEEDS_TOKEN, resetPasswordWithCaptcha } from "@/lib/auth-captcha";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +36,7 @@ export function ForgotPasswordForm({
   const [isLoading, setIsLoading] = useState(false);
   const [note, setNote] = useState("");
   const [wait, setWait] = useState(0);
+  const captcha = useCaptcha();
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -45,10 +48,8 @@ export function ForgotPasswordForm({
   async function send(): Promise<AuthAnswer> {
     try {
       // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
-      const { error } = await createClient().auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/update-password`,
-      });
-      return authAnswer(error);
+      const result = await resetPasswordWithCaptcha(createClient().auth, captcha, email.trim(), `${window.location.origin}/auth/update-password`);
+      return result === NEEDS_TOKEN ? "captcha" : authAnswer(result.error);
     } catch {
       return "offline";
     }
@@ -90,6 +91,7 @@ export function ForgotPasswordForm({
           <CardContent className="flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">{RESET_SENT_TEXT}</p>
             <p className="text-sm text-muted-foreground">{SIGNUP_HELP_LINE}</p>
+            {captcha.widget}
             <div>
               <Button type="button" variant="outline" className="min-h-11" disabled={isLoading || wait > 0} onClick={resend}>
                 {wait > 0 ? `Send again (${wait})` : "Send again"}
@@ -121,6 +123,7 @@ export function ForgotPasswordForm({
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
+                {captcha.widget}
                 {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="min-h-11 w-full" disabled={isLoading}>
                   {isLoading ? "Sending..." : "Send reset email"}

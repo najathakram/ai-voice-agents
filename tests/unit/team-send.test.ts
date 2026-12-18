@@ -10,9 +10,8 @@ const rpc = vi.fn();
 const invite = vi.fn();
 const otp = vi.fn();
 vi.mock("@/server/supabase-admin", () => ({
-  createServiceClient: () => ({ rpc: (...a: unknown[]) => rpc(...a), auth: { admin: { inviteUserByEmail: (...a: unknown[]) => invite(...a) } } }),
+  createServiceClient: () => ({ rpc: (...a: unknown[]) => rpc(...a), auth: { signInWithOtp: (...a: unknown[]) => otp(...a), admin: { inviteUserByEmail: (...a: unknown[]) => invite(...a) } } }),
 }));
-vi.mock("@supabase/supabase-js", () => ({ createClient: () => ({ auth: { signInWithOtp: (...a: unknown[]) => otp(...a) } }) }));
 
 const { sendInvitationEmail, appBaseUrl } = await import("@/modules/team/send");
 const { setInviteMailerForTests, mailErrorCode, inviteMailer } = await import("@/modules/team/mailer");
@@ -164,8 +163,6 @@ describe("mailErrorCode", () => {
 describe("the real mailer", () => {
   it("never branches on a provider error: a failed invite is a send error, not a second call (the account fact came from SQL)", async () => {
     setInviteMailerForTests(null);
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "synthetic-publishable");
     invite.mockResolvedValue({ error: { status: 422, code: "email_exists" } });
     const r = await inviteMailer().inviteNew("sam@synthetic.test", "http://localhost:3000/auth/confirm?next=%2Fjoin");
     expect(r).toEqual({ ok: false, code: "send_failed" });
@@ -174,8 +171,6 @@ describe("the real mailer", () => {
 
   it("a 429 from the provider is recorded as a plain send failure", async () => {
     setInviteMailerForTests(null);
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
-    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "synthetic-publishable");
     otp.mockResolvedValue({ error: { status: 429, code: "over_email_send_rate_limit" } });
     expect(await inviteMailer().signInExisting("sam@synthetic.test", "http://localhost:3000/auth/confirm")).toEqual({ ok: false, code: "send_failed" });
   });
