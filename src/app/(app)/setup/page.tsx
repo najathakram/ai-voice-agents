@@ -39,7 +39,7 @@ async function SetupContent() {
       </div>
     );
   }
-  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, calendar });
+  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, firstPaymentRecorded: data.firstPaymentRecorded, calendar });
   return (
     <TenantStamp id={active.tenantId}>
       <p className="text-sm text-muted-foreground">{view.intro}</p>

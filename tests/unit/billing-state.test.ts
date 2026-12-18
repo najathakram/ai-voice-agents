@@ -29,7 +29,7 @@ describe("deriveBillingState", () => {
     ["cancel_at_period_end", sub({ cancelAtPeriodEnd: true }), "ending"],
     ["pause beats cancel_at_period_end", sub({ pauseCollection: true, cancelAtPeriodEnd: true }), "collection_paused"],
     ["incomplete", sub({ status: "incomplete" }), "incomplete"],
-    ["trialing", sub({ status: "trialing" }), "incomplete"],
+    ["trialing", sub({ status: "trialing" }), "trial"],
     ["unpaid", sub({ status: "unpaid" }), "lapsed"],
     ["canceled", sub({ status: "canceled" }), "lapsed"],
     ["incomplete_expired", sub({ status: "incomplete_expired" }), "none"],
@@ -53,7 +53,7 @@ describe("deriveBillingState", () => {
 
 describe("countsAsPaying", () => {
   it("counts only active and ending", () => {
-    const states: BillingState[] = ["none", "incomplete", "active", "collection_paused", "ending", "grace", "lapsed"];
+    const states: BillingState[] = ["none", "incomplete", "trial", "active", "collection_paused", "ending", "grace", "lapsed"];
     expect(states.filter(countsAsPaying)).toEqual(["active", "ending"]);
   });
   it("never counts incomplete, trialing or a paused collection as paying", () => {
