@@ -103,6 +103,7 @@ export function GoogleRow({
         <div className="flex flex-wrap items-center gap-2">
           {view.connect && (
             <form method="post" action="/api/integrations/google/start">
+              <input type="hidden" name="tenantId" value={tenantId} />
               <input type="hidden" name="staffId" value={person.id} />
               <Button type="submit" variant={view.kind === "withdrawn" ? "default" : "outline"} className="min-h-11" data-return={`google-${person.id}-connect`}>
                 {view.connect}

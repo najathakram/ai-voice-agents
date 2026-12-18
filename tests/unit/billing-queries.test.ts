@@ -55,13 +55,16 @@ describe("billing is connected only for a key the adapter accepts (m8)", () => {
 });
 
 describe("loadBillingState (the /setup reader for non-owners)", () => {
-  function fake(rows: unknown[], payments = 0) {
+  type PaymentRow = { amount_captured_cents: number; amount_refunded_cents: number };
+  const kept: PaymentRow = { amount_captured_cents: 57_900, amount_refunded_cents: 0 };
+  function fake(rows: unknown[], payments: PaymentRow[] = []) {
     const calls: Array<{ table: string; eq: [string, unknown][] }> = [];
     const client = {
       from(table: string) {
         const call = { table, eq: [] as [string, unknown][] };
         calls.push(call);
-        const q = { select: () => q, eq: (c: string, v: unknown) => (call.eq.push([c, v]), Promise.resolve({ data: rows, count: table === "billing_payments" ? payments : null, error: null })) };
+        const isPayments = table === "billing_payments";
+        const q = { select: () => q, eq: (c: string, v: unknown) => (call.eq.push([c, v]), Promise.resolve({ data: isPayments ? payments : rows, count: isPayments ? payments.length : null, error: null })) };
         return q;
       },
     };
@@ -86,11 +89,18 @@ describe("loadBillingState (the /setup reader for non-owners)", () => {
   });
 
   it("past_due is told apart by whether a first payment was recorded (existence only, scoped to the tenant)", async () => {
-    const none = fake([sub("past_due")], 0);
+    const none = fake([sub("past_due")], []);
     expect((await loadBillingState("t-1", { client: none.client, plan: plan(null) })).firstPaymentRecorded).toBe(false);
-    const paid = fake([sub("past_due")], 1);
+    const paid = fake([sub("past_due")], [kept]);
     expect((await loadBillingState("t-1", { client: paid.client, plan: plan(null) })).firstPaymentRecorded).toBe(true);
     expect(paid.calls[1]).toEqual({ table: "billing_payments", eq: [["tenant_id", "t-1"]] });
+  });
+
+  it("[Q98] a first payment refunded in full counts as never paid; a partial refund still counts", async () => {
+    const full = fake([sub("past_due")], [{ amount_captured_cents: 57_900, amount_refunded_cents: 57_900 }]);
+    expect((await loadBillingState("t-1", { client: full.client, plan: plan(null) })).firstPaymentRecorded).toBe(false);
+    const part = fake([sub("past_due")], [{ amount_captured_cents: 57_900, amount_refunded_cents: 45_600 }]);
+    expect((await loadBillingState("t-1", { client: part.client, plan: plan(null) })).firstPaymentRecorded).toBe(true);
   });
 
   it("no rows is none, and a read error throws", async () => {

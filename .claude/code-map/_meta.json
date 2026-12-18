@@ -1,5 +1,5 @@
 {
-  "mappedSha": "4255128a795559b2625fa86b4e0820b214d815af",
+  "mappedSha": "c9e284620bb3f30e0d9434023921e5ad8dd8db35",
   "updatedAt": "2026-12-18T15:00:00.000Z",
   "note": "fix/jobs-inbox-csv: process.ts lease check, csv FORMULA_START. Older notes: CHANGELOG.md."
 }
