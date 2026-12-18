@@ -22,6 +22,9 @@ export const PLATFORM_ALERT_EMAIL_LIMIT = 20;
 
 const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).includes("platform_admin")).map(adminRowKind);
 
+const SERVICE_AFTER_LAPSE_LINE =
+  "What to do: this business is suspended or lapsed and still got a call or a text in the last day. Nothing was stopped. Follow docs/09-operations.md, section 'A lapsed or suspended business still takes calls'.";
+
 export interface PlatformAlertRow {
   id: string;
   kind: string;
@@ -78,6 +81,7 @@ export async function runPlatformAlertEmails(deps: {
       `Business: ${row.tenantId ?? "none (platform-wide)"}`,
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
+      ...(kind === "service_after_lapse" ? [SERVICE_AFTER_LAPSE_LINE] : []),
     ];
     const result = await deps.email.send({
       to: deps.to,
