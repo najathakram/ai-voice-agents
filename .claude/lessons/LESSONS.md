@@ -153,12 +153,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
 - Guard: tests/integration/scheduling-contact-locks.test.ts (confirm against hold and merge); the two sync writers are task Q33.
 
-## L-073 domain: a gate that counts bad rows must also count the rows it reads
-- Symptom: PR 43 review: with a contract register cut to its header, release-check counted 0 UNVERIFIED billing rows and let refund_mode auto pass (exit 0).
-- Root cause: "no bad rows" and "no rows at all" both gave 0, so an emptied or renamed input read as all clear.
-- Lesson: a pass-on-zero gate first checks the input it counted is present and non-empty (and fails closed when it is not); test the empty input, not only the bad one.
-- Guard: tests/unit/release-check.test.ts "treats a register with no billing rows as unverified"; billingRows in scripts/release-check.mjs.
-
 ## L-074 domain: a lookup added to a shared reader runs at every caller's page size
 - Symptom: PR 45 review: adding customer names to the shared calls page reader broke CSV export; its 500-row pages sent up to 500 ids in one PostgREST `in()` and got 414 URI too long from 250 ids.
 - Root cause: the list (25 rows) and the export (500 rows) share fetchCallsPage; the new lookup was sized for the list only.
@@ -181,7 +175,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: PR 82 review: book_visit filed a job and visit under another customer when the caller spoke that customer's number as the callback; with booking switched off the routes still wrote tool_calls rows; the AI said "someone will call you" before anything was saved.
 - Root cause: the spoken number was passed as the caller id to the contact match; the on/off gate sat inside run(), after the shared route had begun its record; the lead was written only after a slow re-check.
 - Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
-- Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate".
+- Again (voice tools hunt, 2026-12-18): the callback tool passed the spoken number to the contact match and filed the job on that other customer; the lead and book_visit routes already followed this rule. When a rule is fixed in one tool, grep every sibling tool for the same pattern in the same change.
+- Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate"; tests/unit/voice-tools-hunt.test.ts and the callback case in tests/integration/tools.test.ts.
 
 ## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
 - Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
@@ -230,3 +225,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: a layout stays mounted while pages change, so its header was rendered for the business of the first request and the page for the business of the latest cookie.
 - Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
 - Guard: tests/unit/tenancy-model.test.ts (`shellIsStale`); tests/e2e/stale-tab.spec.ts (the soft-navigation cases).
+
+## L-092 domain: a caller-facing answer follows the record's state, never a default
+- Symptom: the voice tools said "already booked" for a visit that was only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price when no quantity was given.
+- Root cause: each path fell to a default (the one fixed line, the generic error, the newest rule) instead of reading the state that decides what is true.
+- Lesson: for every caller-facing answer list the states of the thing it describes (confirmed, held, pending, finished, still running, input missing); each gets its own wording or a question, a pending or in-progress state never gets the error line, and a missing input never lets a sort order choose among options that differ in money.
+- Guard: tests/unit/tool-handler.test.ts (pending line), tests/unit/pricing-evaluate.test.ts (size bands), the 15b case in tests/integration/voice-booking.test.ts.

@@ -367,6 +367,19 @@ describe("what may be booked (11 to 17)", () => {
     expect(await visitsOf(c)).toHaveLength(1);
   }, T);
 
+  it("15b: a second start while the first visit is only pending: the caller hears the pending words, never \"already booked\"", async () => {
+    const { env, day } = await scene(true);
+    const c = conv();
+    const { starts } = await offered(c, day);
+    env.fake.failAlways("create", "unavailable");
+    const first = await post(book, c, bookParams(starts[0]!));
+    expect(first.body?.status).toBe("pending");
+    const second = await post(book, c, bookParams(starts[starts.length - 1]!));
+    expect(second.body).toMatchObject({ status: "pending", say: FIXED_LINES.booking_pending.en });
+    expect(second.body?.say).not.toBe(FIXED_LINES.already_booked.en);
+    expect((await visitsOf(c)).map((v) => v.status)).toEqual(["pending_external"]);
+  }, T);
+
   it("16: another tenant's key with this call's id and an offered start: not_offered, nothing of A's changes", async () => {
     const { day } = await scene(false);
     const c = conv();

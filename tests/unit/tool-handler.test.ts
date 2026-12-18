@@ -59,7 +59,7 @@ describe("toolRoute: time budget", () => {
     await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
     const body = await readBody(await pending);
     expect(body.status).toBe("pending");
-    expect(body.say).toBe(FIXED_LINES.error.en);
+    expect(body.say).toBe(FIXED_LINES.fallback.en);
   });
 
   it("the budget covers auth: a stuck credential lookup still answers", async () => {
@@ -205,16 +205,19 @@ describe("toolRoute: pendingLine (Q45)", () => {
     expect(body.say).toBe(FIXED_LINES.booking_pending.en);
   });
 
-  it("without pendingLine nothing changes: the generic error line", async () => {
+  it("without pendingLine a cut-off or repeated call is pending with the neutral line, never the error line (F7)", async () => {
     vi.useFakeTimers();
     fakeDb({ id: "r1", existing_result: null });
     const post = toolRoute({ tool: "lead", schema: Params, run: () => new Promise<never>(() => undefined) });
     const pending = post(request());
     await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
-    expect(await readBody(await pending)).toMatchObject({ status: "pending", say: FIXED_LINES.error.en });
+    expect(await readBody(await pending)).toMatchObject({ status: "pending", say: FIXED_LINES.fallback.en });
     vi.useRealTimers();
     fakeDb({ id: "r1", existing_result: null, created: false });
-    expect((await readBody(await toolRoute({ tool: "lead", schema: Params, run: async () => ({ status: "ok", say: "x" }) })(request()))).say).toBe(FIXED_LINES.error.en);
+    expect((await readBody(await toolRoute({ tool: "lead", schema: Params, run: async () => ({ status: "ok", say: "x" }) })(request()))).say).toBe(FIXED_LINES.fallback.en);
+    // A finished first call is returned as it was: the caller hears the success, not a pending line.
+    fakeDb({ id: "r1", existing_result: { status: "ok", say: "saved", data: null } });
+    expect(await readBody(await toolRoute({ tool: "lead", schema: Params, run: async () => ({ status: "error", say: "x" }) })(request()))).toMatchObject({ status: "ok", say: "saved" });
   });
 });
 
