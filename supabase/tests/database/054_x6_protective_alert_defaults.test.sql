@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(13);
+select plan(17);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000053a1', 'owner-new@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -55,6 +55,21 @@ select is(pg_temp.emails('a0000000-0000-4000-8000-0000000053a1'), 1, 'the new bu
 select is(pg_temp.emails('a0000000-0000-4000-8000-0000000053a2'), 1, 'and the manager');
 select isnt(private.notify('22222222-2222-4222-8222-2222222253b2', 'new_job', 'system', null, false, 'x6-old-1'), null, 'an alert is made in the existing business');
 select is(pg_temp.emails('b0000000-0000-4000-8000-0000000053b1'), 0, 'the existing business owner gets no email for it (role default unchanged)');
+
+-- An existing business gets no call_needs_you email either (role default unchanged).
+select isnt(private.notify('22222222-2222-4222-8222-2222222253b2', 'call_needs_you', 'system', null, false, 'x6-old-2'), null, 'a call-needs-you alert is made in the existing business');
+select is(pg_temp.emails('b0000000-0000-4000-8000-0000000053b1'), 0, 'and the existing business owner still gets no email for it');
+
+-- A promotion from staff seeds the three switches; a reactivation keeps a switch the person turned off.
+update public.memberships set role = 'manager' where tenant_id = '11111111-1111-4111-8111-1111111153a1' and user_id = 'a0000000-0000-4000-8000-0000000053a3';
+select is(pg_temp.kinds('11111111-1111-4111-8111-1111111153a1', 'a0000000-0000-4000-8000-0000000053a3'),
+  'call_needs_you=true,new_job=true,visit_booked=true', 'staff promoted to manager gets the three protective emails on');
+update public.notification_prefs set email = false
+  where tenant_id = '11111111-1111-4111-8111-1111111153a1' and user_id = 'a0000000-0000-4000-8000-0000000053a2' and kind = 'new_job';
+update public.memberships set active = false where tenant_id = '11111111-1111-4111-8111-1111111153a1' and user_id = 'a0000000-0000-4000-8000-0000000053a2';
+update public.memberships set active = true where tenant_id = '11111111-1111-4111-8111-1111111153a1' and user_id = 'a0000000-0000-4000-8000-0000000053a2';
+select is(pg_temp.kinds('11111111-1111-4111-8111-1111111153a1', 'a0000000-0000-4000-8000-0000000053a2'),
+  'call_needs_you=true,new_job=false,visit_booked=true', 'a reactivated manager keeps the switch they turned off');
 
 select * from finish();
 rollback;

@@ -5,18 +5,34 @@ import type { NormalizedCallEvent } from "./types";
 
 type UrgentReason = "gas_smell" | "carbon_monoxide" | "caller_emergency";
 
-// SAFETY WORD LIST: word list needs owner approval. Deliberately broad (a false alarm costs one look, a miss costs a house);
-// matched against what the CALLER said, never the assistant. The reason is one of the closed set private.notify_urgent_call accepts.
-export const SAFETY_WORDS: ReadonlyArray<{ reason: UrgentReason; re: RegExp }> = [
-  { reason: "gas_smell", re: /\b(smell(s|ed|ing)?\s+(of\s+|like\s+)?(natural\s+)?gas|gas\s+(smell|leak|odou?r)|rotten\s+eggs?)\b/i },
-  { reason: "carbon_monoxide", re: /\b(carbon\s+monoxide|co\s+(alarm|detector))\b/i },
-  { reason: "caller_emergency", re: /\b(on\s+fire|caught\s+fire|house\s+fire|fire\s+(in|at)\s+(my|the|our)|smoke\s+(is\s+)?coming|flood(ed|ing)|burst\s+pipe|pipe\s+(just\s+)?burst|spark(s|ing)|electrical\s+fire)\b/i },
+// SAFETY WORD LIST: word list needs owner approval. Matched per CALLER turn (never the assistant), skipping a match with a negation
+// just before it. A past event ("flooding last winter") can still match: an owner trade-off, a false alarm costs one look.
+// The reason is one of the closed set private.notify_urgent_call accepts.
+export const SAFETY_WORDS: ReadonlyArray<{ reason: UrgentReason; re: RegExp; unless?: RegExp }> = [
+  { reason: "gas_smell", re: /\b(smell(s|ed|ing)?\s+(of\s+|like\s+)?(natural\s+)?gas|smell\s+something\s+like\s+gas|gas\s+(smell|leak|odou?r)|strong\s+odou?r\s+of\s+gas)\b/i },
+  { reason: "gas_smell", re: /\brotten\s+eggs?\b/i, unless: /\bwater\b/i },
+  { reason: "carbon_monoxide", re: /\b(carbon\s+monoxide|co)\s+(alarm|detector)s?\s+(is\s+|keeps\s+)?(going\s+off|went\s+off|beeping|sounding)\b/i },
+  { reason: "carbon_monoxide", re: /\bcarbon\s+monoxide\s+(leak|poisoning)\b/i },
+  { reason: "caller_emergency", re: /\b(on\s+fire|caught\s+fire|house\s+fire|electrical\s+fire|smoke\s+(is\s+)?coming|burst\s+pipe|pipe\s+(just\s+)?burst|sparking|sparks\s+(coming|flying))\b/i },
+  { reason: "caller_emergency", re: /\bfire\s+(in|at)\s+(my|the|our)\s+(?!fireplace|fire\s*pit|wood\s*stove)/i },
+  { reason: "caller_emergency", re: /\bflood(ed|ing)\b(?!\s+(last|back|in\s+(the\s+)?(spring|summer|fall|winter)))/i },
   { reason: "caller_emergency", re: /\bno\s+heat\b.*\b(freezing|below\s+zero)\b|\b(freezing|below\s+zero)\b.*\bno\s+heat\b/i },
 ];
 
+// "no gas smell", "I don't smell gas": a negation word up to two words before the match.
+const NEG = /\b(no|not|never|without|don'?t|doesn'?t|didn'?t|isn'?t|wasn'?t|can'?t)\s+(\S+\s+){0,2}$/i;
+
 export function safetyReason(turns: NormalizedCallEvent["turns"]): UrgentReason | null {
-  const said = turns.filter((t) => t.speaker === "caller").map((t) => t.text).join("\n");
-  return SAFETY_WORDS.find((w) => w.re.test(said))?.reason ?? null;
+  for (const turn of turns) {
+    if (turn.speaker !== "caller") continue;
+    for (const w of SAFETY_WORDS) {
+      if (w.unless?.test(turn.text)) continue;
+      for (const m of turn.text.matchAll(new RegExp(w.re.source, "gi"))) {
+        if (!NEG.test(turn.text.slice(0, m.index))) return w.reason;
+      }
+    }
+  }
+  return null;
 }
 
 /**
