@@ -131,6 +131,8 @@ export function fieldStateText(state: FieldState): string {
   return `Set · ends ${state.last4}${who} on ${formatDateTime(state.at, "UTC")} UTC`;
 }
 
+export const CLEAR_FAILED = "The value could not be cleared. Try again. If it keeps failing, check that every database migration has been applied.";
+
 /** What the person is told when a save is refused. Never carries the value. */
 export function saveMessage(reason: SaveRefusal | "forbidden"): string {
   switch (reason) {

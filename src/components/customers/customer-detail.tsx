@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Mail, MapPin, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,6 +38,14 @@ function DetailBody({ d }: { d: DetailVM }) {
   // brings the edit dialog back with it. Cleared when the merge goes through or the edit starts fresh.
   const [draft, setDraft] = useState<DetailsDraft | null>(null);
   const merged = useRef(false);
+  // On a phone the detail opens at its top, with the next-step form (Set the next step, Due date, Save) under the tab bar. Scroll so
+  // the form ends just above the bar (once per customer, only while the page is still at the top, so a refresh after a save never
+  // moves it); the name stays one swipe up.
+  const jobRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 767px)").matches || window.scrollY >= 120) return;
+    jobRef.current?.querySelector("form")?.scrollIntoView({ block: "end" });
+  }, [d.id]);
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -104,7 +112,9 @@ function DetailBody({ d }: { d: DetailVM }) {
         </CardContent>
       </Card>
 
-      <JobCard contactId={d.id} contactTitle={d.title} job={d.current} openJobs={d.openJobs} today={d.today} members={d.members} />
+      <div ref={jobRef}>
+        <JobCard contactId={d.id} contactTitle={d.title} job={d.current} openJobs={d.openJobs} today={d.today} members={d.members} />
+      </div>
 
       {d.older.length > 0 && (
         <details className="rounded-xl border bg-card px-6 py-2 text-sm">

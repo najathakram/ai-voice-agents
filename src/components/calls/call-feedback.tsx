@@ -12,7 +12,7 @@ import { setCallFeedback, withdrawCallFeedback } from "@/modules/calls/feedback-
 import type { ActionResult } from "@/modules/customers/result";
 
 /**
- * "Something was wrong" (docs/26, M1): the product's own counter-metric. A quiet button opens a short list of
+ * "Report a problem with this call" (docs/26, M1): the product's own counter-metric. A plain outline button (like Mark done) opens a short list of
  * reasons, one tap saves. Afterwards the call says what you said, with Change and Remove (Remove has an Undo).
  * No free text: the transcript holds the details and a note belongs on the customer.
  */
@@ -147,13 +147,13 @@ export function CallFeedback({ callId, mine }: { callId: string; mine: FeedbackR
       <Button
         ref={mainRef}
         type="button"
-        variant="ghost"
-        className="min-h-11 text-muted-foreground"
+        variant="outline"
+        className="min-h-11"
         aria-haspopup="true"
         aria-expanded={false}
         onClick={() => setOpen(true)}
       >
-        Something was wrong
+        Report a problem with this call
       </Button>
     </div>
   );

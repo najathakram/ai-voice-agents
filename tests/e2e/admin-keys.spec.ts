@@ -78,7 +78,9 @@ test.afterAll(async () => {
 test("a member gets the ordinary not found page, and an admin below aal2 goes to the code check", async ({ page }) => {
   const staff = await createMemberSessionCreds(db(), world.tenantId, "staff", `staff ${world.suffix}`);
   await signInWithForm(page, staff);
-  await page.goto("/admin/keys");
+  const response = await page.goto("/admin/keys");
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle(/Page not found/);
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page.getByText("Provider keys")).toHaveCount(0);
   await page.context().clearCookies();
@@ -171,4 +173,33 @@ test("a value the form refuses is said in words and nothing is saved", async ({ 
   await expect(card.getByLabel("Webhook signing secret")).toHaveValue("not-a-webhook-secret");
   const { count } = await db().from("platform_secrets").select("name", { count: "exact", head: true }).eq("name", "STRIPE_WEBHOOK_SECRET");
   expect(count).toBe(0);
+});
+
+test("a stored value can be cleared by keyboard, after a confirmation, and only its name is audited (Q95 B3)", async ({ page }, info) => {
+  const t = target(info.project.name);
+  await db().from("platform_secrets").delete().eq("name", t.name);
+  const seeded = await db().from("platform_secrets").insert({ name: t.name, ciphertext: "FAKECIPHERTEXT", iv: "FAKEIV", auth_tag: "FAKETAG", last4: "1234", updated_by: world.admin!.userId });
+  expect(seeded.error).toBeNull();
+  await open(page, "aal2", "/admin/keys");
+  await formReady(page);
+  const card = page.getByTestId("keys-card-twilio");
+  await expect(page.getByTestId(`state-${t.name}`)).toContainText("ends 1234");
+  const clear = card.getByRole("button", { name: `Clear ${t.label}` });
+  await clear.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: `Clear ${t.label}?` });
+  await expect(dialog).toBeVisible();
+  // Keeping it changes nothing.
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId(`state-${t.name}`)).toContainText("ends 1234");
+  await clear.click();
+  await dialog.getByRole("button", { name: "Clear it" }).click();
+  await expect(page.getByTestId("keys-status-twilio")).toContainText(`Cleared: ${t.label}.`);
+  await expect(page.getByTestId(`state-${t.name}`)).toHaveText(/Not set/);
+  await expect(clear).toHaveCount(0);
+  const { count } = await db().from("platform_secrets").select("name", { count: "exact", head: true }).eq("name", t.name);
+  expect(count).toBe(0);
+  const { data: audit } = await db().from("audit_log").select("metadata").eq("action", "platform.secret_cleared").eq("actor_user_id", world.admin!.userId);
+  expect(audit?.map((a) => a.metadata)).toEqual([{ name: t.name }]);
 });

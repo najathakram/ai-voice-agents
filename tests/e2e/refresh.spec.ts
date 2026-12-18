@@ -99,7 +99,7 @@ test("a refresh never closes an open form in the call pane", async ({ page }, in
   await page.goto(`/?call=${own(info)}`);
   await waitForTimers(page);
   const details = page.getByRole("region", { name: "Call details" });
-  await details.getByRole("button", { name: "Something was wrong" }).click();
+  await details.getByRole("button", { name: "Report a problem with this call" }).click();
   const form = details.getByRole("group", { name: "What went wrong with this call" });
   await expect(form).toBeVisible();
   await refreshNow(page);
@@ -169,7 +169,7 @@ test("R1: a refresh never changes the call the pane shows, even when a newer cal
   await waitForTimers(page);
   const details = page.getByRole("region", { name: "Call details" });
   await expect(details.locator("[data-call-id]").filter(visible)).toHaveAttribute("data-call-id", a);
-  await details.getByRole("button", { name: "Something was wrong" }).click();
+  await details.getByRole("button", { name: "Report a problem with this call" }).click();
   const form = details.getByRole("group", { name: "What went wrong with this call" });
   await expect(form).toBeVisible();
   // The pane has no text box (the reasons are buttons), so the typed text is the search box beside it.

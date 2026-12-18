@@ -86,14 +86,19 @@ describe("todayIn and dayOf", () => {
 });
 
 describe("rangeLabel", () => {
+  // The year is named only when it is not the current one (Q96 UX: short enough for one line at 390).
   it.each([
-    ["week", "2027-12-08", "Dec 5 to 11, 2027"],
-    ["list", "2027-12-08", "Dec 5 to 11, 2027"],
-    ["week", "2027-12-01", "Nov 28 to Dec 4, 2027"],
-    ["week", "2027-12-29", "Dec 26, 2027 to Jan 1, 2028"],
-    ["day", "2027-12-08", "Wed, Dec 8, 2027"],
-    ["month", "2027-12-08", "December 2027"],
-  ] as const)("%s %s", (view, date, want) => {
-    expect(rangeLabel(view, date, NY)).toBe(want);
+    ["week", "2027-12-08", "2027", "Dec 5-11"],
+    ["list", "2027-12-08", "2027", "Dec 5-11"],
+    ["week", "2027-12-01", "2027", "Nov 28 - Dec 4"],
+    ["week", "2027-12-29", "2027", "Dec 26, 2027 - Jan 1, 2028"],
+    ["day", "2027-12-08", "2027", "Wed, Dec 8"],
+    ["month", "2027-12-08", "2027", "December"],
+    ["week", "2027-12-08", "2026", "Dec 5-11, 2027"],
+    ["week", "2027-12-01", "2026", "Nov 28 - Dec 4, 2027"],
+    ["day", "2027-12-08", "2026", "Wed, Dec 8, 2027"],
+    ["month", "2027-12-08", "2026", "December 2027"],
+  ] as const)("%s %s in %s", (view, date, thisYear, want) => {
+    expect(rangeLabel(view, date, thisYear)).toBe(want);
   });
 });

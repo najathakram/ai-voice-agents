@@ -46,7 +46,8 @@ async function tabToVisit(page: Page, customer: string, max = 250) {
     await page.keyboard.press("Tab");
     const label = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
-      return el ? (el.getAttribute("aria-label") ?? el.textContent ?? "").trim() : "";
+      // The visit buttons are named by their text; the calendar's scrolling region by its aria-label only (its text holds every visit).
+      return el ? (el.getAttribute("aria-label") ?? (el.tagName === "BUTTON" ? el.textContent : "") ?? "").trim() : "";
     });
     last = label.slice(0, 60);
     if (label.includes(customer)) return;
@@ -632,4 +633,66 @@ test("mark done can be undone from the message, and No show is its own choice", 
   expect((await visitRow(noShowId)).status).toBe("no_show");
   await toast(page).getByRole("button", { name: "Undo" }).click();
   await expect.poll(async () => (await visitRow(noShowId)).status).toBe("confirmed");
+});
+
+// ---------------------------------------------------------------- Q96
+
+test("Q96 POL09/POL10: Day, Week, Month and List are one segmented control before New visit, and the range is one short line", async ({ page }, info) => {
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=week&date={day}");
+  const range = page.locator("p[aria-live=polite]").filter(visible).first();
+  await expect(range).toHaveText(/^[A-Z][a-z]{2} \d{1,2}(-\d{1,2}| - [A-Z][a-z]{2} \d{1,2})(, \d{4})?$/);
+  // One line: the text is not wrapped (a line is about 24px at this size).
+  expect((await range.boundingBox())!.height).toBeLessThanOrEqual(28);
+  const newVisit = page.getByRole("button", { name: "New visit" });
+  if (projectOf(info) === "desktop") {
+    const group = page.getByRole("group", { name: "View" });
+    await expect(group.getByRole("button")).toHaveText(["Day", "Week", "Month", "List"]);
+    await expect(group.getByRole("button", { name: "Week", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const g = (await group.boundingBox())!;
+    const n = (await newVisit.boundingBox())!;
+    expect(g.x + g.width).toBeLessThan(n.x); // the group comes first, with a gap before New visit
+    await expect(newVisit).toHaveAttribute("data-variant", "default"); // the only filled button
+    await group.getByRole("button", { name: "Month", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/view=month/);
+    await expect(page.locator("p[aria-live=polite]").filter(visible).first()).toHaveText(/^[A-Z][a-z]+( \d{4})?$/);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("Q96 F05 (phone): after a move, the last visit can be scrolled clear of the toast that carries Undo", async ({ page }, info) => {
+  test.skip(projectOf(info) !== "mobile", "the toast sits over the list only on the phone layout"); // tamper-ok: desktop's toast floats at the corner
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=day&date={day}");
+  await visitButton(page, "Mo Mover").click();
+  await drawer(page).getByRole("button", { name: "Move to another time" }).click();
+  await pickFirstFreeTime(page);
+  await dialog(page).getByRole("button", { name: "Move here" }).click();
+  await expect(toast(page)).toContainText(/^Moved to /);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = page.getByTestId("day-agenda").filter(visible).getByRole("button").last();
+  const t = (await toast(page).boundingBox())!;
+  const l = (await last.boundingBox())!;
+  expect(l.y + l.height).toBeLessThanOrEqual(t.y + 1);
+});
+
+// An empty week on purpose: no visit button inside the box, so the scroller itself must be the tab stop (axe scrollable-region-focusable).
+test("Q95 B2 (desktop): the calendar's scrolling box is one named region with a tab stop, scrolls by key, and axe finds nothing serious", async ({ page }, info) => {
+  test.skip(projectOf(info) !== "desktop", "FullCalendar is the desktop layout"); // tamper-ok: phones have the strip
+  const w = await worldFor(info);
+  await open(page, w.owner, w, "view=week&date=2031-01-08");
+  await expect(screen(page)).toContainText("No visits this week.");
+  const region = screen(page).locator("[role=region][tabindex='0']");
+  await expect(region).toHaveCount(1);
+  await expect(region).toHaveAttribute("aria-label", "Calendar");
+  await region.focus();
+  await expect(region).toBeFocused();
+  expect(await region.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  for (const key of ["ArrowDown", "PageDown"]) {
+    const before = await region.evaluate((el) => el.scrollTop);
+    await page.keyboard.press(key);
+    await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+  }
+  await expectNoSeriousA11yViolations(page);
 });

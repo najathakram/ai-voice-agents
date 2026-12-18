@@ -39,9 +39,9 @@ export function bellAnnouncement(unread: number): string {
   return n === 1 ? "1 unread alert" : `${n} unread alerts`;
 }
 
-/** The accessible name of the bell button. */
+/** The accessible name of the bell button: starts with what is visible ("Alerts" and the count), so voice control can say it. */
 export function bellButtonName(unread: number): string {
-  return unread > 0 ? `Alerts, ${bellAnnouncement(unread)}` : "Alerts";
+  return unread > 0 ? `Alerts ${bellCountLabel(unread)} unread` : "Alerts";
 }
 
 // ---------------------------------------------------------------- what each kind says

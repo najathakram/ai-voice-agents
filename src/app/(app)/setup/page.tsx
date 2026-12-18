@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
+import { SETTINGS_PERMISSION_SENTENCE } from "@/components/settings/permission-state";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,6 +14,17 @@ const LINK = "inline-flex min-h-11 items-center text-sm text-primary underline u
 
 async function SetupContent() {
   const { active, userId } = await requireMembership();
+  // Staff cannot open any step's page, so they get the sentence the settings pages use, not the steps.
+  if (active.role === "staff") {
+    return (
+      <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" data-testid="setup-permission-state">
+        <p className="text-sm text-muted-foreground">{SETTINGS_PERMISSION_SENTENCE}</p>
+        <Button asChild className="min-h-11">
+          <Link href="/">Go to Today</Link>
+        </Button>
+      </div>
+    );
+  }
   let data;
   let calendar;
   try {
@@ -28,7 +41,7 @@ async function SetupContent() {
   }
   const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, calendar });
   return (
-    <>
+    <TenantStamp id={active.tenantId}>
       <p className="text-sm text-muted-foreground">{view.intro}</p>
       <ol className="flex flex-col gap-4">
         {view.steps.map((step, i) => (
@@ -62,7 +75,7 @@ async function SetupContent() {
           </li>
         ))}
       </ol>
-    </>
+    </TenantStamp>
   );
 }
 

@@ -17,3 +17,19 @@ export function isPublicPath(pathname: string): boolean {
   if (PUBLIC_EXACT.has(pathname)) return true;
   return PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
+
+/**
+ * Pages that answer "not found" to anyone who may not use them (never a page that refuses): Billing is for the owner of the open
+ * business, the /admin console for a platform admin. The page checks again, but its answer is streamed after a 200 has gone out;
+ * the proxy decides first, so the status code is a real 404 and the title is the neutral one.
+ */
+export type Gate = "owner" | "platform_admin";
+
+export function gateFor(pathname: string): Gate | null {
+  if (pathname === "/billing" || pathname.startsWith("/billing/")) return "owner";
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) return "platform_admin";
+  return null;
+}
+
+/** A path no route serves: rewriting to it makes Next answer 404 with the app's own not-found page. */
+export const GATE_NOT_FOUND_PATH = "/_gate-not-found";

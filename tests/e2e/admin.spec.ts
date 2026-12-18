@@ -145,7 +145,10 @@ test("a person who is not an admin gets the ordinary not found page", async ({ p
   const staff = await createMemberSessionCreds(db(), world.tenantId, "staff", `staff ${world.suffix}`);
   await signInWithForm(page, staff);
   for (const path of ["/admin", "/admin/verify", "/admin/operations", `/admin/tenants/${world.tenantId}`]) {
-    await page.goto(path);
+    const response = await page.goto(path);
+    // Q95 B4: a real 404 and the neutral title, not a 200 with a late not-found body.
+    expect(response?.status()).toBe(404);
+    await expect(page).toHaveTitle(/Page not found/);
     await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
     await expect(page.getByText("Platform admin", { exact: true }).filter({ visible: true })).toHaveCount(0);
   }

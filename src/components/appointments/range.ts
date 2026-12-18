@@ -113,14 +113,15 @@ function fmt(date: string, opts: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...opts }).format(new Date(utcOf(date) as number));
 }
 
-/** "Dec 5 to 11, 2027" (week and list), "Wed, Dec 8, 2027" (day), "December 2027" (month). */
-export function rangeLabel(view: View, date: string, _timeZone: string): string {
-  void _timeZone;
-  if (view === "day") return fmt(date, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-  if (view === "month") return fmt(date, { month: "long", year: "numeric" });
+/** "Dec 5-11" (week and list), "Wed, Dec 8" (day), "December" (month); ", 2027" is added only for another year. */
+export function rangeLabel(view: View, date: string, thisYear: string): string {
+  // Short enough for one line on a phone: the year is said only when it is not the current one.
+  const year = (d: string) => (d.slice(0, 4) === thisYear ? "" : `, ${d.slice(0, 4)}`);
+  if (view === "day") return `${fmt(date, { weekday: "short", month: "short", day: "numeric" })}${year(date)}`;
+  if (view === "month") return `${fmt(date, { month: "long" })}${year(date).replace(",", "")}`;
   const a = weekStart(date);
   const b = addDays(a, 6);
-  if (a.slice(0, 4) !== b.slice(0, 4)) return `${fmt(a, { month: "short", day: "numeric", year: "numeric" })} to ${fmt(b, { month: "short", day: "numeric", year: "numeric" })}`;
-  if (a.slice(5, 7) !== b.slice(5, 7)) return `${fmt(a, { month: "short", day: "numeric" })} to ${fmt(b, { month: "short", day: "numeric" })}, ${a.slice(0, 4)}`;
-  return `${fmt(a, { month: "short", day: "numeric" })} to ${fmt(b, { day: "numeric" })}, ${a.slice(0, 4)}`;
+  if (a.slice(0, 4) !== b.slice(0, 4)) return `${fmt(a, { month: "short", day: "numeric", year: "numeric" })} - ${fmt(b, { month: "short", day: "numeric", year: "numeric" })}`;
+  if (a.slice(5, 7) !== b.slice(5, 7)) return `${fmt(a, { month: "short", day: "numeric" })} - ${fmt(b, { month: "short", day: "numeric" })}${year(a)}`;
+  return `${fmt(a, { month: "short", day: "numeric" })}-${fmt(b, { day: "numeric" })}${year(a)}`;
 }
