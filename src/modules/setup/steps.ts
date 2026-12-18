@@ -107,7 +107,8 @@ export function setupView({
       agreement: false,
     };
   } else if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {
-    paid = true;
+    // Done only on a kept payment: an active subscription whose first payment was refunded in full has not paid (Q98).
+    paid = firstPaymentRecorded;
     pay = {
       body: "Thank you, we have your payment. We're connecting your number, usually within a few business days. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
       links: [

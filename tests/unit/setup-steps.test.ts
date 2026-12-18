@@ -35,6 +35,14 @@ describe("setupView", () => {
     expect([done("none", false), done("trial", false), done("grace", false), done("lapsed", false)]).toEqual([false, false, false, false]);
   });
 
+  it("active or ending with no kept payment (fully refunded) is not done, and nothing else about the paid text changes", () => {
+    for (const billingState of ["active", "ending"] as const) {
+      const step = pay(setupView({ billingState, role: "owner", plan, firstPaymentRecorded: false }));
+      expect(step.done).toBe(false);
+      expect(step.body).toContain("Thank you, we have your payment.");
+    }
+  });
+
   it("steps 1-3 link to the settings pages", () => {
     const v = setupView({ billingState: "none", role: "owner", plan });
     expect(v.steps[0]!.links.map((l) => l.href)).toEqual(["/settings/business", "/settings/scheduling"]);
