@@ -35,15 +35,32 @@ describe("setupView", () => {
     }
   });
 
-  // Paid at least once: active, ending (countsAsPaying), and grace and collection_paused (first payment made).
+  // Paid at least once: active, ending (countsAsPaying), and grace and collection_paused WITH a recorded first payment.
   it.each(["active", "ending", "grace", "collection_paused"] as const)("%s (paid at least once) shows the paid text and no Pay link", (billingState) => {
     for (const role of ["owner", "manager"] as const) {
-      const s = pay(setupView({ billingState, role, plan }));
+      const s = pay(setupView({ billingState, role, plan, firstPaymentRecorded: true }));
       expect(s.body).toContain("Thank you, we have your payment.");
       expect(s.agreement).toBe(false);
       expect(s.links.map((l) => l.href)).toEqual(["/settings/receptionist", "/settings/forwarding"]);
       expect(s.links.some((l) => l.href === "/billing")).toBe(false);
     }
+  });
+
+  it.each(["grace", "collection_paused"] as const)("%s with no first payment shows the failed-charge text and the Billing link, never the paid text", (billingState) => {
+    const s = pay(setupView({ billingState, role: "owner", plan, firstPaymentRecorded: false }));
+    expect(s.body).not.toContain("Thank you");
+    expect(s.body).toContain("did not go through");
+    expect(s.links).toEqual([{ label: "Update your card", href: "/billing" }]);
+  });
+
+  it("a trial owner sees the trial text and the Billing link to cancel, not the pay text", () => {
+    for (const role of ["owner", "manager"] as const) {
+      const s = pay(setupView({ billingState: "trial", role, plan }));
+      expect(s.body).not.toContain("Thank you");
+      expect(s.body).not.toContain("pay $898");
+      expect(s.body).toContain("trial");
+    }
+    expect(pay(setupView({ billingState: "trial", role: "owner", plan })).links).toEqual([{ label: "Cancel or manage", href: "/billing" }]);
   });
 
   it.each(["incomplete"] as const)("%s (not paying) shows the same text as none, for each role", (billingState) => {

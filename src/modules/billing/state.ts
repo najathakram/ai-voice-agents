@@ -30,7 +30,7 @@ function toMillis(value: Date | number | string): number {
 
 /**
  * The state for one subscription. A business with no subscription is "none".
- *  - incomplete and trialing are never paying (oiee sells no trial, so trialing is shown as "incomplete").
+ *  - incomplete is never paying; trialing is its own state, "trial", also never paying (nothing has been charged yet).
  *  - Stripe `paused` and pause_collection on an active subscription are "collection_paused": the status can still read
  *    active while invoices are voided, so the flag is read as well as the status (red team F3).
  *  - cancel_at_period_end on a paying subscription is "ending".
@@ -40,8 +40,9 @@ export function deriveBillingState(sub: BillingStateInput | null, opts: BillingS
   if (!sub) return "none";
   switch (sub.status) {
     case "incomplete":
-    case "trialing":
       return "incomplete";
+    case "trialing":
+      return "trial";
     case "incomplete_expired":
       return "none";
     case "unpaid":

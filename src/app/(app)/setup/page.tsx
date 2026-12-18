@@ -23,7 +23,7 @@ async function SetupContent() {
       </div>
     );
   }
-  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan });
+  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, firstPaymentRecorded: data.firstPaymentRecorded });
   return (
     <>
       <p className="text-sm text-muted-foreground">{view.intro}</p>

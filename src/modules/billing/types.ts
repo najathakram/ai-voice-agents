@@ -21,7 +21,7 @@ export function isTerminalSubscriptionStatus(status: string): boolean {
 }
 
 /** Derived, never stored on tenants (decision: Subscription state). */
-export type BillingState = "none" | "incomplete" | "active" | "collection_paused" | "ending" | "grace" | "lapsed";
+export type BillingState = "none" | "incomplete" | "trial" | "active" | "collection_paused" | "ending" | "grace" | "lapsed";
 
 export const REFUND_STATES = [
   "eligible",

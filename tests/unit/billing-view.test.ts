@@ -60,7 +60,7 @@ describe("Billing screen for a business that has not paid", () => {
   });
 
   it("no 'Next: go live' for a business that is paying, ending, in grace or paused, and no agreement line", () => {
-    for (const state of ["active", "ending", "grace", "collection_paused"] as const) {
+    for (const state of ["active", "ending", "grace", "collection_paused", "trial"] as const) {
       const html = render(state);
       expect(html).not.toContain("Next: go live");
       expect(html).not.toContain("By continuing you agree");

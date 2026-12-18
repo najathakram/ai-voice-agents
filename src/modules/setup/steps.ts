@@ -26,10 +26,34 @@ export interface SetupPlan {
 const dollars = (cents: number) => formatCents(cents).replace(/\.00$/, "");
 
 /** The /setup page's words (amendment R11). Pure: no done marks, so nothing can show done out of order. */
-export function setupView({ billingState, role, plan }: { billingState: BillingState; role: MemberRole; plan: SetupPlan }) {
+export function setupView({
+  billingState,
+  role,
+  plan,
+  firstPaymentRecorded = false,
+}: {
+  billingState: BillingState;
+  role: MemberRole;
+  plan: SetupPlan;
+  /** A first payment above $0 is on record. Grace or paused without one is a failed first charge, not a paid business. */
+  firstPaymentRecorded?: boolean;
+}) {
   let pay: Omit<SetupStep, "title">;
-  // Grace and paused have paid their first $898 already: telling them to pay it again would be false; Billing shows the problem.
-  if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {
+  const failedFirstCharge = (billingState === "grace" || billingState === "collection_paused") && !firstPaymentRecorded;
+  // A recorded first payment in grace or paused: telling them to pay it again would be false; Billing shows the problem.
+  if (billingState === "trial") {
+    pay = {
+      body: "Your trial is running and nothing has been charged yet. Your number is connected after your first payment. You can cancel before the trial ends.",
+      links: [{ label: "Cancel or manage", href: "/billing" }],
+      agreement: false,
+    };
+  } else if (failedFirstCharge) {
+    pay = {
+      body: "Your payment did not go through. Update your card and we will try again. Your number is connected once it is paid.",
+      links: [{ label: "Update your card", href: "/billing" }],
+      agreement: false,
+    };
+  } else if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {
     pay = {
       body: "Thank you, we have your payment. We're connecting your number, usually within one business day. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
       links: [

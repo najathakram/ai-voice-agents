@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(134);
+select plan(137);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-0000000050a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated'),
@@ -215,6 +215,11 @@ select is((select count(*)::int from public.setup_fee_refunds where tenant_id = 
   '1/2', 'returning: D4 rows stay 1, payments are 2');
 select is((public.billing_record_first_payment('cus_synthF', 'sub_synthF2', 'in_synthF3', null, null, 'eur', null, 0, 1, 0,
     now()))->>'reason', 'not_first_payment', 'a second payment on one subscription is not a first payment');
+select is((public.billing_record_first_payment('cus_synthF', 'sub_synthF2', 'in_synthZ', null, null, 'usd', null, 0, 0, 0, now()))->>'reason',
+  'zero_amount', 'first payment of 0 is refused');
+select is((public.billing_record_first_payment('nobody', 'sub_synthF2', 'in_synthZ', null, null, 'usd', null, 0, 0, 0, now()))->>'reason',
+  'zero_amount', 'a zero amount is refused before anything else is looked up');
+select is((select count(*)::int from public.billing_payments where stripe_invoice_id = 'in_synthZ'), 0, 'a refused zero payment writes no row');
 select is((pg_temp.setup_paid('77777777-7777-4777-8777-7777777750a7', 'synthG', 59900, 59900))->>'d4_state', 'eligible',
   'a seventh business with a setup line is eligible');
 
