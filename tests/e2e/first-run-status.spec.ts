@@ -7,6 +7,8 @@ import { createMemberSessionCreds, serviceClient } from "./world";
  * X9: what a business that is not live yet is told. Each Playwright project (desktop 1440, mobile 390) owns one business that
  * signed itself up (signed_up_by set) and has not paid, so the same page shows the not-live Today, the setup marks and the invite hold.
  */
+// Streamed (Suspense) pages briefly hold a hidden copy of the content: match visible elements only.
+const visible = { visible: true } as const;
 const world = { tenantId: "", ownerId: "", creds: { email: "", password: "" } };
 
 function db() {
@@ -60,17 +62,17 @@ test("Setup: steps show Done only from real records, and the count follows", asy
   const client = db();
   await client.from("business_hours").delete().eq("tenant_id", world.tenantId);
   await open(page, "/setup");
-  await expect(page.getByTestId("setup-progress")).toHaveText("0 of 5 steps done.");
-  await expect(page.getByText("Done", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("setup-progress").filter(visible)).toHaveText("0 of 5 steps done.");
+  await expect(page.getByText("Done", { exact: true }).filter(visible)).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);
 
   const { error } = await client.from("business_hours").insert({ tenant_id: world.tenantId, weekday: 1, opens: "08:00", closes: "17:00" });
   if (error) throw error;
   try {
     await page.reload();
-    await expect(page.getByTestId("setup-progress")).toHaveText("1 of 5 steps done.");
-    await expect(page.getByTestId("step-0-done")).toHaveText("Done");
-    for (const i of [1, 2, 3, 4]) await expect(page.getByTestId(`step-${i}-done`)).toHaveCount(0);
+    await expect(page.getByTestId("setup-progress").filter(visible)).toHaveText("1 of 5 steps done.");
+    await expect(page.getByTestId("step-0-done").filter(visible)).toHaveText("Done");
+    for (const i of [1, 2, 3, 4]) await expect(page.getByTestId(`step-${i}-done`).filter(visible)).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: /Step 1\. Your business\s*Done/ })).toBeVisible();
     await expectNoSeriousA11yViolations(page);
   } finally {
@@ -80,7 +82,7 @@ test("Setup: steps show Done only from real records, and the count follows", asy
 
 test("Team: an owner is told invites wait for payment before the form, and the form says it is saved, not sent", async ({ page }) => {
   await open(page, "/settings/team");
-  const held = page.getByTestId("invites-held");
+  const held = page.getByTestId("invites-held").filter(visible);
   await expect(held).toHaveText("Invites go out once you've paid at Go live.");
   await expect(page.getByRole("button", { name: "Invite someone" })).toHaveAccessibleDescription("Invites go out once you've paid at Go live.");
   await page.getByRole("button", { name: "Invite someone" }).click();
