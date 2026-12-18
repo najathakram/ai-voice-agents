@@ -185,6 +185,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
 - Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
 
+## L-086 testing: a test that says "nothing happened" must first prove the action was tried
+- Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
+- Root cause: the only assertion was that the row did not change, which is also true when the test does nothing at all.
+- Lesson: a test for a refusal or a no-op runs the same action once where it must succeed (the first drag moves the visit) and waits for that proof before the action that must be refused; then run it against the old code and see it fail.
+- Guard: tests/e2e/appointments.spec.ts "a second drag moves nothing" (first drag checked in the database).
+
 ## L-087 domain: a deletion marker is read after the lock every late writer also takes
 - Symptom: PR 106: a call update that was in flight during a customer's deletion wrote the person's name and words back after the delete had finished; a call not yet linked to the customer survived it.
 - Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
@@ -226,9 +232,3 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
 - Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
 - Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
-
-## L-094 security: a switch that only guards a page or a route is not a gate
-- Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` straight through the Data API (or open /welcome) and get a business.
-- Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
-- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths (invited, owner, replay) before the new check; test it by calling the function as the client with the switch off, and watch that fail on the old code.
-- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts.
