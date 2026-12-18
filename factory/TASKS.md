@@ -3,18 +3,17 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-210 tasks: 4 in progress; 21 waiting on the owner; 13 queued; 0 waiting for the merge; 172 done.
+210 tasks: 3 in progress; 21 waiting on the owner; 13 queued; 0 waiting for the merge; 173 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (4)
+## In progress (3)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Q98 | Review LATER items: PR 122 ci-guards pins files not functions, Google connect from a stale tab 404s; PR 125 signed_up_by on delete set null, a refunded first payment still counts as paid; PR 127 a crash between payment record and alert loses the staff email | Each ruled fix or accept, with a test where fixed | IN_PROGRESS | nothing | 3h | 2026-12-22 | Opus reviews of PRs 122, 125, 127; Lens panel running 2026-12-18; Owner 2026-12-18: full refund of a first payment = never paid; builder started stacked on PR 132 |
 | 2 | Q99 | Owner ask: take the card at sign-up, 7-day trial and onboarding, first charge on day 7 (architect panel Full: money, signin) | Panel ruling and owner box, then a build if the owner picks it | IN_PROGRESS | nothing | 2h | owner | Owner 2026-12-17; panel ruling O2 amended; owner box chose A (card after email confirm, $898 on day 7); decision local-assets/architect-panel/2026-12-17-q99-trial; Owner 2026-12-18: renewal after a refused sign-up invoice counts as first payment; PR 132 mer... |
-| 3 | Q102 | MINOR: flaky e2e customers.spec.ts stage-undo test on mobile (toast not empty) | Make the test wait on the real end state | IN_PROGRESS | nothing | 1h | 2026-12-24 | Failed then passed on retry in PR 131 and PR 136 CI runs 2026-12-18; Builder started 2026-12-18 |
-| 4 | P64 | Hosted sign-up opening (C2): PR-1 neutral auth answers and sign-up flag, PR-2 Turnstile captcha, hosted config | Open sign-up on staging, then production after run A, soak, Terms and E01 | IN_PROGRESS | nothing | 8h | 2026-12-24 | Panel Full 2026-12-18 O1 amended (local decision); PR-1 builder started; owner boxes 1-6 open; PR 138 (PR-1) merged 3bbd6c5 2026-12-18 with owner-approved text; PR-2 Turnstile building; owner: open only after captcha live and lawyer-checked Terms; PR 140 (P... |
+| 3 | P64 | Hosted sign-up opening (C2): PR-1 neutral auth answers and sign-up flag, PR-2 Turnstile captcha, hosted config | Open sign-up on staging, then production after run A, soak, Terms and E01 | IN_PROGRESS | nothing | 8h | 2026-12-24 | Panel Full 2026-12-18 O1 amended (local decision); PR-1 builder started; owner boxes 1-6 open; PR 138 (PR-1) merged 3bbd6c5 2026-12-18 with owner-approved text; PR-2 Turnstile building; owner: open only after captcha live and lawyer-checked Terms; PR 140 (P... |
 
 ## Waiting on the owner (21)
 
@@ -60,7 +59,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 12 | Q100 | MINOR: an alert whose save fails is dropped without telling anyone | Raise or retry a failed alert save | NOT_STARTED | nothing | 2h | 2026-12-28 | Q98 Lens panel 2026-12-18 board item |
 | 13 | Q101 | Revisit: signed_up_by ON DELETE SET NULL when self-service account deletion is built | Re-rule before account deletion ships | NOT_STARTED | nothing | 0.5h | 2026-12-31 | Q98 Lens panel 2026-12-18 item 3 accepted for now (no app path deletes an account) |
 
-## Done (172)
+## Done (173)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -236,3 +235,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 170 | Q97 | Owner ask: Google sign-in for the platform admin with the owner Google account (sign-in risk class: architect panel Full before any build) | Panel ruling, then a build that keeps admin TOTP or rules on it | DONE | nothing | 2h | 2026-12-18 | Owner via launch lead 2026-12-17; Panel Full 2026-12-18: O0 keep password+TOTP; amendment: if the owner's admin Google is Workspace then C (Internal audience), else O0 final; PR 136 docs rule; owner fact pending; Owner 2026-12-18: admin Google is not Worksp... |
 | 171 | P62 | Self sign-up: sign-up form and email confirm, /welcome, /setup, staff alert on first payment, Connect refused until paid | Owner can sign up, set up and pay at Go live; staff connect the number after payment | DONE | nothing | none | none | Panel ruling 2026-12-16 signup + amend-1; PRs 125, 126, 127, 128 merged 2026-12-17; staging migration pushed; hosted sign-up OFF (owner box 7) |
 | 172 | P63 | Setup step: Connect Google Calendar on /setup (reuses the existing connect route, plain wording) | Owners connect their calendar from /setup | DONE | nothing | 4h | 2026-12-18 | Panel Quick 2026-12-17 (local decision); owner yes; PR 134 merged 2f6d086 2026-12-18 after one Opus FAIL round |
+| 173 | Q102 | MINOR: flaky e2e customers.spec.ts stage-undo test on mobile (toast not empty) | Make the test wait on the real end state | DONE | nothing | 1h | 2026-12-18 | Failed then passed on retry in PR 131 and PR 136 CI runs 2026-12-18; Builder started 2026-12-18; PR 141 merged 4255128 2026-12-18 (dismissToast click and empty check retried together with toPass; lead review); code map mappedSha refreshed |

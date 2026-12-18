@@ -42,3 +42,4 @@
 {"type":"run","date":"2026-12-18","task":"P63","what":"PR 137 records merged (lead inline)","agents":0,"result":"merged","note":"lead's own turns, not separately measured","sha":"e00e0bc"}
 {"type":"run","date":"2026-12-18","task":"P64","what":"PR 138 C2 PR-1 neutral auth answers, sign-up flag, reset Send again","agents":2,"tokens":16999473,"minutes":120,"reviewRounds":2,"result":"merged","sha":"3bbd6c5"}
 {"type":"run","date":"2026-12-18","task":"Q99","what":"PR 132 Q99 PR1 first-payment rule (dark)","agents":3,"tokens":22301633,"minutes":300,"reviewRounds":2,"result":"merged","sha":"68abdac"}
+{"type":"run","date":"2026-12-18","task":"Q102","what":"PR 141 Q102 flaky mobile toast dismiss; code map refresh","agents":1,"tokens":9399672,"minutes":70,"reviewRounds":1,"result":"merged","sha":"2024c96"}
