@@ -10,6 +10,7 @@ import type { SetupCalendar } from "./steps";
 
 export interface SetupData {
   state: BillingState;
+  firstPaymentRecorded: boolean;
   plan: PlanView;
 }
 
@@ -29,8 +30,8 @@ export async function loadSetupData(
   readers: SetupReaders = { full: loadBillingPage, stateOnly: loadBillingState, serviceClient: createServiceClient },
 ): Promise<SetupData> {
   if (role === "owner") {
-    const { state, plan } = await readers.full(tenantId);
-    return { state, plan };
+    const { state, firstPaymentRecorded, plan } = await readers.full(tenantId);
+    return { state, firstPaymentRecorded, plan };
   }
   return readers.stateOnly(tenantId, { client: readers.serviceClient() });
 }
