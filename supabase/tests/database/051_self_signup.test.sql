@@ -1,7 +1,7 @@
 -- Self sign-up, database half (migration 20261216220000_self_signup.sql): public.signup_create_business(),
 -- tenants.signed_up_by, private.tenant_may_spend() and its refusal inside member_text_phone_start and
 -- invitation_send_target_service. Synthetic data only. One transaction; rolled back (L-044: run after applying the migration).
--- Migration 20261218100000_signup_gate.sql: a business is made only for a caller with a fresh row in public.signup_allowed (written by public.signup_allow_service, which /welcome calls only while SITE_SIGNUP_OPEN is on).
+-- Migration 20261218110000_signup_gate.sql: a business is made only for a caller with a fresh row in public.signup_allowed (written by public.signup_allow_service, which /welcome calls only while SITE_SIGNUP_OPEN is on).
 -- The business is always made through the real RPC (L-038). Isolation counts are global under RLS roles (L-008).
 begin;
 create extension if not exists pgtap with schema extensions;
