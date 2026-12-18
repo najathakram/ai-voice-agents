@@ -91,7 +91,7 @@ function useRun() {
 }
 
 /**
- * The open form of an Edit-in-place list. Anything that would drop typed text (another Edit, Remove, Publish) asks first via
+ * The open form of an Edit-in-place list. Anything that would drop typed text (another Edit, Remove, Approve) asks first via
  * `ask`; a reload or tab close warns (Q71). `onChange` runs when a form opens or closes (clears a stale field error).
  */
 function useEditing<T extends object>(onChange?: () => void) {
@@ -160,8 +160,8 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Receptionist</h1>
         <p className="text-sm text-muted-foreground">
-          What your receptionist knows and says. Questions and answers reach live calls only after an owner publishes them below. Approved prices are quoted from the next call.
-          {p.isOwner ? "" : " Managers can write drafts; an owner publishes and approves."}
+          What your receptionist knows and says. Questions and answers reach live calls only after an owner approves them here and publishes below. Approved prices are quoted from the next call.
+          {p.isOwner ? "" : " Managers can write drafts; an owner approves and publishes."}
         </p>
       </div>
       <Faqs {...p} />
@@ -213,7 +213,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="faq-heading" className="text-lg font-semibold">Questions and answers</h2>
         <Badge variant={p.hasDraft ? "outline" : "secondary"} data-testid="faq-state">
-          {p.hasDraft ? "Draft: not published" : p.isLive ? "Published" : "Nothing published yet"}
+          {p.hasDraft ? "Draft: not approved" : p.isLive ? "Approved" : "Nothing approved yet"}
         </Badge>
       </div>
       <p className="text-sm text-muted-foreground">Facts your receptionist can tell callers, such as “Do you take walk-ins?”. It says only what you write here.</p>
@@ -263,12 +263,12 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Published."))}>
-            Publish
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Approved."))}>
+            Approve
           </Button>
         </div>
         <p id={`${ids}-pub`} className="text-sm text-muted-foreground">
-          {!p.isOwner ? "Only an owner can publish." : !p.hasDraft ? "Nothing to publish. Add or change a question first." : "Makes the draft your published questions and answers. Callers hear them after an owner publishes in the section below."}
+          {!p.isOwner ? "Only an owner can approve." : !p.hasDraft ? "Nothing to approve. Add or change a question first." : "Makes the draft your approved questions and answers. Callers hear them after an owner publishes in the section below."}
         </p>
       </div>
       <DiscardDialog asking={asking} keep={keep} discard={discard} />
