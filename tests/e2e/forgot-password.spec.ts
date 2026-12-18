@@ -46,6 +46,7 @@ test("429 or 500 from recover shows the same screen as an unknown address", asyn
 test("a network failure on the reset form says to check the connection and keeps the address", async ({ page }) => {
   await page.route("**/auth/v1/recover*", (route) => route.abort("connectionrefused"));
   await ask(page, "nobody-here@synthetic.test");
-  await expect(page.getByRole("alert")).toHaveText("Check your connection and try again.");
+  // By text: the route announcer is also a role="alert" on the page (L-034).
+  await expect(page.getByText("Check your connection and try again.")).toBeVisible();
   await expect(page.getByLabel("Email")).toHaveValue("nobody-here@synthetic.test");
 });
