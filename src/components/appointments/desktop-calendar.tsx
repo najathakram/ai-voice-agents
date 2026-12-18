@@ -19,6 +19,12 @@ import { SCREEN } from "./words";
 const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme];
 
 /**
+ * The calendar scrolls inside its own box. That box is the region itself (named, one tab stop, no focusable-parent trick that
+ * axe rejects), and FullCalendar takes its natural height inside it, so the browser scrolls it with the keys.
+ */
+export const CALENDAR_REGION_LABEL = "Calendar";
+
+/**
  * FullCalendar (v7, MIT) in the business time zone. Each event is a real button named by its accessible name; the
  * calendar's own event element is not focusable, so there is one tab stop per visit. Drag moves a visit in Day and
  * Week only, never resizes, and only visits `present()` calls movable.
@@ -61,6 +67,7 @@ export default function DesktopCalendar({
 
   // A drag ends with a click on the button under the pointer: ignore that one.
   const dragged = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
 
   const fcView = FC_VIEW[view];
   const [initial] = useState(() => ({ fcView, date }));
@@ -127,45 +134,61 @@ export default function DesktopCalendar({
   );
 
   return (
-    <FullCalendar
-      controller={controller}
-      plugins={PLUGINS}
-      timeZone={timeZone}
-      initialView={initial.fcView}
-      initialDate={initial.date}
-      headerToolbar={false}
-      events={events}
-      eventContent={eventContent}
-      eventClass="bg-transparent! border-0! shadow-none! p-0!"
-      eventInteractive={false}
-      editable={view === "day" || view === "week"}
-      eventAllow={() => !frozen}
-      eventDurationEditable={false}
-      eventResizableFromStart={false}
-      allDaySlot={false}
-      nowIndicator
-      slotDuration="00:30:00"
-      snapDuration="00:15:00"
-      scrollTime="07:00:00"
-      height="max(30rem, calc(100svh - 18rem))"
-      eventDragStart={() => {
-        dragged.current = true;
-      }}
-      eventDragStop={() => {
-        window.setTimeout(() => {
-          dragged.current = false;
-        }, 100);
-      }}
-      eventDrop={async (info) => {
-        const v = byId.get(info.event.id);
-        const start = info.event.start;
-        if (!v || !start) {
-          info.revert();
-          return;
+    <div
+      ref={box}
+      role="region"
+      aria-label={CALENDAR_REGION_LABEL}
+      tabIndex={0}
+      className="max-h-[max(30rem,calc(100svh-18rem))] overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    >
+      <FullCalendar
+        controller={controller}
+        plugins={PLUGINS}
+        timeZone={timeZone}
+        initialView={initial.fcView}
+        initialDate={initial.date}
+        headerToolbar={false}
+        events={events}
+        eventContent={eventContent}
+        eventClass="bg-transparent! border-0! shadow-none! p-0!"
+        eventInteractive={false}
+        editable={view === "day" || view === "week"}
+        eventAllow={() => !frozen}
+        eventDurationEditable={false}
+        eventResizableFromStart={false}
+        allDaySlot={false}
+        nowIndicator
+        slotDuration="00:30:00"
+        snapDuration="00:15:00"
+        height="auto"
+        // The region scrolls, not FullCalendar, so the 07:00 start FullCalendar would scroll to is set here (the day is 24 equal hours).
+        viewDidMount={() =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const el = box.current;
+              if (el && (view === "day" || view === "week")) el.scrollTop = (el.scrollHeight * 7) / 24;
+            }),
+          )
         }
-        const ok = await onDrop(v, start.toISOString());
-        if (!ok) info.revert();
-      }}
-    />
+        eventDragStart={() => {
+          dragged.current = true;
+        }}
+        eventDragStop={() => {
+          window.setTimeout(() => {
+            dragged.current = false;
+          }, 100);
+        }}
+        eventDrop={async (info) => {
+          const v = byId.get(info.event.id);
+          const start = info.event.start;
+          if (!v || !start) {
+            info.revert();
+            return;
+          }
+          const ok = await onDrop(v, start.toISOString());
+          if (!ok) info.revert();
+        }}
+      />
+    </div>
   );
 }

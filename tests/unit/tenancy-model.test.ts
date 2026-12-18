@@ -5,6 +5,7 @@ import {
   chooseActiveMembership,
   pickSwitchTarget,
   roleAllows,
+  shellIsStale,
   switchableMemberships,
   type MembershipRow,
 } from "@/modules/tenancy/model";
@@ -69,5 +70,15 @@ describe("switching the active tenant (S6 B1)", () => {
   it("lists only tenants that can be entered, by name, so one membership shows no switcher", () => {
     expect(switchableMemberships(rows).map((r) => r.tenantId)).toEqual(["t-a", "t-z"]);
     expect(switchableMemberships([row("t-a", "Alpha"), row("t-s", "S", "suspended")])).toHaveLength(1);
+  });
+});
+
+describe("shellIsStale (Q95 B1: the header and the page must be for the same business)", () => {
+  it("the same business is not stale", () => expect(shellIsStale("t-a", "t-a")).toBe(false));
+  it("a page for another business than the header is stale", () => expect(shellIsStale("t-a", "t-b")).toBe(true));
+  it("a page with no business of its own under a header is stale", () => expect(shellIsStale("t-a", "")).toBe(true));
+  it("no header business means nothing to compare (the server still refuses every write)", () => {
+    expect(shellIsStale("", "t-b")).toBe(false);
+    expect(shellIsStale("", "")).toBe(false);
   });
 });

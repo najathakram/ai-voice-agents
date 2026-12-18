@@ -13,6 +13,13 @@ function db() {
   return serviceClient();
 }
 
+const OPEN = process.env.SITE_SIGNUP_OPEN === "true";
+// Tests named "closed: ..." run only against a build without the flag; every other test needs the flag on (CI sets it).
+test.beforeEach(() => {
+  const closedCase = test.info().title.startsWith("closed:");
+  test.skip(OPEN === closedCase, closedCase ? "needs a build without SITE_SIGNUP_OPEN" : "needs a build with SITE_SIGNUP_OPEN=true");
+});
+
 const password = () => `Syn-${randomBytes(12).toString("base64url")}9a`;
 
 async function fillAndSubmit(page: Page, v: { business: string; email: string; password: string }) {
@@ -27,6 +34,14 @@ async function fillAndSubmit(page: Page, v: { business: string; email: string; p
   await page.getByLabel("Password", { exact: true }).fill(v.password);
   await page.getByRole("button", { name: "Get started" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+}
+
+const HELP = "No email after a few minutes? Check your spam folder, then tap Send again. Still nothing? Write to hello@oiee.io and we will help.";
+const SENT_AGAIN = "Sent again. It can take a few minutes to arrive.";
+
+/** Moves the page clock past the 60 second wait on Send again, one second at a time so the countdown re-renders between ticks. */
+async function skipResendWait(page: Page) {
+  for (let i = 0; i < 61; i++) await page.clock.runFor(1000);
 }
 
 /** The confirmation link from the caught email, as a person would open it. */
@@ -124,4 +139,69 @@ test("an invited address that signs up and confirms lands on /join with no new b
   } finally {
     await fresh.close();
   }
+});
+
+test("Check your email shows the help line with hello@oiee.io", async ({ page }) => {
+  const email = `signup-${randomUUID().slice(0, 8)}@synthetic.test`;
+  await fillAndSubmit(page, { business: "Help Line Co", email, password: password() });
+  await expect(page.getByText(HELP)).toBeVisible();
+});
+
+test("a send limit or a failure on sign-up shows the same check-email screen", async ({ page }) => {
+  for (const [status, body] of [
+    [429, { code: 429, error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" }],
+    [500, { msg: "Error sending confirmation email" }],
+  ] as const) {
+    let hits = 0;
+    await page.route("**/auth/v1/signup*", (route) => {
+      hits += 1;
+      return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await fillAndSubmit(page, { business: "Limited Co", email: `signup-${randomUUID().slice(0, 8)}@synthetic.test`, password: password() });
+    expect(hits).toBe(1);
+    await expect(page.getByText(/couldn't send|rate limit|error sending/i)).toHaveCount(0);
+    await page.unroute("**/auth/v1/signup*");
+  }
+});
+
+test("resend: a 429 looks like a 200", async ({ page }) => {
+  // The 60 second wait on Send again runs on the page clock, so the test moves it instead of sleeping.
+  await page.clock.install();
+  const email = `signup-${randomUUID().slice(0, 8)}@synthetic.test`;
+  await fillAndSubmit(page, { business: "Resend Co", email, password: password() });
+  const resend = page.getByRole("button", { name: /^Send again/ });
+
+  // First the plain answer (the 200): this is what the person must also see for a 429.
+  await page.route("**/auth/v1/resend*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+  await skipResendWait(page);
+  await resend.click();
+  await expect(page.getByText(SENT_AGAIN)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Send again \(\d+\)$/ })).toBeVisible();
+  await page.unroute("**/auth/v1/resend*");
+
+  let hits = 0;
+  await page.route("**/auth/v1/resend*", (route) => {
+    hits += 1;
+    return route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ code: 429, error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" }) });
+  });
+  await skipResendWait(page);
+  await expect(resend).toHaveText("Send again");
+  await resend.click();
+  await expect.poll(() => hits).toBe(1);
+  await expect(page.getByText(SENT_AGAIN)).toBeVisible();
+  // The wait starts again, as after a 200: only a sent answer does that.
+  await expect(page.getByRole("button", { name: /^Send again \(\d+\)$/ })).toBeVisible();
+  await expect(page.getByText(/couldn't send|rate limit/i)).toHaveCount(0);
+});
+
+test("closed: sign-up shows the closed card, and no page links to it", async ({ page }) => {
+  await page.goto("/auth/sign-up");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign-up opens soon" })).toBeVisible();
+  await expect(page.getByText("We are not taking new accounts online yet. Email hello@oiee.io and we will set you up.")).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveCount(0);
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/auth\/login$/);
+  await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
+  await page.goto("/auth/error?reason=link_invalid");
+  await expect(page.getByRole("link", { name: "Start again" })).toHaveCount(0);
 });

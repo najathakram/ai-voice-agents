@@ -433,7 +433,7 @@ function NextStepForm({ job }: { job: JobVM }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
+    <form onSubmit={submit} className="flex scroll-mb-24 flex-col gap-3" noValidate>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="next-step-text" className="text-sm font-medium">{job.nextStep ? "Change the next step" : "Set the next step"}</label>
         <Input id="next-step-text" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} className="h-11" aria-invalid={error ? true : undefined} aria-describedby={error ? "next-step-error" : undefined} />

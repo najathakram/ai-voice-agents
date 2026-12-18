@@ -22,6 +22,7 @@ export function Toolbar({
   view,
   date,
   timeZone,
+  thisYear,
   wide,
   staff,
   hidden,
@@ -32,6 +33,8 @@ export function Toolbar({
   view: View;
   date: string;
   timeZone: string;
+  /** The current year, so the range names a year only when it is another one. */
+  thisYear: string;
   /** Desktop: the view buttons are shown. Phone: the week strip does the work of Day and Week. */
   wide: boolean;
   staff: StaffRow[];
@@ -54,27 +57,31 @@ export function Toolbar({
         <Button variant="outline" size="icon" className="size-11" aria-label={NEXT[shown]} onClick={() => onNavigate(shown, shiftDate(shown, date, 1))}>
           <ChevronRight aria-hidden="true" />
         </Button>
-        <p aria-live="polite" className="tabular min-w-0 flex-1 text-base font-semibold">
-          {rangeLabel(shown, date, timeZone)}
+        <p aria-live="polite" className="tabular flex-1 text-base font-semibold whitespace-nowrap">
+          {rangeLabel(shown, date, thisYear)}
         </p>
-        <Button id={NEW_VISIT_BUTTON_ID} className="min-h-11" onClick={onNew}>
-          {SCREEN.newVisit}
-        </Button>
         {wide && (
-          <div role="group" aria-label={SCREEN.views} className="flex gap-1">
+          // Same shape as the Needs you / Handled / All control on Today: the chosen view is tinted, so New visit is the only filled button.
+          <div role="group" aria-label={SCREEN.views} className="inline-flex rounded-lg border bg-card p-1">
             {VIEWS.map((v) => (
-              <Button
+              <button
                 key={v.view}
-                variant={v.view === view ? "default" : "outline"}
-                className="min-h-11"
+                type="button"
                 aria-pressed={v.view === view}
                 onClick={() => onNavigate(v.view, date)}
+                className={cn(
+                  "inline-flex min-h-11 items-center rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  v.view === view ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
               >
                 {v.label}
-              </Button>
+              </button>
             ))}
           </div>
         )}
+        <Button id={NEW_VISIT_BUTTON_ID} className="ml-2 min-h-11" onClick={onNew}>
+          {SCREEN.newVisit}
+        </Button>
       </div>
       {staff.length > 1 && (
         <div role="group" aria-label={SCREEN.people} className="flex flex-wrap gap-2">

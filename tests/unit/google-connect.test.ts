@@ -98,7 +98,7 @@ describe("outcome codes and their words", () => {
     }
   });
   it("says the missing scope sentence exactly as the decision words it", () => {
-    expect(googleOutcomeSentence("missing_scope")).toBe("Google did not give access to your calendar. Connect again and allow all options.");
+    expect(googleOutcomeSentence("missing_scope")).toBe("Google needs all 3 boxes ticked. Press Connect Google Calendar and tick every box.");
     expect(googleOutcomeSentence("not_set_up")).toBe("Google sign-in is not set up for this workspace.");
   });
   it("accepts only known codes from the address, and builds the result address from one", () => {

@@ -12,7 +12,7 @@ const steps = [
 const setup = [
   ["Your business", "Add your business details, your opening hours and the services your customers ask about. Your receptionist uses them to answer calls."],
   ["What callers hear", "Add the questions your customers ask and the answers you want callers to hear. Only what you publish is spoken on calls."],
-  ["Your oiee number", "oiee gives your business its own phone number. Calls your team can’t answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within one business day of payment."],
+  ["Your oiee number", "oiee gives your business its own phone number. Calls your team can’t answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within a few business days of payment."],
   ["Go live", "When you’re ready, pay $898. That’s the $599 one-time setup and your first $299 month with 1,000 minutes."],
 ];
 const rules = [

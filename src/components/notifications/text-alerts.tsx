@@ -38,13 +38,11 @@ function sentAtFrom(phone: MemberPhone | null): number | null {
  * is not ready the switch is off and disabled, and the line beside it says why. Nothing here names a carrier program.
  */
 export function TextAlerts({
-  isLead,
   senderState,
   phone,
   smsOn,
   notify,
 }: {
-  isLead: boolean;
   senderState: string;
   phone: MemberPhone | null;
   /** The saved text switch for urgent calls. */
@@ -147,10 +145,6 @@ export function TextAlerts({
     setError(null);
     setCode("");
     router.refresh();
-  }
-
-  if (!isLead) {
-    return <p className="text-sm text-muted-foreground">Text alerts are for owners and managers.</p>;
   }
 
   const reasonId = "text-alerts-reason";

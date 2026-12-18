@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -30,6 +31,7 @@ async function ForwardingContent() {
   const codes = number ? forwardingCodes(number.dial) : null;
 
   return (
+    <TenantStamp id={active.tenantId}>
     <div className="flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Call forwarding</h1>
@@ -100,6 +102,7 @@ async function ForwardingContent() {
         </p>
       </section>
     </div>
+    </TenantStamp>
   );
 }
 

@@ -417,7 +417,19 @@ function InviteDialog({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-role`}>Role</Label>
-            <select id={`${ids}-role`} name="role" className={selectClass} value={role} onChange={(e) => setRole(e.target.value as MemberRole)}>
+            {/* A select ignores Enter, so the next Tab stop was Cancel and Enter there dropped the typed address: Enter here sends, like the email field. */}
+            <select
+              id={`${ids}-role`}
+              name="role"
+              className={selectClass}
+              value={role}
+              onChange={(e) => setRole(e.target.value as MemberRole)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
+            >
               {ROLE_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}

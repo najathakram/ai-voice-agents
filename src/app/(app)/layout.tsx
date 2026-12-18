@@ -6,6 +6,7 @@ import { AppSidebar } from "@/components/app-shell/app-sidebar";
 import { OfflineBar } from "@/components/pwa/offline-bar";
 import { FocusOnNavigate } from "@/components/app-shell/focus-on-navigate";
 import { MobileNav } from "@/components/app-shell/mobile-nav";
+import { ShellTenant } from "@/components/app-shell/tenant-stamp";
 import { TenantSwitcher } from "@/components/app-shell/tenant-switcher";
 import { SignOutButton } from "@/components/app-shell/user-menu";
 import { ShellFallback } from "@/components/app-shell/shell-fallback";
@@ -23,7 +24,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
   return (
     <SidebarProvider>
       <SkipLink />
-      <AppSidebar tenantName={tenant.name} role={role} footer={<SignOutButton />} />
+      <AppSidebar tenantName={tenant.name} role={role} footer={<SignOutButton role={role} />} />
       <SidebarInset id="main-content" tabIndex={-1} className="min-w-0 outline-none">
         <FocusOnNavigate />
         <OfflineBar />
@@ -43,7 +44,9 @@ async function Shell({ children }: { children: React.ReactNode }) {
           </span>
           <span className="sr-only">Times in {tz}</span>
         </header>
-        <div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 md:px-6 md:pb-10">{children}</div>
+        <div className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-24 md:px-6 md:pb-10">
+          <ShellTenant id={ctx.active.tenantId}>{children}</ShellTenant>
+        </div>
       </SidebarInset>
       <MobileNav role={role} />
     </SidebarProvider>

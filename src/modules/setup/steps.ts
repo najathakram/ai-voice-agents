@@ -1,6 +1,7 @@
 import { formatCents } from "@/modules/billing/money";
 import { countsAsPaying } from "@/modules/billing/state";
 import type { BillingState } from "@/modules/billing/types";
+import { BEFORE_CONNECT, googleOutcomeSentence } from "@/modules/scheduling/google-words";
 import type { MemberRole } from "@/modules/tenancy/model";
 
 export interface SetupLink {
@@ -14,6 +15,17 @@ export interface SetupStep {
   links: SetupLink[];
   /** Show "By continuing you agree to the Terms and Privacy Policy" above the links. */
   agreement: boolean;
+  /** A Connect button: a plain post to the existing Google start route for this person. */
+  connect?: { staffId: string; label: string };
+}
+
+/** What /setup knows about the signed-in person's Google Calendar. staffId is their own person row in this business, if any. */
+export interface SetupCalendar {
+  configured: boolean;
+  /** Booking is approved (compile.ts bookingApproved): only then do bookings go to the calendar. */
+  bookingOn?: boolean;
+  staffId: string | null;
+  connection: { status: "connected" | "error"; accountEmail: string | null; lastErrorCode: string | null } | null;
 }
 
 export interface SetupPlan {
@@ -25,18 +37,36 @@ export interface SetupPlan {
 // The amounts come from the active plan row, never from this file (billing decision). Whole dollars read better here.
 const dollars = (cents: number) => formatCents(cents).replace(/\.00$/, "");
 
+const NO_CALENDAR: SetupCalendar = { configured: false, staffId: null, connection: null };
+
+function calendarStep(role: MemberRole, cal: SetupCalendar): Omit<SetupStep, "title"> {
+  const scheduling = [{ label: "Scheduling", href: "/settings/scheduling" }];
+  const c = cal.connection;
+  if (c?.status === "connected") {
+    const who = c.accountEmail ? `Connected as ${c.accountEmail}.` : "Google Calendar is connected.";
+    return { body: cal.bookingOn ? `${who} Bookings go to your main calendar.` : who, links: scheduling, agreement: false };
+  }
+  if (!cal.configured) return { body: "Calendar connect opens soon.", links: [], agreement: false };
+  if (role !== "owner") return { body: "Ask an owner to connect Google Calendar.", links: [], agreement: false };
+  if (!cal.staffId) return { body: "Add yourself as a person in Scheduling, then connect your calendar here.", links: scheduling, agreement: false };
+  const withdrawn = c?.lastErrorCode === "missing_scope" ? googleOutcomeSentence("missing_scope") : c ? "Access was withdrawn. Connect again." : BEFORE_CONNECT;
+  return { body: withdrawn, links: scheduling, agreement: false, connect: { staffId: cal.staffId, label: c ? "Reconnect Google Calendar" : "Connect Google Calendar" } };
+}
+
 /** The /setup page's words (amendment R11). Pure: no done marks, so nothing can show done out of order. */
 export function setupView({
   billingState,
   role,
   plan,
   firstPaymentRecorded = false,
+  calendar = NO_CALENDAR,
 }: {
   billingState: BillingState;
   role: MemberRole;
   plan: SetupPlan;
   /** A first payment above $0 is on record. Grace or paused without one is a failed first charge, not a paid business. */
   firstPaymentRecorded?: boolean;
+  calendar?: SetupCalendar;
 }) {
   let pay: Omit<SetupStep, "title">;
   const failedFirstCharge = (billingState === "grace" || billingState === "collection_paused") && !firstPaymentRecorded;
@@ -59,7 +89,7 @@ export function setupView({
     };
   } else if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {
     pay = {
-      body: "Thank you, we have your payment. We're connecting your number, usually within one business day. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
+      body: "Thank you, we have your payment. We're connecting your number, usually within a few business days. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
       links: [
         { label: "Publish", href: "/settings/receptionist" },
         { label: "Forwarding", href: "/settings/forwarding" },
@@ -94,13 +124,14 @@ export function setupView({
       links: [{ label: "Your receptionist", href: "/settings/receptionist" }],
       agreement: false,
     },
+    { title: "Your calendar", ...calendarStep(role, calendar) },
     {
       title: "Your oiee number",
-      body: "oiee gives your business its own phone number. Calls your team can't answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within one business day of payment. It shows in Forwarding when it's ready.",
+      body: "oiee gives your business its own phone number. Calls your team can't answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within a few business days of payment. It shows in Forwarding when it's ready.",
       links: [{ label: "Forwarding", href: "/settings/forwarding" }],
       agreement: false,
     },
     { title: "Go live", ...pay },
   ];
-  return { intro: "Set up oiee in four steps. You pay nothing until you go live.", steps };
+  return { intro: "Set up oiee in five steps. You pay nothing until you go live.", steps };
 }

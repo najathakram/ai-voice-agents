@@ -19,7 +19,7 @@ test.beforeEach(async ({ page }, info) => {
 test("something was wrong: give, change, remove and undo on the call page, by keyboard, with axe", async ({ page }, info) => {
   const callId = m.feedbackCallIds[who(info)];
   await page.goto(`/calls/${callId}`);
-  const open = page.getByRole("button", { name: "Something was wrong" });
+  const open = page.getByRole("button", { name: "Report a problem with this call" });
   await expect(open).toBeVisible();
   await expect(status(page)).toBeEmpty();
   await expectNoSeriousA11yViolations(page);
@@ -56,7 +56,7 @@ test("something was wrong: give, change, remove and undo on the call page, by ke
   // Remove, then Undo brings the same words back.
   await page.getByRole("button", { name: "Remove" }).click();
   await expect(status(page)).toContainText("Feedback removed.");
-  await expect(page.getByRole("button", { name: "Something was wrong" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Report a problem with this call" })).toBeVisible();
   await status(page).getByRole("button", { name: "Undo" }).click();
   await expect(page.getByText("The booking went wrong", { exact: true })).toBeVisible();
   await expect(status(page)).toContainText("Put back.");
@@ -77,7 +77,7 @@ test("today: feedback shows as the card's need line, and Done then Undo records 
   const since = new Date();
   await page.goto(`/?call=${callId}`);
   const details = page.getByRole("region", { name: "Call details" });
-  await details.getByRole("button", { name: "Something was wrong" }).click();
+  await details.getByRole("button", { name: "Report a problem with this call" }).click();
   await page.getByRole("group", { name: "What went wrong with this call" }).getByRole("button", { name: "It promised something we do not do" }).click();
   await expect(details.getByText("It promised something we do not do", { exact: true })).toBeVisible();
   await expect(status(page)).toContainText("Saved. This call is marked for follow-up.");
@@ -108,9 +108,9 @@ test("a failed save says so and records a save_failed signal", async ({ page }, 
     .single();
   if (made.error) throw new Error(made.error.message);
   await page.goto(`/calls/${made.data.id}`);
-  await expect(page.getByRole("button", { name: "Something was wrong" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Report a problem with this call" })).toBeVisible();
   await db.from("calls").delete().eq("id", made.data.id);
-  await page.getByRole("button", { name: "Something was wrong" }).click();
+  await page.getByRole("button", { name: "Report a problem with this call" }).click();
   await page.getByRole("group", { name: "What went wrong with this call" }).getByRole("button", { name: "Something else" }).click();
   await expect(status(page)).toContainText("Someone else changed this");
   await expect.poll(async () => (await signalsSince(user.userId, since)).map((s) => `${s.signal}|${s.area}|${s.action}`)).toContain("save_failed|calls|call.feedback");

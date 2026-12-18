@@ -76,12 +76,16 @@ export function NotificationSettings({
         {!email.connected && <p className="text-sm text-muted-foreground">Until email is connected, alerts stay in the app. Your switches below are saved.</p>}
       </section>
 
-      <section aria-labelledby="text-heading" className="flex flex-col gap-3">
-        <h2 id="text-heading" className="text-lg font-semibold">
-          Text alerts
-        </h2>
-        <TextAlerts isLead={isLead} senderState={senderState} phone={phone} smsOn={smsOn} notify={notify} />
-      </section>
+      {isLead ? (
+        <section aria-labelledby="text-heading" className="flex flex-col gap-3">
+          <h2 id="text-heading" className="text-lg font-semibold">
+            Text alerts
+          </h2>
+          <TextAlerts senderState={senderState} phone={phone} smsOn={smsOn} notify={notify} />
+        </section>
+      ) : (
+        <p className="text-sm text-muted-foreground">Text and push alerts are for owners and managers.</p>
+      )}
 
       {isLead && (
         <section aria-labelledby="push-heading" className="flex flex-col gap-3">
