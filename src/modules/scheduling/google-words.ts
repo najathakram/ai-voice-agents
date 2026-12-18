@@ -1,3 +1,5 @@
+import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
+
 /**
  * What the Google connect flow says, and the codes it says it with (S6 B8). No server-only import: the screen reads the
  * `?google=<code>` result address with these. Plain words, sentence case, no dashes. A code is the only thing that ever
@@ -20,6 +22,7 @@ export const GOOGLE_OUTCOMES = [
   "not_set_up",
   "wrong_address",
   "save_failed",
+  "stale_tenant",
 ] as const;
 export type GoogleOutcome = (typeof GOOGLE_OUTCOMES)[number];
 
@@ -41,6 +44,7 @@ const SENTENCES: Record<GoogleOutcome, string> = {
   not_set_up: "Google sign-in is not set up for this workspace.",
   wrong_address: "Open oiee at its usual address and try again.",
   save_failed: "The connection could not be saved. Nothing was changed. Try again.",
+  stale_tenant: STALE_TENANT_TEXT,
 };
 
 export function googleOutcomeSentence(code: GoogleOutcome): string {

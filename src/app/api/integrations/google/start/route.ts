@@ -3,7 +3,7 @@ import { z } from "zod";
 import { buildAuthorizationUrl } from "@/integrations/google/oauth";
 import { googleConfigFrom } from "@/integrations/google/tokens";
 import { beginConnect, googleRedirectUri, googleResultHref, newNonce, personGoneHtml, startRequestGate, STATE_COOKIE, stateCookieOptions, type GoogleOutcome } from "@/modules/scheduling/connect";
-import { requireRoleNoPageCheck } from "@/modules/tenancy/context";
+import { AuthorizationError, requireRole } from "@/modules/tenancy/context";
 import { getConfig } from "@/server/config";
 import type { ServerEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
@@ -15,7 +15,8 @@ import { createServiceClient } from "@/server/supabase-admin";
  * Google, with the nonce in the `__Secure-oiee_google_state` cookie (HttpOnly, Secure, SameSite=Lax, scoped to
  * /api/integrations/google). The post must come from the usual address: its Origin is APP_BASE_URL's, or, with no Origin,
  * the browser says Sec-Fetch-Site: same-origin (`startRequestGate`). Our own redirects carry no host from the request.
- * Nothing here logs.
+ * The form also carries the business its page was rendered for (`tenantId`, the Q76 stamp): a tab left on another
+ * business answers `stale_tenant` (a 303 with the usual sentence) before anything is read or written. Nothing here logs.
  */
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
@@ -43,18 +44,19 @@ export async function POST(request: NextRequest) {
     const gate = startRequestGate({ origin: request.headers.get("origin"), secFetchSite: request.headers.get("sec-fetch-site"), appBaseUrl: env.APP_BASE_URL });
     if (gate !== "ok") return result(gate);
 
+    const form = await request.formData().catch(() => null);
+    const stamp = form?.get("tenantId");
     let ctx;
     try {
-      ctx = await requireRoleNoPageCheck(["owner"]);
-    } catch {
-      return result("refused");
+      ctx = await requireRole(["owner"], typeof stamp === "string" ? stamp : null);
+    } catch (e) {
+      return result(e instanceof AuthorizationError && e.reason === "stale_tenant" ? "stale_tenant" : "refused");
     }
 
     const config = googleConfigFrom(env);
     const redirectUri = googleRedirectUri(env.APP_BASE_URL);
     if (!config || !redirectUri) return result("not_set_up");
 
-    const form = await request.formData().catch(() => null);
     const staffId = z.uuid().safeParse(form?.get("staffId"));
     if (!staffId.success) return personGone();
 
