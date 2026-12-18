@@ -5,6 +5,7 @@ import {
   StripeApiError,
   type CheckoutSessionParams,
   type InvoiceItemParams,
+  type PriceInvoiceItemParams,
   type RefundParams,
   type StripeAvailability,
   type StripeBilling,
@@ -62,6 +63,7 @@ export function toCheckoutSessionParams(p: CheckoutSessionParams): Stripe.Checko
     success_url: p.successUrl,
     cancel_url: p.cancelUrl,
     allow_promotion_codes: false,
+    ...(p.trialPeriodDays ? { subscription_data: { trial_period_days: p.trialPeriodDays } } : {}),
   };
 }
 
@@ -83,6 +85,10 @@ export function toInvoiceItemCreateParams(p: InvoiceItemParams): Stripe.InvoiceI
     description: p.description,
     metadata: p.metadata,
   };
+}
+
+export function toPriceInvoiceItemCreateParams(p: PriceInvoiceItemParams): Stripe.InvoiceItemCreateParams {
+  return { customer: p.customerId, subscription: p.subscriptionId, pricing: { price: p.priceId }, metadata: p.metadata };
 }
 
 function idOf(value: string | { id: string } | null | undefined): string | null {
@@ -120,6 +126,7 @@ function mapSubscription(s: Stripe.Subscription): StripeSubscription {
     canceledAt: s.canceled_at,
     currentPeriodStart: starts.length > 0 ? Math.min(...starts) : null,
     currentPeriodEnd: ends.length > 0 ? Math.max(...ends) : null,
+    trialEnd: s.trial_end,
     priceIds: items.map((i) => i.price.id),
     created: s.created,
   };
@@ -296,14 +303,18 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
             await stripe.invoiceItems.create(toInvoiceItemCreateParams(params), { idempotencyKey: key.idempotencyKey }),
           ),
         ),
+      createForPrice: (params, key) =>
+        call(async () =>
+          mapInvoiceItem(
+            await stripe.invoiceItems.create(toPriceInvoiceItemCreateParams(params), { idempotencyKey: key.idempotencyKey }),
+          ),
+        ),
       list: ({ customerId, pending }) =>
         call(async () => {
-          const list = await stripe.invoiceItems.list({
-            customer: customerId,
-            ...(pending === undefined ? {} : { pending }),
-            limit: LIST_LIMIT,
-          });
-          return list.data.map(mapInvoiceItem);
+          const all = await stripe.invoiceItems
+            .list({ customer: customerId, ...(pending === undefined ? {} : { pending }), limit: LIST_LIMIT })
+            .autoPagingToArray({ limit: 10_000 });
+          return all.map(mapInvoiceItem);
         }),
       delete: (id) =>
         call(async () => {

@@ -49,6 +49,8 @@ export interface CheckoutSessionParams {
   successUrl: string;
   cancelUrl: string;
   allowPromotionCodes: false;
+  /** A Stripe subscription trial (`subscription_data.trial_period_days`, 1 or more). Absent: no trial and no `subscription_data`. */
+  trialPeriodDays?: number;
 }
 
 export interface StripeCheckoutSession {
@@ -74,6 +76,8 @@ export interface StripeSubscription {
   /** Unix seconds, from the subscription items; null when it has none. */
   currentPeriodStart: number | null;
   currentPeriodEnd: number | null;
+  /** Unix seconds; null when the subscription has no trial. */
+  trialEnd?: number | null;
   priceIds: string[];
   created: number;
 }
@@ -118,6 +122,14 @@ export interface InvoiceItemParams {
   amountCents: number;
   currency: string;
   description: string;
+  metadata: Record<string, string>;
+}
+
+/** An item priced by a Stripe Price (the trial's setup line): the amount and currency are the Price's own. */
+export interface PriceInvoiceItemParams {
+  customerId: string;
+  subscriptionId: string;
+  priceId: string;
   metadata: Record<string, string>;
 }
 
@@ -186,7 +198,8 @@ export interface StripeBilling {
   };
   invoiceItems: {
     create(params: InvoiceItemParams, key: RequestKey): Promise<StripeInvoiceItem>;
-    /** Items on the customer. Metadata is not a Stripe filter: callers filter the result themselves. */
+    createForPrice(params: PriceInvoiceItemParams, key: RequestKey): Promise<StripeInvoiceItem>;
+    /** Every page of the customer's items. Metadata is not a Stripe filter: callers filter the result themselves. */
     list(params: { customerId: string; pending?: boolean }): Promise<StripeInvoiceItem[]>;
     delete(id: string): Promise<void>;
   };
