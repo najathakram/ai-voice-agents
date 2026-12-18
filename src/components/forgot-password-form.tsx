@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { useCaptcha } from "@/components/auth/captcha";
+import { NEEDS_TOKEN, resetPasswordWithCaptcha } from "@/lib/auth-captcha";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,18 +46,12 @@ export function ForgotPasswordForm({
 
   /** One reset request. The provider's own message is never shown: what is on screen must not depend on the address. */
   async function send(): Promise<AuthAnswer> {
-    if (captcha.needsToken) return "captcha";
     try {
       // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
-      const { error } = await createClient().auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/update-password`,
-        captchaToken: captcha.token,
-      });
-      return authAnswer(error);
+      const result = await resetPasswordWithCaptcha(createClient().auth, captcha, email.trim(), `${window.location.origin}/auth/update-password`);
+      return result === NEEDS_TOKEN ? "captcha" : authAnswer(result.error);
     } catch {
       return "offline";
-    } finally {
-      captcha.reset();
     }
   }
 

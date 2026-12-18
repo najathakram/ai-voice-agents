@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { useCaptcha } from "@/components/auth/captcha";
+import { NEEDS_TOKEN, signInWithCaptcha } from "@/lib/auth-captcha";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,24 +34,19 @@ export function LoginForm({
 
   const handleLogin = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (captcha.needsToken) return setError(authAnswerText("captcha"));
     const supabase = createClient();
     setIsLoading(true);
     setError(null);
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-        options: { captchaToken: captcha.token },
-      });
-      if (error) throw error;
+      const result = await signInWithCaptcha(supabase.auth, captcha, email, password);
+      if (result === NEEDS_TOKEN) return setError(authAnswerText("captcha"));
+      if (result.error) throw result.error;
       // Back to the page they were going to; anything that is not a same-site path lands on Today.
       router.push(safeRedirectPath(searchParams.get("next")));
     } catch (error: unknown) {
       setError(loginErrorText(error));
     } finally {
-      captcha.reset();
       setIsLoading(false);
     }
   };

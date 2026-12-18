@@ -1,6 +1,7 @@
 "use client";
 
 import { useCaptcha } from "@/components/auth/captcha";
+import { NEEDS_TOKEN, resendSignUpWithCaptcha, signUpWithCaptcha } from "@/lib/auth-captcha";
 import { createClient } from "@/lib/supabase/client";
 import { AgreementLine } from "@/components/legal/agreement-line";
 import { Button } from "@/components/ui/button";
@@ -58,16 +59,15 @@ export function SignUpForm() {
     if (name.length < 1 || name.length > 200) return setMessage("Enter your business name.");
     const bad = emailProblem(email);
     if (bad) return setMessage(authAnswerText(bad));
-    if (captcha.needsToken) return setMessage(authAnswerText("captcha"));
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await createClient().auth.signUp({
+      const result = await signUpWithCaptcha(createClient().auth, captcha, {
         email: email.trim(),
         password,
-        options: { captchaToken: captcha.token, data: { business_name: name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
+        data: { business_name: name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
       });
-      const answer = authAnswer(error);
+      const answer = result === NEEDS_TOKEN ? "captcha" : authAnswer(result.error);
       if (answer === "sent") {
         setSent(true);
         setWait(SIGNUP_RESEND_WAIT_SECONDS);
@@ -75,25 +75,22 @@ export function SignUpForm() {
     } catch {
       setMessage(authAnswerText("offline"));
     }
-    captcha.reset();
     setBusy(false);
   }
 
   async function resend() {
     if (busy || wait > 0) return;
-    if (captcha.needsToken) return setMessage(authAnswerText("captcha"));
     setBusy(true);
     setMessage("");
     try {
-      const { error } = await createClient().auth.resend({ type: "signup", email: email.trim(), options: { captchaToken: captcha.token } });
-      const answer = authAnswer(error);
+      const result = await resendSignUpWithCaptcha(createClient().auth, captcha, email.trim());
+      const answer = result === NEEDS_TOKEN ? "captcha" : authAnswer(result.error);
       // Same as the first send: a limit or a failure on our side reads as sent, so the line never tells which addresses have accounts.
       setMessage(answer === "sent" ? SIGNUP_RESENT_TEXT : authAnswerText(answer));
       if (answer === "sent") setWait(SIGNUP_RESEND_WAIT_SECONDS);
     } catch {
       setMessage(authAnswerText("offline"));
     }
-    captcha.reset();
     setBusy(false);
   }
 
