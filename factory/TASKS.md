@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-234 tasks: 5 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 185 done.
+235 tasks: 5 in progress; 21 waiting on the owner; 22 queued; 0 waiting for the merge; 187 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -43,7 +43,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-20 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject) |
 
-## Queue, in the order it will be done (23)
+## Queue, in the order it will be done (22)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -65,13 +65,12 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 16 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | NOT_STARTED | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local) |
 | 17 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | NOT_STARTED | P66 P68 | 1.5d | 2027-01-03 | Launch plan 2026-12-18 (local); needs owner's paid plans decision |
 | 18 | P72 | Customer 1 by hand: facts sheet, setup call, private test, pay at Go live, timed rollback | Paying live businesses 0 to 1 | NOT_STARTED | P66 P71 E01 | 3h owner | 2027-01-08 | Launch plan 2026-12-18 (local); owner decision 1 |
-| 19 | Q114 | Trial-only billing holes before trial_days > 0: void open trial-end invoice on cancel (double setup fee), reconcile ensureSetupItem for trialing (lost session event), 3 h grace after trial end | Trial-only billing holes before trial_days > 0 | NOT_STARTED | Q99 | 1h | 2026-12-28 | PR 149 review 2026-12-18 |
-| 20 | Q115 | Notifier 'unrecorded' result so createBillingAlert throws only when nothing was written | Notifier 'unrecorded' result so createBillingAlert throws only when nothing was | NOT_STARTED | nothing | 1h | 2026-12-28 | PR 145 review 2026-12-18 |
-| 21 | Q116 | Notification claim order: urgent texts before emails | Notification claim order | NOT_STARTED | nothing | 1h | 2026-12-28 | PR 145 review 2026-12-18 |
-| 22 | Q117 | Safety-word check: concurrent different-reason race can raise two urgent alerts (atomic SQL insert-if-none) | Safety-word check | NOT_STARTED | nothing | 1h | 2026-12-28 | PR 148 review 2026-12-18 |
-| 23 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry | Flaky e2e | NOT_STARTED | nothing | 1h | 2026-12-28 | CI 2026-12-18 |
+| 19 | Q115 | Notifier 'unrecorded' result so createBillingAlert throws only when nothing was written | Notifier 'unrecorded' result so createBillingAlert throws only when nothing was | NOT_STARTED | nothing | 1h | 2026-12-28 | PR 145 review 2026-12-18 |
+| 20 | Q117 | Safety-word check: concurrent different-reason race can raise two urgent alerts (atomic SQL insert-if-none) | Safety-word check | NOT_STARTED | nothing | 1h | 2026-12-28 | PR 148 review 2026-12-18 |
+| 21 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | NOT_STARTED | nothing | 1h | 2026-12-28 | CI 2026-12-18 |
+| 22 | Q119 | Trial: setup Price change mid-trial with a lost checkout event charges the new price; compare prices.retrieve to checkout_setup_cents before creating the item | Trial setup price drift | NOT_STARTED | Q99 | 1h | 2026-12-28 | PR 155 review 2026-12-18 |
 
-## Done (185)
+## Done (187)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -260,3 +259,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 183 | Q110 | MINOR: quantity-tiered prices with no quantity quote the newest tier | Ask for quantity or quote the approved base rule | DONE | nothing | 1h | 2026-12-18 | Launch audit bug hunt 2026-12-18 (local report); PR 148 merged c94c121 |
 | 184 | Q111 | MINOR: a failed fail-mark on an inbox row is counted as harmless | Surface it | DONE | nothing | 1h | 2026-12-18 | Launch audit bug hunt 2026-12-18 (local report); PR 146 merged 37b98c0 2026-12-18 (failed inbox_fail counted as errors and logged) |
 | 185 | Q112 | MINOR: CSV formula guard may miss a multi-line cell | Verify against the parser, fix if real | DONE | nothing | 1h | 2026-12-18 | Launch audit bug hunt 2026-12-18 (local report) (medium confidence); PR 146 merged 37b98c0 2026-12-18 (miss confirmed in papaparse 5.7.1; own start-of-cell pattern) |
+| 186 | Q114 | Trial-only billing holes before trial_days > 0: void open trial-end invoice on cancel (double setup fee), reconcile ensureSetupItem for trialing (lost session event), 3 h grace after trial end | Trial-only billing holes before trial_days > 0 | DONE | Q99 | 1h | 2026-12-18 | PR 149 review 2026-12-18; PR 155 merged a2eca1b (void open/uncollectible trial-end invoice of this subscription; reconcile ensureSetupItem from Checkout terms; 3 h grace and lead); test-clock run must still confirm open/draft outcomes |
+| 187 | Q116 | Notification claim order: urgent texts before emails | Notification claim order | DONE | nothing | 1h | 2026-12-18 | PR 145 review 2026-12-18; PR 154 merged 6dbf2e1 (claim order sms first; migration 20261218150000) |

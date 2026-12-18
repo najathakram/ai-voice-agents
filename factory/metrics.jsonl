@@ -49,3 +49,5 @@
 {"type":"run","date":"2026-12-18","task":"Q105","what":"PR 147 sign-up gate, lapse alert (Q105 Q104)","agents":2,"tokens":55063236,"minutes":182,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
 {"type":"run","date":"2026-12-18","task":"Q103","what":"PR 148 voice tools (Q103 Q106 Q109 Q110)","agents":2,"tokens":38863828,"minutes":200,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
 {"type":"run","date":"2026-12-18","task":"Q108","what":"PR 149 Q99 PR2 trial column, Q108","agents":2,"tokens":53882800,"minutes":219,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
+{"type":"run","date":"2026-12-18","task":"Q116","what":"PR 154 urgent-first claim order","agents":1,"tokens":4132830,"reviewRounds":1,"result":"merged","sha":"a2eca1b"}
+{"type":"run","date":"2026-12-18","task":"Q114","what":"PR 155 trial-only billing holes","agents":2,"tokens":16520394,"reviewRounds":2,"result":"merged","sha":"a2eca1b"}
