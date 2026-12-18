@@ -127,6 +127,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
         needsCount={data.needsCallers}
         updated={<ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />}
         answered7d={data.answered7d}
+        live={ctx.active.tenant.status !== "onboarding"}
         items={items}
         truncated={data.truncated}
         selectedId={selectedId}

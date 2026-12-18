@@ -98,6 +98,8 @@ export interface TodayQueueProps {
   /** Callers who need you. */
   needsCount: number;
   answered7d: number;
+  /** The business is live (tenant status is not onboarding). */
+  live: boolean;
   /** The shared "Updated 11:02" line. */
   updated?: React.ReactNode;
   items: QueueItem[];
@@ -128,7 +130,7 @@ function CheckDraw() {
 }
 
 export function TodayQueue(props: TodayQueueProps) {
-  const { tab, q, searching, shortQuery, needsCount, answered7d, updated, items, truncated, selectedId, explicit, pinned, children } = props;
+  const { tab, q, searching, shortQuery, needsCount, answered7d, live, updated, items, truncated, selectedId, explicit, pinned, children } = props;
   const router = useRouter();
   const tenantId = useTenantStamp();
   const [, startTransition] = useTransition();
@@ -388,7 +390,7 @@ export function TodayQueue(props: TodayQueueProps) {
       <SelectedCallContext.Provider value={optimisticSelected}>
       <div className="flex flex-col gap-6">
         {signedOut && <SignedOutNotice />}
-        <CountHeadline count={needsCount} answered7d={answered7d} updated={updated} headingRef={headingRef} />
+        <CountHeadline count={needsCount} answered7d={answered7d} live={live} updated={updated} headingRef={headingRef} />
 
         <div className={cn("flex-col gap-3", explicit ? "hidden lg:flex" : "flex")}>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -455,7 +457,7 @@ export function TodayQueue(props: TodayQueueProps) {
                       Clear search
                     </Link>
                   </>
-                ) : tab === "needs" ? (
+                ) : tab === "needs" && live ? (
                   <>
                     <CheckDraw />
                     <p className="font-medium">Nobody is waiting on you.</p>

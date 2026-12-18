@@ -1,15 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { setupView } from "@/modules/setup/steps";
+import { setupView, type SetupCalendar } from "@/modules/setup/steps";
 
 const plan = { setupCents: 59900, monthlyCents: 29900, allowanceMinutes: 1000 };
 const pay = (v: ReturnType<typeof setupView>) => v.steps[4]!;
 
 describe("setupView", () => {
-  it("has the intro and the five steps in order, with no done marks", () => {
+  it("has the intro and the five steps in order, none done when nothing is known", () => {
     const v = setupView({ billingState: "none", role: "owner", plan });
     expect(v.intro).toBe("Set up oiee in five steps. You pay nothing until you go live.");
     expect(v.steps.map((s) => s.title)).toEqual(["Your business", "What callers hear", "Your calendar", "Your oiee number", "Go live"]);
-    expect(v.steps.some((s) => "done" in s)).toBe(false);
+    expect(v.steps.map((s) => s.done)).toEqual([false, false, false, false, false]);
+  });
+
+  // X9: a step is done only when a fact says so, whatever the order.
+  it("progress facts mark steps 1, 2 and 4 done, one by one", () => {
+    const done = (progress: { hours: boolean; published: boolean; number: boolean }) => setupView({ billingState: "none", role: "owner", plan, progress }).steps.map((s) => s.done);
+    expect(done({ hours: true, published: false, number: false })).toEqual([true, false, false, false, false]);
+    expect(done({ hours: false, published: true, number: false })).toEqual([false, true, false, false, false]);
+    expect(done({ hours: false, published: false, number: true })).toEqual([false, false, false, true, false]);
+  });
+
+  it("a connected calendar marks step 3 done; an error or no connection does not", () => {
+    const base = { configured: true, staffId: "s-1" };
+    const done = (connection: SetupCalendar["connection"]) =>
+      setupView({ billingState: "none", role: "owner", plan, calendar: { ...base, connection } }).steps[2]!.done;
+    expect(done({ status: "connected", accountEmail: "a@b.test", lastErrorCode: null })).toBe(true);
+    expect(done({ status: "error", accountEmail: null, lastErrorCode: "missing_scope" })).toBe(false);
+    expect(done(null)).toBe(false);
+  });
+
+  it("Go live is done once paid (including grace with a recorded first payment), never for none, trial or a failed first charge", () => {
+    const done = (billingState: Parameters<typeof setupView>[0]["billingState"], firstPaymentRecorded: boolean) => pay(setupView({ billingState, role: "owner", plan, firstPaymentRecorded })).done;
+    expect([done("active", true), done("ending", true), done("grace", true), done("collection_paused", true)]).toEqual([true, true, true, true]);
+    expect([done("none", false), done("trial", false), done("grace", false), done("lapsed", false)]).toEqual([false, false, false, false]);
   });
 
   it("steps 1-3 link to the settings pages", () => {
