@@ -677,14 +677,22 @@ test("Q96 F05 (phone): after a move, the last visit can be scrolled clear of the
   expect(l.y + l.height).toBeLessThanOrEqual(t.y + 1);
 });
 
-test("Q95 B2 (desktop): the calendar's scrolling box is one named region with a tab stop, and axe finds nothing serious", async ({ page }, info) => {
+// An empty week on purpose: no visit button inside the box, so the scroller itself must be the tab stop (axe scrollable-region-focusable).
+test("Q95 B2 (desktop): the calendar's scrolling box is one named region with a tab stop, scrolls by key, and axe finds nothing serious", async ({ page }, info) => {
   test.skip(projectOf(info) !== "desktop", "FullCalendar is the desktop layout"); // tamper-ok: phones have the strip
   const w = await worldFor(info);
-  await open(page, w.owner, w, "view=week&date={day}");
+  await open(page, w.owner, w, "view=week&date=2031-01-08");
+  await expect(screen(page)).toContainText("No visits this week.");
   const region = screen(page).locator("[role=region][tabindex='0']");
   await expect(region).toHaveCount(1);
   await expect(region).toHaveAttribute("aria-label", "Calendar");
   await region.focus();
   await expect(region).toBeFocused();
+  expect(await region.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  for (const key of ["ArrowDown", "PageDown"]) {
+    const before = await region.evaluate((el) => el.scrollTop);
+    await page.keyboard.press(key);
+    await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(before);
+  }
   await expectNoSeriousA11yViolations(page);
 });

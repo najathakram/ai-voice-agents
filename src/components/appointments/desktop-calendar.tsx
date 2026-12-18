@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import FullCalendar, { useCalendarController } from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
@@ -19,27 +19,10 @@ import { SCREEN } from "./words";
 const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme];
 
 /**
- * The calendar scrolls inside its own box, and that box holds buttons but no tab stop of its own, so a keyboard could not scroll
- * it. One named region wraps the whole calendar (outside FullCalendar's table, so the table keeps only rows) and is the one tab
- * stop; the arrow, page, Home and End keys then scroll the calendar's own scrolling box.
+ * The calendar scrolls inside its own box. That box is the region itself (named, one tab stop, no focusable-parent trick that
+ * axe rejects), and FullCalendar takes its natural height inside it, so the browser scrolls it with the keys.
  */
 export const CALENDAR_REGION_LABEL = "Calendar";
-function scrollerIn(root: HTMLElement): HTMLElement | null {
-  for (const el of root.querySelectorAll<HTMLElement>("*")) {
-    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
-  }
-  return null;
-}
-function scrollKey(e: KeyboardEvent<HTMLElement>) {
-  if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
-  const box = scrollerIn(e.currentTarget);
-  if (!box) return;
-  const page = box.clientHeight * 0.9;
-  const to: Record<string, number> = { ArrowDown: box.scrollTop + 48, ArrowUp: box.scrollTop - 48, PageDown: box.scrollTop + page, PageUp: box.scrollTop - page, Home: 0, End: box.scrollHeight };
-  if (!(e.key in to)) return;
-  e.preventDefault();
-  box.scrollTop = to[e.key] ?? box.scrollTop;
-}
 
 /**
  * FullCalendar (v7, MIT) in the business time zone. Each event is a real button named by its accessible name; the
@@ -154,8 +137,7 @@ export default function DesktopCalendar({
       role="region"
       aria-label={CALENDAR_REGION_LABEL}
       tabIndex={0}
-      onKeyDown={scrollKey}
-      className="rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      className="max-h-[max(30rem,calc(100svh-18rem))] overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       <FullCalendar
         controller={controller}
@@ -177,7 +159,7 @@ export default function DesktopCalendar({
         slotDuration="00:30:00"
         snapDuration="00:15:00"
         scrollTime="07:00:00"
-        height="max(30rem, calc(100svh - 18rem))"
+        height="auto"
         eventDragStart={() => {
           dragged.current = true;
         }}

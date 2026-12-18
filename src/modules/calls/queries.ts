@@ -134,7 +134,7 @@ async function customerNames(supabase: SupabaseClient, tenantId: string, rows: r
   const contactIds = [...new Set(rows.map((r) => r.contact_id).filter((id): id is string => Boolean(id)))];
   if (contactIds.length === 0) return names;
   const { data: people, error } = await supabase.from("contacts").select("id, name").eq("tenant_id", tenantId).in("id", contactIds);
-  if (error) throw new Error("calls_customer_lookup_failed");
+  if (error) throw new Error(`calls_customer_lookup_failed:${error.code ?? "unknown"}`);
   for (const c of people ?? []) names.set(c.id as string, (c.name as string | null) ?? null);
   return names;
 }
@@ -336,7 +336,10 @@ export async function queryToday(
   const needsCount = needs.count ?? needRows.length;
   const shown = data.slice(0, TODAY_LIMIT);
   // A failed name read must not take Today down: the cards fall back to the number.
-  const names = await customerNames(supabase, tenantId, shown).catch(() => new Map<string, string | null>());
+  const names = await customerNames(supabase, tenantId, shown).catch((e: unknown) => {
+    console.error("today_customer_names_failed", e instanceof Error ? e.message : "unknown"); // the error code only, no caller data
+    return new Map<string, string | null>();
+  });
   return {
     needsCount,
     // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.
