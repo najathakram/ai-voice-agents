@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import FullCalendar, { useCalendarController } from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
@@ -19,23 +19,26 @@ import { SCREEN } from "./words";
 const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme];
 
 /**
- * The calendar scrolls inside its own box and the scroller may hold no focusable child, so a keyboard could not scroll it.
- * The OUTERMOST vertical scroller (the one that wraps the table, never one inside it) gets one tab stop (arrow keys then scroll
- * it), a visible ring and a name, as a region. Returns the element it marked, or null.
+ * The calendar scrolls inside its own box, and that box holds buttons but no tab stop of its own, so a keyboard could not scroll
+ * it. One named region wraps the whole calendar (outside FullCalendar's table, so the table keeps only rows) and is the one tab
+ * stop; the arrow, page, Home and End keys then scroll the calendar's own scrolling box.
  */
 export const CALENDAR_REGION_LABEL = "Calendar";
-export function makeScrollersFocusable(root: HTMLElement): HTMLElement | null {
+function scrollerIn(root: HTMLElement): HTMLElement | null {
   for (const el of root.querySelectorAll<HTMLElement>("*")) {
-    if (el.scrollHeight <= el.clientHeight + 1) continue;
-    if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
-    if (el.parentElement?.closest("[role=table],[role=grid],[role=rowgroup],[role=row]")) continue;
-    el.tabIndex = 0;
-    el.setAttribute("role", "region");
-    el.setAttribute("aria-label", CALENDAR_REGION_LABEL);
-    el.classList.add("focus-visible:outline-2", "focus-visible:-outline-offset-2", "focus-visible:outline-ring");
-    return el;
+    if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
   }
   return null;
+}
+function scrollKey(e: KeyboardEvent<HTMLElement>) {
+  if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
+  const box = scrollerIn(e.currentTarget);
+  if (!box) return;
+  const page = box.clientHeight * 0.9;
+  const to: Record<string, number> = { ArrowDown: box.scrollTop + 48, ArrowUp: box.scrollTop - 48, PageDown: box.scrollTop + page, PageUp: box.scrollTop - page, Home: 0, End: box.scrollHeight };
+  if (!(e.key in to)) return;
+  e.preventDefault();
+  box.scrollTop = to[e.key] ?? box.scrollTop;
 }
 
 /**
@@ -147,46 +150,53 @@ export default function DesktopCalendar({
   );
 
   return (
-    <FullCalendar
-      controller={controller}
-      plugins={PLUGINS}
-      timeZone={timeZone}
-      initialView={initial.fcView}
-      initialDate={initial.date}
-      headerToolbar={false}
-      events={events}
-      eventContent={eventContent}
-      eventClass="bg-transparent! border-0! shadow-none! p-0!"
-      eventInteractive={false}
-      editable={view === "day" || view === "week"}
-      viewDidMount={({ el }) => requestAnimationFrame(() => makeScrollersFocusable(el))}
-      eventAllow={() => !frozen}
-      eventDurationEditable={false}
-      eventResizableFromStart={false}
-      allDaySlot={false}
-      nowIndicator
-      slotDuration="00:30:00"
-      snapDuration="00:15:00"
-      scrollTime="07:00:00"
-      height="max(30rem, calc(100svh - 18rem))"
-      eventDragStart={() => {
-        dragged.current = true;
-      }}
-      eventDragStop={() => {
-        window.setTimeout(() => {
-          dragged.current = false;
-        }, 100);
-      }}
-      eventDrop={async (info) => {
-        const v = byId.get(info.event.id);
-        const start = info.event.start;
-        if (!v || !start) {
-          info.revert();
-          return;
-        }
-        const ok = await onDrop(v, start.toISOString());
-        if (!ok) info.revert();
-      }}
-    />
+    <div
+      role="region"
+      aria-label={CALENDAR_REGION_LABEL}
+      tabIndex={0}
+      onKeyDown={scrollKey}
+      className="rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+    >
+      <FullCalendar
+        controller={controller}
+        plugins={PLUGINS}
+        timeZone={timeZone}
+        initialView={initial.fcView}
+        initialDate={initial.date}
+        headerToolbar={false}
+        events={events}
+        eventContent={eventContent}
+        eventClass="bg-transparent! border-0! shadow-none! p-0!"
+        eventInteractive={false}
+        editable={view === "day" || view === "week"}
+        eventAllow={() => !frozen}
+        eventDurationEditable={false}
+        eventResizableFromStart={false}
+        allDaySlot={false}
+        nowIndicator
+        slotDuration="00:30:00"
+        snapDuration="00:15:00"
+        scrollTime="07:00:00"
+        height="max(30rem, calc(100svh - 18rem))"
+        eventDragStart={() => {
+          dragged.current = true;
+        }}
+        eventDragStop={() => {
+          window.setTimeout(() => {
+            dragged.current = false;
+          }, 100);
+        }}
+        eventDrop={async (info) => {
+          const v = byId.get(info.event.id);
+          const start = info.event.start;
+          if (!v || !start) {
+            info.revert();
+            return;
+          }
+          const ok = await onDrop(v, start.toISOString());
+          if (!ok) info.revert();
+        }}
+      />
+    </div>
   );
 }

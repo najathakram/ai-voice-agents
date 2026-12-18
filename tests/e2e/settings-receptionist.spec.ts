@@ -291,11 +291,11 @@ test("Q64 follow-up: the withdraw dialog names the other approved price for the 
 
 test("transfer form: a normal save leaves no false leave-site prompt, and an untouched form follows another owner's change", async ({ page }) => {
   await owner(page);
-  await page.getByLabel("Name", { exact: true }).fill("Front desk");
-  await page.getByLabel("Phone number", { exact: true }).fill("(512) 555-0190");
+  await page.getByLabel("Name", { exact: true }).filter(vis).fill("Front desk");
+  await page.getByLabel("Phone number", { exact: true }).filter(vis).fill("(512) 555-0190");
   await page.getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("Transfer number saved.")).toBeVisible();
-  await expect(page.getByLabel("Phone number", { exact: true })).toHaveValue("+15125550190");
+  await expect(page.getByLabel("Phone number", { exact: true }).filter(vis)).toHaveValue("+15125550190");
   // Another owner changes the number; this form is untouched, so it shows the new one after the next refresh.
   const { error } = await db().from("transfer_destinations").update({ phone_e164: "+15550100456" }).eq("tenant_id", world.tenantId).eq("active", true);
   if (error) throw error;
@@ -304,7 +304,7 @@ test("transfer form: a normal save leaves no false leave-site prompt, and an unt
   await page.getByLabel("Answer", { exact: true }).fill("Yes.");
   await page.getByRole("button", { name: "Save draft" }).first().click();
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
-  await expect(page.getByLabel("Phone number", { exact: true })).toHaveValue("+15550100456");
+  await expect(page.getByLabel("Phone number", { exact: true }).filter(vis)).toHaveValue("+15550100456");
   const seen: string[] = [];
   page.on("dialog", (d) => {
     seen.push(d.type());
@@ -411,9 +411,9 @@ test("Q96 F17: the transfer section says whether a number is set, and the field 
   await owner(page);
   const state = page.getByTestId("transfer-state");
   await expect(state).toHaveText("No transfer number set.");
-  const phone = page.getByLabel("Phone number", { exact: true });
+  const phone = page.getByLabel("Phone number", { exact: true }).filter(vis);
   await expect(phone).not.toHaveAttribute("placeholder", /.+/);
-  await page.getByLabel("Name", { exact: true }).fill("Office");
+  await page.getByLabel("Name", { exact: true }).filter(vis).fill("Office");
   await phone.fill("+15550100123");
   await page.getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("Transfer number saved.")).toBeVisible();
