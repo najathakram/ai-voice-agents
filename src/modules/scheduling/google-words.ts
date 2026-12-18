@@ -29,14 +29,14 @@ export function isGoogleOutcome(v: unknown): v is GoogleOutcome {
 
 const SENTENCES: Record<GoogleOutcome, string> = {
   connected: "Google Calendar is connected.",
-  consent_refused: "You did not allow access, so nothing was connected.",
+  consent_refused: "Nothing was connected. You can try again any time.",
   state_mismatch: "That connection could not be checked. Press Connect to start again.",
   state_used: "That connection link was already used. Press Connect to start again.",
   state_expired: "That connection link ran out. Press Connect to start again.",
   state_unknown: "That connection link is not valid. Press Connect to start again.",
   refused: "This account cannot finish that connection. Only an owner can connect a calendar.",
-  google_failed: "Google did not finish the connection. Nothing was changed. Try again in a minute.",
-  missing_scope: "Google did not give access to your calendar. Connect again and allow all options.",
+  google_failed: "Google didn't finish. Nothing was changed. Try again in a minute.",
+  missing_scope: "Google needs all 3 boxes ticked. Press Connect Google Calendar and tick every box.",
   no_refresh_token: "Google did not allow oiee to stay connected. Nothing was changed. Connect again.",
   not_set_up: "Google sign-in is not set up for this workspace.",
   wrong_address: "Open oiee at its usual address and try again.",
@@ -55,6 +55,9 @@ export function isGoogleSuccess(code: GoogleOutcome): boolean {
 export function googleResultHref(code: GoogleOutcome): string {
   return `${SCHEDULING_PATH}?google=${code}`;
 }
+
+/** Said before the Connect button on /setup. */
+export const BEFORE_CONNECT = "Google will ask you to tick 3 boxes. Tick them all so oiee can see when you're free and add bookings.";
 
 export const PERSON_GONE_SENTENCE = "That person is no longer on your team.";
 

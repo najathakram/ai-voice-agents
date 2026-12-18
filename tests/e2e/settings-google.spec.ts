@@ -264,7 +264,7 @@ test.describe("owner", () => {
     // Google sends the person back after they said no. The cookie set by the redirect comes with this request.
     await page.goto(`/api/integrations/google/callback?error=access_denied&state=${encodeURIComponent(state)}`);
     await expect(page.getByRole("heading", { level: 1, name: "Scheduling" })).toBeVisible();
-    await expect(toast(page, "You did not allow access, so nothing was connected.")).toBeVisible();
+    await expect(toast(page, "Nothing was connected. You can try again any time.")).toBeVisible();
     await expect(page).toHaveURL(/\/settings\/scheduling$/);
     expect((await db().from("calendar_connections").select("id").eq("staff_id", alice)).data).toEqual([]);
     expect((await db().from("oauth_states").select("used_at").eq("staff_id", alice)).data?.[0]?.used_at).not.toBeNull();

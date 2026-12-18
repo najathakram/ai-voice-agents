@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { SETTINGS_PERMISSION_SENTENCE } from "@/components/settings/permission-state";
-import { Button } from "@/components/ui/button";
 import { Suspense } from "react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadSetupData } from "@/modules/setup/load";
+import { loadSetupCalendar, loadSetupData } from "@/modules/setup/load";
 import { setupView } from "@/modules/setup/steps";
 import { requireMembership } from "@/modules/tenancy/context";
 
@@ -13,8 +13,8 @@ export const metadata = { title: "Set up oiee" };
 const LINK = "inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 async function SetupContent() {
-  const { active } = await requireMembership();
-  // Staff cannot open any step's page, so they get the sentence the settings pages use, not the four steps.
+  const { active, userId } = await requireMembership();
+  // Staff cannot open any step's page, so they get the sentence the settings pages use, not the steps.
   if (active.role === "staff") {
     return (
       <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" data-testid="setup-permission-state">
@@ -26,8 +26,10 @@ async function SetupContent() {
     );
   }
   let data;
+  let calendar;
   try {
     data = await loadSetupData(active.tenantId, active.role);
+    calendar = await loadSetupCalendar(active.tenantId, userId);
   } catch {
     return (
       <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" role="alert">
@@ -37,7 +39,7 @@ async function SetupContent() {
       </div>
     );
   }
-  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan });
+  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, calendar });
   return (
     <TenantStamp id={active.tenantId}>
       <p className="text-sm text-muted-foreground">{view.intro}</p>
@@ -54,6 +56,12 @@ async function SetupContent() {
                 <a href="https://oiee.io/terms" className="underline underline-offset-4">Terms</a> and{" "}
                 <a href="https://oiee.io/privacy" className="underline underline-offset-4">Privacy Policy</a>.
               </p>
+            )}
+            {step.connect && (
+              <form method="post" action="/api/integrations/google/start">
+                <input type="hidden" name="staffId" value={step.connect.staffId} />
+                <Button type="submit" className="min-h-11">{step.connect.label}</Button>
+              </form>
             )}
             {step.links.length > 0 && (
               <div className="flex flex-wrap gap-x-5">
