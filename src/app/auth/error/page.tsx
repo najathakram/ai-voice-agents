@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { errorMessage } from "./messages";
 import { invitationIsOpen } from "@/modules/team/queries";
+import { SIGNUP_OPEN } from "@/lib/site";
 
 /** True when the signed-in person's own active memberships are all in suspended businesses. Anything unreadable is false (the general words). */
 async function onlySuspended(): Promise<boolean> {
@@ -43,7 +44,7 @@ async function ErrorCard({
       <CardContent className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">{message}</p>
         {offerNewLink && inv && <NewLinkOffer invitationId={inv} />}
-        {reason === "link_invalid" && !inv && (
+        {SIGNUP_OPEN && reason === "link_invalid" && !inv && (
           <Link href="/auth/sign-up" className="text-sm underline underline-offset-4">
             Start again
           </Link>
