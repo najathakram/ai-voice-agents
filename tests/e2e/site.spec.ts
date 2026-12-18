@@ -9,7 +9,7 @@ test.use({
 
 test("oiee.io serves the site and Sign in goes to the app", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("oiee answers the calls you can’t pick up.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("oiee answers the calls you can’t pick up");
   await expect(page.getByText("$299").first()).toBeVisible();
   const signIn = page.getByRole("link", { name: "Sign in" }).first();
   await expect(signIn).toHaveAttribute("href", "https://app.oiee.io/auth/login");
