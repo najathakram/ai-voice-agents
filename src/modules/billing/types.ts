@@ -97,6 +97,8 @@ export interface BillingPlan {
   overageMode: OverageMode;
   cancelAfterRefund: boolean;
   secondSetupFee: boolean;
+  /** Days of Stripe trial a first Checkout gets; 0 is no trial. */
+  trialDays: number;
   excludedDispositions: string[];
 }
 

@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(137);
+select plan(140);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-0000000050a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated'),
@@ -70,9 +70,18 @@ select results_eq($$select code, currency, monthly_cents, setup_cents, allowance
   $$values ('standard'::text, 'usd'::text, 29900, 59900, 1000, 25, '{80,100}'::integer[], 7, 'period_ceil'::text,
             336, 2, 'approve'::text, 'off'::text, false, false, null::text, null::text)$$,
   'the seeded test plan carries the recommended defaults and no Stripe price ids');
-select throws_ok($$insert into public.billing_plans (code, monthly_cents, setup_cents, allowance_minutes,
+select is((select trial_days from public.billing_plans where active), 0, 'Q99: the active plan has no trial (trial_days 0)');
+select throws_ok($insert into public.billing_plans (code, monthly_cents, setup_cents, allowance_minutes,
+                     overage_cents_per_minute, refund_window_hours, trial_days, active)
+                   values ('too_long_trial', 1, 1, 1, 1, 1, 31, false)$,
+  '23514', null, 'Q99: a trial longer than 30 days is rejected');
+select throws_ok($insert into public.billing_plans (code, monthly_cents, setup_cents, allowance_minutes,
+                     overage_cents_per_minute, refund_window_hours, trial_days, active)
+                   values ('negative_trial', 1, 1, 1, 1, 1, -1, false)$,
+  '23514', null, 'Q99: a negative trial is rejected');
+select throws_ok($insert into public.billing_plans (code, monthly_cents, setup_cents, allowance_minutes,
                      overage_cents_per_minute, refund_window_hours, active)
-                   values ('second', 1, 1, 1, 1, 1, true)$$,
+                   values ('second', 1, 1, 1, 1, 1, true)$,
   '23505', null, 'a second active billing_plans row is rejected');
 select lives_ok($$insert into public.billing_plans (code, monthly_cents, setup_cents, allowance_minutes,
                     overage_cents_per_minute, refund_window_hours, active)

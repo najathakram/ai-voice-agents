@@ -71,7 +71,9 @@ export function setupView({
   let pay: Omit<SetupStep, "title">;
   const failedFirstCharge = (billingState === "grace" || billingState === "collection_paused") && !firstPaymentRecorded;
   // A recorded first payment in grace or paused: telling them to pay it again would be false; Billing shows the problem.
-  if (billingState === "trial") {
+  // Active or ending with no payment on record is a trial that has just ended: not paid yet (Q99).
+  const awaitingFirstPayment = billingState === "trial" || ((billingState === "active" || billingState === "ending") && !firstPaymentRecorded);
+  if (awaitingFirstPayment) {
     pay = {
       body: `Your trial is running and nothing has been charged yet. Your number is connected after your first payment. ${
         role === "owner" ? "You can cancel before the trial ends." : "Only an owner can manage billing."

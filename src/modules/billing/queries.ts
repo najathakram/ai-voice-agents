@@ -123,9 +123,9 @@ async function readSubscriptionState(client: SupabaseClient, tenantId: string, p
       : null,
     { graceDays: plan.graceDays, now },
   );
-  // Only grace and paused can be either (a failed first charge, or a paid business whose later payment failed): ask then.
-  let firstPaymentRecorded = state === "active" || state === "ending";
-  if (state === "grace" || state === "collection_paused") {
+  // A subscription status never proves a payment: a trial that just ended is active for up to an hour before its first invoice is paid (Q99).
+  let firstPaymentRecorded = false;
+  if (state === "active" || state === "ending" || state === "grace" || state === "collection_paused") {
     const { data: paid, error: pError } = await client.from("billing_payments").select(PAYMENT_COLUMNS).eq("tenant_id", tenantId);
     if (pError) throw new Error("billing read failed");
     // A first payment refunded in full is no first payment (Q98); one row per subscription, so a few at most.

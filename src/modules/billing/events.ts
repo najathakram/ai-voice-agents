@@ -40,6 +40,7 @@ export type BillingAlertKind =
   | "setup_fee_held"
   | "first_payment_missing"
   | "setup_line_missing"
+  | "setup_item_late"
   | "payment_failed"
   | "billing_lapsed"
   | "refund_failed"
@@ -485,6 +486,52 @@ export async function cleanUpOverageAfterCancel(
   return moved;
 }
 
+// ---------------------------------------------------------------- trial setup item
+
+/** Metadata on the trial's setup item: the value is the Stripe subscription it belongs to. */
+const SETUP_ITEM_KEY = "setup_for_subscription";
+/** Under this long left in the trial, the trial-end invoice may already be drafted and a new item would land on month 2. */
+const SETUP_ITEM_MIN_LEAD_MS = 60 * 60_000;
+
+/**
+ * A trial Checkout sends the monthly line only (Stripe would put a one-time Price on the $0 first invoice). The setup fee
+ * therefore rides on the trial-end invoice as a subscription item, made once here (Q99). Items are read back by our own
+ * metadata, so a redelivery, a retry after the idempotency key expired and a concurrent run all find the first one.
+ * Too late (trial nearly over, or no longer trialing): nothing is created and staff are told, never a charge on month 2.
+ */
+async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<string> {
+  const sub = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
+  if (sub.customerId !== customerId) throw new BillingPermanentError("subscription_customer_mismatch");
+  const plan = await ctx.store.planForSubscription(sub.id);
+  if (!plan) throw new Error("subscription_not_applied");
+  if (plan.setupCents <= 0 || !plan.setupPriceId) return "no_setup_fee";
+
+  // Every item, pending or already invoiced: one that was billed already means this is a late redelivery, not a gap.
+  const items = await ctx.stripe.invoiceItems.list({ customerId });
+  if (items.some((i) => i.metadata[SETUP_ITEM_KEY] === sub.id)) return "setup_item_exists";
+
+  const early = sub.status === "trialing" && sub.trialEnd != null && sub.trialEnd * 1000 - ctx.now() > SETUP_ITEM_MIN_LEAD_MS;
+  if (!early) {
+    await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id });
+    return "setup_item_late";
+  }
+  await ctx.stripe.invoiceItems.createForPrice(
+    { customerId, subscriptionId: sub.id, priceId: plan.setupPriceId, metadata: { [SETUP_ITEM_KEY]: sub.id } },
+    { idempotencyKey: `setupitem:${sub.id}` },
+  );
+  return "setup_item_created";
+}
+
+/** A trial that ends without ever paying leaves no setup item waiting for a later subscription's invoice. Items already invoiced stay. */
+async function cleanUpSetupItemAfterCancel(ctx: EventContext, customerId: string, subscriptionId: string): Promise<void> {
+  const sub = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
+  if (sub.trialEnd == null) return;
+  const pending = await ctx.stripe.invoiceItems.list({ customerId, pending: true });
+  for (const item of pending) {
+    if (item.invoiceId === null && item.metadata[SETUP_ITEM_KEY] === subscriptionId) await ctx.stripe.invoiceItems.delete(item.id);
+  }
+}
+
 // ---------------------------------------------------------------- first payment
 
 /**
@@ -707,9 +754,13 @@ async function checkoutCompleted(ctx: EventContext, p: StripeInboxPayload): Prom
     await ctx.alert("checkout_tenant_mismatch", { tenant_id: tenantId, session_id: p.object_id });
     throw new BillingPermanentError("client_reference_mismatch");
   }
-  if (p.payment_status !== "paid" || !p.subscription_id) return { tenantId, outcome: "not_paid_yet" };
+  // A trial Checkout completes with nothing to pay yet: Stripe says no_payment_required, and the subscription is trialing.
+  const trial = p.payment_status === "no_payment_required";
+  if ((p.payment_status !== "paid" && !trial) || !p.subscription_id) return { tenantId, outcome: "not_paid_yet" };
   // syncSubscription refuses a second live subscription, returns "duplicate_payment" and raises the alert itself.
   const synced = await syncSubscription(ctx, p.subscription_id);
+  // A stale apply (a newer webhook won) still needs its item, so only a refused second subscription skips it.
+  if (trial && synced.tenantId && synced.outcome !== "duplicate_payment") await ensureSetupItem(ctx, tenantId, p.customer_id, p.subscription_id);
   return { tenantId, outcome: synced.outcome };
 }
 
@@ -751,6 +802,7 @@ export async function handleStripeInboxRow(
       result = await syncSubscription(ctx, p.object_id);
       if (result.tenantId && p.customer_id) {
         await cleanUpOverageAfterCancel(ctx, result.tenantId, p.object_id, p.customer_id);
+        await cleanUpSetupItemAfterCancel(ctx, p.customer_id, p.object_id);
       }
       break;
     }

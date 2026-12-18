@@ -197,8 +197,12 @@ export async function createCheckoutSession(
     const sentSetupCents = withSetup ? plan.setupCents : 0;
     await store.recordCheckoutTerms(input.tenantId, sentSetupCents);
 
+    // A trial only for a business that has never had a subscription row or a payment (Q99). Stripe puts one-time Prices on the
+    // first invoice, which a trial makes $0, so the setup line is left out here and rides on the trial-end invoice as an item
+    // (events.ts ensureSetupItem). The terms above still say what is owed, so that invoice is routed as a first payment.
+    const trialDays = plan.trialDays > 0 && statuses.length === 0 && !returning ? plan.trialDays : 0;
     const lineItems = [{ priceId: plan.monthlyPriceId, quantity: 1 }];
-    if (withSetup && plan.setupPriceId) lineItems.push({ priceId: plan.setupPriceId, quantity: 1 });
+    if (withSetup && plan.setupPriceId && trialDays === 0) lineItems.push({ priceId: plan.setupPriceId, quantity: 1 });
     const params = {
       customerId,
       lineItems,
@@ -207,6 +211,7 @@ export async function createCheckoutSession(
       successUrl: input.successUrl,
       cancelUrl: input.cancelUrl,
       allowPromotionCodes: false as const,
+      ...(trialDays > 0 ? { trialPeriodDays: trialDays } : {}),
     };
     const idempotencyKey = input.restart
       ? `checkout:${input.tenantId}:restart:${randomUUID()}`

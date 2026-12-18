@@ -63,6 +63,8 @@ export interface SubscriptionSummary {
   stripe_subscription_id: string;
   status: string;
   created_at: string;
+  /** Start of the current period: after a trial this is the trial end, when the first charge is due. */
+  current_period_start?: string | null;
   /** The first payment recorded for it, if any. */
   payment: { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null } | null;
 }
@@ -102,7 +104,7 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
     async listSubscriptionSummaries(tenantId) {
       const { data: subs, error } = await db
         .from("billing_subscriptions")
-        .select("id, stripe_subscription_id, status, created_at")
+        .select("id, stripe_subscription_id, status, created_at, current_period_start")
         .eq("tenant_id", tenantId);
       if (error) throw new Error("billing_read_failed");
       const { data: pays, error: payError } = await db
@@ -123,6 +125,7 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
           stripe_subscription_id: String(s.stripe_subscription_id),
           status: String(s.status),
           created_at: String(s.created_at),
+          current_period_start: (s.current_period_start as string | null) ?? null,
           payment: pay
             ? {
                 charge_id: (pay.charge_id as string | null) ?? null,
@@ -224,8 +227,10 @@ async function reconcileCustomer(
         failed = true;
       }
     } else if (
-      (sub.status === "active" || sub.status === "past_due") &&
-      startedAt - Date.parse(sub.created_at) > FIRST_PAYMENT_GRACE_MS
+      // past_due with no payment is a failed first charge (a trial's end): invoice.payment_failed already told staff, once.
+      sub.status === "active" &&
+      // The wait starts when the first charge was due: for a trial that is its end, not the day the card was saved.
+      startedAt - Math.max(Date.parse(sub.created_at), Date.parse(sub.current_period_start ?? sub.created_at)) > FIRST_PAYMENT_GRACE_MS
     ) {
       await event.alert("first_payment_missing", { tenant_id: customer.tenant_id, subscription_id: sub.id });
     }
