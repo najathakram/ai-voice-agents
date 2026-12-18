@@ -63,7 +63,7 @@ export interface ToolDef<S extends z.ZodType> {
    * for a bad `lang` or when the idempotency record cannot be written.
    */
   safetyAnswer?: (body: Record<string, unknown>) => string;
-  /** What to say, instead of the generic error line, when the budget cuts the answer or a retry finds the call unfinished (Q45: booking_pending). */
+  /** What to say, instead of the neutral fallback line, when the budget cuts the answer or a retry finds the call unfinished (Q45: booking_pending). */
   pendingLine?: FixedLineKey;
   /** A tool that is switched off answers `unavailable` with the fallback line before anything is read or recorded (Q45: the booking gate). */
   enabled?: () => boolean;
@@ -151,6 +151,8 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
   return async function POST(request: Request): Promise<Response> {
     const started = Date.now();
     const safe = def.safetyAnswer;
+    // An unfinished or cut-off call is not a failure: the write usually lands, so the caller never hears the error line for it.
+    const pendingKey: FixedLineKey = def.pendingLine ?? "fallback";
     // What the budget timer answers with: filled in as the request is understood.
     const seen: { lang: Lang; body: Record<string, unknown> } = { lang: "en", body: {} };
     const safeEnvelope = (): ToolEnvelope => ({ status: "ok", say: safe!(seen.body), data: null });
@@ -228,9 +230,9 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
           recordId = row.id;
           if (!safe) {
             if (row.existing_result !== null && row.existing_result !== undefined) {
-              return respond(isEnvelope(row.existing_result) ? row.existing_result : plain("pending", lang, def.pendingLine));
+              return respond(isEnvelope(row.existing_result) ? row.existing_result : plain("pending", lang, pendingKey));
             }
-            if (row.created === false || row.is_new === false) return respond(plain("pending", lang, def.pendingLine));
+            if (row.created === false || row.is_new === false) return respond(plain("pending", lang, pendingKey));
           }
         }
       }
@@ -281,7 +283,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
     // The whole request is under one budget: auth, the sticky read, the idempotency record and the work.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Response>((resolve) => {
-      timer = setTimeout(() => resolve(respond(safe ? safeEnvelope() : plain("pending", seen.lang, def.pendingLine))), TOOL_BUDGET_MS);
+      timer = setTimeout(() => resolve(respond(safe ? safeEnvelope() : plain("pending", seen.lang, pendingKey))), TOOL_BUDGET_MS);
     });
     try {
       const running = pipeline();

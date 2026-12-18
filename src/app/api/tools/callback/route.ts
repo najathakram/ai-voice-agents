@@ -10,9 +10,20 @@ const Params = z.object({
 });
 
 async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
-  const number = spokenToE164(p.callback_number) ?? ctx.callerE164; // a number the caller gives beats caller id
+  const number = spokenToE164(p.callback_number) ?? ctx.callerE164; // the number to call back on: a spoken one beats caller id
   // A withheld caller id and no number given: nobody could call back. Ask, and write nothing.
   if (!number) return { status: "needs_info", reason: "needs_info", say: line("need_number", ctx.lang) };
+  // The caller id decides whose job this is (L-081); a spoken number is only the callback number. The job is made first, on the
+  // caller id, so the callback request below finds it. With the caller id withheld the spoken number stands in, as in the lead tool.
+  if (ctx.callerE164) {
+    const job = await ctx.db.rpc(SERVICE_RPC.leadUpsertForConversation, {
+      p_tenant_id: ctx.tenantId,
+      p_conversation_id: ctx.conversationId,
+      p_caller_e164: ctx.callerE164,
+      p_fields: { callback_e164: number },
+    });
+    if (job.error) return { status: "error", say: line("error", ctx.lang) };
+  }
   const { error } = await ctx.db.rpc(SERVICE_RPC.callbackRequest, {
     p_tenant_id: ctx.tenantId,
     p_conversation_id: ctx.conversationId,

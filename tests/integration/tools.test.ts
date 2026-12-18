@@ -515,6 +515,23 @@ describe("lead and callback", () => {
     expect((await db.from("conversation_intents").select("id").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", other)).data).toHaveLength(0);
   });
 
+  it("callback files the job on the caller id's customer; a spoken number is only the callback number (L-081)", async () => {
+    const id = conv();
+    const spoken = "+15550100098";
+    // The spoken number belongs to another customer of the same business.
+    const { error: seedError } = await db.from("contacts").insert({ tenant_id: a.tenant.tenantId, phone_e164: spoken, name: "Other Customer" });
+    expect(seedError).toBeNull();
+    const r = await call(callback, a, id, { reason: "wants a quote", callback_number: "(555) 010-0098", lang: "en" });
+    expect(r.body?.status).toBe("ok");
+    const job = (await db.from("leads").select("contact_id").eq("tenant_id", a.tenant.tenantId).eq("source_conversation_id", id)).data ?? [];
+    expect(job).toHaveLength(1);
+    const owner = (await db.from("contacts").select("phone_e164, name").eq("id", job[0]!.contact_id).single()).data;
+    expect(owner).toMatchObject({ phone_e164: CALLER });
+    expect(owner?.name).not.toBe("Other Customer");
+    const { data } = await db.from("conversation_intents").select("callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback");
+    expect(data).toEqual([{ callback_e164: spoken }]);
+  });
+
   it("tenant B's intents and leads for the same conversation id stay in tenant B", async () => {
     const id = conv();
     await call(lead, a, id, { scope: "A job", lang: "en" });
