@@ -22,6 +22,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: review found the toast's `role="status"` on an element that mounted already holding its text, so screen readers could miss "Marked done." and the failed-save message.
 - Lesson: one always-mounted `role="status"` wrapper per screen; messages are rendered into it. Never put the role on the element that appears and disappears.
 - Guard: tests/e2e/today.spec.ts finds the status region when empty and asserts focus never falls to `<body>` after Undo or Dismiss.
+- Again (Q102, PR 141, 2026-12-18): an e2e helper clicked a toast's Dismiss once and then waited for the region to empty; on mobile CI the click landed on a toast still mounting and was lost. Retry the action and its check together (`expect(async () => {...}).toPass()`), never a single click followed by a long wait. Guard: tests/e2e/customers.spec.ts dismissToast.
 
 ## L-017 domain: every function that locks two related rows takes them in one order
 - Symptom: merge (contact, then jobs) against a stage change (job, then contact) deadlocked under 20 parallel rounds; a call linked during a merge landed on the merged-away contact.
