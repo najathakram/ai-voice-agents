@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeCharge, StripeInvoice, StripeSubscription } from "@/integrations/stripe/billing";
 import { StripeApiError } from "@/integrations/stripe/billing";
 import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
 import {
   BillingPermanentError,
+  createBillingEventStore,
   handleStripeInboxRow,
   safeAlert,
   setupLineFigures,
@@ -495,6 +497,23 @@ describe("invoice.paid (first payment)", () => {
     });
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_held", "setup_line_missing"]);
+  });
+
+  it("an invoice paid above $0 whose charge the RPC sees as $0 is retried, never dropped", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: { recorded: false, reason: "zero_amount" } });
+    const error = await handleStripeInboxRow({ payload: paid }, h.deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(BillingPermanentError);
+  });
+
+  it("the store maps the RPC's d4_hold_reason, so a rename cannot bring back new_business_paid", async () => {
+    const rpc = async () => ({ data: { recorded: true, d4: "created", d4_id: "x", d4_state: "held", d4_hold_reason: "setup_line_missing" }, error: null });
+    const store = createBillingEventStore({ rpc } as unknown as SupabaseClient);
+    const out = await store.recordFirstPayment({
+      customerId: "cus_A", subscriptionId: "sub_1", invoiceId: "in_1", paymentIntentId: null, chargeId: null, currency: "usd",
+      setupLineCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
+    });
+    expect(out).toMatchObject({ d4State: "held", d4HoldReason: "setup_line_missing" });
   });
 
   it("a manual invoice is skipped, and a second paid invoice (not_first_payment) tells nobody", async () => {

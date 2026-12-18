@@ -178,11 +178,11 @@ select is((public.billing_apply_subscription('cus_synthH', 'sub_synthH2', 'stand
 -- ------------------------------------------------------------ first payment routing (D4 row)
 select is((pg_temp.setup_paid('33333333-3333-4333-8333-3333333350c3', 'synthC', 0, null))->>'d4_state', 'not_offered',
   'first payment: recorded setup 0 and no setup line -> not_offered');
-select is((pg_temp.setup_paid('44444444-4444-4444-8444-4444444450d4', 'synthD', 59900, null))->>'d4_state', 'held',
+select is((select r->>'d4_state' || '/' || (r->>'d4_hold_reason') from (select pg_temp.setup_paid('44444444-4444-4444-8444-4444444450d4', 'synthD', 59900, null) r) q), 'held/setup_line_missing',
   'first payment: recorded setup above 0 and no setup line -> held');
 select is((select hold_reason from public.setup_fee_refunds where tenant_id = '44444444-4444-4444-8444-4444444450d4'),
   'setup_line_missing', 'first payment: the hold reason is setup_line_missing');
-select is((pg_temp.setup_paid('55555555-5555-4555-8555-5555555550e5', 'synthE', 0, 59900))->>'d4_state', 'held',
+select is((select r->>'d4_state' || '/' || (r->>'d4_hold_reason') from (select pg_temp.setup_paid('55555555-5555-4555-8555-5555555550e5', 'synthE', 0, 59900) r) q), 'held/setup_mismatch',
   'first payment: recorded setup 0 but a setup line is present -> held');
 select is((select hold_reason from public.setup_fee_refunds where tenant_id = '55555555-5555-4555-8555-5555555550e5'),
   'setup_mismatch', 'first payment: the hold reason is setup_mismatch');

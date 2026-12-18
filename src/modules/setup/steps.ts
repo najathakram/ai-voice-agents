@@ -43,14 +43,18 @@ export function setupView({
   // A recorded first payment in grace or paused: telling them to pay it again would be false; Billing shows the problem.
   if (billingState === "trial") {
     pay = {
-      body: "Your trial is running and nothing has been charged yet. Your number is connected after your first payment. You can cancel before the trial ends.",
-      links: [{ label: "Cancel or manage", href: "/billing" }],
+      body: `Your trial is running and nothing has been charged yet. Your number is connected after your first payment. ${
+        role === "owner" ? "You can cancel before the trial ends." : "Only an owner can manage billing."
+      }`,
+      links: role === "owner" ? [{ label: "Cancel or manage", href: "/billing" }] : [],
       agreement: false,
     };
   } else if (failedFirstCharge) {
     pay = {
-      body: "Your payment did not go through. Update your card and we will try again. Your number is connected once it is paid.",
-      links: [{ label: "Update your card", href: "/billing" }],
+      body: `Your payment did not go through. ${
+        role === "owner" ? "Update your card and we will try again." : "Only an owner can update the card."
+      } Your number is connected once it is paid.`,
+      links: role === "owner" ? [{ label: "Update your card", href: "/billing" }] : [],
       agreement: false,
     };
   } else if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {

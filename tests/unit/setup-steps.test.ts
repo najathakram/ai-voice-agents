@@ -53,6 +53,16 @@ describe("setupView", () => {
     expect(s.links).toEqual([{ label: "Update your card", href: "/billing" }]);
   });
 
+  it("manager and staff get no Billing link in the trial and failed-charge texts (Billing is owner only)", () => {
+    for (const role of ["manager", "staff"] as const) {
+      for (const billingState of ["trial", "grace"] as const) {
+        const s = pay(setupView({ billingState, role, plan, firstPaymentRecorded: false }));
+        expect(s.links, `${role}/${billingState}`).toEqual([]);
+        expect(s.body).toContain("Only an owner");
+      }
+    }
+  });
+
   it("a trial owner sees the trial text and the Billing link to cancel, not the pay text", () => {
     for (const role of ["owner", "manager"] as const) {
       const s = pay(setupView({ billingState: "trial", role, plan }));

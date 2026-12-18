@@ -552,6 +552,8 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
 
   if (!result.recorded) {
     if (result.reason === "unknown_subscription") throw new Error("subscription_not_applied");
+    // The invoice is paid above $0 but its charge reads $0 (not captured yet): retry, never drop a real payment.
+    if (result.reason === "zero_amount") throw new Error("first_payment_charge_not_captured");
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
   if (result.d4 === "none" && result.reason === "currency_mismatch") {
