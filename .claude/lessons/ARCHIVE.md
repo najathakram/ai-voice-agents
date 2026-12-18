@@ -283,3 +283,11 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Root cause: the check listed merge commits newer than the last commit touching factory/metrics.jsonl. A pull request's row is committed before its own merge commit, so the merge is always newer than the row.
 - Lesson: when the record is written on the branch that the event merges, compare what the event brought in (first parent against the merge, lines added greater than removed), not whether the event comes after the record in history; a deletion or rewrite is not a new record.
 - Guard: scripts/lib/unmeasured-merges.mjs; tests/unit/unmeasured-merges.test.ts builds throwaway repositories for each case.
+
+Archived 2026-12-18 (sign-up gate PR): L-086 (1 citation outside the register, guarded by tests/e2e/appointments.spec.ts), the least cited fully-guarded entry after L-081, which stays.
+
+## L-086 testing: a test that says "nothing happened" must first prove the action was tried
+- Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
+- Root cause: the only assertion was that the row did not change, which is also true when the test does nothing at all.
+- Lesson: a test for a refusal or a no-op runs the same action once where it must succeed (the first drag moves the visit) and waits for that proof before the action that must be refused; then run it against the old code and see it fail.
+- Guard: tests/e2e/appointments.spec.ts "a second drag moves nothing" (first drag checked in the database).
