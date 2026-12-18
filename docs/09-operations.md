@@ -99,6 +99,7 @@ The owner sets this up once in Google Cloud before any business connects a calen
 
 ### Refund rule accepted risks (Q98)
 - A business whose first payment is refunded in full counts as never paid for sending texts and invitations and for the /setup wording; the setup fee is still charged once per business (Q113 holds the owner question). A refund that is still pending already counts as refunded, so the rare refund that later fails must be caught by hand.
+- Voiding a canceled trial's open trial-end invoice (Q99) also forgives month 1 and any trial overage on it (the `overage_not_billed` alert shows it); the test-clock run must confirm what state that invoice is in (open or draft) when a trial is canceled.
 - Before applying migration 20261218090000 on any hosted database, run the read-only check `select p.id from billing_payments p join tenants t on t.id = p.tenant_id where t.signed_up_by is not null and p.amount_captured_cents = 0;` and expect 0 rows.
 
 ### Platform billing alerts by email (Q15)

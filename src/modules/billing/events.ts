@@ -531,7 +531,7 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
 /**
  * A trial deleted with no counted payment leaves no setup fee that could be paid later (a returning business is charged the
  * setup fee again). Reads every item (pending or billed) by our metadata: a pending one is deleted; one on a draft invoice
- * is deleted; one on an open invoice has that invoice voided. Safe to run again: a void invoice is skipped. A paid
+ * is deleted; one on an open or uncollectible invoice of this subscription has that invoice voided. Safe to run again: a void invoice is skipped. A paid
  * subscription is left alone.
  */
 async function cleanUpSetupItemAfterCancel(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<void> {
@@ -543,7 +543,9 @@ async function cleanUpSetupItemAfterCancel(ctx: EventContext, tenantId: string, 
   if (!row || (await ctx.store.hasCountedPayment(row.id))) return;
   for (const item of billed) {
     const invoice = await ctx.stripe.invoices.retrieve(item.invoiceId as string);
-    if (invoice.status === "open") await ctx.stripe.invoices.void(invoice.id);
+    // Another subscription's invoice (the item moved, or a mismatch) is never ours to void.
+    if (invoice.subscriptionId !== subscriptionId) continue;
+    if (invoice.status === "open" || invoice.status === "uncollectible") await ctx.stripe.invoices.void(invoice.id);
     else if (invoice.status === "draft") await ctx.stripe.invoiceItems.delete(item.id);
   }
 }

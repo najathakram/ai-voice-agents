@@ -864,6 +864,24 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     expect(draftDeletes).toEqual(["ii_billed"]);
   });
 
+  it("an uncollectible invoice of the subscription is voided too; another subscription's invoice never is", async () => {
+    const run = async (status: string, subscriptionId: string) => {
+      const h = harness({
+        held,
+        stripe: {
+          subscriptions: { retrieve: async () => sub({ status: "canceled" }) },
+          invoiceItems: { list: async () => [billedItem] },
+          invoices: { retrieve: async () => ({ ...invoiceWith(status), subscriptionId }), void: async () => undefined },
+        },
+      });
+      await handleStripeInboxRow({ payload: deleted() }, h.deps);
+      return h.fake.callsOf("invoices.void").length;
+    };
+    expect(await run("uncollectible", "sub_1")).toBe(1);
+    expect(await run("open", "sub_other")).toBe(0);
+    expect(await run("void", "sub_1")).toBe(0);
+  });
+
   it("a failed void throws so the inbox retries", async () => {
     const h = harness({
       held,

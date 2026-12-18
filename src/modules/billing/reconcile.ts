@@ -227,6 +227,8 @@ async function reconcileCustomer(
     // No date filter: the search is one call per subscription with no payment recorded whatever its age, and a payment
     // made long before a late apply is recorded all the same (recording is idempotent per invoice).
     // Stripe lists newest first: the first payment is the OLDEST paid invoice above $0 (a trial's $0 invoice is not one).
+    const created = Date.parse(sub.created_at);
+    const due = Date.parse(sub.current_period_start ?? sub.created_at);
     const first = [...invoices].reverse().find((i) => FIRST_PAYMENT_REASONS.includes(i.billingReason ?? "") && i.status === "paid" && i.amountPaidCents > 0);
     if (first) {
       try {
@@ -241,8 +243,7 @@ async function reconcileCustomer(
       // past_due with no payment is a failed first charge (a trial's end): invoice.payment_failed already told staff, once.
       sub.status === "active" &&
       // The wait starts when the first charge was due: for a trial that is its end, not the day the card was saved.
-      startedAt - Math.max(Date.parse(sub.created_at), Date.parse(sub.current_period_start ?? sub.created_at)) >
-        (Date.parse(sub.current_period_start ?? sub.created_at) > Date.parse(sub.created_at) ? TRIAL_FIRST_PAYMENT_GRACE_MS : FIRST_PAYMENT_GRACE_MS)
+      startedAt - Math.max(created, due) > (due > created ? TRIAL_FIRST_PAYMENT_GRACE_MS : FIRST_PAYMENT_GRACE_MS)
     ) {
       await event.alert("first_payment_missing", { tenant_id: customer.tenant_id, subscription_id: sub.id });
     }
