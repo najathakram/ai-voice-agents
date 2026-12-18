@@ -91,7 +91,7 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
     reason,
     say: reason === "no_translation" ? line("fallback", "es") : line("price_estimator", ctx.lang),
   };
-  if (result) return outcome;
+  if (result) return reason === "needs_info" ? { ...outcome, data: { needs: "quantity" } } : outcome; // size bands and no quantity: the model asks for it
   const services = [...new Set(rules.map((r) => r.label))].slice(0, NAME_LIST_MAX);
   return services.length > 0 ? { ...outcome, data: { services } } : outcome;
 }
