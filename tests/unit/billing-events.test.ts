@@ -7,11 +7,13 @@ import {
   BillingPermanentError,
   createBillingEventStore,
   handleStripeInboxRow,
+  recordFirstPaymentForInvoice,
   safeAlert,
   setupLineFigures,
   type BillingAlertKind,
   type BillingEventStore,
   type EventDeps,
+  type SetupFeeRow,
 } from "@/modules/billing/events";
 import type { EmailProvider } from "@/integrations/email/provider";
 import { runPlatformAlertEmails, type PlatformAlertRow, type PlatformAlertStore, type PlatformEmailSummary } from "@/modules/billing/platform-alerts";
@@ -117,6 +119,8 @@ function charge(over: Partial<StripeCharge> = {}): StripeCharge {
   };
 }
 
+type FirstPaymentAnswer = { recorded: boolean; reason?: string; paymentId?: string; d4?: string; d4Id?: string; d4State?: string; d4HoldReason?: string };
+
 interface Harness {
   deps: EventDeps;
   alerts: Array<{ kind: BillingAlertKind; ids: Record<string, string> }>;
@@ -134,7 +138,9 @@ function harness(opts: {
   periods?: Array<{ id: string; overage_state: string }>;
   clock?: () => number;
   refundResult?: { applied: boolean; d4Id?: string; d4State?: string };
-  firstPayment?: { recorded: boolean; reason?: string; d4?: string; d4Id?: string; d4State?: string; d4HoldReason?: string };
+  firstPayment?: FirstPaymentAnswer | ((call: number) => FirstPaymentAnswer);
+  /** What the business's setup fee row reads as (null: none); an Error makes the read fail. */
+  setupFee?: SetupFeeRow | null | Error;
 }): Harness {
   const writes: Record<string, unknown[]> = {};
   const record = (name: string, arg: unknown) => {
@@ -153,7 +159,13 @@ function harness(opts: {
     },
     recordFirstPayment: async (a) => {
       record("recordFirstPayment", a);
-      return opts.firstPayment ?? { recorded: true, d4: "created", d4Id: "d4-1", d4State: "eligible" };
+      const answer = typeof opts.firstPayment === "function" ? opts.firstPayment(writes.recordFirstPayment!.length - 1) : opts.firstPayment;
+      return answer ?? { recorded: true, d4: "created", d4Id: "d4-1", d4State: "eligible" };
+    },
+    setupFeeRow: async (t) => {
+      record("setupFeeRow", t);
+      if (opts.setupFee instanceof Error) throw opts.setupFee;
+      return opts.setupFee ?? null;
     },
     recordRefundEvent: async (a) => {
       record("recordRefundEvent", a);
@@ -462,8 +474,8 @@ describe("invoice.paid (first payment)", () => {
     expect(new Set(h.alerts.map((a) => notificationForAlert(a.kind, a.ids).dedupeKey)).size).toBe(1);
   });
 
-  it("raises no new_business_paid for a duplicate or not-first payment (recorded is false)", async () => {
-    const h = harness({ stripe: stripeFor(invoice()), firstPayment: { recorded: false, reason: "duplicate" } });
+  it("raises no new_business_paid for a not-first payment (recorded is false; a duplicate replays, see Q98 below)", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: { recorded: false, reason: "not_first_payment" } });
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.alerts).toEqual([]);
   });
@@ -545,15 +557,129 @@ describe("invoice.paid (first payment)", () => {
     expect(h.writes.recordFirstPayment).toBeUndefined();
   });
 
-  it("a replay calls the same RPC, which books one payment (the RPC dedupes)", async () => {
+  it("a replay calls the same RPC, which books one payment (the RPC dedupes); its alert is the same one again", async () => {
     const h = harness({
       stripe: stripeFor(invoice()),
-      firstPayment: { recorded: false, reason: "duplicate" },
+      firstPayment: { recorded: false, reason: "duplicate", paymentId: "pay-1" },
+      setupFee: { id: "d4-1", state: "eligible", holdReason: null, paymentId: "pay-1" },
     });
     await handleStripeInboxRow({ payload: paid }, h.deps);
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.writes.recordFirstPayment).toHaveLength(2);
-    expect(h.alerts).toHaveLength(0);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "new_business_paid"]);
+  });
+});
+
+describe("Q98 a replay of a recorded first payment raises the alerts a crash may have lost", () => {
+  const stripeFor = (inv: StripeInvoice) => ({
+    invoices: { retrieve: async () => inv },
+    subscriptions: { retrieve: async () => sub() },
+    charges: { retrieve: async () => charge() },
+  });
+  const duplicate: FirstPaymentAnswer = { recorded: false, reason: "duplicate", paymentId: "pay-1" };
+  const row = (over: Partial<SetupFeeRow> = {}): SetupFeeRow => ({ id: "d4-1", state: "eligible", holdReason: null, paymentId: "pay-1", ...over });
+
+  it("a replay after a crash between the payment record and its alerts raises the staff alert", async () => {
+    const h = harness({
+      stripe: stripeFor(invoice()),
+      firstPayment: (n) => (n === 0 ? { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "eligible" } : duplicate),
+      setupFee: row(),
+    });
+    // Run 1: the process dies when the alert is raised (the context is built directly, not through safeAlert).
+    await expect(
+      recordFirstPaymentForInvoice({ ...h.deps, alert: () => { throw new Error("crash"); } }, "in_1"),
+    ).rejects.toThrow("crash");
+    expect(h.alerts).toEqual([]);
+    // Run 2: the inbox row is claimed again and the RPC answers duplicate.
+    const out = await recordFirstPaymentForInvoice(h.deps, "in_1");
+    expect(out.outcome).toBe("duplicate");
+    expect(h.alerts).toEqual([{ kind: "new_business_paid", ids: { tenant_id: TENANT_A } }]);
+  });
+
+  const cases: Array<{ name: string; first: FirstPaymentAnswer; row: SetupFeeRow | null; inv?: Partial<StripeInvoice>; expected: BillingAlertKind[] }> = [
+    { name: "D4 eligible", first: { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "eligible" }, row: row(), expected: ["new_business_paid"] },
+    { name: "not offered", first: { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "not_offered" }, row: row({ state: "not_offered" }), expected: ["new_business_paid"] },
+    {
+      name: "held, setup mismatch",
+      first: { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "held", d4HoldReason: "setup_mismatch" },
+      row: row({ state: "held", holdReason: "setup_mismatch" }),
+      expected: ["setup_fee_held", "new_business_paid"],
+    },
+    {
+      name: "held, setup line missing: never new_business_paid",
+      first: { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "held", d4HoldReason: "setup_line_missing" },
+      row: row({ state: "held", holdReason: "setup_line_missing" }),
+      expected: ["setup_fee_held", "setup_line_missing"],
+    },
+    {
+      name: "currency mismatch, no D4 row",
+      first: { recorded: true, paymentId: "pay-1", d4: "none", reason: "currency_mismatch" },
+      row: null,
+      inv: { currency: "eur" },
+      expected: ["currency_mismatch", "new_business_paid"],
+    },
+    {
+      // A replay whose D4 row is absent and whose currency differs is read as a currency mismatch: accepted edge.
+      name: "the D4 row belongs to an earlier payment",
+      first: { recorded: true, paymentId: "pay-1", d4: "exists", d4Id: "d4-0", d4State: "eligible" },
+      row: row({ id: "d4-0", paymentId: "pay-0" }),
+      expected: ["new_business_paid"],
+    },
+  ];
+  it.each(cases)("a replay raises exactly the first run's alerts, with the same ids: $name", async (c) => {
+    const h = harness({
+      stripe: stripeFor(invoice(c.inv)),
+      firstPayment: (n) => (n === 0 ? c.first : duplicate),
+      setupFee: c.row,
+    });
+    await recordFirstPaymentForInvoice(h.deps, "in_1");
+    const first = [...h.alerts];
+    expect(first.map((a) => a.kind)).toEqual(c.expected);
+    h.alerts.length = 0;
+    await recordFirstPaymentForInvoice(h.deps, "in_1");
+    expect(h.alerts).toEqual(first);
+  });
+
+  it("a replay after the hold was released follows the row as it is now: no setup_fee_held", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: duplicate, setupFee: row({ state: "approved", holdReason: null }) });
+    await recordFirstPaymentForInvoice(h.deps, "in_1");
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+  });
+
+  it("a replay whose D4 read fails raises nothing and throws, so the row is retried", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: duplicate, setupFee: new Error("billing_read_failed") });
+    await expect(recordFirstPaymentForInvoice(h.deps, "in_1")).rejects.toThrow("billing_read_failed");
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("a duplicate answer without a payment id throws and raises nothing", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: { recorded: false, reason: "duplicate" }, setupFee: row() });
+    await expect(recordFirstPaymentForInvoice(h.deps, "in_1")).rejects.toThrow();
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("no D4 row and matching currencies is an unknown state: it throws, never guesses an alert", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: duplicate, setupFee: null });
+    await expect(recordFirstPaymentForInvoice(h.deps, "in_1")).rejects.toThrow();
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("the store maps the RPC's payment_id and reads the business's one setup fee row", async () => {
+    const rpc = async () => ({ data: { recorded: false, reason: "duplicate", payment_id: "pay-1", d4: "exists" }, error: null });
+    const seen: Array<[string, unknown]> = [];
+    const query = {
+      select: () => query,
+      eq: (c: string, v: unknown) => (seen.push([c, v]), query),
+      maybeSingle: async () => ({ data: { id: "d4-1", state: "held", hold_reason: "setup_mismatch", payment_id: "pay-1" }, error: null }),
+    };
+    const store = createBillingEventStore({ rpc, from: () => query } as unknown as SupabaseClient);
+    const out = await store.recordFirstPayment({
+      customerId: "cus_A", subscriptionId: "sub_1", invoiceId: "in_1", paymentIntentId: null, chargeId: null, currency: "usd",
+      setupLineCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
+    });
+    expect(out).toMatchObject({ recorded: false, reason: "duplicate", paymentId: "pay-1" });
+    expect(await store.setupFeeRow(TENANT_A)).toEqual({ id: "d4-1", state: "held", holdReason: "setup_mismatch", paymentId: "pay-1" });
+    expect(seen).toEqual([["tenant_id", TENANT_A]]);
   });
 });
 

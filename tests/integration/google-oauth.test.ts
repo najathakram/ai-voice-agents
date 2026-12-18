@@ -12,17 +12,20 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
 
 const h = vi.hoisted(() => {
+  const jar = new Map<string, string>();
   process.env.GOOGLE_CLIENT_ID = "client-id.example";
   process.env.GOOGLE_CLIENT_SECRET = "SYNTHETIC-client-secret";
   process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
   process.env.APP_BASE_URL = "https://oiee.example";
-  return { client: null as unknown };
+  return { client: null as unknown, jar };
 });
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 // connection() needs a request scope; the route only awaits it to stay dynamic (L-065).
 vi.mock("next/server", async () => ({ ...(await vi.importActual<typeof import("next/server")>("next/server")), connection: async () => undefined }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => undefined }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (name: string) => (h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined), getAll: () => [], set: () => undefined }),
+}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }));
 
 const { POST: startRoute } = await import("@/app/api/integrations/google/start/route");
@@ -47,6 +50,7 @@ let ownerA: Member;
 let ownerA2: Member;
 let managerA: Member;
 let ownerB: Member;
+let multi: Member; // owner of A and of B
 let typeId: string;
 const userIds: string[] = [];
 const staffB: { zed: string } = { zed: "" };
@@ -103,6 +107,7 @@ const googleFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 let T = ""; // the business the signed-in person's page is for
 const as = (m: Member) => {
   h.client = m.client;
+  h.jar.clear();
   T = m === ownerB ? b.tenantId : a.tenantId;
 };
 
@@ -118,11 +123,17 @@ async function newStaff(tenantId: string, name: string): Promise<string> {
   return r.data.id as string;
 }
 
-/** A browser form post from the usual address carries `Sec-Fetch-Site: same-origin`; a test names other headers to replace it (null removes it). */
-async function start(who: Member, staffId: string | null, headers: Record<string, string | null> = {}) {
+/**
+ * A browser form post from the usual address carries `Sec-Fetch-Site: same-origin`; a test names other headers to replace it
+ * (null removes it). The form carries the page stamp, the business the page was rendered for (Q98): by default the open one.
+ */
+async function start(who: Member, staffId: string | null, headers: Record<string, string | null> = {}, stamp: string | null | undefined = undefined, open?: string) {
   as(who);
+  if (open) h.jar.set("active_tenant", open);
   const form = new FormData();
   if (staffId) form.set("staffId", staffId);
+  const sentStamp = stamp === undefined ? T : stamp;
+  if (sentStamp) form.set("tenantId", sentStamp);
   const sent: Record<string, string> = { "sec-fetch-site": "same-origin" };
   for (const [k, v] of Object.entries(headers)) {
     if (v === null) delete sent[k];
@@ -169,6 +180,9 @@ beforeAll(async () => {
   ownerA2 = await mk(a, "owner");
   managerA = await mk(a, "manager");
   ownerB = await mk(b, "owner");
+  multi = await mk(a, "owner");
+  const extra = await db.from("memberships").insert({ tenant_id: b.tenantId, user_id: multi.userId, role: "owner", active: true });
+  if (extra.error) throw extra.error;
   staffB.zed = await newStaff(b.tenantId, "Zed");
   const t = await db.from("appointment_types").insert({ tenant_id: a.tenantId, name: "Estimate", duration_minutes: 30 }).select("id").single();
   if (t.error) throw t.error;
@@ -234,6 +248,29 @@ describe("start", () => {
     // A malformed or missing staff id is the same 404.
     expect((await start(ownerA, "not-a-uuid")).status).toBe(404);
     expect((await start(ownerA, null)).status).toBe(404);
+    // A forged or missing stamp is stale_tenant, never a guess: no 404 page, no state row, no cookie.
+    for (const stamp of [b.tenantId, null]) {
+      const forged = await start(ownerA, staffB.zed, {}, stamp);
+      expect(forged.status).toBe(303);
+      expect(forged.location).toBe("/settings/scheduling?google=stale_tenant");
+      expect(forged.setCookie).toBeNull();
+    }
+    expect(((await db.from("oauth_states").select("id").eq("staff_id", staffB.zed)).data ?? []).length).toBe(0);
+  });
+
+  it("[Q98] Connect from a tab left on business A after switching to B answers stale_tenant, with no state row and no cookie", async () => {
+    const staffA = await newStaff(a.tenantId, "Stale");
+    // L-086: with A open and A's stamp the same post must work (a 303 to Google), so the refusal below is the stamp and nothing else.
+    const ok = await start(multi, staffA, {}, a.tenantId, a.tenantId);
+    expect(ok.status).toBe(303);
+    expect(ok.location).toMatch(/^https:\/\/accounts\.google\.com/);
+    await db.from("oauth_states").delete().eq("staff_id", staffA);
+    // B is open now (the cookie jar), the tab still says A.
+    const stale = await start(multi, staffA, {}, a.tenantId, b.tenantId);
+    expect(stale.status).toBe(303);
+    expect(stale.location).toBe("/settings/scheduling?google=stale_tenant");
+    expect(stale.setCookie).toBeNull();
+    expect(((await db.from("oauth_states").select("id").eq("staff_id", staffA)).data ?? []).length).toBe(0);
   });
 
   it("only an owner starts: a manager is refused with no state row", async () => {

@@ -59,6 +59,7 @@ async function SetupContent() {
             )}
             {step.connect && (
               <form method="post" action="/api/integrations/google/start">
+                <input type="hidden" name="tenantId" value={active.tenantId} />
                 <input type="hidden" name="staffId" value={step.connect.staffId} />
                 <Button type="submit" className="min-h-11">{step.connect.label}</Button>
               </form>
