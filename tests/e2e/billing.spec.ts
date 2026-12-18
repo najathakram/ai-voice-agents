@@ -5,7 +5,7 @@
  *
  * One seeded business with one owner and one manager per project. The billing rows are flipped between states through the
  * service client between steps, so the specs sign in once per role (local Auth allows 30 sign-ins per 5 minutes: L-021)
- * and assert content, not status codes (L-005: a missing page streams a 200).
+ * and assert content; the one "not found" page (a manager on /billing) also asserts its 404 status (L-090).
  */
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";

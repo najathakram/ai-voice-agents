@@ -264,6 +264,12 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Lesson: verify each operator step on the hosted provider before it goes in a runbook, and give a shared landing guard a destination for every kind of account that can sign in, not only the common one.
 - Guard: tests/integration/admin-landing.test.ts; docs/09-operations.md "Making the first platform admin" (linked CLI route).
 
+## L-083 domain: replacing the live record and retiring the old one is one database transaction, proven through its reader
+- Symptom: PR 92 review: approving an edited price left the old price approved too, so evaluatePrice found two rules and the receptionist stopped quoting; changing the transfer number took three separate calls, so a failure in the middle left no active number.
+- Root cause: the screen was built over functions that only add or approve; nothing retired the record being replaced, and the tests checked the new row, not what the reader returns.
+- Lesson: when a screen offers "change" on a record that only one may be live, the database function retires the old and activates the new in one transaction, and the test asserts the reader's answer (the quoted price, the one active number), not only the new row.
+- Guard: tests/integration/agent-screen.test.ts; supabase/tests/database/010_transfer.test.sql; migration 20261215020000_agent_screen_atomic.sql.
+
 Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in tests/e2e/pwa.spec.ts) and L-036 (guarded by its test), the least cited outside the register.
 
 ## L-049 testing: a browser test goes offline only when the page is quiet

@@ -138,6 +138,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: PR 26 skipped queued texts to removed team members, and the same claim then emailed them.
 - Root cause: a trigger on the table turns a skipped urgent text into a new waiting email; the skip rule ran once, before the pick, and the new row was never checked.
 - Lesson: before a function sets a status, read every trigger on that table and follow the rows it creates; run the steps that create rows first, and repeat the rule in the final pick, so a row that slipped in is still refused.
+- Again (PR 109, 2026-12-15): a new "No show" button was the first to write a status that an older function did not count, so a booked call went back to "Needs you". Before a button writes a status, search every list of statuses in the SQL and the code.
 - Guard: supabase/tests/database/026_launch_c_claim_skips.test.sql (removed person and two-week-old text, both with a fallback email).
 
 ## L-068 security: a role check must ignore sessions issued before the role was granted
@@ -182,12 +183,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
 - Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate".
 
-## L-083 domain: replacing the live record and retiring the old one is one database transaction, proven through its reader
-- Symptom: PR 92 review: approving an edited price left the old price approved too, so evaluatePrice found two rules and the receptionist stopped quoting; changing the transfer number took three separate calls, so a failure in the middle left no active number.
-- Root cause: the screen was built over functions that only add or approve; nothing retired the record being replaced, and the tests checked the new row, not what the reader returns.
-- Lesson: when a screen offers "change" on a record that only one may be live, the database function retires the old and activates the new in one transaction, and the test asserts the reader's answer (the quoted price, the one active number), not only the new row.
-- Guard: tests/integration/agent-screen.test.ts; supabase/tests/database/010_transfer.test.sql; migration 20261215020000_agent_screen_atomic.sql.
-
 ## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
 - Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
 - Root cause: rows were collected by following links (call, job, conversation id, phone number) without asking whose row was at the other end; merge followed by unmerge leaves such mixed links. Each fix closed the case that was found, not the class.
@@ -218,13 +213,19 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: where a wrong match costs money or safety, the key only narrows the list; the stored label decides. One exact label wins, several or none give the caller the choice, never a guess. Test pairs that differ in one mark, one letter case and one extra word.
 - Guard: the pricing cases in tests (exact label, several labels, symbol-only difference); src/app/api/tools/pricing/route.ts.
 
-## L-089 domain: a page that must answer "not found" decides before anything streams
+## L-089 tenancy: a write must carry the business the page was rendered for
+- Symptom: a page left open after switching business in another tab saved a price, a week of hours and a manager invitation into the other business (Q76, PR 122).
+- Root cause: every server action read the active business from one shared cookie, and the switcher only moved the tab that switched.
+- Lesson: a write carries the business the page was rendered for and the server refuses a mismatch; the stamp comes from the same render as the data it guards (per page, not a layout, because layouts outlive soft navigation).
+- Guard: requireRole(allowed, stamp) refuses a missing or mismatched stamp as stale_tenant; tests/integration/tenancy-stale-tab.test.ts, tests/e2e/stale-tab.spec.ts, and the ci-guards allow-list of requireRoleNoPageCheck files.
+
+## L-090 domain: a page that must answer "not found" decides before anything streams
 - Symptom: Q95 B4: staff opening /billing and /admin got HTTP 200 and the title of the page they were refused, with the not-found words arriving later.
 - Root cause: the shell and the page sit inside Suspense, so the status and the head are sent before the page's own `notFound()` runs. L-005 only taught the tests to read the body, it never made the answer true.
 - Lesson: where "not found" is the product's answer, decide in the proxy, which runs first, and rewrite to a path no route serves; the page keeps its own check as the defence. Unreadable gate data falls through to that page check, so a failed read never blocks a page everyone needs.
 - Guard: tests/unit/route-access.test.ts (`gateFor`); the 404 status and the neutral title are asserted in tests/e2e/{billing,admin,admin-keys,admin-pilot}.spec.ts.
 
-## L-090 domain: whatever a layout shows about the business is checked against the page under it
+## L-091 domain: whatever a layout shows about the business is checked against the page under it
 - Symptom: Q95 B1: a tab left open after switching business in another tab kept the old business's name in the header, then showed the other business's page under it on the next click.
 - Root cause: a layout stays mounted while pages change, so its header was rendered for the business of the first request and the page for the business of the latest cookie.
 - Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
