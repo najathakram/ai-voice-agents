@@ -180,23 +180,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
 - Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
 
-## L-090 domain: a page that must answer "not found" decides before anything streams
-- Symptom: Q95 B4: staff opening /billing and /admin got HTTP 200 and the title of the page they were refused, with the not-found words arriving later.
-- Root cause: the shell and the page sit inside Suspense, so the status and the head are sent before the page's own `notFound()` runs. L-005 only taught the tests to read the body, it never made the answer true.
-- Lesson: where "not found" is the product's answer, decide in the proxy, which runs first, and rewrite to a path no route serves; the page keeps its own check as the defence. Unreadable gate data falls through to that page check, so a failed read never blocks a page everyone needs.
-- Guard: tests/unit/route-access.test.ts (`gateFor`); the 404 status and the neutral title are asserted in tests/e2e/{billing,admin,admin-keys,admin-pilot}.spec.ts.
-
 ## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
 - Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
 - Root cause: recursive deletes on Windows (git worktree remove, robocopy /MIR, rmdir /s on some paths) can follow a directory junction and delete the target's contents, not just the link.
 - Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
 - Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
-
-## L-093 domain: a serial batch on one lease checks the lease before each row
-- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
-- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
-- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
-- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
 
 ## L-094 domain: a failed save must reach a caller that can retry it
 - Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
@@ -233,3 +221,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: in a replacement string `$$`, `$&` and `$1` are patterns, not text.
 - Lesson: change SQL with the Edit tool or a replacer function (`replace(a, () => b)`); after any scripted edit of a file with dollar-quoting, diff it.
 - Guard: none (process); CI runs the migration and pgTAP.
+
+## L-100 domain: a cancel path's cleanup lists every state the object can reach
+- Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
+- Root cause: the cleanup covered only the pending state of the object.
+- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each.
+- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice".
+
+## L-101 domain: an amount owed is read from the terms recorded when the offer was made
+- Symptom: a handler charged the setup fee from the current plan row, which could differ from what the buyer was shown at Checkout.
+- Root cause: the handler and the offer read the amount from two different sources.
+- Lesson: read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source.
+- Guard: tests/unit/billing-events.test.ts "owed by the recorded Checkout terms".
