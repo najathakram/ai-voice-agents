@@ -8,7 +8,6 @@ import {
   getBillingAlert,
   FIRST_PAYMENT_REASONS,
   recordFirstPaymentForInvoice,
-  safeAlert,
   syncRefunds,
   syncSubscription,
   type BillingAlert,
@@ -250,7 +249,7 @@ export async function runBillingReconcile(
   partial: Partial<ReconcileDeps> & { emailPlatformAlerts?: () => Promise<PlatformEmailSummary> } = {},
 ): Promise<ReconcileResult> {
   const now = partial.now ?? Date.now;
-  const alert = safeAlert(partial.alert ?? getBillingAlert());
+  const alert = partial.alert ?? getBillingAlert();
   const store = partial.store ?? createReconcileStore();
   let event: EventContext | null = partial.event ?? null;
   if (!partial.event && (await getStripeBilling()).ok) event = await createEventContext({ now, alert });
@@ -293,7 +292,15 @@ export async function runBillingReconcile(
   const day = new Date(startedAt).toISOString().slice(0, 10);
   const dead = await store.deadStripeRows(new Date(startedAt - DEAD_ROW_WINDOW_MS).toISOString());
   result.deadRows = dead.length;
-  for (const row of dead) await alert("stripe_inbox_dead", { inbox_id: String(row.id), day });
+  // A failed alert save counts as a failed customer-sized error (the heartbeat says "partial") and the rest still run; the next run raises it again.
+  const raise: BillingAlert = async (kind, ids) => {
+    try {
+      await alert(kind, ids);
+    } catch {
+      result.failed += 1;
+    }
+  };
+  for (const row of dead) await raise("stripe_inbox_dead", { inbox_id: String(row.id), day });
 
   // The other billing route checks this one, and this one checks it. With nothing to bill there is nothing to stall.
   if (customers.length > 0) {
@@ -302,7 +309,7 @@ export async function runBillingReconcile(
       result.staleJob = true;
       // The stalled heartbeat's own timestamp names the episode: one alert per stall, and a stall in March is not swallowed
       // by the row from January. (A job that never ran is "never".)
-      await alert("billing_job_stale", { job: BILLING_JOB_HEARTBEAT_SCOPE, last_run_at: billingJob ?? "never" });
+      await raise("billing_job_stale", { job: BILLING_JOB_HEARTBEAT_SCOPE, last_run_at: billingJob ?? "never" });
     }
   }
 

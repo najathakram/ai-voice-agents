@@ -8,7 +8,6 @@ import {
   createBillingEventStore,
   handleStripeInboxRow,
   recordFirstPaymentForInvoice,
-  safeAlert,
   setupLineFigures,
   type BillingAlertKind,
   type BillingEventStore,
@@ -292,14 +291,14 @@ describe("subscription events", () => {
     expect(error).not.toBeInstanceOf(BillingPermanentError);
   });
 
-  it("an alert that throws never fails the money path", async () => {
+  it("an alert whose save fails is raised, so the inbox row is retried instead of dropping the alert (Q100)", async () => {
     const h = harness({ planCode: null, stripe: { subscriptions: { retrieve: async () => sub() } } });
     h.deps.alert = () => {
-      throw new Error("notifier down");
+      throw new Error("billing_alert_failed");
     };
-    // The permanent error still comes through; the throwing alert did not replace it.
-    await expect(handleStripeInboxRow({ payload: payload({}) }, h.deps)).rejects.toBeInstanceOf(BillingPermanentError);
-    await expect(safeAlert(() => Promise.reject(new Error("x")))("unknown_plan", {})).resolves.toBeUndefined();
+    const error = await handleStripeInboxRow({ payload: payload({}) }, h.deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(BillingPermanentError); // retryable: the alert is raised before the plan is refused, so every retry raises it again until it is saved
   });
 
   it("alerts billing_lapsed when Stripe reports the subscription canceled", async () => {
@@ -587,7 +586,7 @@ describe("Q98 a replay of a recorded first payment raises the alerts a crash may
       firstPayment: (n) => (n === 0 ? { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "eligible" } : duplicate),
       setupFee: row(),
     });
-    // Run 1: the process dies when the alert is raised (the context is built directly, not through safeAlert).
+    // Run 1: the process dies when the alert is raised (the context is built directly).
     await expect(
       recordFirstPaymentForInvoice({ ...h.deps, alert: () => { throw new Error("crash"); } }, "in_1"),
     ).rejects.toThrow("crash");
@@ -1385,6 +1384,23 @@ describe("alert keys name their episode", () => {
       const once = await sweep({ heartbeatOf: async () => "2026-01-10T00:00:00.000Z" }, NOW);
       const k = (a: typeof never) => keyOf(a.find((x) => x.kind === "billing_job_stale") as never);
       expect(k(never)).not.toBe(k(once));
+    });
+
+    it("an alert that fails to save is counted as failed and the next alert still runs (Q100)", async () => {
+      const seen: BillingAlertKind[] = [];
+      const alert = (kind: BillingAlertKind) => {
+        seen.push(kind);
+        if (kind === "stripe_inbox_dead") throw new Error("billing_alert_failed");
+      };
+      const fake = createStrictStripeFake({ subscriptions: { list: async () => [] } });
+      const result = await runBillingReconcile({
+        store: reconcileStore({ deadStripeRows: async () => [{ id: 7 }], heartbeatOf: async () => "2026-01-10T00:00:00.000Z" }),
+        event: { stripe: fake.stripe, store: harness({}).deps.store, alert, now: () => NOW },
+        alert,
+        now: () => NOW,
+      });
+      expect(result.failed).toBe(1);
+      expect(seen).toEqual(["stripe_inbox_dead", "billing_job_stale"]);
     });
 
     it("a dead inbox row that dies again on a later day is a new alert; the same day twice is one", async () => {

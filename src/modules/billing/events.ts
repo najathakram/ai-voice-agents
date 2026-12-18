@@ -68,17 +68,6 @@ export function getBillingAlert(): BillingAlert {
   return configuredAlert;
 }
 
-/** An alert function that never throws: an alert failure must not fail the money path. */
-export function safeAlert(alert: BillingAlert): BillingAlert {
-  return async (kind, ids) => {
-    try {
-      await alert(kind, ids);
-    } catch {
-      // The row is still processed; the reconcile sweep raises the alert again.
-    }
-  };
-}
-
 // ---------------------------------------------------------------- store (the only code that touches our tables)
 
 export interface SubscriptionRef {
@@ -350,7 +339,7 @@ export interface HandlerResult {
   outcome: string;
 }
 
-/** Fills the defaults: the real adapter, our database, the configured alert (wrapped so it never throws), the clock. */
+/** Fills the defaults: the real adapter, our database, the configured alert (a failed save throws, so the row is retried), the clock. */
 export async function createEventContext(partial: Partial<EventDeps> = {}): Promise<EventContext> {
   let stripe = partial.stripe;
   if (!stripe) {
@@ -362,7 +351,7 @@ export async function createEventContext(partial: Partial<EventDeps> = {}): Prom
   return {
     stripe,
     store: partial.store ?? createBillingEventStore(),
-    alert: safeAlert(partial.alert ?? configuredAlert),
+    alert: partial.alert ?? configuredAlert,
     now: partial.now ?? Date.now,
   };
 }
