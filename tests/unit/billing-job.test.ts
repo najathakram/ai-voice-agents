@@ -45,7 +45,7 @@ const emptyRefund: RefundStore = {
 };
 
 const emptyLapse: LapseStore = { listGraceOver: async () => [] };
-const emptyLapsedService: LapsedServiceStore = { listLapsed: async () => [], activitySince: async () => ({ calls: 0, texts: 0 }) };
+const emptyLapsedService: LapsedServiceStore = { listLapsed: async () => ({ businesses: [], capped: false }), activitySince: async () => ({ calls: 0, texts: 0 }) };
 
 function heartbeat(reconcileAt: Date | null) {
   const writes: Array<{ scope: string; at: Date; result: string }> = [];
@@ -144,13 +144,15 @@ describe("the billing job", () => {
 
   it("a lapsed business that still takes calls raises the staff alert in the job; a failed read is one error and the other steps still run", async () => {
     const rec = createRecordingNotifier();
-    const lapsedService: LapsedServiceStore = { listLapsed: async () => [{ tenantId: "11111111-1111-4111-8111-111111111111", why: "lapsed" }], activitySince: async () => ({ calls: 1, texts: 0 }) };
+    const lapsedService: LapsedServiceStore = { listLapsed: async () => ({ businesses: [{ tenantId: "11111111-1111-4111-8111-111111111111" }], capped: false }), activitySince: async () => ({ calls: 1, texts: 0 }) };
     const ok = await runBillingJob(deps({ notifier: rec, lapsedService }).d);
-    expect(ok.lapsedService).toEqual({ lapsed: 1, active: 1, alerted: 1 });
+    expect(ok.lapsedService).toEqual({ lapsed: 1, active: 1, alerted: 1, capped: false });
     expect(rec.sent.map((n) => n.kind)).toEqual(["service_after_lapse"]);
     const broken = await runBillingJob(deps({ lapsedService: { ...lapsedService, listLapsed: async () => { throw new Error("read"); } } }).d);
     expect(broken.lapsedService).toEqual({ error: true });
     expect(broken.errors).toBe(1);
+    const capped = await runBillingJob(deps({ lapsedService: { ...lapsedService, listLapsed: async () => ({ businesses: [], capped: true }) } }).d);
+    expect(capped.errors).toBe(1);
   });
 
   it("a notification that comes back failed (not delivered and not written down) counts as an error in the job", async () => {

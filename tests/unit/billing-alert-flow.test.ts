@@ -111,7 +111,7 @@ function world() {
       overage: { listClosable: async () => [], listInStates: async () => [], closePeriod: async () => ({ closed: false, state: null }), transition: async () => false },
       refund: { listRows: async () => [], seam: async () => "unknown", callFacts: async () => ({ completedEver: 0, sample: [] }), transition: async () => false },
       lapse: { listGraceOver: async (graceDays, now) => (db.status === "past_due" && db.pastDueSince && Date.parse(db.pastDueSince) <= now.getTime() - graceDays * 86_400_000 ? [{ subscriptionId: SUB, tenantId: T, pastDueSince: db.pastDueSince }] : []) },
-      lapsedService: { listLapsed: async () => [], activitySince: async () => ({ calls: 0, texts: 0 }) },
+      lapsedService: { listLapsed: async () => ({ businesses: [], capped: false }), activitySince: async () => ({ calls: 0, texts: 0 }) },
       alertStore: store,
       heartbeat: { lastRun: async () => new Date(clock.now.getTime() - 60_000), write: async () => undefined },
       emailPlatformAlerts: mailAdmin,

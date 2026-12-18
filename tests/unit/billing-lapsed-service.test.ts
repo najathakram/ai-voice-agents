@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createLapsedServiceStore, runLapsedServiceAlerts, type LapsedServiceStore } from "@/modules/billing/lapsed-service";
 import { audienceFor, createRecordingNotifier } from "@/modules/billing/notifier";
@@ -55,12 +55,22 @@ describe("which businesses count as lapsed", () => {
   };
   it("is suspended, canceled, unpaid or past grace; never ending, in grace or paid again", async () => {
     const found = await createLapsedServiceStore(fakeClient(tables)).listLapsed(GRACE_DAYS, NOW);
-    expect(found.map((b) => `${b.tenantId.slice(-1)}:${b.why}`).sort()).toEqual(["1:suspended", "2:lapsed", "3:lapsed", "4:lapsed"]);
+    expect(found.businesses.map((b) => b.tenantId.slice(-1)).sort()).toEqual(["1", "2", "3", "4"]);
+    expect(found.capped).toBe(false);
+  });
+  it("says so when a read hits its limit, so a missed business is never silent", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const many = Array.from({ length: 200 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, status: "suspended" }));
+    const found = await createLapsedServiceStore(fakeClient({ tenants: many })).listLapsed(GRACE_DAYS, NOW);
+    expect(found.capped).toBe(true);
+    expect(found.businesses).toHaveLength(200);
+    expect(spy).toHaveBeenCalledWith("lapsed_service_read_cap_hit");
+    spy.mockRestore();
   });
   it("counts calls, caller texts and owner texts inside the window, for that business only", async () => {
     const store = createLapsedServiceStore(
       fakeClient({
-        calls: [{ tenant_id: T(2), created_at: ago(3_600_000) }, { tenant_id: T(2), created_at: ago(3 * DAY) }, { tenant_id: T(3), created_at: ago(60_000) }],
+        calls: [{ tenant_id: T(2), sort_at: ago(3_600_000) }, { tenant_id: T(2), sort_at: ago(3 * DAY) }, { tenant_id: T(3), sort_at: ago(60_000) }],
         caller_texts: [{ tenant_id: T(2), sent_at: ago(60_000) }, { tenant_id: T(2), sent_at: null }],
         notification_deliveries: [{ tenant_id: T(2), channel: "sms", sent_at: ago(60_000) }, { tenant_id: T(2), channel: "email", sent_at: ago(60_000) }],
       }),
@@ -71,8 +81,8 @@ describe("which businesses count as lapsed", () => {
 });
 
 describe("the alert", () => {
-  const store = (lapsed: Array<[number, "suspended" | "lapsed"]>, active: Record<string, { calls: number; texts: number }>): LapsedServiceStore => ({
-    listLapsed: async () => lapsed.map(([n, why]) => ({ tenantId: T(n), why })),
+  const store = (lapsed: number[], active: Record<string, { calls: number; texts: number }>): LapsedServiceStore => ({
+    listLapsed: async () => ({ businesses: lapsed.map((n) => ({ tenantId: T(n) })), capped: false }),
     activitySince: async (id) => active[id] ?? { calls: 0, texts: 0 },
   });
 
@@ -82,19 +92,19 @@ describe("the alert", () => {
   it("is raised for a lapsed or suspended business that took a call or sent a text, keyed per business per day", async () => {
     const notifier = createRecordingNotifier();
     const summary = await runLapsedServiceAlerts({
-      store: store([[1, "suspended"], [2, "lapsed"], [3, "lapsed"]], { [T(1)]: { calls: 2, texts: 0 }, [T(2)]: { calls: 0, texts: 1 } }),
+      store: store([1, 2, 3], { [T(1)]: { calls: 2, texts: 0 }, [T(2)]: { calls: 0, texts: 1 } }),
       notifier,
       graceDays: GRACE_DAYS,
       now: NOW,
     });
-    expect(summary).toEqual({ lapsed: 3, active: 2, alerted: 2 });
+    expect(summary).toEqual({ lapsed: 3, active: 2, alerted: 2, capped: false });
     expect(notifier.sent).toEqual([
       { kind: "service_after_lapse", tenantId: T(1), subjectId: null, dedupeKey: `service_after_lapse:${T(1)}:2026-12-20` },
       { kind: "service_after_lapse", tenantId: T(2), subjectId: null, dedupeKey: `service_after_lapse:${T(2)}:2026-12-20` },
     ]);
   });
   it("uses the same key all day and a new one the next day", async () => {
-    const s = store([[2, "lapsed"]], { [T(2)]: { calls: 1, texts: 0 } });
+    const s = store([2], { [T(2)]: { calls: 1, texts: 0 } });
     const keys = async (now: Date) => {
       const notifier = createRecordingNotifier();
       await runLapsedServiceAlerts({ store: s, notifier, graceDays: GRACE_DAYS, now });
@@ -106,12 +116,12 @@ describe("the alert", () => {
   });
   it("raises nothing when no business is lapsed", async () => {
     const notifier = createRecordingNotifier();
-    expect(await runLapsedServiceAlerts({ store: store([], {}), notifier, graceDays: GRACE_DAYS, now: NOW })).toEqual({ lapsed: 0, active: 0, alerted: 0 });
+    expect(await runLapsedServiceAlerts({ store: store([], {}), notifier, graceDays: GRACE_DAYS, now: NOW })).toEqual({ lapsed: 0, active: 0, alerted: 0, capped: false });
     expect(notifier.sent).toEqual([]);
   });
   it("does not count an alert that failed to record", async () => {
     const notifier = createRecordingNotifier("failed");
-    const summary = await runLapsedServiceAlerts({ store: store([[2, "lapsed"]], { [T(2)]: { calls: 1, texts: 0 } }), notifier, graceDays: GRACE_DAYS, now: NOW });
-    expect(summary).toEqual({ lapsed: 1, active: 1, alerted: 0 });
+    const summary = await runLapsedServiceAlerts({ store: store([2], { [T(2)]: { calls: 1, texts: 0 } }), notifier, graceDays: GRACE_DAYS, now: NOW });
+    expect(summary).toEqual({ lapsed: 1, active: 1, alerted: 0, capped: false });
   });
 });

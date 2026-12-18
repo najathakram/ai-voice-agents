@@ -274,7 +274,7 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     // Reported as -1 and counted as an error below.
   }
 
-  const errors = [booking, alerts, overage, refunds, lapses, lapsedService, ownerAlerts, platformEmail].filter(failed).length + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
+  const errors = [booking, alerts, overage, refunds, lapses, lapsedService, ownerAlerts, platformEmail].filter(failed).length + ("capped" in lapsedService && lapsedService.capped ? 1 : 0) + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
   try {
     await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors === 0 ? "ok" : `errors:${errors}`);
   } catch {

@@ -19,12 +19,14 @@ const READ_LIMIT = 200;
 
 export interface LapsedBusiness {
   tenantId: string;
-  why: "suspended" | "lapsed";
 }
 
 export interface LapsedServiceStore {
-  /** Businesses that are suspended or whose derived billing state is lapsed. Never one that is merely ending, in grace or unsubscribed. */
-  listLapsed(graceDays: number, now: Date): Promise<LapsedBusiness[]>;
+  /**
+   * Businesses that are suspended or whose derived billing state is lapsed. Never one that is merely ending, in grace or
+   * unsubscribed. `capped` is true when a read hit its limit, so some may be missing.
+   */
+  listLapsed(graceDays: number, now: Date): Promise<{ businesses: LapsedBusiness[]; capped: boolean }>;
   /** What the business did since `since`: calls received, texts sent (caller texts and owner texts). */
   activitySince(tenantId: string, since: Date): Promise<{ calls: number; texts: number }>;
 }
@@ -51,7 +53,9 @@ export function createLapsedServiceStore(client: SupabaseClient = createServiceC
       if (fError) throw new Error("billing read failed");
       const suspendedIds = new Set(((suspended ?? []) as Array<{ id: string }>).map((r) => r.id));
       const candidates = [...new Set([...suspendedIds, ...((failing ?? []) as Array<{ tenant_id: string }>).map((r) => r.tenant_id)])];
-      if (candidates.length === 0) return [];
+      const capped = (suspended ?? []).length >= READ_LIMIT || (failing ?? []).length >= READ_LIMIT;
+      if (capped) console.error("lapsed_service_read_cap_hit"); // a fixed word only: never a tenant id or caller data
+      if (candidates.length === 0) return { businesses: [], capped };
       const { data: subs, error: rError } = await client
         .from("billing_subscriptions")
         .select("tenant_id, status, pause_collection, cancel_at_period_end, past_due_since, created_at")
@@ -62,7 +66,7 @@ export function createLapsedServiceStore(client: SupabaseClient = createServiceC
       const out: LapsedBusiness[] = [];
       for (const tenantId of candidates) {
         if (suspendedIds.has(tenantId)) {
-          out.push({ tenantId, why: "suspended" });
+          out.push({ tenantId });
           continue;
         }
         const sub = currentSubscription(byTenant.get(tenantId) ?? []);
@@ -70,13 +74,13 @@ export function createLapsedServiceStore(client: SupabaseClient = createServiceC
           sub && { status: sub.status, pauseCollection: sub.pause_collection, cancelAtPeriodEnd: sub.cancel_at_period_end, pastDueSince: sub.past_due_since },
           { graceDays, now },
         );
-        if (state === "lapsed") out.push({ tenantId, why: "lapsed" });
+        if (state === "lapsed") out.push({ tenantId });
       }
-      return out;
+      return { businesses: out, capped };
     },
     async activitySince(tenantId, since) {
       const at = since.toISOString();
-      const calls = await count(client.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).gte("created_at", at));
+      const calls = await count(client.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).gte("sort_at", at));
       const callerTexts = await count(client.from("caller_texts").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).gte("sent_at", at));
       const ownerTexts = await count(
         client.from("notification_deliveries").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("channel", "sms").gte("sent_at", at),
@@ -91,6 +95,8 @@ export interface LapsedServiceSummary {
   lapsed: number;
   /** Of those, how many had calls or texts in the window. */
   active: number;
+  /** A read hit its limit, so a lapsed business may have been missed. The billing job counts it as an error. */
+  capped: boolean;
   /** Alerts recorded (or already recorded today under the same key: the notifier does not say which) rather than failed. */
   alerted: number;
 }
@@ -100,11 +106,11 @@ export interface LapsedServiceSummary {
  * received a call or sent a text in the last 24 hours. A business that is none of those, or is quiet, raises nothing.
  */
 export async function runLapsedServiceAlerts(deps: { store: LapsedServiceStore; notifier: BillingNotifier; graceDays: number; now: Date }): Promise<LapsedServiceSummary> {
-  const found = await deps.store.listLapsed(deps.graceDays, deps.now);
-  const summary: LapsedServiceSummary = { lapsed: found.length, active: 0, alerted: 0 };
+  const { businesses, capped } = await deps.store.listLapsed(deps.graceDays, deps.now);
+  const summary: LapsedServiceSummary = { lapsed: businesses.length, active: 0, alerted: 0, capped };
   const since = new Date(deps.now.getTime() - LAPSED_SERVICE_WINDOW_HOURS * 3_600_000);
   const day = deps.now.toISOString().slice(0, 10);
-  for (const business of found) {
+  for (const business of businesses) {
     const { calls, texts } = await deps.store.activitySince(business.tenantId, since);
     if (calls + texts === 0) continue;
     summary.active += 1;

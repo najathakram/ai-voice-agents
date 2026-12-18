@@ -24,6 +24,7 @@ describe("alertKindLabel", () => {
   it("reads plainly", () => {
     expect(alertKindLabel("platform_payment_failed")).toBe("Payment failed");
     expect(alertKindLabel("usage_cap")).toBe("Usage cap");
+    expect(alertKindLabel("service_after_lapse")).toBe("Lapsed or suspended, still taking calls");
     expect(alertKindLabel("platform_")).toBe("Billing alert");
   });
 });
