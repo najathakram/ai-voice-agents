@@ -50,3 +50,38 @@ test("a network failure on the reset form says to check the connection and keeps
   await expect(page.getByText("Check your connection and try again.")).toBeVisible();
   await expect(page.getByLabel("Email")).toHaveValue("nobody-here@synthetic.test");
 });
+
+test("reset: Send again waits 60 seconds, and a 429 or 500 reads as sent", async ({ page }) => {
+  // The 60 second wait runs on the page clock, so the test moves it one second at a time instead of sleeping.
+  await page.clock.install();
+  await ask(page, "nobody-here@synthetic.test");
+  await expect(page.getByText(SENT)).toBeVisible();
+  const again = page.getByRole("button", { name: /^Send again/ });
+  await expect(again).toBeDisabled();
+  const skipWait = async () => {
+    for (let i = 0; i < 61; i++) await page.clock.runFor(1000);
+  };
+  const SENT_AGAIN = "Sent again. It can take a few minutes to arrive.";
+
+  // First the plain answer (the 200), then the refusals: each must leave the same line and start the wait again.
+  const answers = [
+    { status: 200, body: {} },
+    { status: 429, body: { code: 429, error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" } },
+    { status: 500, body: { msg: "Error sending recovery email" } },
+  ];
+  for (const a of answers) {
+    let hits = 0;
+    await page.route("**/auth/v1/recover*", (route) => {
+      hits += 1;
+      return route.fulfill({ status: a.status, contentType: "application/json", body: JSON.stringify(a.body) });
+    });
+    await skipWait();
+    await expect(again).toHaveText("Send again");
+    await again.click();
+    await expect.poll(() => hits).toBe(1);
+    await expect(page.getByText(SENT_AGAIN)).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Send again \(\d+\)$/ })).toBeVisible();
+    await expect(page.getByText(/rate limit|error sending/i)).toHaveCount(0);
+    await page.unroute("**/auth/v1/recover*");
+  }
+});

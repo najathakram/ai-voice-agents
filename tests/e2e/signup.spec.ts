@@ -152,8 +152,13 @@ test("a send limit or a failure on sign-up shows the same check-email screen", a
     [429, { code: 429, error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" }],
     [500, { msg: "Error sending confirmation email" }],
   ] as const) {
-    await page.route("**/auth/v1/signup*", (route) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }));
+    let hits = 0;
+    await page.route("**/auth/v1/signup*", (route) => {
+      hits += 1;
+      return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    });
     await fillAndSubmit(page, { business: "Limited Co", email: `signup-${randomUUID().slice(0, 8)}@synthetic.test`, password: password() });
+    expect(hits).toBe(1);
     await expect(page.getByText(/couldn't send|rate limit|error sending/i)).toHaveCount(0);
     await page.unroute("**/auth/v1/signup*");
   }

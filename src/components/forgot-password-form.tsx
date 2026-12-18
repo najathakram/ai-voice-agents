@@ -11,9 +11,18 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RESET_SENT_TEXT, SIGNUP_HELP_LINE, authAnswer, authAnswerText, emailProblem } from "@/modules/tenancy/signup-copy";
+import {
+  RESET_SENT_TEXT,
+  SIGNUP_HELP_LINE,
+  SIGNUP_RESENT_TEXT,
+  SIGNUP_RESEND_WAIT_SECONDS,
+  authAnswer,
+  authAnswerText,
+  emailProblem,
+  type AuthAnswer,
+} from "@/modules/tenancy/signup-copy";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export function ForgotPasswordForm({
   className,
@@ -23,6 +32,27 @@ export function ForgotPasswordForm({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [note, setNote] = useState("");
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
+
+  /** One reset request. The provider's own message is never shown: what is on screen must not depend on the address. */
+  async function send(): Promise<AuthAnswer> {
+    try {
+      // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
+      const { error } = await createClient().auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/auth/update-password`,
+      });
+      return authAnswer(error);
+    } catch {
+      return "offline";
+    }
+  }
 
   const handleForgotPassword = async (
     e: React.SubmitEvent<HTMLFormElement>,
@@ -30,25 +60,25 @@ export function ForgotPasswordForm({
     e.preventDefault();
     const bad = emailProblem(email);
     if (bad) return setError(authAnswerText(bad));
-    const supabase = createClient();
     setIsLoading(true);
     setError(null);
-
-    try {
-      // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/update-password`,
-      });
-      // The provider's own message is never shown: what is on screen must not depend on the address.
-      const answer = authAnswer(error);
-      if (answer === "sent") setSuccess(true);
-      else setError(authAnswerText(answer));
-    } catch {
-      setError(authAnswerText("offline"));
-    } finally {
-      setIsLoading(false);
-    }
+    const answer = await send();
+    if (answer === "sent") {
+      setSuccess(true);
+      setWait(SIGNUP_RESEND_WAIT_SECONDS);
+    } else setError(authAnswerText(answer));
+    setIsLoading(false);
   };
+
+  async function resend() {
+    if (isLoading || wait > 0) return;
+    setIsLoading(true);
+    setNote("");
+    const answer = await send();
+    setNote(answer === "sent" ? SIGNUP_RESENT_TEXT : authAnswerText(answer));
+    if (answer === "sent") setWait(SIGNUP_RESEND_WAIT_SECONDS);
+    setIsLoading(false);
+  }
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -60,6 +90,12 @@ export function ForgotPasswordForm({
           <CardContent className="flex flex-col gap-4">
             <p className="text-sm text-muted-foreground">{RESET_SENT_TEXT}</p>
             <p className="text-sm text-muted-foreground">{SIGNUP_HELP_LINE}</p>
+            <div>
+              <Button type="button" variant="outline" className="min-h-11" disabled={isLoading || wait > 0} onClick={resend}>
+                {wait > 0 ? `Send again (${wait})` : "Send again"}
+              </Button>
+            </div>
+            <p role="status" aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{note}</p>
           </CardContent>
         </Card>
       ) : (
