@@ -332,15 +332,15 @@ export async function followOverageInvoices(deps: OverageDeps, summary: OverageS
       if (invoice.status === "paid") {
         if (await deps.store.transition(p.id, "billing", "billed")) summary.billed += 1;
       } else if (invoice.status === "void" || invoice.status === "uncollectible") {
-        if (await deps.store.transition(p.id, "billing", "void")) {
-          summary.voided += 1;
-          await deps.notifier.notify({
-            kind: "overage_not_billed",
-            tenantId: p.tenantId,
-            subjectId: p.id,
-            dedupeKey: `overage_not_billed:${p.id}`,
-          });
-        }
+        // Tell first: the period stays in "billing" until the alert is saved, so a failed save is retried next run (Q100). Same dedupe key each time.
+        const told = await deps.notifier.notify({
+          kind: "overage_not_billed",
+          tenantId: p.tenantId,
+          subjectId: p.id,
+          dedupeKey: `overage_not_billed:${p.id}`,
+        });
+        if (told === "failed") throw new Error("overage_alert_failed");
+        if (await deps.store.transition(p.id, "billing", "void")) summary.voided += 1;
       }
     } catch {
       summary.errors += 1;
