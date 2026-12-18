@@ -17,11 +17,13 @@ test("oiee.io serves the site and Sign in goes to the app", async ({ page }) => 
   await expect(page.locator('a[href*="sign-up"]')).toHaveCount(0);
 });
 
-test("terms and privacy are on oiee.io and marked draft", async ({ page }) => {
-  for (const path of ["/terms", "/privacy"]) {
-    await page.goto(path);
-    await expect(page.getByRole("note")).toContainText("DRAFT");
-  }
+test("terms stay marked draft until the lawyer check; privacy is final", async ({ page }) => {
+  await page.goto("/terms");
+  await expect(page.getByRole("note")).toContainText("DRAFT");
+  await page.goto("/privacy");
+  await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
+  await expect(page.getByRole("note")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Google Calendar" })).toBeVisible();
 });
 
 test("a dashboard path on oiee.io redirects to app.oiee.io", async ({ request }) => {
