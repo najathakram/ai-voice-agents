@@ -28,7 +28,7 @@ const faq = [
   ["What if it doesn’t know the answer?", "When it can’t find an approved answer, it says so and offers a callback."],
   ["What about emergencies?", "It transfers urgent calls only to the number you set."],
   ["Do I keep my number?", "Yes. You answer as usual. Your carrier forwards only the calls you miss or are busy for."],
-  ["Can I get a refund or cancel?", "The setup fee is refunded in full if we do not answer a real customer call for you within 14 days of payment, and a person reviews each case. How cancelling works is in the Terms."],
+  ["Can I get a refund or cancel?", "The setup fee is refunded in full if we do not answer a real customer call for you within 14 days of payment, and a person reviews each case. If we already answered a real customer call before you paid, the refund does not apply. How cancelling works is in the Terms."],
 ];
 const href = CTA.href.startsWith("#") ? `/${CTA.href}` : CTA.href;
 const h2 = "text-3xl font-bold tracking-tight sm:text-4xl";
@@ -63,7 +63,7 @@ export default function SiteHome() {
               <li key={s} className="flex items-start gap-4 rounded-2xl bg-card p-4 ring-1 ring-border"><span aria-hidden className="grid size-8 flex-none place-items-center rounded-full bg-accent text-sm font-bold text-[#1646B4]">{i + 1}</span><span className="text-lg">{s}</span></li>
             ))}
           </ol>
-          <p className="mt-6 max-w-prose text-muted-foreground">Every call is written up in the oiee app, on web and phone: the Today screen shows the callers who need you, and each call has its summary, transcript, and recording. oiee texts you only when a call is urgent. A visit counts as booked only after your calendar saves it.</p>
+          <p className="mt-6 max-w-prose text-muted-foreground">Every call is written up in the oiee app, on web and phone: the Today screen shows the callers who need you, and each call has its summary and transcript, and a recording where recording is on. oiee texts you only when a call is urgent. A visit counts as booked only after your calendar saves it.</p>
         </div>
       </section>
 
@@ -93,7 +93,7 @@ export default function SiteHome() {
             <li>No payment until you go live. Then $599 one-time setup and $299 a month with 1,000 minutes.</li>
             <li>We don’t charge for extra minutes today.</li>
             <li>There are no per-call fees, and you keep your phone number.</li>
-            <li>Setup fee refund: refunded in full if we do not answer a real customer call for you within 14 days of payment. A person reviews each case.</li>
+            <li>Setup fee refund: refunded in full if we do not answer a real customer call for you within 14 days of payment. A person reviews each case. If we already answered a real customer call before you paid, the refund does not apply.</li>
             <li>You pay by card through Stripe. We never see your card number.</li>
           </ul>
           <div className="flex flex-wrap gap-3"><a href={href} className={btnPrimary}>{CTA.label}</a></div>

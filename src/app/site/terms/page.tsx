@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { DraftNotice, LegalPage } from "@/components/site/legal-page";
 
-export const metadata: Metadata = { title: "Terms of Service | oiee" };
+export const metadata: Metadata = { title: "Terms of Service" };
 
 export default function Terms() {
   return (
@@ -16,15 +16,15 @@ export default function Terms() {
       <h2>4. Refund of the setup fee</h2>
       <p>If we have not answered a real customer call for you within 14 days of your payment, we refund the setup fee in full. A person reviews each case. If we already answered a real customer call before you paid, the refund does not apply.</p>
       <h2>5. Cancelling</h2>
-      <p>[DRAFT, owner to confirm: how you cancel, whether any notice is needed, and whether the month already paid is refunded.]</p>
+      <p>You can cancel at any time in the oiee app (billing) or by emailing hello@oiee.io. No notice is needed. The service continues until the end of the month you have paid for. We do not refund the month already paid.</p>
       <h2>6. Recording and calls</h2>
       <p>You are responsible for telling callers about recording and for following the laws that apply to your calls. [DRAFT, a lawyer to check.]</p>
       <h2>7. What oiee does not do</h2>
       <p>oiee does not give repair, medical, legal or financial advice, and it does not promise a booking until your calendar has saved it. It is software and can make mistakes; review your calls in the oiee app.</p>
       <h2>8. Limits of our responsibility and governing law</h2>
-      <p>[DRAFT, a lawyer to write: limit of liability, governing law, company details for Maznah Media Group LLC.]</p>
+      <p>oiee is run by Maznah Media Group LLC. These terms are governed by the law of the State of Wyoming, USA. To the extent the law allows, our total liability to you is limited to the fees you paid us in the 12 months before the claim, and we are not liable for indirect damages or lost profits.</p>
       <h2>9. Contact</h2>
-      <p>See the contact details at the bottom of the home page.</p>
+      <p>Email hello@oiee.io.</p>
     </LegalPage>
   );
 }
