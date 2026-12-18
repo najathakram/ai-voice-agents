@@ -43,3 +43,5 @@
 {"type":"run","date":"2026-12-18","task":"P64","what":"PR 138 C2 PR-1 neutral auth answers, sign-up flag, reset Send again","agents":2,"tokens":16999473,"minutes":120,"reviewRounds":2,"result":"merged","sha":"3bbd6c5"}
 {"type":"run","date":"2026-12-18","task":"Q99","what":"PR 132 Q99 PR1 first-payment rule (dark)","agents":3,"tokens":22301633,"minutes":300,"reviewRounds":2,"result":"merged","sha":"68abdac"}
 {"type":"run","date":"2026-12-18","task":"Q102","what":"PR 141 Q102 flaky mobile toast dismiss; code map refresh","agents":1,"tokens":9399672,"minutes":70,"reviewRounds":1,"result":"merged","sha":"2024c96"}
+{"type":"run","date":"2026-12-18","task":"Q98","what":"PR 144 Q98 money follow-ups","agents":3,"tokens":37638754,"minutes":150,"reviewRounds":2,"result":"merged","sha":"37b98c0"}
+{"type":"run","date":"2026-12-18","task":"Q107","what":"PR 146 inbox lease, fail-mark errors, CSV guard (Q107 Q111 Q112)","agents":1,"tokens":11074026,"minutes":70,"reviewRounds":1,"result":"merged","sha":"37b98c0"}
