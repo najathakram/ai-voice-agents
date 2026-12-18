@@ -64,11 +64,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: persist "a write has begun" before sending it, and treat any begun write without a recorded outcome as timed out: wait, then look up. Never conclude "absent" from a lookup made before the write's deadline has passed.
 - Guard: S2-fix-brief-4 F1 (pgTAP per op, late-landing create whose record is never sent). Not merged yet.
 
-## L-032 domain: setting state to the value it already holds does nothing
-- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
-- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
-- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
-
 ## L-034 testing: only role locators skip the hidden copy a streamed page holds
 - Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
 - Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
@@ -226,7 +221,13 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
 - Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
 
-## L-093 security: a switch that only guards a page or a route is not a gate
+## L-093 domain: a serial batch on one lease checks the lease before each row
+- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
+- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
+- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
+- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
+
+## L-094 security: a switch that only guards a page or a route is not a gate
 - Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` straight through the Data API (or open /welcome) and get a business.
 - Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
 - Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths (invited, owner, replay) before the new check; test it by calling the function as the client with the switch off, and watch that fail on the old code.

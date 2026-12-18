@@ -290,6 +290,11 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Lesson: a role check compares the token's issue time (iat) with the grant time and refuses older tokens; recovery steps end sessions through the provider's own API, never a direct table update, and grant last.
 - Guard: supabase/tests/database/031_launch_i_token_after_grant.test.sql (migration 20261213110000); docs/09-operations.md Lost phone steps.
 
+## L-032 domain: setting state to the value it already holds does nothing
+- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
+- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
+- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
+
 Archived 2026-12-18 (sign-up gate PR): L-086 (1 citation outside the register, guarded by tests/e2e/appointments.spec.ts), the least cited fully-guarded entry after L-081, which stays.
 
 ## L-086 testing: a test that says "nothing happened" must first prove the action was tried
