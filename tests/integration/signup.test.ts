@@ -1,5 +1,6 @@
 /**
- * Self sign-up, database half: two tabs at once make one business, and an unpaid self-created business cannot start a
+ * Self sign-up, database half: with sign-up closed (no ticket) a signed-in caller gets no business even by calling the
+ * database function directly; two tabs at once make one business, and an unpaid self-created business cannot start a
  * phone check even by calling the database function directly (the way PostgREST exposes it). Real Auth users and the
  * real signed-in client; synthetic data; only this file's own rows are asserted on (L-008).
  */
@@ -10,9 +11,16 @@ import { serviceClient } from "../support/local-db";
 import { MAILPIT, waitForMail } from "../support/team";
 
 const db = serviceClient();
+const allow = async (userId: string) => {
+  const { error } = await db.rpc("signup_allow_service", { p_user_id: userId });
+  if (error) throw error;
+};
 
-/** A confirmed person with sign-up metadata and no business, signed in (what /welcome sees after the email link). */
-async function newcomer(businessName: string) {
+/**
+ * A confirmed person with sign-up metadata and no business, signed in (what /welcome sees after the email link). By default
+ * sign-up is open for them: the sign-up ticket /welcome writes while SITE_SIGNUP_OPEN is on is written here too.
+ */
+async function newcomer(businessName: string, opts: { ticket?: boolean } = {}) {
   const email = `signup-${randomUUID().slice(0, 8)}@synthetic.test`;
   const password = `Syn-${randomBytes(12).toString("base64url")}9a`;
   const { data, error } = await db.auth.admin.createUser({
@@ -27,6 +35,7 @@ async function newcomer(businessName: string) {
   });
   const { error: signInError } = await client.auth.signInWithPassword({ email, password });
   if (signInError) throw signInError;
+  if (opts.ticket !== false) await allow(data.user.id);
   return { client, userId: data.user.id };
 }
 
@@ -34,6 +43,22 @@ async function newcomer(businessName: string) {
 // owner is an audit actor. Names are unique per run and every assertion uses this file's own ids (L-008, as team.test.ts).
 
 describe("signup_create_business", () => {
+  it("sign-up closed: a confirmed signed-in person with no ticket gets no business, even by calling the function directly", async () => {
+    const p = await newcomer("Closed Door Plumbing (synthetic)", { ticket: false });
+    const { data, error } = await p.client.rpc("signup_create_business");
+    expect(error).toBeNull();
+    expect(data).toEqual({ error: "not_found" });
+    const { count } = await db.from("tenants").select("id", { count: "exact", head: true }).eq("signed_up_by", p.userId);
+    expect(count).toBe(0);
+    const { count: members } = await db.from("memberships").select("tenant_id", { count: "exact", head: true }).eq("user_id", p.userId);
+    expect(members).toBe(0);
+    // The ticket cannot be written from the browser either.
+    const own = await p.client.rpc("signup_allow_service", { p_user_id: p.userId });
+    expect(own.error).not.toBeNull();
+    const again = await p.client.rpc("signup_create_business");
+    expect(again.data).toEqual({ error: "not_found" });
+  });
+
   it("two concurrent calls (two tabs) make one business", async () => {
     const p = await newcomer("Two Tabs Plumbing (synthetic)");
     const [x, y] = await Promise.all([p.client.rpc("signup_create_business"), p.client.rpc("signup_create_business")]);
@@ -90,6 +115,7 @@ describe("sign-up through the real path", () => {
     const verified = await client.auth.verifyOtp({ token_hash: tokenHash!, type: "email" });
     expect(verified.error).toBeNull();
 
+    await allow(verified.data.user!.id);
     const made = await client.rpc("signup_create_business");
     expect(made.error).toBeNull();
     const answer = made.data as { ok: boolean; tenant_id: string; created: boolean };
