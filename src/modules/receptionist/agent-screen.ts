@@ -41,7 +41,7 @@ const MESSAGES: Record<AgentCode, string> = {
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
   changed: "This changed after the page loaded. Check the new version, then try again.",
   price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
-  no_draft: "There is nothing to publish. Save a change first.",
+  no_draft: "There is nothing to approve. Save a change first.",
   not_found: "That item is gone. Reload the page.",
   number_unavailable: "That number cannot be used. Choose a different number.",
   failed: "That did not save. Try again.",

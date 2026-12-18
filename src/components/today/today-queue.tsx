@@ -98,7 +98,7 @@ export interface TodayQueueProps {
   /** Callers who need you. */
   needsCount: number;
   answered7d: number;
-  /** The business is live (tenant status is not onboarding). */
+  /** The business is live (see `isLive`: not onboarding, or it has answered a call this week). */
   live: boolean;
   /** The shared "Updated 11:02" line. */
   updated?: React.ReactNode;

@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CallDetailView } from "@/components/calls/call-detail-view";
 import { parseTab, todayHref } from "@/components/today/href";
+import { isLive } from "@/components/today/live";
 import type { QueueItem } from "@/components/today/queue-card";
 import { DetailFrame, TodayQueue } from "@/components/today/today-queue";
 import type { OtherCall } from "@/components/today/other-calls";
@@ -127,7 +128,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
         needsCount={data.needsCallers}
         updated={<ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />}
         answered7d={data.answered7d}
-        live={ctx.active.tenant.status !== "onboarding"}
+        live={isLive(ctx.active.tenant.status, data.answered7d)}
         items={items}
         truncated={data.truncated}
         selectedId={selectedId}

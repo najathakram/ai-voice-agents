@@ -48,7 +48,7 @@ async function open(page: Page, role: Role) {
   );
 }
 
-test("owner: adds a question as a draft, publishes it, adds a price as a draft and approves it, saves the transfer number", async ({ page }) => {
+test("owner: adds a question as a draft, approves it, adds a price as a draft and approves it, saves the transfer number", async ({ page }) => {
   await open(page, "owner");
   await expect(page.getByRole("heading", { level: 1, name: "Receptionist" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
@@ -114,7 +114,7 @@ test("staff: sees the permission state, not the screen", async ({ page }) => {
 
 const owner = (page: Page) => open(page, "owner");
 
-test("Q63: saving, removing and publishing a question keeps what is typed in the other forms, and the message stays", async ({ page }) => {
+test("Q63: saving, removing and approving a question keeps what is typed in the other forms, and the message stays", async ({ page }) => {
   await owner(page);
   await page.getByLabel("Name", { exact: true }).fill("Typed office");
   await page.getByLabel("Phone number", { exact: true }).fill("(512) 555-0190");
@@ -314,7 +314,7 @@ test("transfer form: a normal save leaves no false leave-site prompt, and an unt
   expect(seen).toEqual([]);
 });
 
-test("Q63 follow-up: Remove and Publish ask before dropping unsaved text, and a stale save keeps it", async ({ page, context }) => {
+test("Q63 follow-up: Remove and Approve ask before dropping unsaved text, and a stale save keeps it", async ({ page, context }) => {
   await owner(page);
   const q = `Ask first ${world.suffix}?`;
   await page.getByRole("button", { name: "Add a question" }).click();

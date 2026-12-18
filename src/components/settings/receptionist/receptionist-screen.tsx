@@ -91,7 +91,7 @@ function useRun() {
 }
 
 /**
- * The open form of an Edit-in-place list. Anything that would drop typed text (another Edit, Remove, Publish) asks first via
+ * The open form of an Edit-in-place list. Anything that would drop typed text (another Edit, Remove, Approve) asks first via
  * `ask`; a reload or tab close warns (Q71). `onChange` runs when a form opens or closes (clears a stale field error).
  */
 function useEditing<T extends object>(onChange?: () => void) {

@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CountHeadline } from "@/components/today/count-headline";
+import { isLive } from "@/components/today/live";
 
 const render = (count: number, live: boolean, answered7d = 0) =>
   renderToStaticMarkup(createElement(CountHeadline, { count, answered7d, live, headingRef: null }));
@@ -27,5 +28,14 @@ describe("Today headline: the not-live state (X9)", () => {
       expect(html).toContain("callers need you");
       expect(html).toContain("3 calls answered in the last 7 days.");
     }
+  });
+});
+
+describe("isLive: when Today says the receptionist is answering", () => {
+  it("an active business is live", () => expect(isLive("active", 0)).toBe(true));
+  it("an onboarding business with no calls is not live", () => expect(isLive("onboarding", 0)).toBe(false));
+  it("an onboarding business that answered a call this week is live (test calls), so its headline is not the not-answering line", () => {
+    expect(isLive("onboarding", 2)).toBe(true);
+    expect(render(0, isLive("onboarding", 2), 2)).toContain("You are all caught up");
   });
 });
