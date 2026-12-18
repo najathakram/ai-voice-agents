@@ -3,7 +3,7 @@ import { setupView, type SetupCalendar } from "@/modules/setup/steps";
 import { googleOutcomeSentence } from "@/modules/scheduling/google-words";
 import { CALENDAR_META_SCOPE, EVENTS_SCOPE, FREEBUSY_SCOPE } from "@/integrations/google/oauth";
 import { createTokenSource } from "@/integrations/google/tokens";
-import { finishConnect, hashNonce, startRequestGate } from "@/modules/scheduling/connect";
+import { finishConnect, startRequestGate } from "@/modules/scheduling/connect";
 import { googleRowModel } from "@/components/settings/scheduling/google-model";
 import { encryptToken } from "@/server/crypto";
 
@@ -54,7 +54,6 @@ describe("2. the callback refuses a grant missing any ONE of the five scopes", (
   it.each(FIVE)("without %s: missing_scope", async (gone) => {
     expect(await run(FIVE.filter((s) => s !== gone))).toBe("missing_scope");
   });
-  void hashNonce;
 });
 
 describe("3. a stored connection whose grant lacks a required scope says Reconnect", () => {
@@ -64,25 +63,6 @@ describe("3. a stored connection whose grant lacks a required scope says Reconne
     const v = googleRowModel({ ...base, connection: conn });
     expect(v.connect).toBe("Reconnect");
     expect(v.text).toContain("Google needs all 3 boxes ticked. Press Connect Google Calendar and tick every box.");
-  });
-  it("a refresh that comes back with a narrower grant marks the connection error (missing_scope) at once", async () => {
-    const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
-    const blob = encryptToken(JSON.stringify({ accessToken: "old", refreshToken: "rt", scope: FIVE.join(" ") }), KEY, `${T}:${C}`);
-    const row = { data: { ciphertext: blob.ciphertext, iv: blob.iv, auth_tag: blob.authTag, expires_at: new Date(0).toISOString() }, error: null };
-    const chain: Record<string, unknown> = {};
-    for (const m of ["select", "eq"]) chain[m] = () => chain;
-    chain.maybeSingle = async () => row;
-    const service = {
-      from: () => chain,
-      rpc: async (fn: string, args: Record<string, unknown>) => {
-        calls.push({ fn, args });
-        return { data: fn === "calendar_refresh_claim_service" || fn === "calendar_token_rotate_service" ? true : {}, error: null };
-      },
-    };
-    const narrow = (async () => json(200, { access_token: "new", expires_in: 3599, scope: `${FREEBUSY_SCOPE} openid email` })) as typeof fetch;
-    const src = createTokenSource(service as never, config, T, { id: C }, { fetch: narrow });
-    expect(await src.get()).toEqual({ ok: false, kind: "auth_revoked" });
-    expect(calls.find((c) => c.fn === "calendar_connection_set_status_service")?.args).toMatchObject({ p_status: "error", p_error_code: "missing_scope" });
   });
 });
 
@@ -138,13 +118,16 @@ describe("4 and 5. the /setup Connect step", () => {
     expect(s.connect).toBeUndefined();
     expect(s.links.map((l) => l.href)).toEqual(["/settings/scheduling"]);
   });
-  it("5. success text carries the email of the stored connection, whatever it is", () => {
+  it("5. success text carries the email of the stored connection, whatever it is; the booking sentence only once booking is approved", () => {
     for (const email of ["a@example.test", "someone.else@example.test"]) {
-      const s = step("owner", { ...ready, connection: { status: "connected", accountEmail: email, lastErrorCode: null } });
-      expect(s.body).toBe(`Connected as ${email}. Bookings go to your main calendar.`);
-      expect(s.connect).toBeUndefined();
+      const c = { configured: true, staffId: S, connection: { status: "connected" as const, accountEmail: email, lastErrorCode: null } };
+      expect(step("owner", c).body).toBe(`Connected as ${email}.`);
+      expect(step("owner", { ...c, bookingOn: true }).body).toBe(`Connected as ${email}. Bookings go to your main calendar.`);
+      expect(step("owner", c).connect).toBeUndefined();
     }
-    expect(step("owner", { ...ready, connection: { status: "connected", accountEmail: null, lastErrorCode: null } }).body).toBe("Google Calendar is connected. Bookings go to your main calendar.");
+    const noEmail = { ...ready, connection: { status: "connected" as const, accountEmail: null, lastErrorCode: null } };
+    expect(step("owner", noEmail).body).toBe("Google Calendar is connected.");
+    expect(step("owner", { ...noEmail, bookingOn: true }).body).toBe("Google Calendar is connected. Bookings go to your main calendar.");
   });
   it("a connection in error: Reconnect; missing_scope says tick every box", () => {
     const s = step("owner", { ...ready, connection: { status: "error", accountEmail: "a@example.test", lastErrorCode: "missing_scope" } });

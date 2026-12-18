@@ -22,6 +22,8 @@ export interface SetupStep {
 /** What /setup knows about the signed-in person's Google Calendar. staffId is their own person row in this business, if any. */
 export interface SetupCalendar {
   configured: boolean;
+  /** Booking is approved (compile.ts bookingApproved): only then do bookings go to the calendar. */
+  bookingOn?: boolean;
   staffId: string | null;
   connection: { status: "connected" | "error"; accountEmail: string | null; lastErrorCode: string | null } | null;
 }
@@ -42,7 +44,7 @@ function calendarStep(role: MemberRole, cal: SetupCalendar): Omit<SetupStep, "ti
   const c = cal.connection;
   if (c?.status === "connected") {
     const who = c.accountEmail ? `Connected as ${c.accountEmail}.` : "Google Calendar is connected.";
-    return { body: `${who} Bookings go to your main calendar.`, links: scheduling, agreement: false };
+    return { body: cal.bookingOn ? `${who} Bookings go to your main calendar.` : who, links: scheduling, agreement: false };
   }
   if (!cal.configured) return { body: "Calendar connect opens soon.", links: [], agreement: false };
   if (role !== "owner") return { body: "Ask an owner to connect Google Calendar.", links: [], agreement: false };
