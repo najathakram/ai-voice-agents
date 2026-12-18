@@ -43,6 +43,7 @@
     "@fullcalendar/react": "7.1.5",
     "@googleapis/calendar": "20.2.0",
     "@gsap/react": "2.1.2",
+    "@marsidev/react-turnstile": "1.7.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
     "class-variance-authority": "0.7.1",
