@@ -268,7 +268,9 @@ describe("4. the owner is told about the call (bell and email by their choice; t
     sms.live = config.TEXTS_LIVE === "on" && Boolean(config.TWILIO_ACCOUNT_SID && config.TWILIO_AUTH_TOKEN);
     expect(email.hasKey).toBe(true);
     expect(sms.live).toBe(false);
-    await deliverNotificationsBatch({ limit: 100 }, db, { email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: config.APP_BASE_URL ?? null, send: defaultSendDeps(db, sms) });
+    // The claim takes at most 100 rows across every business, oldest first, and other specs' alerts now email by default: drain until ours is out.
+    const deps = { email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: config.APP_BASE_URL ?? null, send: defaultSendDeps(db, sms) };
+    for (let i = 0; i < 30 && !email.delivered.some((m) => m.to === ownerEmail); i += 1) if ((await deliverNotificationsBatch({ limit: 100 }, db, deps)).claimed === 0) break;
     const mine = email.delivered.filter((m) => m.to === ownerEmail);
     expect(mine).toHaveLength(1);
     expect(mine[0]!.text).toContain(`${APP_BASE_URL}/calls/${call.id}`);
