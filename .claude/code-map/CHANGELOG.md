@@ -30,4 +30,4 @@
 - **2026-12-15** P52: Settings 'Call forwarding' section (settings/(sections)/forwarding/page.tsx, modules/settings/forwarding.ts; reads phone_numbers.forwarding_did, guidance only, links Pause); tests settings-forwarding (unit, e2e).
 - **2026-12-15** P54 + P56: MetricsPanel mounted on /admin; /api/exports/customers + customers_export_record (20261215000000) + Export button on Customers (ExportDialog `kind`).
 - **2026-12-15** P48: requireMembership routes a platform admin with no business to /admin (tests/integration/admin-landing.test.ts, L-082); ops doc grant via linked CLI.
-- **2026-12-14** PRs 82 to 85: Q45 voice booking (voice.ts, voice-deps.ts, tool routes, migration 20261214010000, pgTAP 035, L-081); Q45-F1 slotInputFor reads free/busy at once; P17 task hook roots at the edited repo, hook and resume scan say STALE when behind origin (L-080). mappedSha to 60886f6.
+Older entries: `git log -- .claude/code-map`
