@@ -55,13 +55,13 @@ describe("billing is connected only for a key the adapter accepts (m8)", () => {
 });
 
 describe("loadBillingState (the /setup reader for non-owners)", () => {
-  function fake(rows: unknown[]) {
+  function fake(rows: unknown[], payments = 0) {
     const calls: Array<{ table: string; eq: [string, unknown][] }> = [];
     const client = {
       from(table: string) {
         const call = { table, eq: [] as [string, unknown][] };
         calls.push(call);
-        const q = { select: () => q, eq: (c: string, v: unknown) => (call.eq.push([c, v]), Promise.resolve({ data: rows, error: null })) };
+        const q = { select: () => q, eq: (c: string, v: unknown) => (call.eq.push([c, v]), Promise.resolve({ data: rows, count: table === "billing_payments" ? payments : null, error: null })) };
         return q;
       },
     };
@@ -74,6 +74,23 @@ describe("loadBillingState (the /setup reader for non-owners)", () => {
     expect(calls).toEqual([{ table: "billing_subscriptions", eq: [["tenant_id", "tenant-1"]] }]);
     expect(out.state).toBe("active");
     expect(out.plan).toMatchObject({ setupCents: 45_600, monthlyCents: 12_300, allowanceMinutes: 100 });
+  });
+
+  const sub = (status: string) => ({ id: "s1", status, created_at: "2026-12-01T00:00:00Z", pause_collection: false, cancel_at_period_end: false, current_period_end: null, past_due_since: null });
+
+  it("a trialing subscription is the trial state and reads no payment rows", async () => {
+    const { calls, client } = fake([sub("trialing")]);
+    const out = await loadBillingState("t", { client, plan: plan("price_m") });
+    expect(out).toMatchObject({ state: "trial", firstPaymentRecorded: false });
+    expect(calls.map((c) => c.table)).toEqual(["billing_subscriptions"]);
+  });
+
+  it("past_due is told apart by whether a first payment was recorded (existence only, scoped to the tenant)", async () => {
+    const none = fake([sub("past_due")], 0);
+    expect((await loadBillingState("t-1", { client: none.client, plan: plan(null) })).firstPaymentRecorded).toBe(false);
+    const paid = fake([sub("past_due")], 1);
+    expect((await loadBillingState("t-1", { client: paid.client, plan: plan(null) })).firstPaymentRecorded).toBe(true);
+    expect(paid.calls[1]).toEqual({ table: "billing_payments", eq: [["tenant_id", "t-1"]] });
   });
 
   it("no rows is none, and a read error throws", async () => {

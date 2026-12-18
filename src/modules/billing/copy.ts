@@ -104,6 +104,8 @@ export interface StateCopyInput {
   graceEndIso: string | null;
   monthlyCents: number;
   setupCents: number;
+  /** Read only in the trial state: a cancel during the trial means nothing is charged. */
+  cancelAtPeriodEnd?: boolean;
 }
 
 export interface StateCopy {
@@ -118,6 +120,10 @@ export function stateCopy(i: StateCopyInput): StateCopy {
       return stateNone(i.monthlyCents, i.setupCents);
     case "incomplete":
       return { title: "Your payment did not finish", body: "Your plan is not active yet. Open billing to finish paying, or contact us." };
+    case "trial":
+      return i.cancelAtPeriodEnd
+        ? { title: "Your trial is ending", body: "You will not be charged. Your plan ends when the trial does." }
+        : { title: "Your trial is running", body: end ? `You are not charged until ${end}. Cancel before then and you pay nothing.` : "You are not charged until the trial ends. Cancel before then and you pay nothing." };
     case "active":
       return { title: "Your plan is active", body: end ? `It renews on ${end}.` : "It renews each month." };
     case "collection_paused":
