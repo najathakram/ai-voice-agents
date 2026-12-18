@@ -505,12 +505,14 @@ async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: 
   const plan = await ctx.store.planForSubscription(sub.id);
   if (!plan) throw new Error("subscription_not_applied");
   if (plan.setupCents <= 0 || !plan.setupPriceId) return "no_setup_fee";
+  // No trial on this subscription (trial_days 0): nothing to add and nothing late.
+  if (sub.trialEnd == null) return "no_trial";
 
   // Every item, pending or already invoiced: one that was billed already means this is a late redelivery, not a gap.
   const items = await ctx.stripe.invoiceItems.list({ customerId });
   if (items.some((i) => i.metadata[SETUP_ITEM_KEY] === sub.id)) return "setup_item_exists";
 
-  const early = sub.status === "trialing" && sub.trialEnd != null && sub.trialEnd * 1000 - ctx.now() > SETUP_ITEM_MIN_LEAD_MS;
+  const early = sub.status === "trialing" && sub.trialEnd * 1000 - ctx.now() > SETUP_ITEM_MIN_LEAD_MS;
   if (!early) {
     await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id });
     return "setup_item_late";
@@ -524,8 +526,6 @@ async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: 
 
 /** A trial that ends without ever paying leaves no setup item waiting for a later subscription's invoice. Items already invoiced stay. */
 async function cleanUpSetupItemAfterCancel(ctx: EventContext, customerId: string, subscriptionId: string): Promise<void> {
-  const sub = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
-  if (sub.trialEnd == null) return;
   const pending = await ctx.stripe.invoiceItems.list({ customerId, pending: true });
   for (const item of pending) {
     if (item.invoiceId === null && item.metadata[SETUP_ITEM_KEY] === subscriptionId) await ctx.stripe.invoiceItems.delete(item.id);

@@ -31,6 +31,7 @@ export interface PlanView {
   alertThresholds: number[];
   rounding: BillingPlan["rounding"];
   cancelAfterRefund: boolean;
+  trialDays: number;
 }
 
 export interface UsageView {
@@ -79,6 +80,7 @@ function planView(plan: BillingPlan): PlanView {
     alertThresholds: plan.alertThresholds,
     rounding: plan.rounding,
     cancelAfterRefund: plan.cancelAfterRefund,
+    trialDays: plan.trialDays,
   };
 }
 

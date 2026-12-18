@@ -32,6 +32,8 @@ export interface SetupPlan {
   setupCents: number;
   monthlyCents: number;
   allowanceMinutes: number;
+  /** 0 (or absent) means the business has no trial. */
+  trialDays?: number;
 }
 
 // The amounts come from the active plan row, never from this file (billing decision). Whole dollars read better here.
@@ -71,8 +73,10 @@ export function setupView({
   let pay: Omit<SetupStep, "title">;
   const failedFirstCharge = (billingState === "grace" || billingState === "collection_paused") && !firstPaymentRecorded;
   // A recorded first payment in grace or paused: telling them to pay it again would be false; Billing shows the problem.
-  // Active or ending with no payment on record is a trial that has just ended: not paid yet (Q99).
-  const awaitingFirstPayment = billingState === "trial" || ((billingState === "active" || billingState === "ending") && !firstPaymentRecorded);
+  // With trials on, active or ending with no payment on record is a trial that has just ended: not paid yet (Q99). With no trial
+  // it is a paying business whose invoice.paid has not landed, and keeps the paid text.
+  const awaitingFirstPayment =
+    billingState === "trial" || ((billingState === "active" || billingState === "ending") && !firstPaymentRecorded && (plan.trialDays ?? 0) > 0);
   if (awaitingFirstPayment) {
     pay = {
       body: `Your trial is running and nothing has been charged yet. Your number is connected after your first payment. ${

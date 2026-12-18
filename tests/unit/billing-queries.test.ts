@@ -79,7 +79,7 @@ describe("loadBillingState (the /setup reader for non-owners)", () => {
       { table: "billing_payments", eq: [["tenant_id", "tenant-1"]] },
     ]);
     expect(out.state).toBe("active");
-    expect(out.plan).toMatchObject({ setupCents: 45_600, monthlyCents: 12_300, allowanceMinutes: 100 });
+    expect(out.plan).toMatchObject({ setupCents: 45_600, monthlyCents: 12_300, allowanceMinutes: 100, trialDays: 0 });
   });
 
   const sub = (status: string) => ({ id: "s1", status, created_at: "2026-12-01T00:00:00Z", pause_collection: false, cancel_at_period_end: false, current_period_end: null, past_due_since: null });

@@ -731,8 +731,18 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(1);
   });
 
+  it("a subscription with no trial (trial_days 0) makes no item and raises no alert, whatever its status", async () => {
+    for (const status of ["trialing", "active"]) {
+      const h = harness({ stripe: { subscriptions: { retrieve: async () => sub({ status, trialEnd: null }) } } });
+      await handleStripeInboxRow({ payload: session() }, h.deps);
+      expect(h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+      expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(0);
+      expect(h.alerts).toEqual([]);
+    }
+  });
+
   it("under an hour left, or no longer trialing: no item, one setup_item_late alert", async () => {
-    for (const late of [trialing({ trialEnd: Math.floor(NOW / 1000) + 1_800 }), sub({ status: "active", trialEnd }), trialing({ trialEnd: null })]) {
+    for (const late of [trialing({ trialEnd: Math.floor(NOW / 1000) + 1_800 }), sub({ status: "active", trialEnd })]) {
       const h = harness({ stripe: { subscriptions: { retrieve: async () => late }, invoiceItems: { list: async () => [] } } });
       await handleStripeInboxRow({ payload: session() }, h.deps);
       expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(0);
@@ -781,7 +791,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const h = harness({
       held: [{ id: "row1", stripe_subscription_id: "sub_1", status: "canceled" }],
       stripe: {
-        subscriptions: { retrieve: async () => trialing({ status: "canceled" }) },
+        subscriptions: { retrieve: async () => sub({ status: "canceled" }) },
         invoiceItems: {
           list: async () => [ours, { ...ours, id: "ii_other", metadata: { setup_for_subscription: "sub_other" } }, { ...ours, id: "ii_billed", invoiceId: "in_9" }],
           delete: async (id: string) => void deletedIds.push(id),
@@ -1015,10 +1025,11 @@ describe("customer.subscription.deleted", () => {
     expect(h.writes.overageToFinalReview).toEqual([{ id: PERIOD, from: "awaiting_approval" }]);
   });
 
-  it("with no waiting period it never lists Stripe's invoice items", async () => {
-    const h = harness({ held, stripe: { subscriptions: { retrieve: async () => sub({ status: "canceled" }) } } });
+  it("with no waiting period it deletes nothing (only the pending setup-item list is read)", async () => {
+    const h = harness({ held, stripe: { subscriptions: { retrieve: async () => sub({ status: "canceled" }) }, invoiceItems: { list: async () => [] } } });
     await handleStripeInboxRow({ payload: deleted }, h.deps);
-    expect(h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+    expect(h.fake.callsOf("invoiceItems.delete")).toHaveLength(0);
+    expect(h.writes.overageToFinalReview).toBeUndefined();
   });
 });
 
