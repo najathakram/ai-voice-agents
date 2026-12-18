@@ -69,6 +69,7 @@ export function createCheckoutStore(client: SupabaseClient = createServiceClient
       return (data ?? []).map((r) => String((r as { status: string }).status));
     },
     async hasPaymentHistory(tenantId) {
+      // ANY payment row counts, even one refunded in full: the setup fee is charged once per business, because the setup fee refund row is unique per business (Q113 holds the owner question).
       const { data, error } = await client.from("billing_payments").select("id").eq("tenant_id", tenantId).limit(1);
       if (error) throw new Error("billing read failed");
       return (data ?? []).length > 0;

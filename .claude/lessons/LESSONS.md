@@ -22,6 +22,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: review found the toast's `role="status"` on an element that mounted already holding its text, so screen readers could miss "Marked done." and the failed-save message.
 - Lesson: one always-mounted `role="status"` wrapper per screen; messages are rendered into it. Never put the role on the element that appears and disappears.
 - Guard: tests/e2e/today.spec.ts finds the status region when empty and asserts focus never falls to `<body>` after Undo or Dismiss.
+- Again (Q102, PR 141, 2026-12-18): an e2e helper clicked a toast's Dismiss once and then waited for the region to empty; on mobile CI the click landed on a toast still mounting and was lost. Retry the action and its check together (`expect(async () => {...}).toPass()`), never a single click followed by a long wait. Guard: tests/e2e/customers.spec.ts dismissToast.
 
 ## L-017 domain: every function that locks two related rows takes them in one order
 - Symptom: merge (contact, then jobs) against a stage change (job, then contact) deadlocked under 20 parallel rounds; a call linked during a merge landed on the merged-away contact.
@@ -141,12 +142,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Again (PR 109, 2026-12-15): a new "No show" button was the first to write a status that an older function did not count, so a booked call went back to "Needs you". Before a button writes a status, search every list of statuses in the SQL and the code.
 - Guard: supabase/tests/database/026_launch_c_claim_skips.test.sql (removed person and two-week-old text, both with a fallback email).
 
-## L-068 security: a role check must ignore sessions issued before the role was granted
-- Symptom: PR 37's lost-phone steps deleted the admin row, removed the factor and later granted the role again; a token the lost device refreshed in between became admin again (shown on a local stack).
-- Root cause: deleting a role row or a factor ends no session that already exists; only a password change through Auth signs sessions out, and a refreshed token carries a fresh aal2 and totp entry.
-- Lesson: a role check compares the token's issue time (iat) with the grant time and refuses older tokens; recovery steps end sessions through the provider's own API, never a direct table update, and grant last.
-- Guard: supabase/tests/database/031_launch_i_token_after_grant.test.sql (migration 20261213110000); docs/09-operations.md Lost phone steps.
-
 ## L-069 domain: a transaction that updates a row twice locks that row's parents first
 - Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
 - Root cause: the second update of a visit in one transaction re-checks its foreign keys and takes KEY SHARE on the customer after the visit, the reverse of the house order (L-017).
@@ -225,7 +220,13 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
 - Guard: tests/unit/tenancy-model.test.ts (`shellIsStale`); tests/e2e/stale-tab.spec.ts (the soft-navigation cases).
 
-## L-092 security: a switch that only guards a page or a route is not a gate
+## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
+- Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
+- Root cause: recursive deletes on Windows (git worktree remove, robocopy /MIR, rmdir /s on some paths) can follow a directory junction and delete the target's contents, not just the link.
+- Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
+- Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
+
+## L-093 security: a switch that only guards a page or a route is not a gate
 - Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` straight through the Data API (or open /welcome) and get a business.
 - Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
 - Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths (invited, owner, replay) before the new check; test it by calling the function as the client with the switch off, and watch that fail on the old code.

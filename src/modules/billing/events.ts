@@ -129,6 +129,14 @@ export interface OverageHold {
   overage_state: string;
 }
 
+/** The business's one setup fee (D4) row: what a replay of its first payment reads to rebuild that payment's alerts. */
+export interface SetupFeeRow {
+  id: string;
+  state: string;
+  holdReason: string | null;
+  paymentId: string;
+}
+
 export interface BillingEventStore {
   tenantForCustomer(stripeCustomerId: string): Promise<string | null>;
   listSubscriptions(tenantId: string): Promise<SubscriptionRef[]>;
@@ -138,11 +146,15 @@ export interface BillingEventStore {
   recordFirstPayment(args: FirstPaymentArgs): Promise<{
     recorded: boolean;
     reason?: string;
+    /** The payment's id, also answered for a duplicate. */
+    paymentId?: string;
     d4?: string;
     d4Id?: string;
     d4State?: string;
     d4HoldReason?: string;
   }>;
+  /** The business's setup fee row, or null when it has none. Throws `billing_read_failed`: a replay must not guess. */
+  setupFeeRow(tenantId: string): Promise<SetupFeeRow | null>;
   recordRefundEvent(args: RefundEventArgs): Promise<{ applied: boolean; reason?: string; d4Id?: string; d4State?: string }>;
   holdForDispute(customerId: string, chargeId: string): Promise<{ applied: boolean; held: boolean; reason?: string }>;
   /** Closed periods of one subscription whose overage waits for a charge. */
@@ -247,11 +259,23 @@ export function createBillingEventStore(db: SupabaseClient = createServiceClient
       return {
         recorded: r.recorded === true,
         ...(typeof r.reason === "string" ? { reason: r.reason } : {}),
+        ...(typeof r.payment_id === "string" ? { paymentId: r.payment_id } : {}),
         ...(typeof r.d4 === "string" ? { d4: r.d4 } : {}),
         ...(typeof r.d4_id === "string" ? { d4Id: r.d4_id } : {}),
         ...(typeof r.d4_state === "string" ? { d4State: r.d4_state } : {}),
         ...(typeof r.d4_hold_reason === "string" ? { d4HoldReason: r.d4_hold_reason } : {}),
       };
+    },
+    async setupFeeRow(tenantId) {
+      const { data, error } = await db
+        .from("setup_fee_refunds")
+        .select("id, state, hold_reason, payment_id")
+        .eq("tenant_id", tenantId)
+        .maybeSingle();
+      if (error) throw new Error("billing_read_failed");
+      if (!data) return null;
+      const r = data as Row;
+      return { id: String(r.id), state: String(r.state), holdReason: typeof r.hold_reason === "string" ? r.hold_reason : null, paymentId: String(r.payment_id) };
     },
     async recordRefundEvent(a) {
       const { data, error } = await db.rpc("billing_record_refund_event", {
@@ -554,18 +578,54 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
     if (result.reason === "unknown_subscription") throw new Error("subscription_not_applied");
     // The invoice is paid above $0 but its charge reads $0 (not captured yet): retry, never drop a real payment.
     if (result.reason === "zero_amount") throw new Error("first_payment_charge_not_captured");
+    if (result.reason === "duplicate") {
+      // Recorded by an earlier run that may have died before its alerts: raise them again from our own rows. The keys are
+      // the same, so a replay that did not need it adds no second message. Any doubt throws, so the row is retried.
+      if (!result.paymentId) throw new Error("first_payment_duplicate_without_id");
+      await raisePaymentAlerts(ctx, tenantId, invoice.id, await replayFacts(ctx, tenantId, invoice.currency, plan.currency, result.paymentId));
+      return { tenantId, outcome: "duplicate" };
+    }
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
-  if (result.d4 === "none" && result.reason === "currency_mismatch") {
-    await ctx.alert("currency_mismatch", { tenant_id: tenantId, invoice_id: invoice.id });
-  } else if (result.d4 === "created" && result.d4State === "held") {
-    await ctx.alert("setup_fee_held", { tenant_id: tenantId, invoice_id: invoice.id, ...(result.d4Id ? { d4_id: result.d4Id } : {}) });
+  await raisePaymentAlerts(ctx, tenantId, invoice.id, {
+    currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch",
+    held: result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null,
+  });
+  return { tenantId, outcome: "first_payment_recorded" };
+}
+
+/** What a recorded first payment tells staff: a currency problem, a held setup fee (and why), else just that it was paid. */
+interface PaymentAlertFacts {
+  currencyMismatch: boolean;
+  held: { d4Id: string | undefined; lineMissing: boolean } | null;
+}
+
+/** The one alert block of a first payment, for the run that recorded it and for any replay. Alert keys are stable per ids. */
+async function raisePaymentAlerts(ctx: EventContext, tenantId: string, invoiceId: string, facts: PaymentAlertFacts): Promise<void> {
+  if (facts.currencyMismatch) {
+    await ctx.alert("currency_mismatch", { tenant_id: tenantId, invoice_id: invoiceId });
+  } else if (facts.held) {
+    await ctx.alert("setup_fee_held", { tenant_id: tenantId, invoice_id: invoiceId, ...(facts.held.d4Id ? { d4_id: facts.held.d4Id } : {}) });
   }
   // Every first payment, self-created or not: staff connect the number after it. Raised after the money alerts so a
   // failure here cannot lose them. One key per business, so a replay adds none.
   // Checkout promised a setup fee and the invoice carries none: staff must not connect a number on this charge.
-  await ctx.alert(result.d4HoldReason === "setup_line_missing" ? "setup_line_missing" : "new_business_paid", { tenant_id: tenantId });
-  return { tenantId, outcome: "first_payment_recorded" };
+  await ctx.alert(facts.held?.lineMissing ? "setup_line_missing" : "new_business_paid", { tenant_id: tenantId });
+}
+
+/**
+ * The facts of an already recorded first payment, from our own rows as they are now (a hold released since raises
+ * `new_business_paid` and no `setup_fee_held`). The database wrote either this payment's setup fee row, an earlier one's
+ * (the business already had its row), or none because the currencies differed; anything else is unknown and throws.
+ */
+async function replayFacts(ctx: EventContext, tenantId: string, invoiceCurrency: string, planCurrency: string, paymentId: string): Promise<PaymentAlertFacts> {
+  const row = await ctx.store.setupFeeRow(tenantId);
+  if (!row) {
+    if (invoiceCurrency.toLowerCase() === planCurrency.toLowerCase()) throw new Error("first_payment_state_unknown");
+    return { currencyMismatch: true, held: null };
+  }
+  const heldNow = row.paymentId === paymentId && row.state === "held" && (row.holdReason === "setup_mismatch" || row.holdReason === "setup_line_missing");
+  return { currencyMismatch: false, held: heldNow ? { d4Id: row.id, lineMissing: row.holdReason === "setup_line_missing" } : null };
 }
 
 // ---------------------------------------------------------------- refunds and disputes
