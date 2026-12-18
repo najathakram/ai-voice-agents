@@ -39,6 +39,11 @@ async function fillAndSubmit(page: Page, v: { business: string; email: string; p
 const HELP = "No email after a few minutes? Check your spam folder, then tap Send again. Still nothing? Write to hello@oiee.io and we will help.";
 const SENT_AGAIN = "Sent again. It can take a few minutes to arrive.";
 
+/** Moves the page clock past the 60 second wait on Send again, one second at a time so the countdown re-renders between ticks. */
+async function skipResendWait(page: Page) {
+  for (let i = 0; i < 61; i++) await page.clock.runFor(1000);
+}
+
 /** The confirmation link from the caught email, as a person would open it. */
 async function linkFromMail(email: string): Promise<string> {
   const mail = await waitForMail(email);
@@ -163,7 +168,7 @@ test("resend: a 429 looks like a 200", async ({ page }) => {
 
   // First the plain answer (the 200): this is what the person must also see for a 429.
   await page.route("**/auth/v1/resend*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
-  await page.clock.runFor(61_000);
+  await skipResendWait(page);
   await resend.click();
   await expect(page.getByText(SENT_AGAIN)).toBeVisible();
   await expect(page.getByRole("button", { name: /^Send again \(\d+\)$/ })).toBeVisible();
@@ -174,7 +179,7 @@ test("resend: a 429 looks like a 200", async ({ page }) => {
     hits += 1;
     return route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ code: 429, error_code: "over_email_send_rate_limit", msg: "email rate limit exceeded" }) });
   });
-  await page.clock.runFor(61_000);
+  await skipResendWait(page);
   await expect(resend).toHaveText("Send again");
   await resend.click();
   await expect.poll(() => hits).toBe(1);

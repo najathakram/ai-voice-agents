@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RESET_SENT_TEXT, SIGNUP_HELP_LINE, authAnswer, authAnswerText, emailProblem } from "@/modules/tenancy/signup-copy";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -27,19 +28,23 @@ export function ForgotPasswordForm({
     e: React.SubmitEvent<HTMLFormElement>,
   ) => {
     e.preventDefault();
+    const bad = emailProblem(email);
+    if (bad) return setError(authAnswerText(bad));
     const supabase = createClient();
     setIsLoading(true);
     setError(null);
 
     try {
       // The url which will be included in the email. This URL needs to be configured in your redirect URLs in the Supabase dashboard at https://supabase.com/dashboard/project/_/auth/url-configuration
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/auth/update-password`,
       });
-      if (error) throw error;
-      setSuccess(true);
-    } catch (error: unknown) {
-      setError(error instanceof Error ? error.message : "An error occurred");
+      // The provider's own message is never shown: what is on screen must not depend on the address.
+      const answer = authAnswer(error);
+      if (answer === "sent") setSuccess(true);
+      else setError(authAnswerText(answer));
+    } catch {
+      setError(authAnswerText("offline"));
     } finally {
       setIsLoading(false);
     }
@@ -51,13 +56,10 @@ export function ForgotPasswordForm({
         <Card>
           <CardHeader>
             <h1 className="text-2xl leading-none font-semibold">Check your email</h1>
-            <CardDescription>Password reset instructions sent</CardDescription>
           </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              If you registered using your email and password, you will receive
-              a password reset email.
-            </p>
+          <CardContent className="flex flex-col gap-4">
+            <p className="text-sm text-muted-foreground">{RESET_SENT_TEXT}</p>
+            <p className="text-sm text-muted-foreground">{SIGNUP_HELP_LINE}</p>
           </CardContent>
         </Card>
       ) : (
@@ -83,7 +85,7 @@ export function ForgotPasswordForm({
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
-                {error && <p className="text-sm text-red-500">{error}</p>}
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                 <Button type="submit" className="min-h-11 w-full" disabled={isLoading}>
                   {isLoading ? "Sending..." : "Send reset email"}
                 </Button>
