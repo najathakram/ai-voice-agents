@@ -3,17 +3,27 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-210 tasks: 3 in progress; 21 waiting on the owner; 13 queued; 0 waiting for the merge; 173 done.
+221 tasks: 13 in progress; 21 waiting on the owner; 14 queued; 0 waiting for the merge; 173 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (3)
+## In progress (13)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Q98 | Review LATER items: PR 122 ci-guards pins files not functions, Google connect from a stale tab 404s; PR 125 signed_up_by on delete set null, a refunded first payment still counts as paid; PR 127 a crash between payment record and alert loses the staff email | Each ruled fix or accept, with a test where fixed | IN_PROGRESS | nothing | 3h | 2026-12-22 | Opus reviews of PRs 122, 125, 127; Lens panel running 2026-12-18; Owner 2026-12-18: full refund of a first payment = never paid; builder started stacked on PR 132 |
 | 2 | Q99 | Owner ask: take the card at sign-up, 7-day trial and onboarding, first charge on day 7 (architect panel Full: money, signin) | Panel ruling and owner box, then a build if the owner picks it | IN_PROGRESS | nothing | 2h | owner | Owner 2026-12-17; panel ruling O2 amended; owner box chose A (card after email confirm, $898 on day 7); decision local-assets/architect-panel/2026-12-17-q99-trial; Owner 2026-12-18: renewal after a refused sign-up invoice counts as first payment; PR 132 mer... |
 | 3 | P64 | Hosted sign-up opening (C2): PR-1 neutral auth answers and sign-up flag, PR-2 Turnstile captcha, hosted config | Open sign-up on staging, then production after run A, soak, Terms and E01 | IN_PROGRESS | nothing | 8h | 2026-12-24 | Panel Full 2026-12-18 O1 amended (local decision); PR-1 builder started; owner boxes 1-6 open; PR 138 (PR-1) merged 3bbd6c5 2026-12-18 with owner-approved text; PR-2 Turnstile building; owner: open only after captcha live and lawyer-checked Terms; PR 140 (P... |
+| 4 | Q103 | MAJOR: the callback tool matches the customer from the spoken number instead of caller ID | Caller identity from caller ID (L-081 again) | IN_PROGRESS | nothing | 2h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 5 | Q104 | MAJOR: a canceled, lapsed or suspended business keeps getting answered calls and caller texts with no staff alert | Staff alert and runbook now; stop rule after owner ruling | IN_PROGRESS | nothing | 3h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report); owner to rule on stopping service |
+| 6 | Q105 | MAJOR: closed sign-up is enforced only on the page; /welcome still creates a business | Refuse on the server unless SITE_SIGNUP_OPEN; fix the runbook line | IN_PROGRESS | nothing | 2h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 7 | Q106 | MAJOR (booking off): the receptionist says a visit is booked while it is only held or pending | Booked wording only after a confirmed calendar write | IN_PROGRESS | nothing | 1h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 8 | Q107 | MINOR: inbox worker batch outlasts its lease when a provider is slow | Lease matches the batch | IN_PROGRESS | nothing | 2h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 9 | Q108 | MINOR (trial off): setup says the payment is in before the trial-end charge | First payment from a paid row only (in Q99 PR2) | IN_PROGRESS | nothing | 1h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 10 | Q109 | MINOR: a tool that times out or repeats after its write completed tells the caller it failed | Idempotent success answer | IN_PROGRESS | nothing | 1h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 11 | Q110 | MINOR: quantity-tiered prices with no quantity quote the newest tier | Ask for quantity or quote the approved base rule | IN_PROGRESS | nothing | 1h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 12 | Q111 | MINOR: a failed fail-mark on an inbox row is counted as harmless | Surface it | IN_PROGRESS | nothing | 1h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) |
+| 13 | Q112 | MINOR: CSV formula guard may miss a multi-line cell | Verify against the parser, fix if real | IN_PROGRESS | nothing | 1h | 2026-12-20 | Launch audit bug hunt 2026-12-18 (local report) (medium confidence) |
 
 ## Waiting on the owner (21)
 
@@ -41,7 +51,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-20 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject) |
 
-## Queue, in the order it will be done (13)
+## Queue, in the order it will be done (14)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -58,6 +68,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 11 | Q94 | Review minors from PRs 117 and 121: go-live list counts staff invitations as owner ones; Receptionist step links to #phone; verify-loop test misses /admin/operations; built-in transfer tool PATCH skips the type check | Pass firstOwnerInvitations.length; plain text step; add the path; refuse a same-named tool of another type | NOT_STARTED | nothing | 1h | 2026-12-18 | Opus reviews 2026-12-16 (PR 117 PASS, PR 121 PASS), none blocking |
 | 12 | Q100 | MINOR: an alert whose save fails is dropped without telling anyone | Raise or retry a failed alert save | NOT_STARTED | nothing | 2h | 2026-12-28 | Q98 Lens panel 2026-12-18 board item |
 | 13 | Q101 | Revisit: signed_up_by ON DELETE SET NULL when self-service account deletion is built | Re-rule before account deletion ships | NOT_STARTED | nothing | 0.5h | 2026-12-31 | Q98 Lens panel 2026-12-18 item 3 accepted for now (no app path deletes an account) |
+| 14 | Q113 | A returning fully refunded customer pays the setup fee again but gets no new setup-fee refund row | Owner: should the second setup fee be refundable | NOT_STARTED | nothing | 1h | 2026-12-28 | Q98 builder note 2026-12-18 (PR 144) |
 
 ## Done (173)
 
