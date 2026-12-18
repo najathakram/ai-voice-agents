@@ -198,7 +198,6 @@ export const RPC = {
   pricingRuleRetire: "pricing_rule_retire", // (p_tenant_id uuid, p_rule_id uuid)
   transferDestinationSave: "transfer_destination_save", // (p_tenant_id uuid, p_label text, p_phone_e164 text) -> id
   transferDestinationSetActive: "transfer_destination_set_active", // (p_tenant_id uuid, p_id uuid, p_active boolean)
-  phoneNumberSave: "phone_number_save", // (p_tenant_id uuid, p_public_number text, p_forwarding_did text, p_carrier text, p_note text) -> id
   agentReleaseApprove: "agent_release_approve", // (p_tenant_id uuid, p_release_id uuid) owner or platform admin
 } as const;
 

@@ -366,11 +366,11 @@ describe("the alert function for the webhook and reconcile code", () => {
     const n = notificationForAlert("stripe_inbox_dead", { inbox_id: "42" });
     expect(n).toMatchObject({ kind: "billing_attention", tenantId: null, subjectId: null });
   });
-  it("hands the notification over and never throws, even when the notifier fails", async () => {
+  it("hands the notification over, and raises when the notifier fails so the caller retries (Q100)", async () => {
     const rec = createRecordingNotifier();
     await createBillingAlert(rec)("refund_failed", { tenant_id: T, d4_id: "22222222-2222-4222-8222-222222222222" });
     expect(rec.sent).toHaveLength(1);
     expect(rec.sent[0]).toMatchObject({ kind: "refund_failed", subjectId: "22222222-2222-4222-8222-222222222222" });
-    await expect(createBillingAlert(createRecordingNotifier("failed"))("billing_job_stale", { job: "billing-job" })).resolves.toBeUndefined();
+    await expect(createBillingAlert(createRecordingNotifier("failed"))("billing_job_stale", { job: "billing-job" })).rejects.toThrow("billing_alert_failed");
   });
 });

@@ -332,6 +332,16 @@ describe("following the item's invoice", () => {
     ]);
   });
 
+  it("an alert that fails to save leaves the period in billing, so the next run tells again (Q100)", async () => {
+    const s = makeStore([billingPeriod()]);
+    const fake = createStrictStripeFake({ invoices: { retrieve: async () => invoice("void") } });
+    const d = { ...deps(s.store, fake.stripe), notifier: createRecordingNotifier("failed") };
+    const summary = emptyOverageSummary();
+    await followOverageInvoices(d, summary);
+    expect(s.periods[0]?.overageState).toBe("billing");
+    expect(summary.errors).toBe(1);
+  });
+
   it.each(["draft", "open"])("a %s invoice waits", async (status) => {
     const s = makeStore([billingPeriod()]);
     const fake = createStrictStripeFake({ invoices: { retrieve: async () => invoice(status) } });
