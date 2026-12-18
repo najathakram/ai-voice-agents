@@ -177,23 +177,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose.
 - Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board".
 
-## L-081 security: what a caller says never replaces what the carrier proves, and a switched-off tool writes nothing
-- Symptom: PR 82 review: book_visit filed a job and visit under another customer when the caller spoke that customer's number as the callback; with booking switched off the routes still wrote tool_calls rows; the AI said "someone will call you" before anything was saved.
-- Root cause: the spoken number was passed as the caller id to the contact match; the on/off gate sat inside run(), after the shared route had begun its record; the lead was written only after a slow re-check.
-- Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
-- Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate".
-
 ## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
 - Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
 - Root cause: rows were collected by following links (call, job, conversation id, phone number) without asking whose row was at the other end; merge followed by unmerge leaves such mixed links. Each fix closed the case that was found, not the class.
 - Lesson: before writing or fixing a delete, list every foreign key into each deleted table from pg_constraint, plus every match on something other than the owner id, and give each a verdict: taken by owner, link cleared, parent kept blank, or cascade. Test merge, act, unmerge, delete in both directions.
 - Guard: supabase/tests/database/036_p55_contact_delete_records.test.sql; tests/integration/customers-delete.test.ts; the per-key list in the PR 96 description.
-
-## L-085 testing: a fake provider must refuse what the real one refuses
-- Symptom: PR 99 failed review twice and PR 102 once on one cause: the code sent a tool secret through a template variable the provider drops, looked tools up without the project name and sent a field the update call does not take. Every test was green.
-- Root cause: our fake accepted any request and returned it unchanged, so the tests proved our own assumption. Nobody had read what the provider keeps, drops and echoes back for each field.
-- Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
-- Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
 
 ## L-086 testing: a test that says "nothing happened" must first prove the action was tried
 - Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
@@ -230,3 +218,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: a layout stays mounted while pages change, so its header was rendered for the business of the first request and the page for the business of the latest cookie.
 - Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
 - Guard: tests/unit/tenancy-model.test.ts (`shellIsStale`); tests/e2e/stale-tab.spec.ts (the soft-navigation cases).
+
+## L-092 domain: a failed save must reach a caller that can retry it
+- Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
+- Root cause: the notifier port answered "failed" but never threw, the thin adapter dropped the answer, and a catch-all wrapper (safeAlert) swallowed any error to protect the money path.
+- Lesson: a "never throws" port returns its failure and the first caller that can retry raises it; a catch-all around a dedupe-keyed write only hides the loss. Write the alert before the step that makes a retry impossible (alert, then state change).
+- Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
+
+## L-093 security: a member-callable write to a globally unique key lets one business squat on another's
+- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
+- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
+- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
+- Guard: supabase/tests/database/053_q80_public_number.test.sql; migration 20261218100000.

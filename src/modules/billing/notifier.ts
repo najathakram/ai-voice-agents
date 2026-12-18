@@ -249,11 +249,15 @@ export function notificationForAlert(kind: BillingAlertKind, ids: Record<string,
 }
 
 /**
- * A function for S5-B's setBillingAlert: it hands each alert to the notifier and never throws. Alerts are idempotent per
- * (kind, ids) because the dedupe key is built from exactly those, and the reconcile sweep raises the same alert again.
+ * A function for S5-B's setBillingAlert: it hands each alert to the notifier. A "failed" answer (not delivered, or not even
+ * written down) is raised, so the webhook or sweep that asked retries; the retry is safe because the dedupe key is built from
+ * exactly (kind, ids) and the receiver keeps one row per key (Q100). The log line names the kind only.
  */
 export function createBillingAlert(notifier: BillingNotifier): BillingAlert {
   return async (kind, ids) => {
-    await notifier.notify(notificationForAlert(kind, ids));
+    if ((await notifier.notify(notificationForAlert(kind, ids))) === "failed") {
+      console.error("billing_alert_failed", kind);
+      throw new Error("billing_alert_failed");
+    }
   };
 }
