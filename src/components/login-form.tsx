@@ -14,12 +14,14 @@ import { Label } from "@/components/ui/label";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { safeRedirectPath } from "@/lib/safe-redirect";
+import { loginErrorText } from "@/modules/tenancy/signup-copy";
 import { useState } from "react";
 
 export function LoginForm({
   className,
+  signUpOpen,
   ...props
-}: React.ComponentPropsWithoutRef<"div">) {
+}: React.ComponentPropsWithoutRef<"div"> & { signUpOpen: boolean }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -42,13 +44,7 @@ export function LoginForm({
       // Back to the page they were going to; anything that is not a same-site path lands on Today.
       router.push(safeRedirectPath(searchParams.get("next")));
     } catch (error: unknown) {
-      const code = (error as { code?: string } | null)?.code;
-      const message = error instanceof Error ? error.message : "";
-      setError(
-        code === "invalid_credentials" || /invalid login credentials/i.test(message)
-          ? "Email or password is incorrect."
-          : "Sign in failed. Try again.",
-      );
+      setError(loginErrorText(error));
     } finally {
       setIsLoading(false);
     }
@@ -105,12 +101,14 @@ export function LoginForm({
                 {isLoading ? "Signing in…" : "Sign in"}
               </Button>
             </div>
-            <div className="mt-4 text-center text-sm">
-              New to oiee?{" "}
-              <Link href="/auth/sign-up" className="underline underline-offset-4">
-                Create an account
-              </Link>
-            </div>
+            {signUpOpen && (
+              <div className="mt-4 text-center text-sm">
+                New to oiee?{" "}
+                <Link href="/auth/sign-up" className="underline underline-offset-4">
+                  Create an account
+                </Link>
+              </div>
+            )}
           </form>
         </CardContent>
       </Card>

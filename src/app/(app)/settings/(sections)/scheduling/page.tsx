@@ -6,12 +6,10 @@ import { SettingsPermissionState } from "@/components/settings/permission-state"
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeZoneLabel } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { googleConfigFrom } from "@/integrations/google/tokens";
-import { googleRedirectUri } from "@/modules/scheduling/connect";
+import { googleConfigured } from "@/modules/scheduling/connect";
 import { isGoogleOutcome, type GoogleOutcome } from "@/modules/scheduling/google-words";
 import { listCalendarLeftovers, loadSetup } from "@/modules/scheduling/queries";
 import type { CalendarLeftover, SchedulingSetup } from "@/modules/scheduling/types";
-import { getConfig } from "@/server/config";
 import { loadRoster } from "@/modules/team/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 import { canOpenSection } from "../../sections";
@@ -42,16 +40,6 @@ async function readLeftovers(tenantId: string): Promise<CalendarLeftover[]> {
     return await listCalendarLeftovers(await createClient(), tenantId);
   } catch {
     return [];
-  }
-}
-
-/** Google sign-in is set up when the keys and a usable APP_BASE_URL are all there (the same test as the routes). */
-async function googleConfigured(): Promise<boolean> {
-  try {
-    const env = await getConfig();
-    return googleConfigFrom(env) !== null && googleRedirectUri(env.APP_BASE_URL) !== null;
-  } catch {
-    return false;
   }
 }
 

@@ -291,11 +291,11 @@ test("Q64 follow-up: the withdraw dialog names the other approved price for the 
 
 test("transfer form: a normal save leaves no false leave-site prompt, and an untouched form follows another owner's change", async ({ page }) => {
   await owner(page);
-  await page.getByLabel("Name", { exact: true }).fill("Front desk");
-  await page.getByLabel("Phone number", { exact: true }).fill("(512) 555-0190");
+  await page.getByLabel("Name", { exact: true }).filter(vis).fill("Front desk");
+  await page.getByLabel("Phone number", { exact: true }).filter(vis).fill("(512) 555-0190");
   await page.getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("Transfer number saved.")).toBeVisible();
-  await expect(page.getByLabel("Phone number", { exact: true })).toHaveValue("+15125550190");
+  await expect(page.getByLabel("Phone number", { exact: true }).filter(vis)).toHaveValue("+15125550190");
   // Another owner changes the number; this form is untouched, so it shows the new one after the next refresh.
   const { error } = await db().from("transfer_destinations").update({ phone_e164: "+15550100456" }).eq("tenant_id", world.tenantId).eq("active", true);
   if (error) throw error;
@@ -304,7 +304,7 @@ test("transfer form: a normal save leaves no false leave-site prompt, and an unt
   await page.getByLabel("Answer", { exact: true }).fill("Yes.");
   await page.getByRole("button", { name: "Save draft" }).first().click();
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
-  await expect(page.getByLabel("Phone number", { exact: true })).toHaveValue("+15550100456");
+  await expect(page.getByLabel("Phone number", { exact: true }).filter(vis)).toHaveValue("+15550100456");
   const seen: string[] = [];
   page.on("dialog", (d) => {
     seen.push(d.type());
@@ -403,4 +403,45 @@ test("two tabs: approving a deleted draft says it is gone; deleting a draft some
 test("the intro does not promise that prices wait for a publish", async ({ page }) => {
   await owner(page);
   await expect(page.getByText(/Approved prices are quoted from the next call/).filter(vis)).toBeVisible();
+});
+
+// Q96 F17: the Transfer section says whether a number is set, and the field carries no example number.
+test("Q96 F17: the transfer section says whether a number is set, and the field has no example in it", async ({ page }) => {
+  await db().from("transfer_destinations").delete().eq("tenant_id", world.tenantId);
+  await owner(page);
+  const state = page.getByTestId("transfer-state");
+  await expect(state).toHaveText("No transfer number set.");
+  const phone = page.getByLabel("Phone number", { exact: true }).filter(vis);
+  await expect(phone).not.toHaveAttribute("placeholder", /.+/);
+  await page.getByLabel("Name", { exact: true }).filter(vis).fill("Office");
+  await phone.fill("+15550100123");
+  await page.getByRole("button", { name: "Save number" }).click();
+  await expect(page.getByText("Transfer number saved.")).toBeVisible();
+  await expect(state).toHaveText("Calls transfer to Office, +15550100123.");
+});
+
+// Q96 F14: keyboard focus never falls to the top of the page. A form that opens takes it, a saved draft passes it to its Approve,
+// and an approval passes it to the status line (the Approve button is gone by then).
+test("Q96 F14: focus follows Add a price, Save draft and Approve", async ({ page }) => {
+  await owner(page);
+  const name = `Focus walk ${world.suffix}`;
+  await page.getByRole("button", { name: "Add a price" }).click();
+  await expect(page.getByLabel("Service", { exact: true })).toBeFocused();
+  await page.keyboard.type(name);
+  await page.getByLabel("From ($)", { exact: true }).fill("10");
+  await page.getByLabel("To ($)", { exact: true }).fill("20");
+  await page.getByRole("button", { name: "Save draft" }).last().focus();
+  await page.keyboard.press("Enter");
+  const row = page.getByTestId("price-row").filter({ hasText: name });
+  await expect(row.getByText("Draft: not quoted")).toBeVisible();
+  await expect(row.getByRole("button", { name: `Approve: ${name}` })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(row.getByText("Approved: can be quoted")).toBeVisible();
+  await expect(page.locator("p[role=status]").filter({ hasText: "Approved. Your receptionist can quote it." })).toBeFocused();
+});
+
+test("Q96 POL24: the draft-then-approve sentence is said once under Prices, not in every approved card", async ({ page }) => {
+  await owner(page);
+  const section = page.getByTestId("price-section");
+  await expect(section.getByText("A change is saved as a new draft", { exact: false })).toHaveCount(1);
 });

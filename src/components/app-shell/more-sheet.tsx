@@ -7,7 +7,8 @@ import { Ellipsis, LogOut } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { isActive, type NavItem } from "./nav";
-import { useSignOut } from "./user-menu";
+import type { MemberRole } from "@/modules/tenancy/model";
+import { STAFF_LIMITS_LINE, useSignOut } from "./user-menu";
 
 const row =
   "flex min-h-12 w-full items-center gap-3 rounded-md px-3 text-left text-sm font-medium outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring";
@@ -16,7 +17,7 @@ const row =
  * The phone "More" place in the bottom bar: a sheet with the screens that do not fit in the bar (for owners and
  * managers, Settings) and Sign out, which a phone has no other place for.
  */
-export function MoreSheet({ items }: { items: readonly NavItem[] }) {
+export function MoreSheet({ items, role }: { items: readonly NavItem[]; role: MemberRole }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const signOut = useSignOut();
@@ -54,6 +55,7 @@ export function MoreSheet({ items }: { items: readonly NavItem[] }) {
               </Link>
             </li>
           ))}
+          {role === "staff" && <li className="px-3 py-1 text-sm text-muted-foreground">{STAFF_LIMITS_LINE}</li>}
           <li>
             <button type="button" className={row} onClick={() => void signOut()}>
               <LogOut className="size-5" aria-hidden="true" />

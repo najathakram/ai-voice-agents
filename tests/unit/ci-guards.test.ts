@@ -130,6 +130,12 @@ describe("the page stamp guard (Q76)", () => {
     expect(noPageCheckUses("src/x.ts", planted)).toEqual(["src/x.ts#a", "src/x.ts#b"]);
   });
 
+  it("every form that posts to the Google start route sends the page stamp (Q98)", () => {
+    const forms = files.filter((f) => text(f).includes('action="/api/integrations/google/start"'));
+    expect(forms.length).toBeGreaterThanOrEqual(2);
+    expect(forms.filter((f) => !text(f).includes('name="tenantId"'))).toEqual([]);
+  });
+
   it("requireRoleNoPageCheck is used only by the 7 allowed functions, and no database call takes its p_tenant_id from the sent id", () => {
     const users = files
       .filter((f) => f !== "src/modules/tenancy/context.ts")

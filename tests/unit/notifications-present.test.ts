@@ -9,6 +9,7 @@ import {
   SENDER_LABEL,
   TRY_AGAIN_SMS_WARNING,
   bellAnnouncement,
+  bellButtonName,
   bellCountLabel,
   callAlertReason,
   CALL_ALERT_LINE,
@@ -54,6 +55,13 @@ describe("bell count", () => {
     expect(bellCountLabel(9)).toBe("9");
     expect(bellCountLabel(10)).toBe("9+");
     expect(bellCountLabel(250)).toBe("9+");
+  });
+  it("names the bell with its visible words first (label-content-name-mismatch)", () => {
+    expect(bellButtonName(0)).toBe("Alerts");
+    expect(bellButtonName(3)).toBe("Alerts 3 unread");
+    expect(bellButtonName(12)).toBe("Alerts 9+ unread");
+    // axe compares the visible "Alerts" + count with the name: the name must contain both in that order.
+    expect(bellButtonName(3)).toContain(`Alerts ${bellCountLabel(3)}`);
   });
   it("announces the real number politely, not the cap", () => {
     expect(bellAnnouncement(0)).toBe("No unread alerts");

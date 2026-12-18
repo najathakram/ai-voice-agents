@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import { setupView } from "@/modules/setup/steps";
 
 const plan = { setupCents: 59900, monthlyCents: 29900, allowanceMinutes: 1000 };
-const pay = (v: ReturnType<typeof setupView>) => v.steps[3]!;
+const pay = (v: ReturnType<typeof setupView>) => v.steps[4]!;
 
 describe("setupView", () => {
-  it("has the intro and the four steps in order, with no done marks", () => {
+  it("has the intro and the five steps in order, with no done marks", () => {
     const v = setupView({ billingState: "none", role: "owner", plan });
-    expect(v.intro).toBe("Set up oiee in four steps. You pay nothing until you go live.");
-    expect(v.steps.map((s) => s.title)).toEqual(["Your business", "What callers hear", "Your oiee number", "Go live"]);
+    expect(v.intro).toBe("Set up oiee in five steps. You pay nothing until you go live.");
+    expect(v.steps.map((s) => s.title)).toEqual(["Your business", "What callers hear", "Your calendar", "Your oiee number", "Go live"]);
     expect(v.steps.some((s) => "done" in s)).toBe(false);
   });
 
@@ -16,7 +16,7 @@ describe("setupView", () => {
     const v = setupView({ billingState: "none", role: "owner", plan });
     expect(v.steps[0]!.links.map((l) => l.href)).toEqual(["/settings/business", "/settings/scheduling"]);
     expect(v.steps[1]!.links.map((l) => l.href)).toEqual(["/settings/receptionist"]);
-    expect(v.steps[2]!.links.map((l) => l.href)).toEqual(["/settings/forwarding"]);
+    expect(v.steps[3]!.links.map((l) => l.href)).toEqual(["/settings/forwarding"]);
   });
 
   it("none + owner: price from the plan, the agreement line, and a Go live link to /billing", () => {

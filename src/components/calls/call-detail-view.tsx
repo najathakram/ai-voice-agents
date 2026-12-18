@@ -11,6 +11,7 @@ import type { CallDetail } from "@/modules/calls/queries";
 import type { CallFeedbackView } from "@/modules/calls/feedback-queries";
 import { RecordingPlayer } from "@/components/calls/recording-player";
 import { recordingPanel } from "@/modules/calls/recording";
+import { cn } from "@/lib/utils";
 import { feedbackNeedLine } from "@/modules/calls/feedback";
 import { paneReason } from "@/modules/calls/group";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
@@ -53,24 +54,27 @@ export function CallDetailView({
   // The pane shows the newest call but gives the caller's most urgent reason, the same one the card shows (T1).
   const why = paneReason(reason, others);
   const number = formatPhone(call.callerE164, call.callerWithheld);
+  // Same as Calls and Today: the customer's name leads, the number comes second; with no name the number leads.
+  const name = call.customer?.name?.trim() || null;
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
-            <Heading tabIndex={-1} data-call-heading className="text-2xl font-semibold tracking-tight break-words outline-none">{number}</Heading>
+            <Heading tabIndex={-1} data-call-heading className="text-2xl font-semibold tracking-tight break-words outline-none">{name ?? number}</Heading>
             <p className="tabular text-sm text-muted-foreground">
+              {name && `${number} · `}
               {timeAndDuration(formatDateTime(call.startedAt ?? call.sortAt, timeZone), call.durationSeconds)}
             </p>
             {call.customer && (
               <p className="text-sm">
-                <span className="text-muted-foreground">Customer: </span>
+                {!name && <span className="text-muted-foreground">Customer: </span>}
                 <Link
                   href={`/customers?c=${call.customer.id}`}
                   className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
-                  {call.customer.name ?? (call.customer.phoneE164 ? formatPhone(call.customer.phoneE164) : "Unknown caller")}
+                  {name ? "Open customer" : (call.customer.name ?? (call.customer.phoneE164 ? formatPhone(call.customer.phoneE164) : "Unknown caller"))}
                 </Link>
               </p>
             )}
@@ -91,9 +95,13 @@ export function CallDetailView({
           <DispositionBadge value={call.disposition} />
         </div>
         {why.reason && (
-          <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
-            Why it is here: {why.reason === "flagged" && why.from === null && feedback.latest ? feedbackNeedLine(feedback.latest) : NEED_REASON_LABEL[why.reason]}
-            {why.from !== null && ` (from the ${why.from} call)`}
+          // The card's own status line (a dot and the words), not a coloured bar: the card in the list already says the same thing.
+          <p className={cn("flex items-center gap-1.5 text-sm font-medium", why.reason === "urgent" ? "text-urgent" : "text-warning")}>
+            <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
+            <span>
+              Why it is here: {why.reason === "flagged" && why.from === null && feedback.latest ? feedbackNeedLine(feedback.latest) : NEED_REASON_LABEL[why.reason]}
+              {why.from !== null && ` (from the ${why.from} call)`}
+            </span>
           </p>
         )}
         <OtherCalls calls={others} />
@@ -110,19 +118,19 @@ export function CallDetailView({
 
       <div className={inToday ? "flex min-w-0 flex-col gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"}>
         <div className="flex min-w-0 flex-col gap-6">
-          <Card>
+          <Card className="gap-3">
             <CardHeader><CardTitle as={sectionLevel} className="text-base">Summary</CardTitle></CardHeader>
             <CardContent>
               <p className="text-sm leading-relaxed break-words">{call.summary ?? "No summary was produced for this call."}</p>
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="gap-3">
             <CardHeader><CardTitle as={sectionLevel} className="text-base">Recording</CardTitle></CardHeader>
             <CardContent><Recording call={call} /></CardContent>
           </Card>
 
-          <Card>
+          <Card className="gap-3">
             <CardHeader><CardTitle as={sectionLevel} className="text-base">Transcript</CardTitle></CardHeader>
             <CardContent>
               {call.turns.length === 0 ? (

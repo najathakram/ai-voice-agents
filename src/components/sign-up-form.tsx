@@ -7,12 +7,14 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  SIGNUP_MAIL_FAILED_TEXT,
+  SIGNUP_HELP_LINE,
   SIGNUP_PASSWORD_HINT,
   SIGNUP_PRICE_LINE,
+  SIGNUP_RESENT_TEXT,
   SIGNUP_RESEND_WAIT_SECONDS,
-  isExistingAccount,
-  signUpErrorText,
+  authAnswer,
+  authAnswerText,
+  emailProblem,
 } from "@/modules/tenancy/signup-copy";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -52,6 +54,8 @@ export function SignUpForm() {
     if (busy) return;
     const name = businessName.trim();
     if (name.length < 1 || name.length > 200) return setMessage("Enter your business name.");
+    const bad = emailProblem(email);
+    if (bad) return setMessage(authAnswerText(bad));
     setBusy(true);
     setMessage("");
     try {
@@ -60,14 +64,13 @@ export function SignUpForm() {
         password,
         options: { data: { business_name: name, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
       });
-      const code = (error as { code?: string } | null)?.code;
-      if (error && !isExistingAccount(code)) setMessage(signUpErrorText(code));
-      else {
+      const answer = authAnswer(error);
+      if (answer === "sent") {
         setSent(true);
         setWait(SIGNUP_RESEND_WAIT_SECONDS);
-      }
+      } else setMessage(authAnswerText(answer));
     } catch {
-      setMessage(SIGNUP_MAIL_FAILED_TEXT);
+      setMessage(authAnswerText("offline"));
     }
     setBusy(false);
   }
@@ -78,12 +81,12 @@ export function SignUpForm() {
     setMessage("");
     try {
       const { error } = await createClient().auth.resend({ type: "signup", email: email.trim() });
-      // Only a send limit reads as a failure: any other answer (including "this address already has an account") looks the same.
-      const limited = /rate_limit/.test((error as { code?: string } | null)?.code ?? "");
-      setMessage(limited ? SIGNUP_MAIL_FAILED_TEXT : "We sent it again.");
-      if (!limited) setWait(SIGNUP_RESEND_WAIT_SECONDS);
+      const answer = authAnswer(error);
+      // Same as the first send: a limit or a failure on our side reads as sent, so the line never tells which addresses have accounts.
+      setMessage(answer === "sent" ? SIGNUP_RESENT_TEXT : authAnswerText(answer));
+      if (answer === "sent") setWait(SIGNUP_RESEND_WAIT_SECONDS);
     } catch {
-      setMessage(SIGNUP_MAIL_FAILED_TEXT);
+      setMessage(authAnswerText("offline"));
     }
     setBusy(false);
   }
@@ -109,6 +112,7 @@ export function SignUpForm() {
                 </button>
               </div>
               <p role="status" aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{message}</p>
+              <p className="text-sm text-muted-foreground">{SIGNUP_HELP_LINE}</p>
               <p className="text-sm text-muted-foreground">
                 Already have an account, or opened the email on another device?{" "}
                 <Link href="/auth/login" className={LINK}>Sign in</Link>

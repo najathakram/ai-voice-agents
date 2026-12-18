@@ -106,7 +106,10 @@ test("invite a new person, they follow the link, press Join, and land in the bus
   await dialog.getByLabel("Email address").fill(email);
   await dialog.getByLabel("Role").selectOption("manager");
   await expect(dialog.getByTestId("role-lines")).toBeVisible();
-  await dialog.getByRole("button", { name: "Send invite" }).click();
+  // Q96 F20: Enter on the Role field sends the invite (it used to do nothing, and the next Tab landed on Cancel). By keyboard, so
+  // the one invitation email of this project's run is still sent only once.
+  await dialog.getByLabel("Role").focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("status").getByText(/Invite saved\./)).toBeVisible();
   const pending = page.getByTestId(`invite-${email}`);
   await expect(pending).toBeVisible();
@@ -228,4 +231,17 @@ test("keyboard: from Today, Invite someone is 12 presses away, and a page change
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/calls/);
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("main-content");
+});
+
+test("Q96 F20: Enter on the Role field submits the form (an empty address is refused in words and nothing is sent)", async ({ page }) => {
+  const invites = async () => (await db().from("invitations").select("id", { count: "exact", head: true }).eq("tenant_id", world.tenantId)).count ?? 0;
+  const before = await invites();
+  await open(page, "owner", "/settings/team");
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Role").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog).toBeVisible();
+  expect(await invites()).toBe(before);
 });

@@ -4,8 +4,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { saveProviderKey, testProviderKeys } from "@/modules/platform/actions";
-import { fieldStateText, saveMessage, type FieldState, type ProviderDef } from "@/modules/platform/keys-model";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { clearProviderKey, saveProviderKey, testProviderKeys } from "@/modules/platform/actions";
+import { CLEAR_FAILED, fieldStateText, saveMessage, type FieldState, type ProviderDef } from "@/modules/platform/keys-model";
 
 /**
  * One provider: its write-only fields (always empty; the stored value is never sent to the page), Save and Test connection.
@@ -17,6 +18,7 @@ export function ProviderCard({ provider, states, tested }: { provider: ProviderD
   const [busy, setBusy] = useState<"save" | "test" | null>(null);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
+  const [clearing, setClearing] = useState<{ name: string; label: string } | null>(null);
   const typed = provider.fields.filter((f) => (values[f.name] ?? "").trim() !== "");
   const needsSet = provider.testNeeds.filter((n) => states[n]?.kind === "unset");
   const testReason = busy ? "Working." : typed.length > 0 ? "Save first: the test uses saved values." : needsSet.length > 0 ? "Set the values above first." : null;
@@ -46,6 +48,22 @@ export function ProviderCard({ provider, states, tested }: { provider: ProviderD
       say(`Saved: ${saved.join(", ")}. Run Test connection to check it.`, false);
     } catch {
       say(saveMessage("failed"), true);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function clear() {
+    if (!clearing) return;
+    const { name, label } = clearing;
+    setClearing(null);
+    setBusy("save");
+    say("", false);
+    try {
+      const r = await clearProviderKey({ name });
+      say(r.ok ? `Cleared: ${label}.` : `${label} was not cleared. ${r.message}`, !r.ok);
+    } catch {
+      say(CLEAR_FAILED, true);
     } finally {
       setBusy(null);
     }
@@ -98,6 +116,11 @@ export function ProviderCard({ provider, states, tested }: { provider: ProviderD
               {". "}
               {f.hint}
             </p>
+            {states[f.name]?.kind === "stored" && (
+              <Button type="button" variant="outline" className="min-h-11 w-fit" disabled={busy !== null} onClick={() => setClearing({ name: f.name, label: f.label })}>
+                Clear {f.label}
+              </Button>
+            )}
           </div>
         ))}
         <div className="flex flex-wrap items-center gap-3">
@@ -115,6 +138,24 @@ export function ProviderCard({ provider, states, tested }: { provider: ProviderD
           {busy ? (busy === "save" ? "Saving." : "Testing. Nothing is charged, sent or called.") : message}
         </div>
       </form>
+      <Dialog open={clearing !== null} onOpenChange={(o) => !o && setClearing(null)}>
+        <DialogContent aria-describedby={`clear-desc-${provider.id}`}>
+          <DialogHeader>
+            <DialogTitle>Clear {clearing?.label}?</DialogTitle>
+            <DialogDescription id={`clear-desc-${provider.id}`}>
+              The saved value is removed. If hosting holds a value for it, that one is used again.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="min-h-11" onClick={() => setClearing(null)}>
+              Keep it
+            </Button>
+            <Button type="button" variant="destructive" className="min-h-11" onClick={() => void clear()}>
+              Clear it
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

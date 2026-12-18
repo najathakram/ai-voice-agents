@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
@@ -55,6 +55,7 @@ type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
 /** Runs one action; the one status line says what happened. A refused field says so next to the field instead. */
 function useRun() {
   const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<StatusLine>(null);
   const [fieldError, setFieldError] = useState<FieldError>(null);
@@ -80,13 +81,13 @@ function useRun() {
       if (r.ok) then?.();
       // After a failure too: the page shows what the database holds now (a refused save changed nothing). Not after a stale
       // refusal (or a page for another business): a refresh would remount the form and drop the typed text, so the message says what to do.
-      if (r.ok || (r.code !== "stale" && r.code !== "stale_tenant")) router.refresh();
+      if (r.ok || (r.code !== "stale" && r.code !== "stale_tenant")) startRefresh(() => router.refresh());
       return r.ok;
     } finally {
       setBusy(false);
     }
   }
-  return { busy, status, fieldError, run, clearFieldError: () => setFieldError(null) };
+  return { busy, refreshing, status, fieldError, run, clearFieldError: () => setFieldError(null) };
 }
 
 /**
@@ -141,11 +142,11 @@ function DiscardDialog({ asking, keep, discard }: { asking: unknown; keep: () =>
   );
 }
 
-function Status({ status, id }: { status: StatusLine; id: string }) {
-  // One always-mounted live region (L-015).
+function Status({ status, id, statusRef }: { status: StatusLine; id: string; statusRef?: React.Ref<HTMLParagraphElement> }) {
+  // One always-mounted live region (L-015). tabIndex -1 lets a screen put focus here when the control that had it is gone.
   return (
     <>
-      <p id={id} role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
+      <p ref={statusRef} id={id} tabIndex={-1} role="status" className={`min-h-5 text-sm outline-none ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
         {status?.ended ? "" : (status?.text ?? "")}
       </p>
       {status?.ended ? <SignedOutNotice /> : null}
@@ -288,8 +289,25 @@ interface PriceDraft {
 function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow[] | null; today: string }) {
   const ids = useId();
   const tenantId = useTenantStamp();
-  const { busy, status, fieldError: fe, run, clearFieldError } = useRun();
+  const { busy, refreshing, status, fieldError: fe, run, clearFieldError } = useRun();
   const { editing, setEditing, asking, begin, open, close, keep, discard } = useEditing<PriceDraft>(clearFieldError);
+  // Keyboard focus never drops to the page: a form that opens takes it (Service), a saved draft passes it to its Approve once the
+  // refreshed list is in, and an approval passes it to the status line (the Approve button is gone by then).
+  const serviceRef = useRef<HTMLInputElement>(null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const savedLabel = useRef<string | null>(null);
+  const formKey = editing ? (editing.id ?? "new") : null;
+  useEffect(() => {
+    if (formKey !== null) serviceRef.current?.focus();
+  }, [formKey]);
+  useEffect(() => {
+    const label = savedLabel.current;
+    if (refreshing || label === null) return;
+    savedLabel.current = null;
+    const approve = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-approve]") ?? [])].find((b) => b.dataset.approve === label && !b.disabled);
+    (approve ?? statusRef.current)?.focus();
+  }, [refreshing]);
   const [retiring, setRetiring] = useState<PriceRow | null>(null);
   // Another approved price with the same name (the pricing tool matches by name) is what callers hear once this one is gone, or when its own start date comes.
   const sameName = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
@@ -308,9 +326,11 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
   return (
     <section aria-labelledby="price-heading" className={card} data-testid="price-section">
       <h2 id="price-heading" className="text-lg font-semibold">Prices</h2>
-      <p className="text-sm text-muted-foreground">Your receptionist quotes only approved prices. It never makes up a price, so a service with no approved price gets a callback instead.</p>
+      <p className="text-sm text-muted-foreground">
+        Your receptionist quotes only approved prices. It never makes up a price, so a service with no approved price gets a callback instead. A change is saved as a new draft; the approved price stays until an owner approves the new one. With the same start date it replaces that price; with a new start date the newest price in force is quoted.
+      </p>
       {prices.length === 0 ? <p className="text-sm">No prices yet.</p> : null}
-      <ul className="flex flex-col gap-3">
+      <ul ref={listRef} className="flex flex-col gap-3">
         {prices.map((r) => (
           <li key={r.id} className="flex flex-col gap-1 rounded-md border p-3" data-testid="price-row">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -336,7 +356,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 {r.status === "approved" ? "Change" : "Edit"}
               </Button>
               {r.status === "draft" ? (
-                <Button type="button" className="min-h-11" disabled={!isOwner || busy} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id, r.updatedAt), "Approved. Your receptionist can quote it.")}>
+                <Button type="button" className="min-h-11" disabled={!isOwner || busy} data-approve={r.label} aria-label={`Approve: ${r.label}`} onClick={() => run(() => approvePriceRule(tenantId, r.id, r.updatedAt), "Approved. Your receptionist can quote it.", () => statusRef.current?.focus())}>
                   Approve
                 </Button>
               ) : null}
@@ -344,7 +364,6 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                 {r.status === "approved" ? "Withdraw" : "Delete"}
               </Button>
               {!isOwner ? <span className="text-sm text-muted-foreground">Only an owner can {r.status === "draft" ? "approve or delete" : "withdraw"} it.</span> : null}
-              {r.status === "approved" ? <span className="text-sm text-muted-foreground">A change is saved as a new draft; this price stays until an owner approves the new one. With the same start date it replaces this price; with a new start date the newest price in force is quoted.</span> : null}
             </div>
           </li>
         ))}
@@ -357,13 +376,16 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
             void run(
               () => savePriceRule(tenantId, editing),
               "Saved as a draft. It is not quoted until an owner approves it.",
-              close,
+              () => {
+                savedLabel.current = editing.label;
+                close();
+              },
             );
           }}
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-l`}>Service</Label>
-            <Input id={`${ids}-l`} className="h-11" maxLength={120} required {...badField(fe, "label", `${ids}-e`)} value={editing.label} onChange={(e) => set({ label: e.target.value })} />
+            <Input ref={serviceRef} id={`${ids}-l`} className="h-11" maxLength={120} required {...badField(fe, "label", `${ids}-e`)} value={editing.label} onChange={(e) => set({ label: e.target.value })} />
             <FieldNote fe={fe} field="label" id={`${ids}-e`} />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -408,7 +430,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
           </Button>
         </div>
       )}
-      <Status status={status} id={`${ids}-st`} />
+      <Status status={status} id={`${ids}-st`} statusRef={statusRef} />
       <DiscardDialog asking={asking} keep={keep} discard={discard} />
       <Dialog open={retiring !== null} onOpenChange={(o) => !o && setRetiring(null)}>
         <DialogContent aria-describedby="retire-desc">
@@ -467,7 +489,12 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
       </p>
       {transfer === undefined ? (
         <p className="text-sm text-muted-foreground">The saved number could not be loaded. Reload the page to try again.</p>
-      ) : isOwner ? (
+      ) : (
+        <p className="text-sm font-medium" data-testid="transfer-state">
+          {transfer ? `Calls transfer to ${transfer.label}, ${transfer.phone}.` : "No transfer number set."}
+        </p>
+      )}
+      {transfer === undefined ? null : isOwner ? (
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
@@ -485,7 +512,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-p`}>Phone number</Label>
-            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...badField(fe, "phone", `${ids}-pe`)} placeholder="+15550100123" value={phone} onChange={(e) => setTypedPhone(e.target.value)} />
+            <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...badField(fe, "phone", `${ids}-pe`)} value={phone} onChange={(e) => setTypedPhone(e.target.value)} />
             <FieldNote fe={fe} field="phone" id={`${ids}-pe`} />
           </div>
           <div>
@@ -494,7 +521,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
         </form>
       ) : (
         <p className="text-sm" data-testid="transfer-readonly">
-          {transfer ? `${transfer.label}: ${transfer.phone}` : "No number set."} Only an owner can change it.
+          Only an owner can change it.
         </p>
       )}
       <Status status={status} id={`${ids}-st`} />

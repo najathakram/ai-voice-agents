@@ -87,6 +87,8 @@ jobs:
         project: [desktop, mobile]
     env:
       CI: "true"
+      # The browser suite runs the sign-up screens, so the build and the server both see the sign-up flag on.
+      SITE_SIGNUP_OPEN: "true"
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:

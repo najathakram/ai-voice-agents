@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveSecret } from "@/modules/platform/secrets";
+import { clearSecret, saveSecret } from "@/modules/platform/secrets";
 import { platformSecretAad } from "@/server/config";
 import { decryptToken } from "@/server/crypto";
 
@@ -30,6 +30,7 @@ describe("saveSecret refusals (nothing is sent, nothing is cached away)", () => 
     ["a Stripe value of an unknown shape", "STRIPE_SECRET_KEY", "pk_test_fake1234", "stripe_key", staging],
     ["a Stripe webhook secret without whsec_", "STRIPE_WEBHOOK_SECRET", "sk_test_fake1234", "format", staging],
     ["a Phonic webhook secret without whsec_", "PHONIC_WEBHOOK_SECRET", "fake1234", "format", staging],
+    ["an Account SID without AC (an Auth token pasted in the SID field)", "TWILIO_ACCOUNT_SID", "0123456789abcdef0123456789abcdef", "format", staging],
     ["a Messaging Service id without MG", "TWILIO_PLATFORM_MESSAGING_SERVICE_SID", "AC00000000", "format", staging],
     ["a push key that is not 32 bytes of URL-safe base64", "VAPID_PRIVATE_KEY", "abc", "format", staging],
     ["no key root in hosting", "RESEND_API_KEY", "re_fake1234", "key_root", { ...staging, TOKEN_ENCRYPTION_KEY: undefined }],
@@ -42,6 +43,33 @@ describe("saveSecret refusals (nothing is sent, nothing is cached away)", () => 
 
   it("a live Stripe key is accepted in production", async () => {
     expect(await saveSecret(db, "STRIPE_SECRET_KEY", "sk_live_fake1234", { ...staging, APP_ENV: "production" })).toEqual({ ok: true, last4: "1234" });
+  });
+});
+
+describe("saveSecret Account SID", () => {
+  it("accepts a SID that starts with AC", async () => {
+    expect(await saveSecret(db, "TWILIO_ACCOUNT_SID", "ACfake0000001234", staging)).toEqual({ ok: true, last4: "1234" });
+  });
+});
+
+describe("clearSecret", () => {
+  it("clears by name through the admin function and drops the cached config", async () => {
+    expect(await clearSecret(db, "TWILIO_ACCOUNT_SID")).toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("platform_secret_clear", { p_name: "TWILIO_ACCOUNT_SID" });
+    expect(invalidate).toHaveBeenCalledOnce();
+  });
+  it("refuses a name that is not a stored value without calling the database", async () => {
+    expect(await clearSecret(db, "APP_ENV")).toEqual({ ok: false, reason: "unknown_name" });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["not an admin", { data: { error: "not_found" }, error: null }, "not_found"],
+    ["a database error", { data: null, error: { message: "boom" } }, "failed"],
+    ["an unreadable answer", { data: null, error: null }, "failed"],
+  ])("%s leaves the cache alone", async (_l, a, reason) => {
+    Object.assign(answer, a);
+    expect(await clearSecret(db, "TWILIO_ACCOUNT_SID")).toEqual({ ok: false, reason });
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });
 

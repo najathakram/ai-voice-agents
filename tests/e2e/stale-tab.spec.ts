@@ -168,6 +168,63 @@ test("team invite from a stale tab is refused", async ({ browser }) => {
   await context.close();
 });
 
+// Q95 B1. Case list: who is told = the person in the stale tab; status = the page shows a note and no data, never the other business's
+// page under this header; retry = the page refreshes itself once and a Reload button is there if that does not arrive; expiry = n/a (the
+// cookie has none); failure = the refresh never arrives (held here), so the note stays and nothing of the other business shows; empty
+// input = a header with no business id compares nothing (unit-tested); every page uses TenantStamp, so the check is in one place.
+test("a soft navigation in a stale tab never shows one business's page under the other's header", async ({ browser }) => {
+  const { demo, other } = await world();
+  const { error } = await db().from("business_hours").insert({ tenant_id: other.id, weekday: 2, opens: "06:00", closes: "13:00" });
+  if (error) throw new Error(error.message);
+  const { a, b, context } = await tabs(browser, demo.id);
+  await a.goto("/settings/business");
+  await hydrated(a, a.getByRole("link", { name: "Scheduling" }).first());
+  await expect(a.getByTestId("tenant-switcher")).toContainText(demo.name);
+
+  await switchTo(b, other.name);
+  // Let the navigation through but hold the page's own refresh, so the in-between state stays on screen to be looked at.
+  let navDone = false;
+  await a.route(
+    (u) => u.searchParams.has("_rsc"),
+    async (route) => {
+      const h = route.request().headers();
+      if (h["next-router-prefetch"] || h["next-router-segment-prefetch"]) return route.continue();
+      if (!navDone) {
+        navDone = true;
+        return route.continue();
+      }
+      // never answered
+    },
+  );
+  await a.getByRole("link", { name: "Scheduling" }).filter(vis).first().click();
+  const note = a.getByTestId("stale-shell");
+  await expect(note).toBeVisible();
+  await expect(note).toContainText("You switched business in another tab. This page is updating.");
+  // Nothing of Other Plumbing's data sits under the Demo Roofing header.
+  await expect(a.getByTestId("tenant-switcher")).toContainText(demo.name);
+  await expect(a.getByTestId("hours-Tuesday")).toHaveCount(0);
+  await a.unroute((u) => u.searchParams.has("_rsc"));
+  await a.getByRole("button", { name: "Reload this page" }).click();
+  await expect(a.getByTestId("tenant-switcher")).toContainText(other.name);
+  await hoursForm(a);
+  await expect(a.getByTestId("hours-Tuesday").filter(vis).getByLabel("Tuesday opens").filter(vis)).toHaveValue("06:00");
+  await context.close();
+});
+
+test("a soft navigation in a stale tab updates itself to the open business", async ({ browser }) => {
+  const { demo, other } = await world();
+  const { a, b, context } = await tabs(browser, demo.id);
+  await a.goto("/settings/business");
+  await hydrated(a, a.getByRole("link", { name: "Scheduling" }).first());
+  await switchTo(b, other.name);
+  await a.getByRole("link", { name: "Scheduling" }).filter(vis).first().click();
+  await expect(a.getByTestId("tenant-switcher")).toContainText(other.name, { timeout: 15_000 });
+  // L-034: a streamed page can keep a hidden copy of what it first showed, so only the visible note counts.
+  await expect(a.getByTestId("stale-shell").filter(vis)).toHaveCount(0);
+  await expect(a.getByTestId("sched-hours").filter(vis)).toBeVisible();
+  await context.close();
+});
+
 test("A-B-A soft navigation cannot write one business's hours into the other", async ({ browser }) => {
   const { demo, other } = await world();
   const { error } = await db().from("business_hours").insert({ tenant_id: other.id, weekday: 2, opens: "06:00", closes: "13:00" });

@@ -13,8 +13,13 @@ test("oiee.io serves the site and Sign in goes to the app", async ({ page }) => 
   await expect(page.getByText("$299").first()).toBeVisible();
   const signIn = page.getByRole("link", { name: "Sign in" }).first();
   await expect(signIn).toHaveAttribute("href", "https://app.oiee.io/auth/login");
-  // Sign-up is dark by default: the header action is "Talk to us", never a link to /auth/sign-up.
-  await expect(page.locator('a[href*="sign-up"]')).toHaveCount(0);
+  // The header action follows the build flag: "Get started" (a link to /auth/sign-up) when it is on, otherwise "Talk to us" and no sign-up link.
+  // CI builds with SITE_SIGNUP_OPEN=true; the flag-off state is proved on staging before the flip.
+  if (process.env.SITE_SIGNUP_OPEN === "true") {
+    await expect(page.getByRole("link", { name: "Get started" }).first()).toHaveAttribute("href", /\/auth\/sign-up$/);
+  } else {
+    await expect(page.locator('a[href*="sign-up"]')).toHaveCount(0);
+  }
 });
 
 test("terms stay marked draft until the lawyer check; privacy is final", async ({ page }) => {

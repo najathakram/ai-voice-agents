@@ -89,3 +89,14 @@ export function parseSignupAnswer(data: unknown): { kind: "ok"; tenantId: string
   if (a.ok === true && typeof a.tenant_id === "string" && UUID_RE.test(a.tenant_id)) return { kind: "ok", tenantId: a.tenant_id };
   return a.error === "invited" ? { kind: "invited" } : { kind: "refused" };
 }
+
+/** What a tab left open after a switch in another tab shows while it updates (nothing of the other business's data). */
+export const STALE_SHELL_TEXT = "You switched business in another tab. This page is updating.";
+
+/**
+ * True when a page was rendered for another business than the header around it. No header id (""), nothing to compare, is
+ * never stale: the server still refuses every write for the wrong business. A page with no id of its own, under a header, is stale.
+ */
+export function shellIsStale(shellTenantId: string, pageTenantId: string): boolean {
+  return shellTenantId !== "" && shellTenantId !== pageTenantId;
+}
