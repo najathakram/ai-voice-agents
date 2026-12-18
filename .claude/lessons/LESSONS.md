@@ -22,6 +22,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: review found the toast's `role="status"` on an element that mounted already holding its text, so screen readers could miss "Marked done." and the failed-save message.
 - Lesson: one always-mounted `role="status"` wrapper per screen; messages are rendered into it. Never put the role on the element that appears and disappears.
 - Guard: tests/e2e/today.spec.ts finds the status region when empty and asserts focus never falls to `<body>` after Undo or Dismiss.
+- Again (Q102, PR 141, 2026-12-18): an e2e helper clicked a toast's Dismiss once and then waited for the region to empty; on mobile CI the click landed on a toast still mounting and was lost. Retry the action and its check together (`expect(async () => {...}).toPass()`), never a single click followed by a long wait. Guard: tests/e2e/customers.spec.ts dismissToast.
 
 ## L-017 domain: every function that locks two related rows takes them in one order
 - Symptom: merge (contact, then jobs) against a stage change (job, then contact) deadlocked under 20 parallel rounds; a call linked during a merge landed on the merged-away contact.
@@ -141,12 +142,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Again (PR 109, 2026-12-15): a new "No show" button was the first to write a status that an older function did not count, so a booked call went back to "Needs you". Before a button writes a status, search every list of statuses in the SQL and the code.
 - Guard: supabase/tests/database/026_launch_c_claim_skips.test.sql (removed person and two-week-old text, both with a fallback email).
 
-## L-068 security: a role check must ignore sessions issued before the role was granted
-- Symptom: PR 37's lost-phone steps deleted the admin row, removed the factor and later granted the role again; a token the lost device refreshed in between became admin again (shown on a local stack).
-- Root cause: deleting a role row or a factor ends no session that already exists; only a password change through Auth signs sessions out, and a refreshed token carries a fresh aal2 and totp entry.
-- Lesson: a role check compares the token's issue time (iat) with the grant time and refuses older tokens; recovery steps end sessions through the provider's own API, never a direct table update, and grant last.
-- Guard: supabase/tests/database/031_launch_i_token_after_grant.test.sql (migration 20261213110000); docs/09-operations.md Lost phone steps.
-
 ## L-069 domain: a transaction that updates a row twice locks that row's parents first
 - Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
 - Root cause: the second update of a visit in one transaction re-checks its foreign keys and takes KEY SHARE on the customer after the visit, the reverse of the house order (L-017).
@@ -177,6 +172,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose.
 - Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board".
 
+## L-081 security: what a caller says never replaces what the carrier proves, and a switched-off tool writes nothing
+- Symptom: PR 82 review: book_visit filed a job and visit under another customer when the caller spoke that customer's number as the callback; with booking switched off the routes still wrote tool_calls rows; the AI said "someone will call you" before anything was saved.
+- Root cause: the spoken number was passed as the caller id to the contact match; the on/off gate sat inside run(), after the shared route had begun its record; the lead was written only after a slow re-check.
+- Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
+- Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate".
+
 ## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
 - Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
 - Root cause: rows were collected by following links (call, job, conversation id, phone number) without asking whose row was at the other end; merge followed by unmerge leaves such mixed links. Each fix closed the case that was found, not the class.
@@ -194,12 +195,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
 - Lesson: the delete and every later writer take one lock on the same key first and read the marker after it. Collect what to delete by identity (the number) as well as by link. Prove it with two connections overlapping, and keep safety alerts working for a deleted person, without their data.
 - Guard: tests/integration/deleted-calls.test.ts (overlap tests); supabase/tests/database/040; migration 20261215070000.
-
-## L-088 domain: a normalised key finds candidates, it never decides which one
-- Symptom: PR 105 failed review three times on one cause: services were matched by a shortened key, so two names that differ only in marks ("Drain" and "Drain+") shared a key and a caller could hear the wrong price.
-- Root cause: the key drops what makes two names different. Each fix kept more characters in the key instead of asking what the owner had approved.
-- Lesson: where a wrong match costs money or safety, the key only narrows the list; the stored label decides. One exact label wins, several or none give the caller the choice, never a guess. Test pairs that differ in one mark, one letter case and one extra word.
-- Guard: the pricing cases in tests (exact label, several labels, symbol-only difference); src/app/api/tools/pricing/route.ts.
 
 ## L-089 tenancy: a write must carry the business the page was rendered for
 - Symptom: a page left open after switching business in another tab saved a price, a week of hours and a manager invitation into the other business (Q76, PR 122).
@@ -219,13 +214,19 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
 - Guard: tests/unit/tenancy-model.test.ts (`shellIsStale`); tests/e2e/stale-tab.spec.ts (the soft-navigation cases).
 
-## L-092 domain: a failed save must reach a caller that can retry it
+## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
+- Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
+- Root cause: recursive deletes on Windows (git worktree remove, robocopy /MIR, rmdir /s on some paths) can follow a directory junction and delete the target's contents, not just the link.
+- Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
+- Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
+
+## L-093 domain: a failed save must reach a caller that can retry it
 - Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
 - Root cause: the notifier port answered "failed" but never threw, the thin adapter dropped the answer, and a catch-all wrapper (safeAlert) swallowed any error to protect the money path.
 - Lesson: a "never throws" port returns its failure and the first caller that can retry raises it; a catch-all around a dedupe-keyed write only hides the loss. Write the alert before the step that makes a retry impossible (alert, then state change).
 - Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
 
-## L-093 security: a member-callable write to a globally unique key lets one business squat on another's
+## L-094 security: a member-callable write to a globally unique key lets one business squat on another's
 - Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
 - Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
 - Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.

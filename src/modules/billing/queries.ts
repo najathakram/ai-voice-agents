@@ -6,7 +6,7 @@ import { getConfig } from "@/server/config";
 import { periodFigures } from "./money";
 import { getActivePlan } from "./plan";
 import { currentSubscription, deriveBillingState } from "./state";
-import { isTerminalSubscriptionStatus, type BillingPlan, type BillingState, type RefundState } from "./types";
+import { countsAsPaid, isTerminalSubscriptionStatus, PAYMENT_COLUMNS, type BillingPlan, type BillingState, type RefundState } from "./types";
 
 /**
  * What the Billing page reads. By default every tenant row is read with the signed-in user's client, so row level security
@@ -126,12 +126,10 @@ async function readSubscriptionState(client: SupabaseClient, tenantId: string, p
   // Only grace and paused can be either (a failed first charge, or a paid business whose later payment failed): ask then.
   let firstPaymentRecorded = state === "active" || state === "ending";
   if (state === "grace" || state === "collection_paused") {
-    const { count, error: pError } = await client
-      .from("billing_payments")
-      .select("id", { count: "exact", head: true })
-      .eq("tenant_id", tenantId);
+    const { data: paid, error: pError } = await client.from("billing_payments").select(PAYMENT_COLUMNS).eq("tenant_id", tenantId);
     if (pError) throw new Error("billing read failed");
-    firstPaymentRecorded = (count ?? 0) > 0;
+    // A first payment refunded in full is no first payment (Q98); one row per subscription, so a few at most.
+    firstPaymentRecorded = ((paid ?? []) as Parameters<typeof countsAsPaid>[0][]).some(countsAsPaid);
   }
   return { sub, state, firstPaymentRecorded };
 }
