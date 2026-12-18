@@ -335,7 +335,8 @@ export async function queryToday(
   const needRows = (needs.data ?? []).map((r) => ({ id: r.id as string, callerE164: r.caller_e164 as string | null, callerWithheld: r.caller_withheld as boolean }));
   const needsCount = needs.count ?? needRows.length;
   const shown = data.slice(0, TODAY_LIMIT);
-  const names = await customerNames(supabase, tenantId, shown);
+  // A failed name read must not take Today down: the cards fall back to the number.
+  const names = await customerNames(supabase, tenantId, shown).catch(() => new Map<string, string | null>());
   return {
     needsCount,
     // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.

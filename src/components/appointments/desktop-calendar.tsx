@@ -19,16 +19,23 @@ import { SCREEN } from "./words";
 const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme];
 
 /**
- * The day grid scrolls inside the calendar and holds no focusable child when a week is empty, so a keyboard could not scroll it.
- * Every element that scrolls vertically gets one tab stop (arrow keys then scroll it), with a visible ring.
+ * The calendar scrolls inside its own box and the scroller may hold no focusable child, so a keyboard could not scroll it.
+ * The OUTERMOST vertical scroller (the one that wraps the table, never one inside it) gets one tab stop (arrow keys then scroll
+ * it), a visible ring and a name, as a region. Returns the element it marked, or null.
  */
-export function makeScrollersFocusable(root: HTMLElement): void {
+export const CALENDAR_REGION_LABEL = "Calendar";
+export function makeScrollersFocusable(root: HTMLElement): HTMLElement | null {
   for (const el of root.querySelectorAll<HTMLElement>("*")) {
-    if (el.scrollHeight <= el.clientHeight + 1 || el.tabIndex >= 0) continue;
+    if (el.scrollHeight <= el.clientHeight + 1) continue;
     if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+    if (el.parentElement?.closest("[role=table],[role=grid],[role=rowgroup],[role=row]")) continue;
     el.tabIndex = 0;
+    el.setAttribute("role", "region");
+    el.setAttribute("aria-label", CALENDAR_REGION_LABEL);
     el.classList.add("focus-visible:outline-2", "focus-visible:-outline-offset-2", "focus-visible:outline-ring");
+    return el;
   }
+  return null;
 }
 
 /**

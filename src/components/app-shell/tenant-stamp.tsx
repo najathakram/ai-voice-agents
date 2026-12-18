@@ -20,8 +20,16 @@ export function ShellTenant({ id, children }: { id: string; children: React.Reac
 /** Shown in place of a page whose business is not the one in the header: one refresh brings both to the open business. */
 function StaleShell() {
   const router = useRouter();
+  // A refresh asked for while the navigation that brought this page is still settling can be dropped, so ask again (a few times,
+  // until this note is replaced); the button below is the way out if none arrives.
   useEffect(() => {
     router.refresh();
+    let tries = 0;
+    const t = setInterval(() => {
+      if (++tries > 6) clearInterval(t);
+      else router.refresh();
+    }, 1500);
+    return () => clearInterval(t);
   }, [router]);
   return (
     <div role="status" className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" data-testid="stale-shell">

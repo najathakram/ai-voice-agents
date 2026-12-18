@@ -46,7 +46,8 @@ async function tabToVisit(page: Page, customer: string, max = 250) {
     await page.keyboard.press("Tab");
     const label = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
-      return el ? (el.getAttribute("aria-label") ?? el.textContent ?? "").trim() : "";
+      // The visit buttons are named by their text; the calendar's scrolling region by its aria-label only (its text holds every visit).
+      return el ? (el.getAttribute("aria-label") ?? (el.tagName === "BUTTON" ? el.textContent : "") ?? "").trim() : "";
     });
     last = label.slice(0, 60);
     if (label.includes(customer)) return;
@@ -676,19 +677,15 @@ test("Q96 F05 (phone): after a move, the last visit can be scrolled clear of the
   expect(l.y + l.height).toBeLessThanOrEqual(t.y + 1);
 });
 
-test("Q95 B2 (desktop): the calendar's scrolling grid takes a tab stop even when the week is empty, and axe finds nothing serious", async ({ page }, info) => {
+test("Q95 B2 (desktop): the calendar's scrolling box is one named region with a tab stop, and axe finds nothing serious", async ({ page }, info) => {
   test.skip(projectOf(info) !== "desktop", "FullCalendar is the desktop layout"); // tamper-ok: phones have the strip
   const w = await worldFor(info);
-  await open(page, w.owner, w, "view=week&date=2031-01-08");
+  await open(page, w.owner, w, "view=week&date={day}");
   await expect(page.locator(".fc")).toBeVisible();
-  // Every vertical scroller inside the calendar can be reached by Tab (axe: scrollable-region-focusable).
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const scrollers = [...document.querySelectorAll<HTMLElement>(".fc *")].filter((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY));
-        return scrollers.length > 0 && scrollers.every((el) => el.tabIndex >= 0);
-      }),
-    )
-    .toBe(true);
+  const region = page.locator(".fc [role=region][tabindex='0']");
+  await expect(region).toHaveCount(1);
+  await expect(region).toHaveAttribute("aria-label", "Calendar");
+  await region.focus();
+  await expect(region).toBeFocused();
   await expectNoSeriousA11yViolations(page);
 });

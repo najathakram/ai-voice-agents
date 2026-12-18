@@ -29,7 +29,11 @@ export function SignOutButton({ role }: { role: MemberRole }) {
   const signOut = useSignOut();
   return (
     <SidebarMenu>
-      {role === "staff" && <p className="px-2 text-meta text-muted-foreground group-data-[collapsible=icon]:hidden">{STAFF_LIMITS_LINE}</p>}
+      {role === "staff" && (
+        <SidebarMenuItem>
+          <p className="px-2 text-meta text-muted-foreground group-data-[collapsible=icon]:hidden">{STAFF_LIMITS_LINE}</p>
+        </SidebarMenuItem>
+      )}
       <InstallApp />
       <SidebarMenuItem>
         <SidebarMenuButton onClick={signOut} tooltip="Sign out">

@@ -43,6 +43,17 @@ describe("queryToday names the linked customers", () => {
     expect(items.every((i) => i.customerName !== null)).toBe(true);
   });
 
+  it("a failed names read still shows Today, with the numbers", async () => {
+    const seen: Call[] = [];
+    const db = fake({ calls: [row(1, cid(1))], contacts: [] }, seen);
+    const real = db.from.bind(db);
+    (db as unknown as { from: (t: string) => unknown }).from = (table: string) =>
+      table === "contacts" ? { select: () => ({ eq: () => ({ in: () => Promise.resolve({ data: null, error: { message: "boom" } }) }) }) } : real(table);
+    const { items } = await queryToday(db, "tenant-1", { tab: "needs" });
+    expect(items).toHaveLength(1);
+    expect(items[0]!.customerName).toBeNull();
+  });
+
   it("no linked call means no contacts read at all", async () => {
     const seen: Call[] = [];
     await queryToday(fake({ calls: [row(1, null)], contacts: [] }, seen), "tenant-1", { tab: "needs" });

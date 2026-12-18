@@ -218,7 +218,7 @@ test("a soft navigation in a stale tab updates itself to the open business", asy
   await hydrated(a, a.getByRole("link", { name: "Scheduling" }).first());
   await switchTo(b, other.name);
   await a.getByRole("link", { name: "Scheduling" }).filter(vis).first().click();
-  await expect(a.getByTestId("tenant-switcher")).toContainText(other.name);
+  await expect(a.getByTestId("tenant-switcher")).toContainText(other.name, { timeout: 15_000 });
   await expect(a.getByTestId("stale-shell")).toHaveCount(0);
   await expect(a.getByTestId("sched-hours")).toBeVisible();
   await context.close();
