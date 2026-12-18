@@ -477,7 +477,7 @@ describe("strict fake and request mapping", () => {
   });
 });
 
-describe("[Q98] hasPaymentHistory: a first payment refunded in full is not a payment history", () => {
+describe("[Q98] hasPaymentHistory: any payment row counts, so the setup fee is charged once per business", () => {
   const storeWith = (rows: Array<{ amount_captured_cents: number; amount_refunded_cents: number }>) => {
     const answer = Promise.resolve({ data: rows, error: null });
     // Both shapes answer, so the check is about the rows' figures and not about how they were asked for.
@@ -486,9 +486,12 @@ describe("[Q98] hasPaymentHistory: a first payment refunded in full is not a pay
   };
   const row = (captured: number, refunded: number) => ({ amount_captured_cents: captured, amount_refunded_cents: refunded });
 
-  it("no payment row, or one refunded in full: a new customer (the setup fee is charged)", async () => {
+  it("no payment row: a new customer (the setup fee is charged)", async () => {
     expect(await storeWith([]).hasPaymentHistory("t")).toBe(false);
-    expect(await storeWith([row(57_900, 57_900)]).hasPaymentHistory("t")).toBe(false);
+  });
+
+  it("a first payment refunded in full still counts as payment history for the setup fee (charged once per business)", async () => {
+    expect(await storeWith([row(57_900, 57_900)]).hasPaymentHistory("t")).toBe(true);
   });
 
   it("a partial refund, or no refund: a returning customer", async () => {

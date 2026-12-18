@@ -619,6 +619,7 @@ describe("Q98 a replay of a recorded first payment raises the alerts a crash may
       expected: ["currency_mismatch", "new_business_paid"],
     },
     {
+      // A replay whose D4 row is absent and whose currency differs is read as a currency mismatch: accepted edge.
       name: "the D4 row belongs to an earlier payment",
       first: { recorded: true, paymentId: "pay-1", d4: "exists", d4Id: "d4-0", d4State: "eligible" },
       row: row({ id: "d4-0", paymentId: "pay-0" }),
