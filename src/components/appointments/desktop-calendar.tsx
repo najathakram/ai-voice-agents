@@ -67,6 +67,7 @@ export default function DesktopCalendar({
 
   // A drag ends with a click on the button under the pointer: ignore that one.
   const dragged = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
 
   const fcView = FC_VIEW[view];
   const [initial] = useState(() => ({ fcView, date }));
@@ -134,6 +135,7 @@ export default function DesktopCalendar({
 
   return (
     <div
+      ref={box}
       role="region"
       aria-label={CALENDAR_REGION_LABEL}
       tabIndex={0}
@@ -158,8 +160,16 @@ export default function DesktopCalendar({
         nowIndicator
         slotDuration="00:30:00"
         snapDuration="00:15:00"
-        scrollTime="07:00:00"
         height="auto"
+        // The region scrolls, not FullCalendar, so the 07:00 start FullCalendar would scroll to is set here (the day is 24 equal hours).
+        viewDidMount={() =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const el = box.current;
+              if (el && (view === "day" || view === "week")) el.scrollTop = (el.scrollHeight * 7) / 24;
+            }),
+          )
+        }
         eventDragStart={() => {
           dragged.current = true;
         }}
