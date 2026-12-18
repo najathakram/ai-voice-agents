@@ -53,6 +53,14 @@ describe("platform billing alert emails", () => {
     expect(m.sent[0]?.subject).toBe("oiee billing alert: new_business_paid");
   });
 
+  it("service_after_lapse is mailed with the runbook line, so the staff know what to do", async () => {
+    const s = fakeStore([row(1, { kind: "service_after_lapse", dedupeKey: `service_after_lapse:${TENANT}:2026-12-20` })]);
+    const m = fakeEmail(SENT);
+    await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO });
+    expect(s.kindsAsked[0]).toContain("service_after_lapse");
+    expect(m.sent[0]?.text).toContain("docs/09-operations.md");
+  });
+
   it("sends each undelivered row once with the row id as key, marks it delivered, and a second run sends nothing", async () => {
     const s = fakeStore([row(1), row(2, { tenantId: null, kind: "billing_job_stale", dedupeKey: "stale:1" })]);
     const m = fakeEmail(SENT);

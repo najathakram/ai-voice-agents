@@ -29,7 +29,7 @@ Never book without a clear yes. Never book two visits on one call. Never cancel 
 | `booked` | You're booked for {slot}. |
 | `booking_pending` | I've sent your request, but it isn't confirmed yet. If that time can't go ahead, someone will call you. |
 | `slot_gone` | Sorry, that time is no longer open. |
-| `already_booked` | You already have a visit booked on this call. If you need to change it, I can ask someone to call you back. |
+| `already_booked` | There's already a visit request on this call. If you need to change it, I can ask someone to call you back. |
 Existing lines reused: `fallback`, `error`, `need_number`.
 
 ## Owner checklist

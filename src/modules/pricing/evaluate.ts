@@ -19,7 +19,7 @@ export type PriceEvaluation =
       label: string;
       assumptions: string | null;
     }
-  | { ok: false; reason: Extract<ToolReason, "no_rule" | "unapproved" | "out_of_date" | "out_of_bounds" | "no_translation"> };
+  | { ok: false; reason: Extract<ToolReason, "no_rule" | "unapproved" | "out_of_date" | "out_of_bounds" | "no_translation" | "needs_info"> };
 
 /**
  * The approved price for a service, or the reason there is none. Integer cents only.
@@ -43,6 +43,11 @@ export function evaluatePrice(
   const today = localDate(nowUtc, tenantTimezone);
   const inDate = approved.filter((r) => r.validFrom <= today && (r.validTo === null || today <= r.validTo));
   if (inDate.length === 0) return { ok: false, reason: "out_of_date" };
+
+  // No quantity and more than one size band in date: which band applies is unknown, and the newest start date must not choose
+  // one. No figure is given; the caller is asked for the quantity (reason needs_info).
+  const bands = new Set(inDate.map((r) => `${r.minQuantity}-${r.maxQuantity}`));
+  if ((quantity === null || quantity === undefined) && bands.size > 1) return { ok: false, reason: "needs_info" };
 
   const inBounds = inDate.filter((r) => {
     if (quantity === null || quantity === undefined) return true;
