@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(83);
+select plan(89);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test', 'authenticated', 'authenticated',
@@ -405,9 +405,9 @@ insert into public.billing_customers (id, tenant_id, stripe_customer_id) values
 insert into public.billing_subscriptions (id, tenant_id, customer_id, stripe_subscription_id, plan_code, status, stripe_updated_at) values
   ('5e1f0b00-0000-4000-8000-000000000002', pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '5e1f0b00-0000-4000-8000-000000000001',
    'sub_signup1', 'standard', 'active', now());
-insert into public.billing_payments (id, tenant_id, subscription_id, stripe_invoice_id, currency, amount_captured_cents, paid_at) values
+insert into public.billing_payments (id, tenant_id, subscription_id, stripe_invoice_id, charge_id, currency, amount_captured_cents, paid_at) values
   ('5e1f0b00-0000-4000-8000-000000000003', pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '5e1f0b00-0000-4000-8000-000000000002',
-   'in_signup1', 'usd', 89800, now());
+   'in_signup1', 'ch_signup1', 'usd', 89800, now());
 select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test');
 set local role authenticated;
 insert into answers select 'g1', public.member_text_phone_start(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '+15550142001');
@@ -423,6 +423,24 @@ insert into answers select 'g2', public.invitation_send_target_service(
 reset role;
 select is((select v->>'ok' from answers where k = 'g2'), 'true', 'after the first payment the invitation send is claimed');
 select is(pg_temp.inv_sends(pg_temp.inv_id(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), 'helper@synthetic.test')), 1, 'one send is recorded');
+
+-- ------------------------------------------------------------ the spend gate: a first payment refunded in full (Q98)
+-- Owner ruling 2026-12-18: refunded in full means never paid; a partial refund keeps it paid. The refunded figure is written
+-- through the real refund event (L-038), not by a direct update.
+set local role service_role;
+select is((public.billing_record_refund_event('cus_signup1', 'ch_signup1', 're_signup1', 'succeeded', 1000))->>'applied', 'true', 'the refund event records a partial refund');
+select is(public.tenant_may_spend_service(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), true, 'a partly refunded first payment still counts as paid');
+select is((public.billing_record_refund_event('cus_signup1', 'ch_signup1', 're_signup2', 'succeeded', 89800))->>'applied', 'true', 'the refund event records the full refund');
+select is(public.tenant_may_spend_service(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), false, 'a first payment refunded in full counts as never paid');
+reset role;
+select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test');
+set local role authenticated;
+insert into answers select 'g1r', public.member_text_phone_start(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '+15550142009');
+reset role;
+select is((select v::text from answers where k = 'g1r'), '{"error": "payment_required"}', 'and the phone check is refused again, as before any payment');
+select is((select count(*)::int from public.billing_payments where tenant_id = pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), 1,
+  'the payment row is kept (refund bookkeeping still reads it)');
+update public.billing_payments set amount_refunded_cents = 0 where id = '5e1f0b00-0000-4000-8000-000000000003';
 
 -- ------------------------------------------------------------ the spend gate: admin-created businesses are unchanged
 select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000003', 'owner-a@synthetic.test');

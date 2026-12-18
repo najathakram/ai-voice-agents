@@ -5,7 +5,7 @@ import { StripeApiError, type StripeBilling, type StripePrice } from "@/integrat
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createServiceClient } from "@/server/supabase-admin";
 import { getActivePlan, includesSetupLine } from "./plan";
-import { isTerminalSubscriptionStatus, type BillingPlan } from "./types";
+import { countsAsPaid, isTerminalSubscriptionStatus, PAYMENT_COLUMNS, type BillingPlan } from "./types";
 
 /**
  * The one choke point that starts a Checkout session or a Portal session (decision: Checkout, Portal). Every rule lives
@@ -69,9 +69,10 @@ export function createCheckoutStore(client: SupabaseClient = createServiceClient
       return (data ?? []).map((r) => String((r as { status: string }).status));
     },
     async hasPaymentHistory(tenantId) {
-      const { data, error } = await client.from("billing_payments").select("id").eq("tenant_id", tenantId).limit(1);
+      // One row per subscription: a few at most. A first payment refunded in full is not a history (the setup fee is charged again).
+      const { data, error } = await client.from("billing_payments").select(PAYMENT_COLUMNS).eq("tenant_id", tenantId);
       if (error) throw new Error("billing read failed");
-      return (data ?? []).length > 0;
+      return ((data ?? []) as Parameters<typeof countsAsPaid>[0][]).some(countsAsPaid);
     },
     async getCustomerId(tenantId) {
       const { data, error } = await client

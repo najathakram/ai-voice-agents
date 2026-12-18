@@ -304,7 +304,7 @@ test.describe("manager", () => {
     const alice = await person("Alice");
     await page.context().addCookies(world.cookies.manager);
     // A browser form post says it comes from the usual address; without that the route refuses for another reason.
-    const res = await page.request.post("/api/integrations/google/start", { form: { staffId: alice }, headers: { "sec-fetch-site": "same-origin" }, maxRedirects: 0 });
+    const res = await page.request.post("/api/integrations/google/start", { form: { tenantId: world.tenantId, staffId: alice }, headers: { "sec-fetch-site": "same-origin" }, maxRedirects: 0 });
     expect(res.status()).toBe(303);
     expect(res.headers()["location"]).toContain("google=refused");
     expect((await db().from("oauth_states").select("id").eq("staff_id", alice)).data).toEqual([]);

@@ -1,5 +1,15 @@
 import type { Rounding } from "./money";
 
+/**
+ * Whether a payment row means the business has paid: some of it is kept. A first payment refunded IN FULL means the
+ * business never paid (owner ruling 2026-12-18, Q98); a partial refund changes nothing. Mirrors `private.tenant_may_spend`
+ * (migration 20261218090000); the rows stay either way, because refund bookkeeping reads "a payment row exists".
+ */
+export const PAYMENT_COLUMNS = "amount_captured_cents, amount_refunded_cents";
+export function countsAsPaid(p: { amount_captured_cents: number; amount_refunded_cents: number }): boolean {
+  return p.amount_refunded_cents < p.amount_captured_cents;
+}
+
 /** Stripe's eight subscription statuses (stripe-facts 8). */
 export const SUBSCRIPTION_STATUSES = [
   "trialing",

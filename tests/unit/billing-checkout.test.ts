@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { StripeApiError, type StripePrice, type StripeSubscription } from "@/integrations/stripe/billing";
 import { isUsableStripeKey, toCheckoutSessionParams, toRefundCreateParams } from "@/integrations/stripe/client";
 import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createCheckoutSession,
+  createCheckoutStore,
   createPortalSession,
   type BillingCheckoutStore,
   type CheckoutDeps,
@@ -472,5 +474,26 @@ describe("strict fake and request mapping", () => {
       reason: "requested_by_customer",
       metadata: { refund_row_id: "r1" },
     });
+  });
+});
+
+describe("[Q98] hasPaymentHistory: a first payment refunded in full is not a payment history", () => {
+  const storeWith = (rows: Array<{ amount_captured_cents: number; amount_refunded_cents: number }>) => {
+    const answer = Promise.resolve({ data: rows, error: null });
+    // Both shapes answer, so the check is about the rows' figures and not about how they were asked for.
+    const query = { select: () => query, eq: () => Object.assign(answer, { limit: () => answer }) };
+    return createCheckoutStore({ from: () => query } as unknown as SupabaseClient);
+  };
+  const row = (captured: number, refunded: number) => ({ amount_captured_cents: captured, amount_refunded_cents: refunded });
+
+  it("no payment row, or one refunded in full: a new customer (the setup fee is charged)", async () => {
+    expect(await storeWith([]).hasPaymentHistory("t")).toBe(false);
+    expect(await storeWith([row(57_900, 57_900)]).hasPaymentHistory("t")).toBe(false);
+  });
+
+  it("a partial refund, or no refund: a returning customer", async () => {
+    expect(await storeWith([row(57_900, 45_600)]).hasPaymentHistory("t")).toBe(true);
+    expect(await storeWith([row(57_900, 0)]).hasPaymentHistory("t")).toBe(true);
+    expect(await storeWith([row(57_900, 57_900), row(12_300, 0)]).hasPaymentHistory("t")).toBe(true);
   });
 });
