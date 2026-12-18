@@ -28,6 +28,9 @@ export async function GET(request: NextRequest) {
       token_hash: tokenHash,
     });
     if (!error) redirect(next);
+    // A sign-up confirmation link opened a second time while still signed in: the first open already confirmed this account (a link
+    // works once), so go on as the first open did. Invitation links (they carry inv) keep the expired-link offer.
+    if (rawType === "email" && !inv && (await supabase.auth.getClaims()).data?.claims?.sub) redirect(next);
     redirect(`/auth/error?reason=link_invalid${inv && UUID_RE.test(inv) ? `&inv=${inv}` : ""}`);
   }
 

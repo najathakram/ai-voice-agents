@@ -140,7 +140,8 @@ test("an admin without aal2 is sent to the code check and sees no review", async
 test("a person who is not an admin gets the ordinary not found page", async ({ page }) => {
   const staff = await createMemberSessionCreds(db(), world.tenantId, "staff", `staff ${world.suffix}`);
   await signInWithForm(page, staff);
-  await page.goto(pilotPath());
+  const response = await page.goto(pilotPath());
+  expect(response?.status()).toBe(404);
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page.getByText("Pilot review", { exact: true })).toHaveCount(0);
 });

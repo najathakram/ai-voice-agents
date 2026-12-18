@@ -18,6 +18,8 @@ export interface QueueItem {
   open: { id: string; followUpStatus: FollowUpStatus }[];
   /** `tel:` link for the caller, null when the number is withheld or missing. */
   telHref: string | null;
+  /** The linked customer's name, or null: the number then heads the card. */
+  name: string | null;
   number: string;
   time: string;
   reason: NeedReason | null;
@@ -76,13 +78,14 @@ export function QueueCard({
               onClick={(e) => onSelect(e, item, href)}
               className="inline-flex min-h-11 min-w-0 items-center truncate text-headline after:absolute after:inset-0 after:rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <span className="truncate">{item.number}</span>
+              <span className="truncate">{item.name ?? item.number}</span>
             </Link>
             <span className="tabular shrink-0 text-meta whitespace-nowrap text-muted-foreground">
               {item.callCount > 1 && <span className="mr-2 font-medium text-foreground">{item.callCount} calls</span>}
               {item.time}
             </span>
           </div>
+          {item.name && <p className="tabular -mt-1 truncate text-sm text-muted-foreground">{item.number}</p>}
           {item.reason && (
             <p className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", item.reason === "urgent" ? "text-urgent" : "text-warning")}>
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />

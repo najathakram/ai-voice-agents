@@ -40,7 +40,7 @@ export function MobileNav({ role }: { role: MemberRole }) {
         })}
         <BellNavItem active={isActive(pathname, "/notifications")} />
         <li>
-          <MoreSheet items={more} />
+          <MoreSheet items={more} role={role} />
         </li>
       </ul>
     </nav>
