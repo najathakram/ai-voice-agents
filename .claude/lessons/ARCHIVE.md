@@ -337,8 +337,8 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Lesson: where "not found" is the product's answer, decide in the proxy, which runs first, and rewrite to a path no route serves; the page keeps its own check as the defence. Unreadable gate data falls through to that page check, so a failed read never blocks a page everyone needs.
 - Guard: tests/unit/route-access.test.ts (`gateFor`); the 404 status and the neutral title are asserted in tests/e2e/{billing,admin,admin-keys,admin-pilot}.spec.ts.
 
-## L-093 domain: a serial batch on one lease checks the lease before each row
-- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
-- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
-- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
-- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
+## L-085 testing: a fake provider must refuse what the real one refuses
+- Symptom: PR 99 failed review twice and PR 102 once on one cause: the code sent a tool secret through a template variable the provider drops, looked tools up without the project name and sent a field the update call does not take. Every test was green.
+- Root cause: our fake accepted any request and returned it unchanged, so the tests proved our own assumption. Nobody had read what the provider keeps, drops and echoes back for each field.
+- Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
+- Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.

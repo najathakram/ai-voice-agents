@@ -174,17 +174,17 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before writing or fixing a delete, list every foreign key into each deleted table from pg_constraint, plus every match on something other than the owner id, and give each a verdict: taken by owner, link cleared, parent kept blank, or cascade. Test merge, act, unmerge, delete in both directions.
 - Guard: supabase/tests/database/036_p55_contact_delete_records.test.sql; tests/integration/customers-delete.test.ts; the per-key list in the PR 96 description.
 
-## L-085 testing: a fake provider must refuse what the real one refuses
-- Symptom: PR 99 failed review twice and PR 102 once on one cause: the code sent a tool secret through a template variable the provider drops, looked tools up without the project name and sent a field the update call does not take. Every test was green.
-- Root cause: our fake accepted any request and returned it unchanged, so the tests proved our own assumption. Nobody had read what the provider keeps, drops and echoes back for each field.
-- Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
-- Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
-
 ## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
 - Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
 - Root cause: recursive deletes on Windows (git worktree remove, robocopy /MIR, rmdir /s on some paths) can follow a directory junction and delete the target's contents, not just the link.
 - Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
 - Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
+
+## L-093 domain: a serial batch on one lease checks the lease before each row
+- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
+- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
+- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
+- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
 
 ## L-094 domain: a failed save must reach a caller that can retry it
 - Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
