@@ -34,9 +34,13 @@ async function openCustomer(page: Page, id: string, name?: string) {
 }
 
 async function dismissToast(page: Page) {
-  const button = toast(page).getByRole("button", { name: "Dismiss" });
-  if ((await button.count()) > 0) await button.click();
-  await expect(toast(page)).toBeEmpty();
+  // One click can land on a toast that is still mounting (mobile CI: "status" stayed not empty for the whole timeout, Q102),
+  // so the click and the empty check are retried together until the toast is really gone. No fixed waits.
+  await expect(async () => {
+    const button = toast(page).getByRole("button", { name: "Dismiss" });
+    if ((await button.count()) > 0) await button.click({ timeout: 2_000 });
+    await expect(toast(page)).toBeEmpty({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Clicks Undo, waits for "Undone." and clears the toast (it sits over the page while the pointer rests on it). */
