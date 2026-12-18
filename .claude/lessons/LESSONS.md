@@ -143,12 +143,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
 - Guard: tests/integration/scheduling-contact-locks.test.ts (confirm against hold and merge); the two sync writers are task Q33.
 
-## L-073 domain: a gate that counts bad rows must also count the rows it reads
-- Symptom: PR 43 review: with a contract register cut to its header, release-check counted 0 UNVERIFIED billing rows and let refund_mode auto pass (exit 0).
-- Root cause: "no bad rows" and "no rows at all" both gave 0, so an emptied or renamed input read as all clear.
-- Lesson: a pass-on-zero gate first checks the input it counted is present and non-empty (and fails closed when it is not); test the empty input, not only the bad one.
-- Guard: tests/unit/release-check.test.ts "treats a register with no billing rows as unverified"; billingRows in scripts/release-check.mjs.
-
 ## L-074 domain: a lookup added to a shared reader runs at every caller's page size
 - Symptom: PR 45 review: adding customer names to the shared calls page reader broke CSV export; its 500-row pages sent up to 500 ids in one PostgREST `in()` and got 414 URI too long from 250 ids.
 - Root cause: the list (25 rows) and the export (500 rows) share fetchCallsPage; the new lookup was sized for the list only.
@@ -186,41 +180,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
 - Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
 
-## L-086 testing: a test that says "nothing happened" must first prove the action was tried
-- Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
-- Root cause: the only assertion was that the row did not change, which is also true when the test does nothing at all.
-- Lesson: a test for a refusal or a no-op runs the same action once where it must succeed (the first drag moves the visit) and waits for that proof before the action that must be refused; then run it against the old code and see it fail.
-- Guard: tests/e2e/appointments.spec.ts "a second drag moves nothing" (first drag checked in the database).
-
-## L-087 domain: a deletion marker is read after the lock every late writer also takes
-- Symptom: PR 106: a call update that was in flight during a customer's deletion wrote the person's name and words back after the delete had finished; a call not yet linked to the customer survived it.
-- Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
-- Lesson: the delete and every later writer take one lock on the same key first and read the marker after it. Collect what to delete by identity (the number) as well as by link. Prove it with two connections overlapping, and keep safety alerts working for a deleted person, without their data.
-- Guard: tests/integration/deleted-calls.test.ts (overlap tests); supabase/tests/database/040; migration 20261215070000.
-
-## L-088 domain: a normalised key finds candidates, it never decides which one
-- Symptom: PR 105 failed review three times on one cause: services were matched by a shortened key, so two names that differ only in marks ("Drain" and "Drain+") shared a key and a caller could hear the wrong price.
-- Root cause: the key drops what makes two names different. Each fix kept more characters in the key instead of asking what the owner had approved.
-- Lesson: where a wrong match costs money or safety, the key only narrows the list; the stored label decides. One exact label wins, several or none give the caller the choice, never a guess. Test pairs that differ in one mark, one letter case and one extra word.
-- Guard: the pricing cases in tests (exact label, several labels, symbol-only difference); src/app/api/tools/pricing/route.ts.
-
-## L-089 tenancy: a write must carry the business the page was rendered for
-- Symptom: a page left open after switching business in another tab saved a price, a week of hours and a manager invitation into the other business (Q76, PR 122).
-- Root cause: every server action read the active business from one shared cookie, and the switcher only moved the tab that switched.
-- Lesson: a write carries the business the page was rendered for and the server refuses a mismatch; the stamp comes from the same render as the data it guards (per page, not a layout, because layouts outlive soft navigation).
-- Guard: requireRole(allowed, stamp) refuses a missing or mismatched stamp as stale_tenant; tests/integration/tenancy-stale-tab.test.ts, tests/e2e/stale-tab.spec.ts, and the ci-guards allow-list of requireRoleNoPageCheck files.
-
 ## L-090 domain: a page that must answer "not found" decides before anything streams
 - Symptom: Q95 B4: staff opening /billing and /admin got HTTP 200 and the title of the page they were refused, with the not-found words arriving later.
 - Root cause: the shell and the page sit inside Suspense, so the status and the head are sent before the page's own `notFound()` runs. L-005 only taught the tests to read the body, it never made the answer true.
 - Lesson: where "not found" is the product's answer, decide in the proxy, which runs first, and rewrite to a path no route serves; the page keeps its own check as the defence. Unreadable gate data falls through to that page check, so a failed read never blocks a page everyone needs.
 - Guard: tests/unit/route-access.test.ts (`gateFor`); the 404 status and the neutral title are asserted in tests/e2e/{billing,admin,admin-keys,admin-pilot}.spec.ts.
-
-## L-091 domain: whatever a layout shows about the business is checked against the page under it
-- Symptom: Q95 B1: a tab left open after switching business in another tab kept the old business's name in the header, then showed the other business's page under it on the next click.
-- Root cause: a layout stays mounted while pages change, so its header was rendered for the business of the first request and the page for the business of the latest cookie.
-- Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
-- Guard: tests/unit/tenancy-model.test.ts (`shellIsStale`); tests/e2e/stale-tab.spec.ts (the soft-navigation cases).
 
 ## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
 - Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
@@ -233,3 +197,39 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
 - Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
 - Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
+
+## L-094 domain: a failed save must reach a caller that can retry it
+- Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
+- Root cause: the notifier port answered "failed" but never threw, the thin adapter dropped the answer, and a catch-all wrapper (safeAlert) swallowed any error to protect the money path.
+- Lesson: a "never throws" port returns its failure and the first caller that can retry raises it; a catch-all around a dedupe-keyed write only hides the loss. Write the alert before the step that makes a retry impossible (alert, then state change).
+- Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
+
+## L-095 security: a member-callable write to a globally unique key lets one business squat on another's
+- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
+- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
+- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
+- Guard: supabase/tests/database/053_q80_public_number.test.sql (migration 20261218100000).
+
+## L-096 security: a switch that only guards a page or a route is not a gate
+- Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
+- Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
+- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths (invited, owner, replay) before the new check; call the function as the client with the switch off and watch that fail on the old code.
+- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts.
+
+## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
+- Symptom: the voice tools said "already booked" for a visit only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price with no quantity. Setup showed "payment is in" because a subscription was `active`, though no invoice was paid yet.
+- Root cause: each path fell to a default (one fixed line, the generic error, the newest rule) or to a proxy (subscription status) instead of reading the record that decides what is true.
+- Lesson: for every caller-facing answer list the states of the thing it describes (confirmed, held, pending, finished, still running, input missing); each gets its own wording or a question; a pending or in-progress state never gets the error line; a missing input never lets a sort order choose among options that differ in money; "paid" is read only from the payment row.
+- Guard: tests/unit/tool-handler.test.ts (pending line), tests/unit/pricing-evaluate.test.ts (size bands), case 15b in tests/integration/voice-booking.test.ts, tests/unit/billing-queries.test.ts "[Q99] active or ending with no paid payment row".
+
+## L-098 integrations: list a provider flow's status values before wiring its event
+- Symptom: a Stripe trial Checkout completes with `payment_status: no_payment_required`, not `paid`; a handler that accepted only `paid` silently ignored every trial.
+- Root cause: the handler was written for the paid flow and never checked what the new flow reports.
+- Lesson: before wiring a provider event for a new flow, list the status values that flow can carry and prove the handler with each, including the one that looks like "nothing happened".
+- Guard: tests/unit/billing-events.test.ts "Q99 trial".
+
+## L-099 tooling: String.replace reads `$` in the replacement; never use it to edit SQL
+- Symptom: a scripted edit of SQL through `replace(a, b)` broke pgTAP 050 in CI because `$$` dollar-quotes became `$`.
+- Root cause: in a replacement string `$$`, `$&` and `$1` are patterns, not text.
+- Lesson: change SQL with the Edit tool or a replacer function (`replace(a, () => b)`); after any scripted edit of a file with dollar-quoting, diff it.
+- Guard: none (process); CI runs the migration and pgTAP.
