@@ -21,7 +21,7 @@ import { REFUND_STATES, type BillingState } from "@/modules/billing/types";
 
 // Typed as a record so a new state added to BillingState fails the build here until its wording is tested.
 const STATE_TABLE: Record<BillingState, true> = {
-  none: true, incomplete: true, active: true, collection_paused: true, ending: true, grace: true, lapsed: true,
+  none: true, incomplete: true, trial: true, active: true, collection_paused: true, ending: true, grace: true, lapsed: true,
 };
 const BILLING_STATES = Object.keys(STATE_TABLE) as BillingState[];
 
@@ -158,6 +158,11 @@ describe("plan state wording", () => {
   });
   it("incomplete says the payment did not finish", () => {
     expect(stateCopy({ ...input, state: "incomplete" }).title).toBe("Your payment did not finish");
+    expect(stateCopy({ ...input, state: "trial" }).title).toBe("Your trial is running");
+    expect(stateCopy({ ...input, state: "trial" }).body).not.toContain("did not finish");
+    const ending = stateCopy({ ...input, state: "trial", cancelAtPeriodEnd: true });
+    expect(ending.title).toBe("Your trial is ending");
+    expect(ending.body).toContain("You will not be charged");
   });
   it("every state has a title and a body", () => {
     for (const state of BILLING_STATES) {

@@ -61,6 +61,9 @@ export interface BillingPageData {
   hasCustomer: boolean;
   periodEnd: string | null;
   graceEndsAt: string | null;
+  cancelAtPeriodEnd: boolean;
+  /** A first payment above $0 is on record; what tells a failed charge from a paid first payment in grace or paused. */
+  firstPaymentRecorded: boolean;
   plan: PlanView;
   usage: UsageView | null;
   refund: RefundView | null;
@@ -120,17 +123,27 @@ async function readSubscriptionState(client: SupabaseClient, tenantId: string, p
       : null,
     { graceDays: plan.graceDays, now },
   );
-  return { sub, state };
+  // Only grace and paused can be either (a failed first charge, or a paid business whose later payment failed): ask then.
+  let firstPaymentRecorded = state === "active" || state === "ending";
+  if (state === "grace" || state === "collection_paused") {
+    const { count, error: pError } = await client
+      .from("billing_payments")
+      .select("id", { count: "exact", head: true })
+      .eq("tenant_id", tenantId);
+    if (pError) throw new Error("billing read failed");
+    firstPaymentRecorded = (count ?? 0) > 0;
+  }
+  return { sub, state, firstPaymentRecorded };
 }
 
 /** The least a page needs to word a billing state: subscription rows only, no customer, usage, refund, payment or call rows. */
 export async function loadBillingState(
   tenantId: string,
   deps: { client: SupabaseClient; plan?: BillingPlan; now?: Date },
-): Promise<{ state: BillingState; plan: PlanView }> {
+): Promise<{ state: BillingState; firstPaymentRecorded: boolean; plan: PlanView }> {
   const plan = deps.plan ?? (await getActivePlan());
-  const { state } = await readSubscriptionState(deps.client, tenantId, plan, deps.now ?? new Date());
-  return { state, plan: planView(plan) };
+  const { state, firstPaymentRecorded } = await readSubscriptionState(deps.client, tenantId, plan, deps.now ?? new Date());
+  return { state, firstPaymentRecorded, plan: planView(plan) };
 }
 
 export async function loadBillingPage(
@@ -148,7 +161,7 @@ export async function loadBillingPage(
     .maybeSingle();
   if (cError) throw new Error("billing read failed");
 
-  const { sub, state } = await readSubscriptionState(client, tenantId, plan, now);
+  const { sub, state, firstPaymentRecorded } = await readSubscriptionState(client, tenantId, plan, now);
 
   let usage: UsageView | null = null;
   if (sub && state !== "none") {
@@ -210,6 +223,8 @@ export async function loadBillingPage(
     hasCustomer: Boolean(customer),
     periodEnd: sub?.current_period_end ?? null,
     graceEndsAt: state === "grace" ? graceEndsAt(sub?.past_due_since ?? null, plan.graceDays) : null,
+    cancelAtPeriodEnd: Boolean(sub?.cancel_at_period_end),
+    firstPaymentRecorded,
     plan: planView(plan),
     usage,
     refund,

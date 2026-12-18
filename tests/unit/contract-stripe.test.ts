@@ -65,6 +65,17 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect(await stripe.customers.retrieve("cus_deleted")).toBeNull();
   });
 
+  it("invoices.list reads every page, so the oldest invoice is never cut off", async () => {
+    const inv = fx("invoice");
+    let page = 0;
+    const { stripe, seen } = adapter({
+      "GET /v1/invoices": () => json({ ...list([{ ...inv, id: `in_page${++page}` }]), has_more: page < 2 }),
+    });
+    expect((await stripe.invoices.list({ customerId: customer, subscriptionId: subId })).map((i) => i.id)).toEqual(["in_page1", "in_page2"]);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.query.get("starting_after")).toBe("in_page1");
+  });
+
   it("invoice with expanded payments, lines, discounts and taxes", async () => {
     const inv = fx("invoice");
     const { stripe, seen } = adapter({ [`GET /v1/invoices/${inv.id}`]: () => json(inv), "GET /v1/invoices": () => json(list([inv])) });

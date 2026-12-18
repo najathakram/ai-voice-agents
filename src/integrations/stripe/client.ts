@@ -282,12 +282,11 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
         ),
       list: ({ customerId, subscriptionId }) =>
         call(async () => {
-          const list = await stripe.invoices.list({
-            customer: customerId,
-            ...(subscriptionId ? { subscription: subscriptionId } : {}),
-            limit: LIST_LIMIT,
-          });
-          return list.data.map(mapInvoice);
+          // Every page: the first payment is the oldest invoice, which is on the last page.
+          const all = await stripe.invoices
+            .list({ customer: customerId, ...(subscriptionId ? { subscription: subscriptionId } : {}), limit: LIST_LIMIT })
+            .autoPagingToArray({ limit: 10_000 });
+          return all.map(mapInvoice);
         }),
     },
     invoiceItems: {
