@@ -59,7 +59,7 @@ export function setupView({ billingState, role, plan, calendar = NO_CALENDAR }: 
   // Grace and paused have paid their first $898 already: telling them to pay it again would be false; Billing shows the problem.
   if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {
     pay = {
-      body: "Thank you, we have your payment. We're connecting your number, usually within one business day. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
+      body: "Thank you, we have your payment. We're connecting your number, usually within a few business days. You can keep editing steps 1 and 2. When your number shows in Forwarding, publish your receptionist and turn on forwarding.",
       links: [
         { label: "Publish", href: "/settings/receptionist" },
         { label: "Forwarding", href: "/settings/forwarding" },
@@ -97,7 +97,7 @@ export function setupView({ billingState, role, plan, calendar = NO_CALENDAR }: 
     { title: "Your calendar", ...calendarStep(role, calendar) },
     {
       title: "Your oiee number",
-      body: "oiee gives your business its own phone number. Calls your team can't answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within one business day of payment. It shows in Forwarding when it's ready.",
+      body: "oiee gives your business its own phone number. Calls your team can't answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within a few business days of payment. It shows in Forwarding when it's ready.",
       links: [{ label: "Forwarding", href: "/settings/forwarding" }],
       agreement: false,
     },
