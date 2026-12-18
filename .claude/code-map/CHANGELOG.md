@@ -31,5 +31,4 @@
 - **2026-12-15** P52: Settings 'Call forwarding' section (settings/(sections)/forwarding/page.tsx, modules/settings/forwarding.ts; reads phone_numbers.forwarding_did, guidance only, links Pause); tests settings-forwarding (unit, e2e).
 - **2026-12-15** P54 + P56: MetricsPanel mounted on /admin; /api/exports/customers + customers_export_record (20261215000000) + Export button on Customers (ExportDialog `kind`).
 
-- **2026-12-15** P48: requireMembership routes a platform admin with no business to /admin (tests/integration/admin-landing.test.ts, L-082); ops doc grant via linked CLI.
 Older entries: `git log -- .claude/code-map`
