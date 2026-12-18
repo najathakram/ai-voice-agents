@@ -295,6 +295,10 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
             .autoPagingToArray({ limit: 10_000 });
           return all.map(mapInvoice);
         }),
+      void: (id) =>
+        call(async () => {
+          await stripe.invoices.voidInvoice(id);
+        }),
     },
     invoiceItems: {
       create: (params, key) =>
