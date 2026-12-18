@@ -211,9 +211,9 @@ test("capture the something-was-wrong flow and the calls outcome filter", async 
 
     await resetFeedback(callId);
     await page.goto(`/calls/${callId}`);
-    await expect(page.getByRole("button", { name: "Something was wrong" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Report a problem with this call" })).toBeVisible();
     await shot("feedback-1-button");
-    await page.getByRole("button", { name: "Something was wrong" }).click();
+    await page.getByRole("button", { name: "Report a problem with this call" }).click();
     await expect(page.getByRole("group", { name: "What went wrong with this call" })).toBeVisible();
     await shot("feedback-2-reasons");
     await page.getByRole("button", { name: "It gave a wrong price" }).click();

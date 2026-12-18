@@ -179,8 +179,10 @@ test("the setup fee refund shows the right sentence for each state, and amounts 
 test("a manager has no Billing link and gets the not found page", async ({ page }, info) => {
   await signInWithForm(page, manager);
   if (info.project.name !== "mobile") await expect(page.getByRole("link", { name: "Billing" })).toHaveCount(0);
-  await page.goto("/billing");
-  // L-005: a missing page streams after a 200 on this build, so assert what is on the page, not the status.
+  // Q95 B4: the proxy refuses before anything streams, so this is a real 404 with the neutral title (not "Billing").
+  const response = await page.goto("/billing");
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle(/Page not found/);
   await expect(page.getByText("Page not found").first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Billing" })).toHaveCount(0);
   await expect(page.locator("[data-billing-state]")).toHaveCount(0);

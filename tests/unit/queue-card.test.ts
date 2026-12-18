@@ -8,12 +8,26 @@ vi.mock("next/link", () => ({
 }));
 
 const base: QueueItem = {
-  id: "c1", ids: ["c1"], open: [{ id: "c1", followUpStatus: "needs_action" }], telHref: null, number: "+1 555 0100",
+  id: "c1", ids: ["c1"], open: [{ id: "c1", followUpStatus: "needs_action" }], telHref: null, name: null, number: "+1 555 0100",
   time: "11:02", reason: null, summary: "Wants a quote", callCount: 1, status: "completed", disposition: "unknown", followUpStatus: "none",
 };
 const html = (over: Partial<QueueItem>) =>
   renderToStaticMarkup(createElement(QueueCard, { item: { ...base, ...over }, href: "/calls/c1", selected: false, leaving: false, onSelect: () => {}, onDone: () => {} }));
 const count = (s: string, needle: string) => s.split(needle).length - 1;
+
+describe("QueueCard heads the card with the customer's name (F01)", () => {
+  it("a linked caller: the name heads the card and the number comes second", () => {
+    const out = html({ name: "Omar Ali" });
+    expect(out).toMatch(/<span class="truncate">Omar Ali<\/span>/);
+    expect(out).toContain("+1 555 0100");
+    expect(out.indexOf("Omar Ali")).toBeLessThan(out.indexOf("+1 555 0100"));
+  });
+  it("no name known: the number heads the card, once", () => {
+    const out = html({});
+    expect(out).toMatch(/<span class="truncate">\+1 555 0100<\/span>/);
+    expect(count(out, "+1 555 0100")).toBe(1);
+  });
+});
 
 describe("QueueCard says why once", () => {
   it("callback: the need line only, not the disposition badge", () => {

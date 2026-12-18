@@ -13,10 +13,10 @@ import { keyRootValid } from "./keys";
 import { connectAgent as runConnect } from "@/modules/receptionist/connect";
 import { CONNECT_MESSAGES, connectMessage, type ConnectActionResult } from "@/modules/receptionist/connect-model";
 import { connectDeps } from "@/modules/receptionist/connect-server";
-import { PROVIDERS, saveMessage, type ProviderId } from "./keys-model";
+import { CLEAR_FAILED, PROVIDERS, saveMessage, type ProviderId } from "./keys-model";
 import { loadTenant } from "./queries";
 import { runProviderTest } from "./secret-tests";
-import { saveSecret } from "./secrets";
+import { clearSecret, saveSecret } from "./secrets";
 import {
   explainInviteRefusal,
   normalizeOwnerEmail,
@@ -188,6 +188,23 @@ export async function saveProviderKey(input: { name: string; value: string }): P
     return { ok: true, last4: r.last4 };
   } catch {
     return { ok: false, message: saveMessage("failed") };
+  }
+}
+
+export type ClearKeyResult = { ok: true } | { ok: false; message: string };
+
+/** Clears one stored value on the admin's OWN client (the database refuses anyone else). Nothing about the value is read or returned. */
+export async function clearProviderKey(input: { name: string }): Promise<ClearKeyResult> {
+  const name = z.string().max(100).safeParse(input?.name);
+  if (!name.success) return { ok: false, message: CLEAR_FAILED };
+  if (!(await adminOk())) return { ok: false, message: saveMessage("forbidden") };
+  try {
+    const r = await clearSecret(await createClient(), name.data);
+    if (!r.ok) return { ok: false, message: r.reason === "not_found" ? saveMessage("forbidden") : CLEAR_FAILED };
+    revalidatePath("/admin/keys");
+    return { ok: true };
+  } catch {
+    return { ok: false, message: CLEAR_FAILED };
   }
 }
 

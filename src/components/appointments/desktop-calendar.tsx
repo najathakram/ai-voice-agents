@@ -19,6 +19,19 @@ import { SCREEN } from "./words";
 const PLUGINS = [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, classicTheme];
 
 /**
+ * The day grid scrolls inside the calendar and holds no focusable child when a week is empty, so a keyboard could not scroll it.
+ * Every element that scrolls vertically gets one tab stop (arrow keys then scroll it), with a visible ring.
+ */
+export function makeScrollersFocusable(root: HTMLElement): void {
+  for (const el of root.querySelectorAll<HTMLElement>("*")) {
+    if (el.scrollHeight <= el.clientHeight + 1 || el.tabIndex >= 0) continue;
+    if (!/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+    el.tabIndex = 0;
+    el.classList.add("focus-visible:outline-2", "focus-visible:-outline-offset-2", "focus-visible:outline-ring");
+  }
+}
+
+/**
  * FullCalendar (v7, MIT) in the business time zone. Each event is a real button named by its accessible name; the
  * calendar's own event element is not focusable, so there is one tab stop per visit. Drag moves a visit in Day and
  * Week only, never resizes, and only visits `present()` calls movable.
@@ -139,6 +152,7 @@ export default function DesktopCalendar({
       eventClass="bg-transparent! border-0! shadow-none! p-0!"
       eventInteractive={false}
       editable={view === "day" || view === "week"}
+      viewDidMount={({ el }) => requestAnimationFrame(() => makeScrollersFocusable(el))}
       eventAllow={() => !frozen}
       eventDurationEditable={false}
       eventResizableFromStart={false}

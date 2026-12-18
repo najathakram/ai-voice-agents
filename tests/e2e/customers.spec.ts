@@ -531,7 +531,9 @@ test("staff cannot merge: no control, and the database refuses too", async ({ pa
 test("a call links to its customer and the history links back to the call", async ({ page }) => {
   await signIn(page, world.ownerA);
   await page.goto(`/calls/${world.linkedCallId}`);
-  const link = page.getByRole("link", { name: "Lena Linked" }).filter(visible);
+  // The call page is headed by the customer's name; the link beside it opens the record.
+  await expect(page.getByRole("heading", { level: 1, name: "Lena Linked" })).toBeVisible();
+  const link = page.getByRole("link", { name: "Open customer" }).filter(visible);
   await expect(link).toHaveAttribute("href", `/customers?c=${world.linkedContactId}`);
   await link.click();
   await expect(page).toHaveURL(new RegExp(`c=${world.linkedContactId}`));
@@ -540,7 +542,7 @@ test("a call links to its customer and the history links back to the call", asyn
   await expect(callLink).toHaveAttribute("href", `/calls/${world.linkedCallId}`);
   await callLink.click();
   await expect(page).toHaveURL(new RegExp(`/calls/${world.linkedCallId}`));
-  await expect(page.getByRole("link", { name: "Lena Linked" }).filter(visible)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open customer" }).filter(visible)).toBeVisible();
 });
 
 test("another business sees none of these customers, not even by URL", async ({ page }, info) => {
@@ -1212,4 +1214,23 @@ test("error boundary: a page that cannot load says so, keeps the menu, and offer
   await alert.getByRole("button", { name: "Try again" }).click();
   // It fails the same way again, and still says so rather than showing a blank page.
   await expect(alert).toBeVisible();
+});
+
+// Q96 F07: on a phone the detail opens with the next-step form (Set the next step, Due date, Save) above the tab bar, not under it.
+test("Q96 F07: at phone width the next step, due date and Save show on open, above the tab bar", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "the tab bar is the phone layout"); // tamper-ok: desktop has no bar
+  const c = ids(info);
+  await signIn(page, world.ownerA);
+  await openCustomer(page, c.needs);
+  const bar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
+  for (const target of [page.getByLabel(/^(Set|Change) the next step$/), page.getByLabel("Due date"), details(page).getByRole("button", { name: "Save next step" })]) {
+    await expect(target).toBeVisible();
+    // The scroll runs after the screen hydrates, so wait for it.
+    await expect
+      .poll(async () => {
+        const box = await target.boundingBox();
+        return box !== null && box.y >= 0 && box.y + box.height <= bar.y + 1;
+      })
+      .toBe(true);
+  }
 });

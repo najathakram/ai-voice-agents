@@ -84,6 +84,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       ids: g.map((c) => c.id),
       open: open.map((c) => ({ id: c.id, followUpStatus: c.followUpStatus })),
       telHref: !newest.callerWithheld && newest.callerE164 ? `tel:${newest.callerE164}` : null,
+      name: newest.customerName ?? null,
       number: formatPhone(newest.callerE164, newest.callerWithheld),
       time: formatDateTime(newest.startedAt ?? newest.sortAt, tz),
       reason,

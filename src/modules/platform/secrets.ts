@@ -15,7 +15,7 @@ export type SaveRefusal =
   | "unknown_name" // not one of the twelve
   | "empty"
   | "stripe_key" // not a key this environment may use (a live key outside production, or an unknown shape)
-  | "format" // a webhook secret must start whsec_, a Messaging Service id MG
+  | "format" // a webhook secret must start whsec_, an Account SID AC, a Messaging Service id MG
   | "key_root" // TOKEN_ENCRYPTION_KEY is missing or invalid: set it in hosting first
   | "not_found" // the database refused (not an admin, or the session is too old)
   | "failed";
@@ -23,10 +23,25 @@ export type SaveRefusal =
 export type SaveSecretResult = { ok: true; last4: string } | { ok: false; reason: SaveRefusal };
 
 const PREFIX: Record<string, string> = {
+  TWILIO_ACCOUNT_SID: "AC",
   STRIPE_WEBHOOK_SECRET: "whsec_",
   PHONIC_WEBHOOK_SECRET: "whsec_",
   TWILIO_PLATFORM_MESSAGING_SERVICE_SID: "MG",
 };
+
+export type ClearSecretResult = { ok: true } | { ok: false; reason: "unknown_name" | "not_found" | "failed" };
+
+/** Removes one stored value (the field then falls back to hosting, or is unset). The name is audited; the value is never read. */
+export async function clearSecret(db: Pick<SupabaseClient, "rpc">, name: string): Promise<ClearSecretResult> {
+  if (!(PLATFORM_SECRET_NAMES as readonly string[]).includes(name)) return { ok: false, reason: "unknown_name" };
+  const { data, error } = await db.rpc("platform_secret_clear", { p_name: name });
+  if (error) return { ok: false, reason: "failed" };
+  const answer = data as { ok?: boolean; error?: string } | null;
+  if (answer?.error === "not_found") return { ok: false, reason: "not_found" };
+  if (!answer?.ok) return { ok: false, reason: "failed" };
+  invalidateConfig();
+  return { ok: true };
+}
 
 export async function saveSecret(
   db: Pick<SupabaseClient, "rpc">,

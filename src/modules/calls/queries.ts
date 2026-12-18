@@ -125,6 +125,20 @@ export function queryCallsPage(supabase: SupabaseClient, tenantId: string, filte
   return fetchCallsPage(supabase, tenantId, filters, CALL_PAGE_SIZE, true);
 }
 
+/**
+ * The linked customers' names for one page of rows: the same tenant-scoped contacts read the detail view makes, once for the whole
+ * page. The id list is the page size (25 on Calls, 50 on Today), well under the 200 an `in()` list may hold (L-074); the export (500 rows) never calls it.
+ */
+async function customerNames(supabase: SupabaseClient, tenantId: string, rows: readonly { contact_id: string | null }[]): Promise<Map<string, string | null>> {
+  const names = new Map<string, string | null>();
+  const contactIds = [...new Set(rows.map((r) => r.contact_id).filter((id): id is string => Boolean(id)))];
+  if (contactIds.length === 0) return names;
+  const { data: people, error } = await supabase.from("contacts").select("id, name").eq("tenant_id", tenantId).in("id", contactIds);
+  if (error) throw new Error("calls_customer_lookup_failed");
+  for (const c of people ?? []) names.set(c.id as string, (c.name as string | null) ?? null);
+  return names;
+}
+
 async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filters: CallFilters, pageSize: number, withNames = false): Promise<CallListPage> {
   let query = supabase
     .from("calls")
@@ -170,14 +184,7 @@ async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filter
   const rows = data ?? [];
   const page = rows.slice(0, pageSize);
   const last = page.at(-1);
-  // The same tenant-scoped contacts read the detail view makes, once for the whole page.
-  const contactIds = [...new Set(page.map((r) => r.contact_id).filter((id): id is string => Boolean(id)))];
-  const names = new Map<string, string | null>();
-  if (withNames && contactIds.length > 0) {
-    const { data: people, error: peopleError } = await supabase.from("contacts").select("id, name").eq("tenant_id", tenantId).in("id", contactIds);
-    if (peopleError) throw new Error("calls_customer_lookup_failed");
-    for (const c of people ?? []) names.set(c.id as string, (c.name as string | null) ?? null);
-  }
+  const names = withNames ? await customerNames(supabase, tenantId, page) : new Map<string, string | null>();
   return {
     items: page.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
     nextCursor: rows.length > pageSize && last ? encodeCursor({ s: last.sort_at, i: last.id }) : null,
@@ -327,12 +334,14 @@ export async function queryToday(
   const data = rows.data ?? [];
   const needRows = (needs.data ?? []).map((r) => ({ id: r.id as string, callerE164: r.caller_e164 as string | null, callerWithheld: r.caller_withheld as boolean }));
   const needsCount = needs.count ?? needRows.length;
+  const shown = data.slice(0, TODAY_LIMIT);
+  const names = await customerNames(supabase, tenantId, shown);
   return {
     needsCount,
     // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.
     needsCallers: countCallers(needRows) + Math.max(0, needsCount - needRows.length),
     answered7d: answered.count ?? 0,
-    items: data.slice(0, TODAY_LIMIT).map(toListItem),
+    items: shown.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
     truncated: data.length > TODAY_LIMIT,
     searching,
   };

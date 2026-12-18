@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { customerForVisit } from "@/app/(app)/appointments/actions";
 import { answerCalendarCard, cancelSlot, confirmSlot, finishSlot, holdSlot, moveSlot, resolveSlot } from "@/modules/scheduling/actions";
 import type { VisitActionResult, VisitOk } from "@/modules/scheduling/result";
@@ -286,7 +287,7 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
         </div>
       ) : (
         <>
-          <Toolbar view={shownView} date={query.date} timeZone={timeZone} wide={wide} staff={activeStaff} hidden={hidden} onToggleStaff={onToggleStaff} onNavigate={onNavigate} onNew={() => setNewOpen(true)} />
+          <Toolbar view={shownView} date={query.date} timeZone={timeZone} thisYear={today.slice(0, 4)} wide={wide} staff={activeStaff} hidden={hidden} onToggleStaff={onToggleStaff} onNavigate={onNavigate} onNew={() => setNewOpen(true)} />
           {wide ? (
             <div className="grid grid-cols-[minmax(0,1fr)_18rem] items-start gap-4">
               <div className="flex min-w-0 flex-col gap-2">
@@ -296,7 +297,8 @@ export function AppointmentsScreen({ data }: { data: ScreenData }) {
               <OpenItems id={needsId} items={openItems} timeZone={timeZone} onOpen={open} />
             </div>
           ) : (
-            <div className="flex flex-col gap-3">
+            // While the toast shows (fixed above the tab bar, up to about two lines tall) the list gets room below it, so the moved visit can be scrolled clear.
+            <div className={cn("flex flex-col gap-3", toast && "pb-24")}>
               <WeekStrip date={query.date} today={today} counts={counts} onPick={(d) => onNavigate("week", d)} />
               <div className="flex flex-col gap-2">
                 <NeedsALookToggle label={needsALookLabel(openItems.length)} open={needsOpen} controls={needsId} onToggle={() => setNeedsOpen((o) => !o)} />

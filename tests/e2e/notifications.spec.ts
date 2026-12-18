@@ -82,14 +82,14 @@ test.describe("alerts", () => {
     if (info.project.name === "mobile") {
       // On a phone the bell is a tab in the bottom bar that opens the Alerts page.
       const tab = page.getByTestId("bell-mobile").filter({ visible: true });
-      await expect(tab).toHaveAttribute("aria-label", /Alerts, \d+ unread alerts?/);
+      await expect(tab).toHaveAttribute("aria-label", /^Alerts \d+\+? unread$/);
       await tab.click();
       await expect(page).toHaveURL(/\/notifications$/);
       await expect(page.getByRole("heading", { level: 1, name: "Alerts" })).toBeVisible();
       return;
     }
     const bell = page.getByTestId("bell").filter({ visible: true });
-    await expect(bell).toHaveAttribute("aria-label", /Alerts, \d+ unread alerts?/);
+    await expect(bell).toHaveAttribute("aria-label", /^Alerts \d+\+? unread$/);
     await expect(bell.getByTestId("bell-count")).toBeVisible();
     await bell.click();
     const pop = page.getByTestId("bell-popover").filter({ visible: true });
@@ -160,7 +160,7 @@ test.describe("alerts", () => {
     await expect(page.getByText(LINE.payment_failed)).toHaveCount(0);
     await expect(page.getByTestId("could-not-deliver")).toHaveCount(0);
     await page.goto("/settings/notifications");
-    await expect(page.getByText("Text alerts are for owners and managers.").filter({ visible: true })).toBeVisible();
+    await expect(page.getByText("Text and push alerts are for owners and managers.").filter({ visible: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "Text me about urgent calls" })).toHaveCount(0);
     // Staff are only sent the jobs assigned to them, so only that kind is listed.
     await expect(page.getByRole("switch")).toHaveCount(1);
