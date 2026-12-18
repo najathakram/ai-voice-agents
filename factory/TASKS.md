@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-205 tasks: 5 in progress; 21 waiting on the owner; 11 queued; 0 waiting for the merge; 168 done.
+209 tasks: 5 in progress; 21 waiting on the owner; 14 queued; 0 waiting for the merge; 169 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -43,7 +43,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-20 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject) |
 
-## Queue, in the order it will be done (11)
+## Queue, in the order it will be done (14)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -58,8 +58,11 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 9 | Q91 | MAJOR: the website call-back form has no backend; every request is dropped | A public, rate-limited route that stores the request and alerts platform admins; blocks the site going public | NOT_STARTED | nothing | 4h | 2026-12-18 | Alignment audit 2026-12-16 (row 36) |
 | 10 | Q93 | Voice booking: a staging test call books a real visit, then the owner signs the booking review | Staging call books into a test Google Calendar; owner signs BOOKING_REVIEW; site booking claim becomes true | NOT_STARTED | Q45 | 3h | 2026-12-18 | Owner 2026-12-16: test, then switch on; today callers hear booking is unavailable |
 | 11 | Q94 | Review minors from PRs 117 and 121: go-live list counts staff invitations as owner ones; Receptionist step links to #phone; verify-loop test misses /admin/operations; built-in transfer tool PATCH skips the type check | Pass firstOwnerInvitations.length; plain text step; add the path; refuse a same-named tool of another type | NOT_STARTED | nothing | 1h | 2026-12-18 | Opus reviews 2026-12-16 (PR 117 PASS, PR 121 PASS), none blocking |
+| 12 | Q100 | MINOR: an alert whose save fails is dropped without telling anyone | Raise or retry a failed alert save | NOT_STARTED | nothing | 2h | 2026-12-28 | Q98 Lens panel 2026-12-18 board item |
+| 13 | Q101 | Revisit: signed_up_by ON DELETE SET NULL when self-service account deletion is built | Re-rule before account deletion ships | NOT_STARTED | nothing | 0.5h | 2026-12-31 | Q98 Lens panel 2026-12-18 item 3 accepted for now (no app path deletes an account) |
+| 14 | Q102 | MINOR: flaky e2e customers.spec.ts stage-undo test on mobile (toast not empty) | Make the test wait on the real end state | NOT_STARTED | nothing | 1h | 2026-12-24 | Failed then passed on retry in PR 131 and PR 136 CI runs 2026-12-18 |
 
-## Done (168)
+## Done (169)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -231,3 +234,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 166 | Q92 | MAJOR: Privacy and Terms pages do not exist; the site links go nowhere | Public /privacy and /terms routes; the legal text is the owner's | DONE | nothing | 1h | 2026-12-18 | Alignment audit 2026-12-16 (row 37); PR 131 merged 48e9266 2026-12-18: /privacy final (owner box 2), /terms live with draft notice until the lawyer checks s6 and s8 (E01) |
 | 167 | P61 | Push notifications to the installed phone app for new calls and bookings | Web push channel with per-user opt-in; keys entered through the dashboard; iPhone only when installed to the home screen | DONE | nothing | 1d | 2026-12-19 | Owner 2026-12-16: build push; today alerts are bell, email, urgent text |
 | 168 | P62 | Self sign-up: sign-up form and email confirm, /welcome, /setup, staff alert on first payment, Connect refused until paid | Owner can sign up, set up and pay at Go live; staff connect the number after payment | DONE | nothing | none | none | Panel ruling 2026-12-16 signup + amend-1; PRs 125, 126, 127, 128 merged 2026-12-17; staging migration pushed; hosted sign-up OFF (owner box 7) |
+| 169 | P63 | Setup step: Connect Google Calendar on /setup (reuses the existing connect route, plain wording) | Owners connect their calendar from /setup | DONE | nothing | 4h | 2026-12-18 | Panel Quick 2026-12-17 (local decision); owner yes; PR 134 merged 2f6d086 2026-12-18 after one Opus FAIL round |
