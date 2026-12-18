@@ -64,11 +64,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: persist "a write has begun" before sending it, and treat any begun write without a recorded outcome as timed out: wait, then look up. Never conclude "absent" from a lookup made before the write's deadline has passed.
 - Guard: S2-fix-brief-4 F1 (pgTAP per op, late-landing create whose record is never sent). Not merged yet.
 
-## L-032 domain: setting state to the value it already holds does nothing
-- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
-- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
-- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
-
 ## L-034 testing: only role locators skip the hidden copy a streamed page holds
 - Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
 - Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
@@ -184,6 +179,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before writing or fixing a delete, list every foreign key into each deleted table from pg_constraint, plus every match on something other than the owner id, and give each a verdict: taken by owner, link cleared, parent kept blank, or cascade. Test merge, act, unmerge, delete in both directions.
 - Guard: supabase/tests/database/036_p55_contact_delete_records.test.sql; tests/integration/customers-delete.test.ts; the per-key list in the PR 96 description.
 
+## L-085 testing: a fake provider must refuse what the real one refuses
+- Symptom: PR 99 failed review twice and PR 102 once on one cause: the code sent a tool secret through a template variable the provider drops, looked tools up without the project name and sent a field the update call does not take. Every test was green.
+- Root cause: our fake accepted any request and returned it unchanged, so the tests proved our own assumption. Nobody had read what the provider keeps, drops and echoes back for each field.
+- Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
+- Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.
+
 ## L-086 testing: a test that says "nothing happened" must first prove the action was tried
 - Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
 - Root cause: the only assertion was that the row did not change, which is also true when the test does nothing at all.
@@ -195,6 +196,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
 - Lesson: the delete and every later writer take one lock on the same key first and read the marker after it. Collect what to delete by identity (the number) as well as by link. Prove it with two connections overlapping, and keep safety alerts working for a deleted person, without their data.
 - Guard: tests/integration/deleted-calls.test.ts (overlap tests); supabase/tests/database/040; migration 20261215070000.
+
+## L-088 domain: a normalised key finds candidates, it never decides which one
+- Symptom: PR 105 failed review three times on one cause: services were matched by a shortened key, so two names that differ only in marks ("Drain" and "Drain+") shared a key and a caller could hear the wrong price.
+- Root cause: the key drops what makes two names different. Each fix kept more characters in the key instead of asking what the owner had approved.
+- Lesson: where a wrong match costs money or safety, the key only narrows the list; the stored label decides. One exact label wins, several or none give the caller the choice, never a guess. Test pairs that differ in one mark, one letter case and one extra word.
+- Guard: the pricing cases in tests (exact label, several labels, symbol-only difference); src/app/api/tools/pricing/route.ts.
 
 ## L-089 tenancy: a write must carry the business the page was rendered for
 - Symptom: a page left open after switching business in another tab saved a price, a week of hours and a manager invitation into the other business (Q76, PR 122).
@@ -220,14 +227,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
 - Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
 
-## L-093 domain: a failed save must reach a caller that can retry it
-- Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
-- Root cause: the notifier port answered "failed" but never threw, the thin adapter dropped the answer, and a catch-all wrapper (safeAlert) swallowed any error to protect the money path.
-- Lesson: a "never throws" port returns its failure and the first caller that can retry raises it; a catch-all around a dedupe-keyed write only hides the loss. Write the alert before the step that makes a retry impossible (alert, then state change).
-- Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
-
-## L-094 security: a member-callable write to a globally unique key lets one business squat on another's
-- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
-- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
-- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
-- Guard: supabase/tests/database/053_q80_public_number.test.sql; migration 20261218100000.
+## L-093 domain: a serial batch on one lease checks the lease before each row
+- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
+- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
+- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
+- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.

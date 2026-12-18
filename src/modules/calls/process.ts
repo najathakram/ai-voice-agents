@@ -29,7 +29,14 @@ export interface BatchResult {
   dead: number;
   /** Rows another worker owned by the time this one finished (lease lost): left to that worker. */
   fenced: number;
+  /** Rows left unrun because the lease was nearly spent: they are reclaimed when it expires. */
+  deferred: number;
+  /** Rows whose settle call (inbox_fail) itself failed: the row waits for its lease and is retried then. */
+  errors: number;
 }
+
+/** A row can run several Stripe calls (20 s timeout each); with less than this left on the lease, start no new row. */
+const ROW_MARGIN_MS = 30_000;
 
 /** Dedupe key prefix of a recording copy job (one per conversation). */
 const RECORDING_COPY_PREFIX = "recording.copy:";
@@ -226,6 +233,7 @@ export async function processInboxBatch(
 ): Promise<BatchResult> {
   // Any route that drains the shared inbox can run a Stripe handler, so the alert hook is wired here, once.
   ensureBillingAlertWired();
+  const startedAt = Date.now();
   const batch = options.batch ?? 10;
   const leaseSeconds = options.leaseSeconds ?? 60;
   const claimLane = async (lane: "event" | "reconcile", size: number): Promise<InboxRow[]> => {
@@ -237,8 +245,13 @@ export async function processInboxBatch(
   const events = await claimLane("event", batch);
   const rows = [...events, ...(await claimLane("reconcile", batch - events.length))];
 
-  const result: BatchResult = { claimed: rows.length, processed: 0, retried: 0, dead: 0, fenced: 0 };
-  for (const row of rows) {
+  const result: BatchResult = { claimed: rows.length, processed: 0, retried: 0, dead: 0, fenced: 0, deferred: 0, errors: 0 };
+  for (const [i, row] of rows.entries()) {
+    // Rows run one after another on one lease: a row started after it ran out would run twice, so stop short of that.
+    if (i > 0 && Date.now() - startedAt > leaseSeconds * 1000 - ROW_MARGIN_MS) {
+      result.deferred = rows.length - i;
+      break;
+    }
     const ctx = { tenantId: null as string | null };
     try {
       const tenantId = await applyEvent(db, row, ctx);
@@ -253,13 +266,19 @@ export async function processInboxBatch(
     } catch (err) {
       const permanent = err instanceof PermanentError || err instanceof InboundPermanentError;
       const message = err instanceof Error ? err.message : "unknown_error";
-      const { data: state } = await db.rpc("inbox_fail", {
+      const { data: state, error: failError } = await db.rpc("inbox_fail", {
         p_id: row.id,
         p_error: message,
         p_permanent: permanent,
         p_claim_token: row.claim_token,
         p_tenant_id: ctx.tenantId,
       });
+      if (failError) {
+        // Not a fence: the row is still ours and waits for its lease. Ids and the error code only.
+        result.errors += 1;
+        console.error("inbox_fail_failed", row.id, failError.code ?? "unknown");
+        continue;
+      }
       if (state === "dead") result.dead += 1;
       else if (state === "failed") result.retried += 1;
       else result.fenced += 1;

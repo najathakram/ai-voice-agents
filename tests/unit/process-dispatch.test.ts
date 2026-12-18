@@ -206,3 +206,55 @@ describe("processInboxBatch wiring and call step order", () => {
     expect(names.indexOf("link_conversation_artifacts_service")).toBeLessThan(names.indexOf("link_call_contact"));
   });
 });
+
+describe("processInboxBatch lease and settle failures", () => {
+  it("starts no new row once the lease is nearly spent, and says how many it left", async () => {
+    let now = 1_000_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      handler.impl = async () => {
+        now += 40_000; // a slow Stripe call: 40 s of a 60 s lease
+        return "tenant-1";
+      };
+      const rows = [stripeRow({ id: 1 }), stripeRow({ id: 2 }), stripeRow({ id: 3 })];
+      const { db, of } = fakeDb(rows);
+      const result = await processInboxBatch({ leaseSeconds: 60 }, db);
+      expect(handler.calls).toBe(1);
+      expect(of("inbox_complete")).toHaveLength(1);
+      expect(result).toMatchObject({ claimed: 3, processed: 1, deferred: 2 });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("runs the whole batch while the lease has time", async () => {
+    handler.impl = async () => "tenant-1";
+    const { db } = fakeDb([stripeRow({ id: 1 }), stripeRow({ id: 2 })]);
+    const result = await processInboxBatch({ leaseSeconds: 60 }, db);
+    expect(handler.calls).toBe(2);
+    expect(result).toMatchObject({ processed: 2, deferred: 0 });
+  });
+
+  it("counts a failed inbox_fail as an error, logs only ids and a code, and still runs the next row", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      handler.impl = async () => {
+        throw new Error("stripe_timeout");
+      };
+      const rows = [stripeRow({ id: 1 }), stripeRow({ id: 2 })];
+      const { db } = fakeDb(rows);
+      (db as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc = async (name: string) => {
+        if (name === "inbox_claim") return { data: rows, error: null };
+        if (name === "inbox_fail") return { data: null, error: { code: "23503", message: "synthetic detail" } };
+        return { data: null, error: null };
+      };
+      const result = await processInboxBatch({ batch: 2 }, db);
+      expect(handler.calls).toBe(2);
+      expect(result).toMatchObject({ claimed: 2, errors: 2, fenced: 0, retried: 0, dead: 0 });
+      expect(log).toHaveBeenCalledWith("inbox_fail_failed", 1, "23503");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic detail");
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
