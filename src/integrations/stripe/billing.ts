@@ -195,6 +195,8 @@ export interface StripeBilling {
   invoices: {
     retrieve(id: string, opts?: { expandPayments?: boolean }): Promise<StripeInvoice>;
     list(params: { customerId: string; subscriptionId?: string }): Promise<StripeInvoice[]>;
+    /** Voids an open invoice (Stripe refuses any other status). */
+    void(id: string): Promise<void>;
   };
   invoiceItems: {
     create(params: InvoiceItemParams, key: RequestKey): Promise<StripeInvoiceItem>;

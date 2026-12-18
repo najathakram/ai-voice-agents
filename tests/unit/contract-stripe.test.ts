@@ -104,6 +104,13 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect((await stripe.invoices.list({ customerId: customer, subscriptionId: subId })).map((i) => i.id)).toEqual([inv.id]);
   });
 
+  it("Q99 trial: invoices.void posts to the void endpoint of that invoice", async () => {
+    const inv = fx("invoice");
+    const { stripe, seen } = adapter({ [`POST /v1/invoices/${inv.id}/void`]: () => json({ ...inv, status: "void" }) });
+    await stripe.invoices.void(inv.id as string);
+    expect(seen.map((r) => `${r.method} ${r.path}`)).toEqual([`POST /v1/invoices/${inv.id}/void`]);
+  });
+
   it("refund, charge, invoice item, checkout session, portal session", async () => {
     const refund = fx("refund");
     const charge = fx("charge");
