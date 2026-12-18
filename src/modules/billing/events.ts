@@ -39,6 +39,7 @@ export type BillingAlertKind =
   | "currency_mismatch"
   | "setup_fee_held"
   | "first_payment_missing"
+  | "setup_line_missing"
   | "payment_failed"
   | "billing_lapsed"
   | "refund_failed"
@@ -129,6 +130,7 @@ export interface BillingEventStore {
     d4?: string;
     d4Id?: string;
     d4State?: string;
+    d4HoldReason?: string;
   }>;
   recordRefundEvent(args: RefundEventArgs): Promise<{ applied: boolean; reason?: string; d4Id?: string; d4State?: string }>;
   holdForDispute(customerId: string, chargeId: string): Promise<{ applied: boolean; held: boolean; reason?: string }>;
@@ -237,6 +239,7 @@ export function createBillingEventStore(db: SupabaseClient = createServiceClient
         ...(typeof r.d4 === "string" ? { d4: r.d4 } : {}),
         ...(typeof r.d4_id === "string" ? { d4Id: r.d4_id } : {}),
         ...(typeof r.d4_state === "string" ? { d4State: r.d4_state } : {}),
+        ...(typeof r.d4_hold_reason === "string" ? { d4HoldReason: r.d4_hold_reason } : {}),
       };
     },
     async recordRefundEvent(a) {
@@ -478,14 +481,19 @@ async function chargeForPayment(
   return null;
 }
 
+/** Invoice reasons that can carry the first real charge: sign-up, a trial ending (new period), staff ending a trial early. */
+export const FIRST_PAYMENT_REASONS: readonly string[] = ["subscription_create", "subscription_cycle", "subscription_update"];
+
 /** Records the first payment of a subscription from its invoice. Safe to call any number of times (the RPC dedupes). */
 export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId: string): Promise<HandlerResult> {
   const invoice: StripeInvoice = await fetched(() => ctx.stripe.invoices.retrieve(invoiceId, { expandPayments: true }));
   const tenantId = invoice.customerId ? await ctx.store.tenantForCustomer(invoice.customerId) : null;
   if (!tenantId || !invoice.customerId) return { tenantId: null, outcome: "unknown_customer" };
-  if (invoice.billingReason !== "subscription_create") return { tenantId, outcome: "not_first_invoice" };
+  if (!FIRST_PAYMENT_REASONS.includes(invoice.billingReason ?? "")) return { tenantId, outcome: "not_first_invoice" };
   // The event said paid; the object says otherwise. Retry later rather than book a payment that did not happen.
   if (invoice.status !== "paid") throw new Error("invoice_not_paid");
+  // A $0 invoice (a trial) is not a payment: no row, no alert; the real charge comes on a later invoice.
+  if (invoice.amountPaidCents <= 0) return { tenantId, outcome: "no_charge_yet" };
   if (!invoice.subscriptionId) throw new BillingPermanentError("invoice_without_subscription");
   if (invoice.paidAt === null) throw new Error("invoice_paid_at_missing");
 
@@ -533,6 +541,8 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
 
   if (!result.recorded) {
     if (result.reason === "unknown_subscription") throw new Error("subscription_not_applied");
+    // The invoice is paid above $0 but its charge reads $0 (not captured yet): retry, never drop a real payment.
+    if (result.reason === "zero_amount") throw new Error("first_payment_charge_not_captured");
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
   if (result.d4 === "none" && result.reason === "currency_mismatch") {
@@ -542,7 +552,8 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   }
   // Every first payment, self-created or not: staff connect the number after it. Raised after the money alerts so a
   // failure here cannot lose them. One key per business, so a replay adds none.
-  await ctx.alert("new_business_paid", { tenant_id: tenantId });
+  // Checkout promised a setup fee and the invoice carries none: staff must not connect a number on this charge.
+  await ctx.alert(result.d4HoldReason === "setup_line_missing" ? "setup_line_missing" : "new_business_paid", { tenant_id: tenantId });
   return { tenantId, outcome: "first_payment_recorded" };
 }
 

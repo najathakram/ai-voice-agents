@@ -6,6 +6,7 @@ import {
   BillingPermanentError,
   createEventContext,
   getBillingAlert,
+  FIRST_PAYMENT_REASONS,
   recordFirstPaymentForInvoice,
   syncRefunds,
   syncSubscription,
@@ -210,7 +211,8 @@ async function reconcileCustomer(
     });
     // No date filter: the search is one call per subscription with no payment recorded whatever its age, and a payment
     // made long before a late apply is recorded all the same (recording is idempotent per invoice).
-    const first = invoices.find((i) => i.billingReason === "subscription_create" && i.status === "paid");
+    // Stripe lists newest first: the first payment is the OLDEST paid invoice above $0 (a trial's $0 invoice is not one).
+    const first = [...invoices].reverse().find((i) => FIRST_PAYMENT_REASONS.includes(i.billingReason ?? "") && i.status === "paid" && i.amountPaidCents > 0);
     if (first) {
       try {
         const result = await recordFirstPaymentForInvoice(event, first.id);

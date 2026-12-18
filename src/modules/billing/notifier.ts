@@ -214,6 +214,7 @@ const ALERT_KIND: Record<BillingAlertKind, BillingNotificationKind> = {
   currency_mismatch: "billing_attention",
   setup_fee_held: "billing_attention",
   first_payment_missing: "billing_attention",
+  setup_line_missing: "billing_attention",
   payment_failed: "payment_failed",
   billing_lapsed: "billing_lapsed",
   refund_failed: "refund_failed",

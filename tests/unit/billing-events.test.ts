@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeCharge, StripeInvoice, StripeSubscription } from "@/integrations/stripe/billing";
 import { StripeApiError } from "@/integrations/stripe/billing";
 import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
 import {
   BillingPermanentError,
+  createBillingEventStore,
   handleStripeInboxRow,
   setupLineFigures,
   type BillingAlertKind,
@@ -131,7 +133,7 @@ function harness(opts: {
   periods?: Array<{ id: string; overage_state: string }>;
   clock?: () => number;
   refundResult?: { applied: boolean; d4Id?: string; d4State?: string };
-  firstPayment?: { recorded: boolean; reason?: string; d4?: string; d4Id?: string; d4State?: string };
+  firstPayment?: { recorded: boolean; reason?: string; d4?: string; d4Id?: string; d4State?: string; d4HoldReason?: string };
 }): Harness {
   const writes: Record<string, unknown[]> = {};
   const record = (name: string, arg: unknown) => {
@@ -465,8 +467,65 @@ describe("invoice.paid (first payment)", () => {
     expect(h.alerts).toEqual([]);
   });
 
-  it("a renewal invoice records nothing", async () => {
+  it("a $0 subscription_create invoice (a trial) records nothing and tells nobody", async () => {
+    const h = harness({ stripe: stripeFor(invoice({ amountPaidCents: 0, lines: [invoice().lines[0]!] }), charge({ amountCapturedCents: 0 })) });
+    expect(await handleStripeInboxRow({ payload: paid }, h.deps)).toBe(TENANT_A);
+    expect(h.writes.recordFirstPayment).toBeUndefined();
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("the first invoice above $0 on a subscription_cycle (day 7 of a trial) is the first payment", async () => {
     const h = harness({ stripe: stripeFor(invoice({ billingReason: "subscription_cycle" })) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ invoiceId: "in_1", capturedCents: 57_900, setupLineCents: 45_600 });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+  });
+
+  it("a subscription_update invoice above $0 (staff end the trial early) records the same", async () => {
+    const h = harness({ stripe: stripeFor(invoice({ billingReason: "subscription_update" })) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment).toHaveLength(1);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+  });
+
+  it("a paid invoice with no setup line when checkout promised one raises setup_line_missing, not new_business_paid", async () => {
+    const noSetup = invoice({ lines: [invoice().lines[0]!], amountPaidCents: 12_300 });
+    const h = harness({
+      stripe: stripeFor(noSetup, charge({ amountCapturedCents: 12_300 })),
+      firstPayment: { recorded: true, d4: "created", d4Id: "d4-1", d4State: "held", d4HoldReason: "setup_line_missing" },
+    });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_held", "setup_line_missing"]);
+  });
+
+  it("an invoice paid above $0 whose charge the RPC sees as $0 is retried, never dropped", async () => {
+    const h = harness({ stripe: stripeFor(invoice()), firstPayment: { recorded: false, reason: "zero_amount" } });
+    const error = await handleStripeInboxRow({ payload: paid }, h.deps).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(BillingPermanentError);
+  });
+
+  it("the store maps the RPC's d4_hold_reason, so a rename cannot bring back new_business_paid", async () => {
+    const rpc = async () => ({ data: { recorded: true, d4: "created", d4_id: "x", d4_state: "held", d4_hold_reason: "setup_line_missing" }, error: null });
+    const store = createBillingEventStore({ rpc } as unknown as SupabaseClient);
+    const out = await store.recordFirstPayment({
+      customerId: "cus_A", subscriptionId: "sub_1", invoiceId: "in_1", paymentIntentId: null, chargeId: null, currency: "usd",
+      setupLineCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
+    });
+    expect(out).toMatchObject({ d4State: "held", d4HoldReason: "setup_line_missing" });
+  });
+
+  it("a manual invoice is skipped, and a second paid invoice (not_first_payment) tells nobody", async () => {
+    const h = harness({ stripe: stripeFor(invoice({ billingReason: "manual" })) });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment).toBeUndefined();
+    const h2 = harness({ stripe: stripeFor(invoice({ billingReason: "subscription_cycle" })), firstPayment: { recorded: false, reason: "not_first_payment" } });
+    await handleStripeInboxRow({ payload: paid }, h2.deps);
+    expect(h2.alerts).toEqual([]);
+  });
+
+  it("a renewal invoice of another kind records nothing", async () => {
+    const h = harness({ stripe: stripeFor(invoice({ billingReason: "manual" })) });
     expect(await handleStripeInboxRow({ payload: paid }, h.deps)).toBe(TENANT_A);
     expect(h.writes.recordFirstPayment).toBeUndefined();
   });
@@ -882,6 +941,35 @@ describe("alert keys name their episode", () => {
         expect(h.writes.recordFirstPayment).toHaveLength(1);
         expect(h.alerts.find((a) => a.kind === "first_payment_missing")).toBeUndefined();
         expect(states[0]?.state.lastResult).toBe("ok");
+      });
+
+      it("takes the oldest paid invoice above $0, not the newest subscription_create ($0 trial invoice)", async () => {
+        const zero = invoice({ id: "in_0", amountPaidCents: 0, lines: [] });
+        const day7 = invoice({ id: "in_7", billingReason: "subscription_cycle" });
+        // Stripe lists newest first; the $0 trial invoice is the oldest and the day-7 invoice the newest.
+        const h = harness({
+          stripe: {
+            subscriptions: { list: async () => [sub()], retrieve: async () => sub() },
+            invoices: { list: async () => [day7, zero], retrieve: async (id: string) => (id === "in_7" ? day7 : zero) },
+            charges: { retrieve: async () => charge() },
+          },
+        });
+        const result = await runBillingReconcile({
+          store: reconcileStore({ listSubscriptionSummaries: async () => [summary] }),
+          event: h.deps,
+          alert: h.deps.alert,
+          now: () => NOW,
+        });
+        expect(result.firstPaymentsRecorded).toBe(1);
+        expect(h.writes.recordFirstPayment).toHaveLength(1);
+        expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ invoiceId: "in_7", capturedCents: 57_900 });
+      });
+
+      it("only $0 invoices so far: nothing recorded", async () => {
+        const zero = invoice({ id: "in_0", amountPaidCents: 0, lines: [] });
+        const { h, result } = await run(zero, charge({ amountCapturedCents: 0 }));
+        expect(result.firstPaymentsRecorded).toBe(0);
+        expect(h.writes.recordFirstPayment).toBeUndefined();
       });
 
       it("a refusal for one subscription does not hide the customer's other subscription or the refund step", async () => {

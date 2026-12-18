@@ -19,6 +19,7 @@ import type { BillingState } from "@/modules/billing/types";
 const TONE: Record<BillingState, string> = {
   none: "border-border",
   incomplete: "border-warning",
+  trial: "border-border",
   active: "border-border",
   collection_paused: "border-warning",
   ending: "border-warning",
@@ -45,6 +46,7 @@ export function BillingView({
     graceEndIso: data.graceEndsAt,
     monthlyCents: data.plan.monthlyCents,
     setupCents: data.plan.setupCents,
+    cancelAtPeriodEnd: data.cancelAtPeriodEnd,
   });
   const showPlanTerms = data.state === "none";
   // Back from Checkout before the payment has arrived: no second Subscribe (it would let someone pay twice) and a refresh
