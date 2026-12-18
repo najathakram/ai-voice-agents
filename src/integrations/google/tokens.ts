@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptToken, encryptToken } from "@/server/crypto";
 import type { AccessTokenSource } from "./calendar";
-import { refreshAccessToken, revokeToken, type OAuthClientConfig, type OAuthHttpOptions, type TokenSet } from "./oauth";
+import { hasRequiredScopes, refreshAccessToken, revokeToken, type OAuthClientConfig, type OAuthHttpOptions, type TokenSet } from "./oauth";
 
 /**
  * Where the OAuth tokens live and how they are used. The database holds ONLY ciphertext (AES-256-GCM, key from
@@ -182,6 +182,13 @@ export function createTokenSource(
       await release(claim);
       if (refreshed.kind === "unknown") await noteUnavailable();
       return { ok: false, kind: refreshed.kind === "rate_limited" ? "rate_limited" : "unavailable" };
+    }
+    // A refresh that reports a narrower grant than we need (a box unticked or withdrawn at Google) cannot do the job: say Reconnect now.
+    if (refreshed.value.scope && !hasRequiredScopes(refreshed.value.scope)) {
+      await release(claim);
+      await service.rpc("calendar_connection_set_status_service", { p_tenant_id: tenantId, p_connection_id: connection.id, p_status: "error", p_error_code: "missing_scope" });
+      cached = null;
+      return { ok: false, kind: "auth_revoked" };
     }
     // The refresh answer carries no new refresh token (section 7): keep the stored one.
     const next: Plain = {

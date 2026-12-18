@@ -1,4 +1,5 @@
 import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
+import { googleOutcomeSentence } from "@/modules/scheduling/google-words";
 import type { ConnectionRow } from "@/modules/scheduling/types";
 
 /**
@@ -18,7 +19,7 @@ export interface GoogleRowInput {
   configured: boolean;
   isOwner: boolean;
   personName: string;
-  connection: Pick<ConnectionRow, "status" | "accountEmail" | "lastCheckedAt"> | null;
+  connection: (Pick<ConnectionRow, "status" | "accountEmail" | "lastCheckedAt"> & Partial<Pick<ConnectionRow, "lastErrorCode">>) | null;
   /** Upcoming visits of this person that are not on the calendar (the P26 `no_calendar` leftovers still ahead). */
   missingVisits: number;
   /** Names of the other people who use the same calendar. */
@@ -110,7 +111,7 @@ export function googleRowModel(i: GoogleRowInput): GoogleRowView {
   // Anything else on a live row is Google's side withdrawing access.
   return {
     kind: "withdrawn",
-    text: `Access was withdrawn. ${missingWords(i.missingVisits, i.personName)}`,
+    text: c.lastErrorCode === "missing_scope" ? googleOutcomeSentence("missing_scope") : `Access was withdrawn. ${missingWords(i.missingVisits, i.personName)}`,
     hint: i.isOwner || !i.configured ? null : "Ask an owner to reconnect.",
     note,
     connect: i.isOwner && i.configured ? "Reconnect" : null,

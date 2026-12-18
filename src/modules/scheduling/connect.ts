@@ -3,7 +3,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountEmailFromIdToken, exchangeCode, hasRequiredScopes, primaryCalendarId, type OAuthHttpOptions } from "@/integrations/google/oauth";
-import { disconnectConnection, storeConnection, type GoogleConfig } from "@/integrations/google/tokens";
+import { disconnectConnection, googleConfigFrom, storeConnection, type GoogleConfig } from "@/integrations/google/tokens";
+import { getConfig } from "@/server/config";
 import { othersOnSameAccount, sameGoogleAccount, type AccountRef } from "./google-account";
 import type { GoogleOutcome } from "./google-words";
 
@@ -48,6 +49,16 @@ export function nonceMatches(cookie: string | null | undefined, state: string | 
 
 export function stateCookieOptions() {
   return { httpOnly: true, secure: true, sameSite: "lax" as const, path: STATE_PATH, maxAge: STATE_MAX_AGE_SECONDS };
+}
+
+/** Google sign-in is set up when the keys and a usable APP_BASE_URL are all there (the same test as the routes). */
+export async function googleConfigured(): Promise<boolean> {
+  try {
+    const env = await getConfig();
+    return googleConfigFrom(env) !== null && googleRedirectUri(env.APP_BASE_URL) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /** `${APP_BASE_URL}/api/integrations/google/callback`, or null when the base is missing or not https (http only for a local host). */
