@@ -180,7 +180,7 @@ export async function bookOffered(deps: VoiceDeps, req: BookRequest): Promise<Bo
       idempotencyKey: key,
     });
     if (!held.ok) {
-      if (held.code === "already_booked") return alreadyOnThisCall(deps, req, startIso, zone);
+      if (held.code === "already_booked") return { kind: "refused", reason: "already_booked" };
       if (TIME_GONE.has(held.code)) return { kind: "refused", reason: "slot_taken" };
       return { kind: "error" };
     }
@@ -188,22 +188,6 @@ export async function bookOffered(deps: VoiceDeps, req: BookRequest): Promise<Bo
   }
 
   return say(startIso, zone, await confirmedOrWaiting(deps, req, visitId));
-}
-
-/**
- * The call already has a live visit. "Already booked" is true only when that visit is confirmed; a held, pending or
- * reconciliation visit is a request that is not confirmed yet, so the caller hears the pending words (never "booked").
- */
-async function alreadyOnThisCall(deps: VoiceDeps, req: BookRequest, start: string, timeZone: string): Promise<Booking> {
-  const live = await deps.service
-    .from("appointments")
-    .select("status")
-    .eq("tenant_id", req.tenantId)
-    .eq("source_conversation_id", req.conversationId)
-    .in("status", ["held", "pending_external", "confirmed", "reconciliation_required"])
-    .maybeSingle();
-  if (live.error || !live.data) return { kind: "error" };
-  return (live.data as { status: string }).status === "confirmed" ? { kind: "refused", reason: "already_booked" } : { kind: "pending", start, timeZone };
 }
 
 /** Confirms (once more after a deadlock), then reports the visit as the database now shows it. */

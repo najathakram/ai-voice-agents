@@ -1,4 +1,4 @@
-/** Voice tool fixes: caller identity in callback (F1, L-081), honest "already booked" (F4). Synthetic fixtures only. */
+/** Voice tool fixes: caller identity in callback (F1, L-081), size bands in the pricing route (F8). Synthetic fixtures only. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
@@ -7,10 +7,28 @@ const TENANT = "11111111-2222-4333-8444-555555555555";
 const AGENT = "3f6c1e52-8a0b-4d7e-9c11-0a1b2c3d4e5f";
 const CALLER = "+15550100001";
 
+const rule = (id: string, cents: number, min: number, max: number, from: string) => ({
+  id, service_key: "install", label: "Install", label_es: null, unit: "job", min_cents: cents, max_cents: cents,
+  min_quantity: min, max_quantity: max, assumptions: null, assumptions_es: null, valid_from: from, valid_to: null, status: "approved",
+});
+const rules = [rule("t1", 10000, 1, 10, "2020-01-01"), rule("t2", 8000, 11, 50, "2020-06-01")];
+// A query chain: every builder call returns it; awaiting it gives the rules, maybeSingle gives the tenant.
+function chain(): unknown {
+  const p: unknown = new Proxy(() => undefined, {
+    get: (_t, prop) => {
+      if (prop === "maybeSingle") return () => Promise.resolve({ data: { timezone: "America/New_York" }, error: null });
+      if (prop === "then") return (ok: (v: unknown) => void) => ok({ data: rules, error: null });
+      return () => p;
+    },
+  });
+  return p;
+}
+
 const rpcs: { name: string; args: Record<string, unknown> }[] = [];
 vi.mock("@/server/tool-auth", () => ({ authenticateTool: async () => ({ tenantId: TENANT, agentId: AGENT }) }));
 vi.mock("@/server/supabase-admin", () => ({
   createServiceClient: () => ({
+    from: () => chain(),
     rpc: async (name: string, args: Record<string, unknown>) => {
       rpcs.push({ name, args });
       if (name === SERVICE_RPC.toolCallBegin) return { data: [{ id: "r1", existing_result: null }], error: null };
@@ -21,16 +39,17 @@ vi.mock("@/server/supabase-admin", () => ({
 }));
 
 const { POST: callback } = await import("@/app/api/tools/callback/route");
+const { POST: pricing } = await import("@/app/api/tools/pricing/route");
 
-const post = async (body: Record<string, unknown>, from: string | null) => {
-  const res = await callback(
+const post = async (body: Record<string, unknown>, from: string | null, route = callback) => {
+  const res = await route(
     new Request("http://localhost/x", {
       method: "POST",
       headers: { authorization: `Bearer ${AGENT}.s` },
       body: JSON.stringify({ lang: "en", ...body, call_info: { conversation_id: "c1", ...(from ? { from_phone_number: from } : {}) } }),
     }),
   );
-  return (await res.json()) as { status: string; say: string };
+  return (await res.json()) as { status: string; say: string; data: Record<string, unknown> | null };
 };
 const named = (n: string) => rpcs.filter((r) => r.name === n);
 
@@ -65,5 +84,15 @@ describe("F1 callback tool: the customer comes from the caller id", () => {
     expect(await post({ reason: "quote" }, null)).toMatchObject({ status: "needs_info", say: FIXED_LINES.need_number.en });
     expect(named(SERVICE_RPC.callbackRequest)).toHaveLength(0);
     expect(named(SERVICE_RPC.leadUpsertForConversation)).toHaveLength(0);
+  });
+});
+
+describe("F8 pricing route: size bands without a quantity", () => {
+  it("no quantity: no figure, needs_info with the quantity hint; a quantity gets its own band's price", async () => {
+    const none = await post({ service_key: "Install" }, CALLER, pricing);
+    expect(none).toMatchObject({ status: "unavailable", say: FIXED_LINES.price_estimator.en, data: { reason: "needs_info", needs: "quantity" } });
+    const some = await post({ service_key: "Install", quantity: 20 }, CALLER, pricing);
+    expect(some.status).toBe("ok");
+    expect(some.say).toContain("80");
   });
 });
