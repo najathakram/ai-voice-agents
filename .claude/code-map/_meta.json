@@ -1,5 +1,5 @@
 {
-  "mappedSha": "37b98c00c463e4dc559942ed373ac47edc71ac07",
-  "updatedAt": "2026-12-18T14:00:00.000Z",
-  "note": "Q100 failed alert saves surface and Q80 public number staff-only mapped (billing.md, receptionist.md, CHANGELOG). Older notes: CHANGELOG.md."
+  "mappedSha": "049cd9cde291bc530028ec6bbe703463f87ed558",
+  "updatedAt": "2026-12-18T15:00:00.000Z",
+  "note": "Sign-up gate (team.md) and lapsed-service alert (billing.md) added. Older notes: CHANGELOG.md."
 }

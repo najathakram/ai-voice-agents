@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createHeartbeatStore, createLapseStore, runBillingJob } from "@/modules/billing/job";
+import { createLapsedServiceStore } from "@/modules/billing/lapsed-service";
 import { countUndeliveredAlerts, createBillingNotifier } from "@/modules/billing/notifier";
 import { createOverageStore } from "@/modules/billing/overage";
 import { getActivePlan } from "@/modules/billing/plan";
@@ -29,6 +30,7 @@ async function run(request: NextRequest, secret: string | undefined) {
     overage: createOverageStore(service),
     refund: createRefundStore(service),
     lapse: createLapseStore(service),
+    lapsedService: createLapsedServiceStore(service),
     alertStore: createPlatformAlertStore(service),
     heartbeat: createHeartbeatStore(service),
     emailPlatformAlerts: createPlatformAlertEmailer(service, env),
