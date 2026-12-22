@@ -87,7 +87,7 @@ describe("same-day times", () => {
   });
 
   it("the receptionist still offers nothing inside the notice", async () => {
-    const r = await offerSlots(deps(), TENANT, { visitType: null, dateFrom: null });
+    const r = await offerSlots(deps(), TENANT, { visitType: null, dateFrom: null, timeFrom: null });
     expect(r.ok && r.starts[0]).toBe("2026-12-10T10:00:00.000Z");
   });
 });
