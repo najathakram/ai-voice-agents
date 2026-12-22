@@ -9,10 +9,11 @@ function subscribe(onChange: () => void) {
   return () => mql.removeEventListener("change", onChange)
 }
 
+/** The answer right now, for event handlers. */
+export function isMobileNow() {
+  return window.matchMedia(QUERY).matches
+}
+
 export function useIsMobile() {
-  return React.useSyncExternalStore(
-    subscribe,
-    () => window.matchMedia(QUERY).matches,
-    () => false,
-  )
+  return React.useSyncExternalStore(subscribe, isMobileNow, () => false)
 }
