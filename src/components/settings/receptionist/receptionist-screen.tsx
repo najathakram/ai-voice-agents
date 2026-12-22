@@ -169,7 +169,7 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
           {p.isOwner ? "" : " Managers can write drafts; an owner approves and publishes."}
         </p>
       </div>
-      <Wording wording={p.wording} revision={p.revision} />
+      <Wording wording={p.wording} revision={p.revision} typing={typing} />
       <Faqs {...p} onTyping={setTyping} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} />
@@ -188,7 +188,7 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
 }
 
 /** Q131: shown only while the stored greeting or notice is refused; the fix is a draft like any other (Approve, then Publish). */
-function Wording({ wording, revision }: { wording: StoredWording | null; revision: number | null }) {
+export function Wording({ wording, revision, typing }: { wording: StoredWording | null; revision: number | null; typing: boolean }) {
   const ids = useId();
   const tenantId = useTenantStamp();
   const { busy, status, run } = useRun();
@@ -224,8 +224,9 @@ function Wording({ wording, revision }: { wording: StoredWording | null; revisio
             </div>
           ) : null}
           <div>
-            <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>
+            <Button type="submit" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined}>Save draft</Button>
           </div>
+          {typing ? <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p> : null}
         </form>
       ) : null}
       <Status status={status} id={`${ids}-st`} />
