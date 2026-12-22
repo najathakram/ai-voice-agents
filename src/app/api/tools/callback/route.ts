@@ -10,7 +10,8 @@ const Params = z.object({
 });
 
 async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcome> {
-  const number = spokenToE164(p.callback_number) ?? ctx.callerE164; // the number to call back on: a spoken one beats caller id
+  const spoken = spokenToE164(p.callback_number);
+  const number = spoken ?? ctx.callerE164; // the number to call back on: a spoken one beats caller id
   // A withheld caller id and no number given: nobody could call back. Ask, and write nothing.
   if (!number) return { status: "needs_info", reason: "needs_info", say: line("need_number", ctx.lang) };
   // The caller id decides whose job this is (L-081); a spoken number is only the callback number. The job is made first, on the
@@ -29,7 +30,7 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
     p_conversation_id: ctx.conversationId,
     p_reason: p.reason,
     p_best_time: p.best_time ?? null,
-    p_callback_e164: number,
+    p_callback_e164: spoken, // only a spoken number: a later request without one must not replace it with the caller id (Q148)
   });
   if (error) return { status: "error", say: line("error", ctx.lang) };
   return { status: "ok", say: line("callback_saved", ctx.lang) };

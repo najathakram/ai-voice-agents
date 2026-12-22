@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { countCallers } from "./group";
+import { countCallers, type CallbackRequest } from "./group";
 import { sinceCutoff, type OutcomeFilter, type Since } from "./outcome-filter";
 import { SIGNED_URL_SECONDS } from "./recording";
 import { parseCallSearch } from "./search";
@@ -25,6 +25,8 @@ export interface CallListItem {
   refused?: boolean;
   /** The linked customer's name, when the call is linked and the name is known. List only. */
   customerName?: string | null;
+  /** The call-back request made on this call, if any. Today and the detail only. */
+  callback?: CallbackRequest | null;
 }
 
 export interface CallListPage {
@@ -141,6 +143,24 @@ async function customerNames(supabase: SupabaseClient, tenantId: string, rows: r
   if (error) throw new Error(`calls_customer_lookup_failed:${error.code ?? "unknown"}`);
   for (const c of people ?? []) names.set(c.id as string, (c.name as string | null) ?? null);
   return names;
+}
+
+/**
+ * The call-back requests of these calls: one tenant-scoped read under the member's own row level policy, for at most the
+ * page's ids (50, L-074). A failed read gives none, so the screens keep showing the number the caller rang from.
+ */
+async function callbackRequests(supabase: SupabaseClient, tenantId: string, callIds: string[]): Promise<Map<string, CallbackRequest>> {
+  const found = new Map<string, CallbackRequest>();
+  if (callIds.length === 0) return found;
+  const { data, error } = await supabase
+    .from("conversation_intents")
+    .select("call_id, callback_e164, best_time")
+    .eq("tenant_id", tenantId)
+    .eq("kind", "callback")
+    .in("call_id", callIds);
+  if (error) console.error("call_callback_lookup_failed", error.code ?? "unknown"); // the error code only, no caller data
+  for (const i of data ?? []) found.set(i.call_id as string, { number: i.callback_e164 as string | null, bestTime: i.best_time as string | null });
+  return found;
 }
 
 async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filters: CallFilters, pageSize: number, withNames = false): Promise<CallListPage> {
@@ -277,6 +297,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     turns: (turns ?? []).map((t) => ({ seq: t.seq, speaker: t.speaker, startedAt: t.started_at, text: t.text })),
     audioUrl,
     customer,
+    callback: (await callbackRequests(supabase, tenantId, [r.id])).get(r.id) ?? null,
   };
 }
 
@@ -342,17 +363,20 @@ export async function queryToday(
   const needRows = (needs.data ?? []).map((r) => ({ id: r.id as string, callerE164: r.caller_e164 as string | null, callerWithheld: r.caller_withheld as boolean }));
   const needsCount = needs.count ?? needRows.length;
   const shown = data.slice(0, TODAY_LIMIT);
-  // A failed name read must not take Today down: the cards fall back to the number.
-  const names = await customerNames(supabase, tenantId, shown).catch((e: unknown) => {
-    console.error("today_customer_names_failed", e instanceof Error ? e.message : "unknown"); // the error code only, no caller data
-    return new Map<string, string | null>();
-  });
+  // A failed name or call-back read must not take Today down: the cards fall back to the number.
+  const [names, callbacks] = await Promise.all([
+    customerNames(supabase, tenantId, shown).catch((e: unknown) => {
+      console.error("today_customer_names_failed", e instanceof Error ? e.message : "unknown"); // the error code only, no caller data
+      return new Map<string, string | null>();
+    }),
+    callbackRequests(supabase, tenantId, shown.map((r) => r.id as string)),
+  ]);
   return {
     needsCount,
     // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.
     needsCallers: countCallers(needRows) + Math.max(0, needsCount - needRows.length),
     answered7d: answered.count ?? 0,
-    items: shown.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
+    items: shown.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null, callback: callbacks.get(r.id) ?? null })),
     truncated: data.length > TODAY_LIMIT,
     searching,
     anyCalls: (any.data?.length ?? 0) > 0,
