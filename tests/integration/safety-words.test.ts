@@ -148,6 +148,25 @@ describe("two writers of one call's urgent flag (Q117)", () => {
     expect(await alertReasons(conv)).toEqual(["caller_emergency"]);
   });
 
+  it("the tool arriving while the job is still raising its alert waits for it, then takes it over", async () => {
+    const conv = conversationId();
+    const call = await db.from("calls").insert({ tenant_id: t.tenantId, agent_id: t.agentId, provider_conversation_id: conv }).select("id").single();
+    expect(call.error).toBeNull();
+    await check(conv, "i smell gas");
+    // The link step, held before its commit: it has read the check's reason and its alert is not yet visible to anyone else.
+    expect((await holder.send(`begin; select public.link_conversation_artifacts_service('${t.tenantId}', '${call.data!.id}');`)).error).toBeNull();
+    let byTool: Promise<unknown> | undefined;
+    try {
+      byTool = tool(conv, "caller_emergency");
+      expect(await waitLockWaiters(probe, ["urgent_intent"], 1)).toBe(true);
+    } finally {
+      await holder.send("commit;");
+    }
+    await byTool;
+    expect(await reasons(conv)).toEqual(["caller_emergency"]);
+    expect(await alertReasons(conv)).toEqual(["caller_emergency"]);
+  });
+
   it("two runs of the job hearing different words at the same moment record one intent", async () => {
     const conv = conversationId();
     await together(
