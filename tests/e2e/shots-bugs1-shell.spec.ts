@@ -22,8 +22,8 @@ test("capture the shell job at desktop and phone widths", async ({ page, mine },
   await db.storage.from("recordings").upload(key, new Blob([new Uint8Array(44)], { type: "audio/wav" }), { upsert: true, contentType: "audio/wav" });
   await db.from("calls").update({ audio_object_key: key }).eq("id", good);
   await db.from("calls").update({ audio_object_key: `${alpha}/${lost}/audio.wav` }).eq("id", lost);
-  const contactId = await mine.customer("Zelda Quillshot", mine.phone(2));
-  await mine.call({ caller_e164: mine.phone(2), contact_id: contactId, disposition: "info_only" });
+  const contactId = await mine.customer("Zelda Quillshot", mine.phone(16));
+  await mine.call({ caller_e164: mine.phone(16), contact_id: contactId, disposition: "info_only" });
   const g = await mine.group();
 
   const shotsOut = async (name: string, width: number, settle = true) => {
