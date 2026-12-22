@@ -87,7 +87,7 @@ export function setupView({
   const failedFirstCharge = (billingState === "grace" || billingState === "collection_paused") && !firstPaymentRecorded;
   // A recorded first payment in grace or paused: telling them to pay it again would be false; Billing shows the problem.
   // With trials on, active or ending with no payment on record is a trial that has just ended: not paid yet (Q99). With no trial
-  // it is a paying business whose invoice.paid has not landed, and keeps the paid text.
+  // it is either a payment not recorded yet or one that was refunded, so it says neither thank you nor pay again.
   const awaitingFirstPayment =
     billingState === "trial" || ((billingState === "active" || billingState === "ending") && !firstPaymentRecorded && (plan.trialDays ?? 0) > 0);
   if (awaitingFirstPayment) {
@@ -104,6 +104,12 @@ export function setupView({
         role === "owner" ? "Update your card and we will try again." : "Only an owner can update the card."
       } Your number is connected once it is paid.`,
       links: role === "owner" ? [{ label: "Update your card", href: "/billing" }] : [],
+      agreement: false,
+    };
+  } else if ((billingState === "active" || billingState === "ending") && !firstPaymentRecorded) {
+    pay = {
+      body: "We don't see a current payment for your business. If you just paid, refresh this page in a few minutes. If you had a refund or have a question, write to hello@oiee.io.",
+      links: role === "owner" ? [{ label: "Billing", href: "/billing" }] : [],
       agreement: false,
     };
   } else if (countsAsPaying(billingState) || billingState === "grace" || billingState === "collection_paused") {

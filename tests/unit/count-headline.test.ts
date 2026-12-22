@@ -14,10 +14,10 @@ describe("Today headline: the not-live state (X9)", () => {
     expect(html).toContain("4 calls answered in the last 7 days.");
   });
 
-  it("a business still being set up never reads all caught up: it says the receptionist is not answering, and points to finishing setup", () => {
+  it("a business still being set up never reads all caught up: it says it is not live yet", () => {
     const html = render(0, false);
-    expect(html).toContain("Your receptionist is not answering calls yet");
-    expect(html).toContain("Finish setup to go live. Calls will show here after that.");
+    expect(html).toContain("You are not live yet");
+    expect(html).toContain("Calls show here once you are live.");
     expect(html).not.toContain("all caught up");
     expect(html).not.toContain("answered in the last 7 days");
   });

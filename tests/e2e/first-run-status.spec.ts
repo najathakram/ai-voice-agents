@@ -41,9 +41,9 @@ async function open(page: Page, path: string) {
 
 test("Today: a business that is not live never says all caught up, and points to setup", async ({ page }) => {
   await open(page, "/");
-  const heading = page.getByRole("heading", { level: 1, name: "Your receptionist is not answering calls yet" });
+  const heading = page.getByRole("heading", { level: 1, name: "You are not live yet" });
   await expect(heading).toBeVisible();
-  await expect(page.getByText("Finish setup to go live. Calls will show here after that.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("Calls show here once you are live.").filter({ visible: true })).toBeVisible();
   await expect(page.getByText(/all caught up/i)).toHaveCount(0);
   await expect(page.getByText("Nobody is waiting on you.")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Continue setting up oiee" })).toHaveAttribute("href", "/setup");
@@ -87,7 +87,7 @@ test("Team: an owner is told invites wait for payment before the form, and the f
   await expect(page.getByRole("button", { name: "Invite someone" })).toHaveAccessibleDescription("Invites go out once you've paid at Go live.");
   await page.getByRole("button", { name: "Invite someone" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Invites go out once you've paid at Go live. Then they get an email with a link.");
+  await expect(dialog).toContainText("Save the invite now. We email it after you pay at Go live. They open the link and press Join.");
   await expect(dialog.getByRole("button", { name: "Save invite" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Send invite" })).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);

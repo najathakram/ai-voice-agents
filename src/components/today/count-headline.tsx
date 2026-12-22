@@ -38,7 +38,7 @@ export function CountHeadline({
     <div className="flex min-w-0 flex-col gap-1">
       <h1 ref={headingRef} tabIndex={-1} className="text-display focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {count === 0 ? (
-          <span ref={numRef} className="inline-block">{live ? "You are all caught up" : "Your receptionist is not answering calls yet"}</span>
+          <span ref={numRef} className="inline-block">{live ? "You are all caught up" : "You are not live yet"}</span>
         ) : (
           <>
             <span ref={numRef} className="tabular inline-block">{count}</span> {count === 1 ? "caller needs you" : "callers need you"}
@@ -48,7 +48,7 @@ export function CountHeadline({
       <p className="text-meta text-muted-foreground">
         {live || count > 0
           ? `${answered7d} ${answered7d === 1 ? "call" : "calls"} answered in the last 7 days.`
-          : "Finish setup to go live. Calls will show here after that."}
+          : "Calls show here once you are live."}
       </p>
       {updated}
     </div>

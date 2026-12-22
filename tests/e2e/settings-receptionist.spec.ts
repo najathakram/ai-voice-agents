@@ -144,7 +144,7 @@ test("Q63: saving, removing and approving a question keeps what is typed in the 
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
   await expect(page.getByText(q)).toBeVisible(); // the list is the new revision; the message shows a moment before it, and Approve sends the revision on screen
   await page.getByRole("button", { name: "Approve", exact: true }).first().click();
-  await expect(page.getByText("Approved.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Approved. Now publish below so callers hear it.", { exact: true })).toBeVisible();
   await keeps();
 });
 

@@ -263,12 +263,12 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
       )}
       <div className="flex flex-col gap-1">
         <div>
-          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Approved."))}>
+          <Button type="button" className="min-h-11" disabled={!canPublish || busy} aria-describedby={`${ids}-pub`} onClick={() => ask(() => void run(() => publishKnowledge(tenantId, p.revision, p.draftId), "Approved. Now publish below so callers hear it."))}>
             Approve
           </Button>
         </div>
         <p id={`${ids}-pub`} className="text-sm text-muted-foreground">
-          {!p.isOwner ? "Only an owner can approve." : !p.hasDraft ? "Nothing to approve. Add or change a question first." : "Makes the draft your approved questions and answers. Callers hear them after an owner publishes in the section below."}
+          {!p.isOwner ? "Only an owner can approve." : !p.hasDraft ? "Nothing to approve. Add or change a question first." : "Approve this draft first. Callers hear it after you publish below."}
         </p>
       </div>
       <DiscardDialog asking={asking} keep={keep} discard={discard} />

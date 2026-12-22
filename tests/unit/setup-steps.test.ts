@@ -35,11 +35,17 @@ describe("setupView", () => {
     expect([done("none", false), done("trial", false), done("grace", false), done("lapsed", false)]).toEqual([false, false, false, false]);
   });
 
-  it("active or ending with no kept payment (fully refunded) is not done, and nothing else about the paid text changes", () => {
+  it("active or ending with no payment on record and no trial: says so, never thanks for a payment", () => {
+    const body = "We don't see a current payment for your business. If you just paid, refresh this page in a few minutes. If you had a refund or have a question, write to hello@oiee.io.";
     for (const billingState of ["active", "ending"] as const) {
-      const step = pay(setupView({ billingState, role: "owner", plan, firstPaymentRecorded: false }));
-      expect(step.done).toBe(false);
-      expect(step.body).toContain("Thank you, we have your payment.");
+      for (const role of ["owner", "manager"] as const) {
+        const step = pay(setupView({ billingState, role, plan: { ...plan, trialDays: 0 }, firstPaymentRecorded: false }));
+        expect(step.body).toBe(body);
+        expect(step.links).toEqual(role === "owner" ? [{ label: "Billing", href: "/billing" }] : []);
+        expect([step.done, step.agreement]).toEqual([false, false]);
+      }
+      expect(pay(setupView({ billingState, role: "owner", plan, firstPaymentRecorded: true })).body).toContain("Thank you, we have your payment.");
+      expect(pay(setupView({ billingState, role: "owner", plan: { ...plan, trialDays: 14 }, firstPaymentRecorded: false })).body).toContain("Your trial is running");
     }
   });
 
@@ -91,10 +97,10 @@ describe("setupView", () => {
     expect(s.links).toEqual([{ label: "Cancel or manage", href: "/billing" }]);
   });
 
-  it.each(["active", "ending"] as const)("[Q99] %s with no payment row yet and trial_days 0 keeps the paid text, never the trial text", (billingState) => {
+  it.each(["active", "ending"] as const)("[Q99] %s with no payment row yet and trial_days 0 says no current payment, never the trial text", (billingState) => {
     for (const p of [plan, { ...plan, trialDays: 0 }]) {
       const s = pay(setupView({ billingState, role: "owner", plan: p, firstPaymentRecorded: false }));
-      expect(s.body).toContain("Thank you, we have your payment.");
+      expect(s.body).toContain("We don't see a current payment");
       expect(s.body).not.toContain("trial");
     }
   });
