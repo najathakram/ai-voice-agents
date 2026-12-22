@@ -13,7 +13,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import { StripeInboxPayload } from "./ingest";
 import { parsePlanRow } from "./plan";
 import { deriveBillingState } from "./state";
-import { SUBSCRIPTION_STATUSES, isTerminalSubscriptionStatus, type BillingPlan } from "./types";
+import { PAYMENT_COLUMNS, SUBSCRIPTION_STATUSES, countsAsPaid, isTerminalSubscriptionStatus, type BillingPlan } from "./types";
 
 /**
  * Handlers for the eleven Stripe event types. Each one treats the event as a TRIGGER: it re-fetches the object from
@@ -132,6 +132,10 @@ export interface BillingEventStore {
   listSubscriptions(tenantId: string): Promise<SubscriptionRef[]>;
   planCodeForPrices(priceIds: string[]): Promise<string | null>;
   planForSubscription(stripeSubscriptionId: string): Promise<BillingPlan | null>;
+  /** The setup cents the business's latest Checkout sent (0 = none, or no Checkout recorded): what the trial's setup item is owed from. */
+  checkoutSetupCents(tenantId: string): Promise<number>;
+  /** True when a payment of this subscription row still counts as paid (not refunded in full). A failed read throws. */
+  hasCountedPayment(subscriptionRowId: string): Promise<boolean>;
   applySubscription(args: ApplySubscriptionArgs): Promise<{ applied: boolean; reason?: string }>;
   recordFirstPayment(args: FirstPaymentArgs): Promise<{
     recorded: boolean;
@@ -212,6 +216,16 @@ export function createBillingEventStore(db: SupabaseClient = createServiceClient
       } catch {
         throw new BillingPermanentError("plan_row_invalid");
       }
+    },
+    async checkoutSetupCents(tenantId) {
+      const { data, error } = await db.from("billing_customers").select("checkout_setup_cents").eq("tenant_id", tenantId).maybeSingle();
+      if (error) throw new Error("billing_read_failed");
+      return Number((data as Row | null)?.checkout_setup_cents ?? 0);
+    },
+    async hasCountedPayment(subscriptionRowId) {
+      const { data, error } = await db.from("billing_payments").select(PAYMENT_COLUMNS).eq("subscription_id", subscriptionRowId);
+      if (error) throw new Error("billing_read_failed");
+      return ((data ?? []) as Parameters<typeof countsAsPaid>[0][]).some(countsAsPaid);
     },
     async applySubscription(a) {
       const { data, error } = await db.rpc("billing_apply_subscription", {
@@ -480,7 +494,7 @@ export async function cleanUpOverageAfterCancel(
 /** Metadata on the trial's setup item: the value is the Stripe subscription it belongs to. */
 const SETUP_ITEM_KEY = "setup_for_subscription";
 /** Under this long left in the trial, the trial-end invoice may already be drafted and a new item would land on month 2. */
-const SETUP_ITEM_MIN_LEAD_MS = 60 * 60_000;
+const SETUP_ITEM_MIN_LEAD_MS = 3 * 60 * 60_000;
 
 /**
  * A trial Checkout sends the monthly line only (Stripe would put a one-time Price on the $0 first invoice). The setup fee
@@ -488,12 +502,13 @@ const SETUP_ITEM_MIN_LEAD_MS = 60 * 60_000;
  * metadata, so a redelivery, a retry after the idempotency key expired and a concurrent run all find the first one.
  * Too late (trial nearly over, or no longer trialing): nothing is created and staff are told, never a charge on month 2.
  */
-async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<string> {
+export async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<string> {
   const sub = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
   if (sub.customerId !== customerId) throw new BillingPermanentError("subscription_customer_mismatch");
   const plan = await ctx.store.planForSubscription(sub.id);
   if (!plan) throw new Error("subscription_not_applied");
-  if (plan.setupCents <= 0 || !plan.setupPriceId) return "no_setup_fee";
+  // Owed by what this business's Checkout recorded (set from hasPaymentHistory), never by the plan alone.
+  if (!plan.setupPriceId || (await ctx.store.checkoutSetupCents(tenantId)) <= 0) return "no_setup_fee";
   // No trial on this subscription (trial_days 0): nothing to add and nothing late.
   if (sub.trialEnd == null) return "no_trial";
 
@@ -513,11 +528,25 @@ async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: 
   return "setup_item_created";
 }
 
-/** A trial that ends without ever paying leaves no setup item waiting for a later subscription's invoice. Items already invoiced stay. */
-async function cleanUpSetupItemAfterCancel(ctx: EventContext, customerId: string, subscriptionId: string): Promise<void> {
-  const pending = await ctx.stripe.invoiceItems.list({ customerId, pending: true });
-  for (const item of pending) {
-    if (item.invoiceId === null && item.metadata[SETUP_ITEM_KEY] === subscriptionId) await ctx.stripe.invoiceItems.delete(item.id);
+/**
+ * A trial deleted with no counted payment leaves no setup fee that could be paid later (a returning business is charged the
+ * setup fee again). Reads every item (pending or billed) by our metadata: a pending one is deleted; one on a draft invoice
+ * is deleted; one on an open or uncollectible invoice of this subscription has that invoice voided. Safe to run again: a void invoice is skipped. A paid
+ * subscription is left alone.
+ */
+async function cleanUpSetupItemAfterCancel(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<void> {
+  const mine = (await ctx.stripe.invoiceItems.list({ customerId })).filter((i) => i.metadata[SETUP_ITEM_KEY] === subscriptionId);
+  for (const item of mine) if (item.invoiceId === null) await ctx.stripe.invoiceItems.delete(item.id);
+  const billed = mine.filter((i) => i.invoiceId !== null);
+  if (billed.length === 0) return;
+  const row = (await ctx.store.listSubscriptions(tenantId)).find((r) => r.stripe_subscription_id === subscriptionId);
+  if (!row || (await ctx.store.hasCountedPayment(row.id))) return;
+  for (const item of billed) {
+    const invoice = await ctx.stripe.invoices.retrieve(item.invoiceId as string);
+    // Another subscription's invoice (the item moved, or a mismatch) is never ours to void.
+    if (invoice.subscriptionId !== subscriptionId) continue;
+    if (invoice.status === "open" || invoice.status === "uncollectible") await ctx.stripe.invoices.void(invoice.id);
+    else if (invoice.status === "draft") await ctx.stripe.invoiceItems.delete(item.id);
   }
 }
 
@@ -791,7 +820,7 @@ export async function handleStripeInboxRow(
       result = await syncSubscription(ctx, p.object_id);
       if (result.tenantId && p.customer_id) {
         await cleanUpOverageAfterCancel(ctx, result.tenantId, p.object_id, p.customer_id);
-        await cleanUpSetupItemAfterCancel(ctx, p.customer_id, p.object_id);
+        await cleanUpSetupItemAfterCancel(ctx, result.tenantId, p.customer_id, p.object_id);
       }
       break;
     }
