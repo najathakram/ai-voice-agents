@@ -3,6 +3,7 @@
  * (memberships are read through the signed-in member's own client; only the cookie jar, the cache refresh and the Auth
  * mailer are replaced). Synthetic tenants; only this file's own rows are asserted on (L-008).
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
@@ -32,7 +33,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => h.client }))
 
 const actions = await import("@/modules/team/actions");
 const { setInviteMailerForTests } = await import("@/modules/team/mailer");
-const { loadRoster } = await import("@/modules/team/queries");
+const { loadBookableUserIds, loadRoster } = await import("@/modules/team/queries");
 const { requireRoleNoPageCheck } = await import("@/modules/tenancy/context");
 const { loadSetupCalendar } = await import("@/modules/setup/load");
 
@@ -64,6 +65,12 @@ const mk = async (t: SyntheticTenant, role: "owner" | "manager" | "staff"): Prom
 const person = async (email?: string, signedIn = true): Promise<Person> => {
   const p = await createPerson(db, email, signedIn);
   userIds.push(p.userId);
+  return p;
+};
+/** A member who never acts: no sign-in (L-021). */
+const bystander = async (t: SyntheticTenant) => {
+  const p = await person(undefined, false);
+  expect((await db.from("memberships").insert({ tenant_id: t.tenantId, user_id: p.userId, role: "staff" })).error).toBeNull();
   return p;
 };
 let stranger: Person;
@@ -339,6 +346,43 @@ describe("roles and removal", () => {
     as(owner);
     expect(await actions.restoreMember({ tenantId: a.tenantId, userId: m.userId, role: "staff" })).toEqual({ ok: true });
     expect(await membership(a.tenantId, m.userId)).toEqual({ role: "staff", active: true });
+  });
+
+  it("Q127: an already removed, unknown or other-business person gets one answer, and a manager or staff is still refused", async () => {
+    const left = await bystander(a);
+    const foreign = await bystander(b);
+    as(owner);
+    expect(await actions.removeMember({ tenantId: a.tenantId, userId: left.userId })).toEqual({ ok: true, role: "staff" });
+    for (const userId of [left.userId, randomUUID(), foreign.userId]) {
+      expect(await actions.removeMember({ tenantId: a.tenantId, userId })).toEqual({ ok: false, code: "member_gone" });
+      expect(await actions.changeMemberRole({ tenantId: a.tenantId, userId, role: "manager", expectedRole: "staff" })).toEqual({ ok: false, code: "member_gone" });
+    }
+    for (const userId of [randomUUID(), foreign.userId]) {
+      expect(await actions.restoreMember({ tenantId: a.tenantId, userId, role: "staff" })).toEqual({ ok: false, code: "member_gone" });
+    }
+    for (const who of [manager, staff]) {
+      as(who);
+      expect(await actions.restoreMember({ tenantId: a.tenantId, userId: left.userId, role: "staff" })).toEqual({ ok: false, code: "forbidden" });
+    }
+    expect(await membership(b.tenantId, foreign.userId)).toEqual({ role: "staff", active: true });
+  });
+
+  it("Q127: the bookable list holds only this business's active, linked people", async () => {
+    const linked = await bystander(a);
+    const off = await bystander(a);
+    const foreign = await bystander(b);
+    const rows = await db.from("staff").insert([
+      { tenant_id: a.tenantId, user_id: linked.userId, name: "Linked Synthetic", active: true },
+      { tenant_id: a.tenantId, user_id: off.userId, name: "Off Synthetic", active: false },
+      { tenant_id: b.tenantId, user_id: foreign.userId, name: "Foreign Synthetic", active: true },
+    ]);
+    expect(rows.error).toBeNull();
+    as(owner);
+    const mine = await loadBookableUserIds(a.tenantId);
+    expect(mine).toContain(linked.userId);
+    expect(mine).not.toContain(off.userId);
+    expect(mine).not.toContain(foreign.userId);
+    expect(await loadBookableUserIds(b.tenantId)).toEqual([]);
   });
 
   it("the last owner can neither demote nor remove themselves", async () => {

@@ -97,6 +97,19 @@ export function soleOwnerId(members: readonly TeamMember[]): string | null {
   return owners.length === 1 ? (owners[0]?.userId ?? null) : null;
 }
 
+/**
+ * What the remove confirmation says. `bookable`: the person has an active staff row, which removing their access
+ * leaves alone (losing the app does not mean they stopped working there, and visits may be booked for them).
+ */
+export function removeNotice(m: Pick<TeamMember, "name" | "isMe">, bookable: boolean): string {
+  if (m.isMe) {
+    const self = "You lose access to this business right away, and you cannot undo this yourself. Another owner would have to invite you again.";
+    return bookable ? `${self} You can still be booked for visits until another owner makes you inactive in Scheduling.` : self;
+  }
+  const other = `${m.name.split(" ")[0] || m.name} loses access to this business right away. Their past work stays. You can invite them again, or press Undo straight after.`;
+  return bookable ? `${other} They can still be booked for visits until you make them inactive in Scheduling.` : other;
+}
+
 // ---------------------------------------------------------------- answers of the write functions
 export type TeamFailCode =
   | "forbidden"
@@ -108,6 +121,7 @@ export type TeamFailCode =
   | "last_owner"
   | "stale"
   | "invite_closed"
+  | "member_gone"
   | "expired"
   | "too_soon"
   | "payment_required"
@@ -136,6 +150,8 @@ export function teamMessage(code: TeamFailCode): string {
       return "Someone changed this person while you were looking. The list now shows the latest.";
     case "invite_closed":
       return "This invitation is no longer open. The list now shows the latest.";
+    case "member_gone":
+      return "This person is no longer on the team, or your own access changed. The list now shows the latest.";
     case "expired":
       return "This invitation has run out. Ask the owner to invite you again.";
     case "too_soon":

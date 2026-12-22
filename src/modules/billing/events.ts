@@ -10,6 +10,7 @@ import {
 } from "@/integrations/stripe/billing";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createServiceClient } from "@/server/supabase-admin";
+import { setupPriceMatches } from "./checkout";
 import { StripeInboxPayload } from "./ingest";
 import { parsePlanRow } from "./plan";
 import { deriveBillingState } from "./state";
@@ -501,6 +502,8 @@ const SETUP_ITEM_MIN_LEAD_MS = 3 * 60 * 60_000;
  * therefore rides on the trial-end invoice as a subscription item, made once here (Q99). Items are read back by our own
  * metadata, so a redelivery, a retry after the idempotency key expired and a concurrent run all find the first one.
  * Too late (trial nearly over, or no longer trialing): nothing is created and staff are told, never a charge on month 2.
+ * Only the amount the Checkout recorded is ever charged (Q119): a plan row whose setup Price no longer equals it creates
+ * nothing and tells staff; a later run makes the item if the Price is put back while the trial still runs.
  */
 export async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<string> {
   const sub = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
@@ -508,7 +511,8 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
   const plan = await ctx.store.planForSubscription(sub.id);
   if (!plan) throw new Error("subscription_not_applied");
   // Owed by what this business's Checkout recorded (set from hasPaymentHistory), never by the plan alone.
-  if (!plan.setupPriceId || (await ctx.store.checkoutSetupCents(tenantId)) <= 0) return "no_setup_fee";
+  const owed = await ctx.store.checkoutSetupCents(tenantId);
+  if (owed <= 0) return "no_setup_fee";
   // No trial on this subscription (trial_days 0): nothing to add and nothing late.
   if (sub.trialEnd == null) return "no_trial";
 
@@ -521,8 +525,15 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
     await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id });
     return "setup_item_late";
   }
+  // A Stripe Price's amount and currency cannot be edited, so what is checked here is what gets billed.
+  const price = plan.setupPriceId ? await ctx.stripe.prices.retrieve(plan.setupPriceId) : null;
+  if (!price || !setupPriceMatches(price, { ...plan, setupCents: owed })) {
+    // The reason keeps this alert's key apart from a plain late one.
+    await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id, reason: "price_mismatch" });
+    return "setup_price_mismatch";
+  }
   await ctx.stripe.invoiceItems.createForPrice(
-    { customerId, subscriptionId: sub.id, priceId: plan.setupPriceId, metadata: { [SETUP_ITEM_KEY]: sub.id } },
+    { customerId, subscriptionId: sub.id, priceId: price.id, metadata: { [SETUP_ITEM_KEY]: sub.id } },
     { idempotencyKey: `setupitem:${sub.id}` },
   );
   return "setup_item_created";
