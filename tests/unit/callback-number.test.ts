@@ -1,0 +1,186 @@
+import { createElement, Fragment, type ReactNode } from "react";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { QueueItem } from "@/components/today/queue-card";
+
+// Q148: a caller who asks to be rung on another number is rung on that number. The real queries and screens run over a
+// fake database that applies the tenant and id filters. Synthetic 555-01xx numbers only.
+
+const TENANT = "00000000-0000-4000-8000-000000000001";
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const CALLER = "+15550100100";
+const OTHER = "+15550100142";
+
+const call = (n: number, over: Record<string, unknown> = {}) => ({
+  id: id(n), tenant_id: TENANT, caller_e164: CALLER, caller_withheld: false, started_at: null, sort_at: `2026-12-13T10:${String(n).padStart(2, "0")}:00Z`,
+  duration_seconds: 30, status: "completed", disposition: "callback_requested", urgency: "normal", follow_up_status: "needs_action",
+  summary: null, has_full_snapshot: true, contact_id: null, consent_state: "granted", recording_state: "none", ...over,
+});
+const intent = (n: number, over: Record<string, unknown> = {}) => ({
+  tenant_id: TENANT, call_id: id(n), kind: "callback", callback_e164: OTHER, best_time: "after 4", ...over,
+});
+
+let tables: Record<string, Record<string, unknown>[]> = {};
+let broken = false;
+let reads: string[] = [];
+function fakeClient() {
+  return {
+    from(table: string) {
+      reads.push(table);
+      let rows = tables[table] ?? [];
+      let one = false;
+      const chain: unknown = new Proxy({} as Record<string, unknown>, {
+        get: (_t, k: string) => {
+          if (k === "then") {
+            return (ok: (v: unknown) => unknown) =>
+              ok(broken && table === "conversation_intents"
+                ? { data: null, error: { code: "boom" } }
+                : { data: one ? (rows[0] ?? null) : rows, error: null, count: rows.length });
+          }
+          return (column: string, value: unknown) => {
+            if (k === "eq") rows = rows.filter((r) => r[column] === value);
+            if (k === "in") rows = rows.filter((r) => (value as unknown[]).includes(r[column]));
+            if (k === "maybeSingle") one = true;
+            return chain;
+          };
+        },
+      });
+      return chain;
+    },
+  };
+}
+
+let items: QueueItem[] = [];
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
+vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
+vi.mock("@/modules/billing/service-state", () => ({ readServiceState: async () => "in_service" }));
+vi.mock("@/modules/tenancy/context", () => ({
+  requireMembership: async () => ({ active: { tenantId: TENANT, role: "owner", tenant: { status: "active", timezone: "America/New_York" } } }),
+}));
+vi.mock("@/modules/calls/feedback-queries", () => ({ feedbackForCalls: async () => new Map() }));
+vi.mock("@/modules/calls/actions", () => ({ setFollowUp: vi.fn(), setFollowUpMany: vi.fn(), undoFollowUpMany: vi.fn() }));
+vi.mock("@/modules/ops/metrics", () => ({ getTenantStatus: async () => ({ delayed: false }) }));
+vi.mock("@/components/today/today-queue", () => ({
+  TodayQueue: (props: { items: QueueItem[]; children: ReactNode }) => ((items = props.items), createElement(Fragment, null, props.children)),
+  DetailFrame: ({ children }: { children: ReactNode }) => children,
+  useTodayActions: () => null,
+}));
+vi.mock("@/components/today/pause-banner", () => ({ PauseBanner: () => null }));
+vi.mock("@/components/refresh/screen-refresh", () => ({ ScreenRefresh: () => null }));
+vi.mock("@/components/ops/delayed-note", () => ({ DelayedNote: () => null }));
+vi.mock("@/components/calls/call-feedback", () => ({ CallFeedback: () => null }));
+vi.mock("@/components/notifications/call-text-status", () => ({ CallTextStatus: () => null }));
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
+
+const { default: TodayPage } = await import("@/app/(app)/page");
+const { getCall } = await import("@/modules/calls/queries");
+const { CallDetailView } = await import("@/components/calls/call-detail-view");
+const { QueueCard } = await import("@/components/today/queue-card");
+
+/** Renders Today: the cards it hands the queue, and the HTML of the pane beside them. */
+async function today() {
+  const stream = await renderToReadableStream(createElement(TodayPage, { searchParams: Promise.resolve({}) }));
+  await stream.allReady;
+  return { item: items[0]!, pane: await new Response(stream).text() };
+}
+/** The call page's view of one call. */
+async function callView(n: number) {
+  const c = await getCall(TENANT, id(n));
+  return renderToStaticMarkup(createElement(CallDetailView, { call: c!, timeZone: "America/New_York", headingLevel: "h1" }));
+}
+const card = (item: QueueItem) =>
+  renderToStaticMarkup(createElement(QueueCard, { item, href: "/x", selected: false, leaving: false, onSelect: () => {}, onDone: () => {} }));
+/** The number behind the filled "Call back" button. */
+const dialled = (html: string) => /<a(?=[^>]*data-slot="button")[^>]*href="(tel:[^"]*)"[^>]*>Call back<\/a>/.exec(html)?.[1] ?? null;
+
+beforeEach(() => {
+  tables = { calls: [call(1)], conversation_intents: [intent(1)] };
+  broken = false;
+  reads = [];
+});
+
+describe("the caller asked to be rung on another number", () => {
+  it("Today's card dials it, shows both numbers, the asked one first, and the best time in their words", async () => {
+    const { item, pane } = await today();
+    expect(item.telHref).toBe(`tel:${OTHER}`);
+    const out = card(item);
+    expect(out).toContain('aria-label="Call (555) 010-0142"');
+    expect(out).toContain("Call back on");
+    expect(out).toContain("Best time");
+    expect(out).toContain("after 4");
+    expect(out.indexOf("Call back on")).toBeLessThan(out.lastIndexOf("(555) 010-0100"));
+    expect(dialled(pane)).toBe(`tel:${OTHER}`);
+  });
+
+  it("the call page dials it and keeps the number they called from as a second link", async () => {
+    const out = await callView(1);
+    expect(dialled(out)).toBe(`tel:${OTHER}`);
+    expect(out).toContain("Call back on");
+    expect(out).toContain("Called from");
+    expect(out).toContain(`href="tel:${CALLER}"`);
+    expect(out).toContain("after 4");
+  });
+
+  it("a withheld caller id with a given number can be called back", async () => {
+    tables.calls = [call(1, { caller_e164: null, caller_withheld: true })];
+    const { item } = await today();
+    expect(item.telHref).toBe(`tel:${OTHER}`);
+    expect(card(item)).not.toContain("Called from");
+    const out = await callView(1);
+    expect(dialled(out)).toBe(`tel:${OTHER}`);
+    expect(out).not.toContain("no number to call back");
+    expect(out).not.toContain("Called from");
+  });
+
+  it("an older open call's request is not lost when the same caller rings again, on the card and in the pane", async () => {
+    tables.calls = [call(2, { disposition: "unknown" }), call(1)];
+    const { item, pane } = await today();
+    expect(item.id).toBe(id(2));
+    expect(item.telHref).toBe(`tel:${OTHER}`);
+    expect(dialled(pane)).toBe(`tel:${OTHER}`);
+  });
+
+  it("the caller's newer request for their own number replaces the older one", async () => {
+    tables.calls = [call(2), call(1)];
+    tables.conversation_intents = [intent(1), intent(2, { callback_e164: CALLER })];
+    const { item } = await today();
+    expect(item.telHref).toBe(`tel:${CALLER}`);
+  });
+});
+
+describe("nothing changes", () => {
+  const unchanged = async () => {
+    const { item, pane } = await today();
+    expect(item.telHref).toBe(`tel:${CALLER}`);
+    const out = await callView(1);
+    for (const html of [card(item), pane, out]) {
+      expect(html).not.toContain("Call back on");
+      expect(html).not.toContain("Best time");
+    }
+    expect(dialled(out)).toBe(`tel:${CALLER}`);
+  };
+
+  it("when the number asked for is the one they called from", async () => {
+    tables.conversation_intents = [intent(1, { callback_e164: CALLER })];
+    await unchanged();
+    expect((await callView(1)).split(`tel:${CALLER}`)).toHaveLength(2);
+  });
+
+  it("when there is no call-back request, or only another business's", async () => {
+    tables.conversation_intents = [intent(1, { tenant_id: id(999) })];
+    await unchanged();
+  });
+
+  it("when the read fails", async () => {
+    broken = true;
+    await unchanged();
+  });
+});
+
+describe("the read", () => {
+  it("is one read for Today's whole list and one for the pane's call", async () => {
+    tables.calls = [call(1), call(2, { caller_e164: "+15550100101" }), call(3, { caller_e164: "+15550100102" })];
+    await today();
+    expect(reads.filter((t) => t === "conversation_intents")).toHaveLength(2);
+  });
+});

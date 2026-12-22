@@ -17,8 +17,10 @@ export interface QueueItem {
   ids: string[];
   /** The calls Done acts on: the ones that need a person, with the status each had when the page rendered. */
   open: { id: string; followUpStatus: FollowUpStatus }[];
-  /** `tel:` link for the caller, null when the number is withheld or missing. */
+  /** `tel:` link for the number to ring: the one the caller asked for, else the caller's. Null when there is neither. */
   telHref: string | null;
+  /** Set only when the caller asked to be rung on another number than the one they called from. */
+  callBack?: { number: string; bestTime: string | null; withheld: boolean } | null;
   /** The linked customer's name, or null: the number then heads the card. */
   name: string | null;
   number: string;
@@ -87,7 +89,24 @@ export function QueueCard({
               {item.time}
             </span>
           </div>
-          {item.name && <p className="tabular -mt-1 truncate text-sm text-muted-foreground">{item.number}</p>}
+          {item.callBack && (
+            <p className="min-w-0 text-sm">
+              <span className="text-muted-foreground">Call back on </span>
+              <span className="tabular font-semibold">{item.callBack.number}</span>
+            </p>
+          )}
+          {item.name && (
+            <p className="tabular -mt-1 truncate text-sm text-muted-foreground">
+              {item.callBack && !item.callBack.withheld && "Called from "}
+              {item.number}
+            </p>
+          )}
+          {item.callBack?.bestTime && (
+            <p className="min-w-0 text-sm break-words">
+              <span className="text-muted-foreground">Best time </span>
+              {item.callBack.bestTime}
+            </p>
+          )}
           {item.reason && (
             <p className={cn("flex min-w-0 items-center gap-1.5 text-sm font-medium", item.reason === "urgent" ? "text-urgent" : "text-warning")}>
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-current" />
@@ -106,7 +125,7 @@ export function QueueCard({
             <div className="flex shrink-0 items-center gap-2">
               {item.telHref && (
                 <Button asChild variant="tinted" className="relative z-10 min-h-11">
-                  <a href={item.telHref} aria-label={`Call ${item.number}`}>Call</a>
+                  <a href={item.telHref} aria-label={`Call ${item.callBack?.number ?? item.number}`}>Call</a>
                 </Button>
               )}
               {item.reason && (

@@ -70,3 +70,14 @@ export function paneReason(
   }
   return best;
 }
+
+/** What the caller asked for on a call-back request: the number to ring (E.164) and the best time, in their words. */
+export interface CallbackRequest {
+  number: string | null;
+  bestTime: string | null;
+}
+
+/** The request to show, or null: the screens change only when the caller asked to be rung on a number other than the one they called from. */
+export function otherCallback(request: CallbackRequest | null | undefined, callerE164: string | null): { number: string; bestTime: string | null } | null {
+  return request?.number && request.number !== callerE164 ? { number: request.number, bestTime: request.bestTime } : null;
+}
