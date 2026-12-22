@@ -107,10 +107,13 @@ export interface PublishDeps {
   transferDestination(tenantId: string): Promise<string | null>;
   /** Whether the agent has a non-revoked tool credential: the connect step minted it and wrote it into this agent's tools. Publishing never handles the secret. */
   hasToolCredential(tenantId: string, agentId: string): Promise<boolean>;
+  /** Q104: false for a suspended or lapsed business (billing/service-state.ts); a state that cannot be read is true. */
+  inService(tenantId: string): Promise<boolean>;
 }
 
 export type PublishReason =
   | "not_found"
+  | "not_in_service"
   | "not_publishable"
   | "fixed_lines_changed"
   | "invalid_config"
@@ -219,14 +222,19 @@ export async function publishRelease(
   tenantId: string,
   releaseId: string,
   actorId: string | null = null,
-  /** The owner's roll back after an unfinished publish: the release that is still published is sent again. */
-  resend = false,
+  /**
+   * true: the owner's roll back after an unfinished publish, the release that is still published is sent again.
+   * "restore" (Q104, the service hold only): the published release goes back to a business that is in service again, whatever
+   * fixed lines it was made with, since it is what callers heard before; any other release is refused.
+   */
+  resend: boolean | "restore" = false,
 ): Promise<ReleaseResult<{ version: number }>> {
   const first = await deps.load(tenantId, releaseId);
   if (!first) return { ok: false, reason: "not_found" };
-  const sendable = (status: string) => status === "approved" || status === "superseded" || (resend && status === "published");
+  const restore = resend === "restore";
+  const sendable = (status: string) => (restore ? status === "published" : status === "approved" || status === "superseded" || (resend && status === "published"));
   if (!sendable(first.status)) return { ok: false, reason: "not_publishable" };
-  const guard = rollbackGuard(first, { fixedLinesSha256: currentFixedLinesSha256() });
+  const guard = rollbackGuard(first, { fixedLinesSha256: restore ? first.fixedLinesSha256 : currentFixedLinesSha256() });
   if (!guard.ok) return guard;
   const checked = checkStoredConfig(first.config, deps.toolsBaseUrl, first.agentId, await deps.transferDestination(tenantId));
   if (!checked.ok) return checked;
@@ -234,7 +242,9 @@ export async function publishRelease(
 
   const leaseName = `agent-publish:${first.agentId}`;
   const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: leaseName, p_seconds: LEASE_SECONDS });
-  if (lease.error || typeof lease.data !== "string") return { ok: false, reason: "publish_in_progress" };
+  // A lease that could not be asked for is a failure (it alerts); only a lease someone holds means "busy".
+  if (lease.error) return { ok: false, reason: "push_failed" };
+  if (typeof lease.data !== "string") return { ok: false, reason: "publish_in_progress" };
   const token = lease.data;
   // `audit` is what the audit row says (push_<provider reason>); `reason` is what the caller gets.
   const fail = async (reason: PublishReason, audit: string = reason): Promise<ReleaseResult<never>> => {
@@ -245,6 +255,8 @@ export async function publishRelease(
     // Another publisher may have finished while this one waited for the lease: look again (L-017).
     const rel = await deps.load(tenantId, releaseId);
     if (!rel || !sendable(rel.status)) return { ok: false, reason: "not_publishable" };
+    // Under the lease, so a publish never overwrites the holding line the service hold just put there (Q104).
+    if (!(await deps.inService(tenantId))) return { ok: false, reason: "not_in_service" };
     const { agent, tools } = checked.value;
 
     // Reads only: the agent, then every tool. A publish updates the connection's tools by id and creates none (but the transfer tool): a missing

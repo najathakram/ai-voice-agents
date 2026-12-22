@@ -15,6 +15,7 @@ Decision: factory/briefs/2026-12-11-s7/decision.md. ADR: docs/adr/ADR-005-durabl
 ## Reconcile
 - `src/integrations/phonic/client.ts` `createPhonicClient()` -> `PhonicClient & PhonicWriter` (getConversation, listConversations; P50 writes getTool, createTool, updateTool, updateAgent, getAgent (id, project id and name), P51 createAgent, see receptionist.md; optional `PHONIC_BASE_URL`; fetch, `not_configured` without key). `reconciled.ts`: `RECONCILED_EVENT_TYPE`, `buildReconciledPayload` (audio URL replaced by a marker), `isFullReconciledSnapshot`.
 - `src/modules/calls/reconcile.ts` `runReconcile(deps, options)`, `supabaseReconcileStore(db)`: lease `reconcile`, 15 min slices per project (2 min overlap), stored page cursor, settle 15 min, keys `reconcile.ended:` / `reconcile.recheck:` / `reconcile.repair:`, 25 inserted per run, `heldInSlice` guard, `mappedAgents` reads ACTIVE agents only (P51) and the list call sends `provider_project_name` when set (else the id), fails closed (`listing_mismatch`, `held_check_failed`, `listing_mismatch_gone`). Route `src/app/api/jobs/reconcile/route.ts`.
+- Q104: `src/modules/calls/held.ts` `holdCallIfOutOfService(db, {conversationId, providerAgentId, dialed})`: ingest.ts and `hasFullCall` count an out of service call (`service_held_call_record_service`) and store nothing else.
 - Fake: `tests/support/fake-phonic.ts`.
 
 ## Recording copy (20261212030200_recordings.sql)

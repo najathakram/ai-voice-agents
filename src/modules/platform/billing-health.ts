@@ -21,6 +21,8 @@ export type WaitingAlert = { kind: string; tenantId: string | null };
 export function alertKindLabel(kind: string): string {
   if (kind === "service_after_lapse") return "Lapsed or suspended, still taking calls";
   if (kind === "recording_refusal_not_saved") return "Recording refusal may not be saved";
+  if (kind === "service_held") return "Out of service: holding line on, follow the runbook";
+  if (kind === "service_switch_failed") return "Receptionist could not be switched or restored";
   const words = kind.replace(/^platform_/, "").replaceAll("_", " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "Billing alert";
 }

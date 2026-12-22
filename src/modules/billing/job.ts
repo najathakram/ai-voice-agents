@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { StripeBilling } from "@/integrations/stripe/billing";
 import { createServiceClient } from "@/server/supabase-admin";
 import { runLapsedServiceAlerts, type LapsedServiceStore, type LapsedServiceSummary } from "./lapsed-service";
+import type { ServiceHoldSummary } from "@/modules/receptionist/service-hold";
 import { OWNER_RETRY_KINDS, lapseAlertKey, type BillingNotificationKind, type BillingNotifier } from "./notifier";
 import type { PlatformAlertStore, PlatformEmailSummary } from "./platform-alerts";
 import { runOverage, type OverageStore, type OverageSummary } from "./overage";
@@ -160,8 +161,10 @@ export interface BillingJobDeps {
   overage: OverageStore;
   refund: RefundStore;
   lapse: LapseStore;
-  /** Suspended or lapsed businesses that still take calls or send texts (alert only; nothing is stopped). */
+  /** Suspended or lapsed businesses that still receive calls (alert only). */
   lapsedService: LapsedServiceStore;
+  /** Q104: switches the live agent of an out-of-service business to the holding line, and back. */
+  serviceHold: (notifier: BillingNotifier, now: Date) => Promise<ServiceHoldSummary>;
   /** The undelivered rows of billing_alerts (owner alerts handed over again). */
   alertStore: PlatformAlertStore;
   heartbeat: HeartbeatStore;
@@ -183,6 +186,7 @@ export interface BillingJobResult {
   refunds: RefundSummary | { error: true };
   lapses: LapseSummary | { error: true };
   lapsedService: LapsedServiceSummary | { error: true };
+  serviceHold: ServiceHoldSummary | { error: true };
   ownerAlerts: OwnerRetrySummary | { error: true };
   platformEmail: PlatformEmailSummary | { error: true };
   reconcileStale: boolean;
@@ -244,6 +248,8 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     runLapsedServiceAlerts({ store: deps.lapsedService, notifier: deps.notifier, graceDays: (await plan()).graceDays, now }),
   );
 
+  const serviceHold = await isolated(() => deps.serviceHold(deps.notifier, now));
+
   const ownerAlerts = await isolated(() => runOwnerAlertRetry({ store: deps.alertStore, notifier: deps.notifier, now }));
 
   let reconcileStale = false;
@@ -274,12 +280,12 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
     // Reported as -1 and counted as an error below.
   }
 
-  const errors = [booking, alerts, overage, refunds, lapses, lapsedService, ownerAlerts, platformEmail].filter(failed).length + ("capped" in lapsedService && lapsedService.capped ? 1 : 0) + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
+  const errors = [booking, alerts, overage, refunds, lapses, lapsedService, serviceHold, ownerAlerts, platformEmail].filter(failed).length + ("failed" in serviceHold ? serviceHold.failed + serviceHold.unknown : 0) + ("capped" in lapsedService && lapsedService.capped ? 1 : 0) + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
   try {
     await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors === 0 ? "ok" : `errors:${errors}`);
   } catch {
     // The heartbeat is how a stopped job is noticed; failing to write it is itself an error in the answer.
-    return { booking, alerts, overage, refunds, lapses, lapsedService, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
+    return { booking, alerts, overage, refunds, lapses, lapsedService, serviceHold, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };
   }
-  return { booking, alerts, overage, refunds, lapses, lapsedService, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors };
+  return { booking, alerts, overage, refunds, lapses, lapsedService, serviceHold, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors };
 }
