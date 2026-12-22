@@ -28,7 +28,7 @@ export interface SetupCalendar {
   bookingOn?: boolean;
   staffId: string | null;
   connection: { status: "connected" | "error"; accountEmail: string | null; lastErrorCode: string | null } | null;
-  /** Someone in the business has a connected calendar (not only this person): that finishes the step. */
+  /** Some active person in the business has a connected calendar (not only this one): that finishes the step. */
   anyConnected?: boolean;
 }
 
