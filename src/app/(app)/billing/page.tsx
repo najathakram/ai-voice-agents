@@ -7,6 +7,7 @@ import { LOAD_ERROR_TEXT } from "@/modules/billing/copy";
 import { loadBillingPage, type BillingPageData } from "@/modules/billing/queries";
 import { roleAllows } from "@/modules/tenancy/model";
 import { requireMembership } from "@/modules/tenancy/context";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export const metadata = { title: "Billing" };
 
@@ -38,7 +39,7 @@ async function BillingContent({ searchParams }: { searchParams: Search }) {
   }
   return (
     <TenantStamp id={ctx.active.tenantId}>
-      <BillingView data={data} timeZone={ctx.active.tenant.timezone} checkout={checkout} supportContact={null} />
+      <BillingView data={data} timeZone={ctx.active.tenant.timezone} checkout={checkout} supportContact={CONTACT_EMAIL} />
     </TenantStamp>
   );
 }
