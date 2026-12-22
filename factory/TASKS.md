@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-266 tasks: 11 in progress; 21 waiting on the owner; 22 queued; 0 waiting for the merge; 212 done.
+267 tasks: 12 in progress; 21 waiting on the owner; 22 queued; 0 waiting for the merge; 212 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (11)
+## In progress (12)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -22,6 +22,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 9 | Q146 | Pause does not stop the receptionist: call routing is not connected and its job is not scheduled | A design decision first, then the smallest change that makes Pause real, or the button goes until it is | IN_PROGRESS | nothing | 1d | 2026-12-27 | Evidence: src/integrations/voice-routing/not-connected.ts, src/modules/pause/present.ts:18 (the screen says so), migration 20261213010000 leaves /api/jobs/routing unscheduled on purpose. Added 2026-12-22; design done 2026-12-22 (Opus, local record); a text ... |
 | 10 | Q147 | What callers hear in danger and when they refuse the recording: with live transfer on, the receptionist is told to connect a caller who smells gas instead of letting them leave; the owner's extra emergency text follows every safety line; a bare no and some refusals are missed | A caller in danger is told to leave before anything else, and a refusal of the recording is recognised | IN_PROGRESS | nothing | 1d | 2026-12-24 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c. Evidence: src/modules/receptionist/compile.ts TRANSFER_EMERGENCY and emergencyLines, src/modules/calls/refusal-words.ts, safety-words.ts. Needed before customer 1 |
 | 11 | Q148 | The callback number and best time a caller gives are saved but no screen shows them | A screen shows the callback number and best time | IN_PROGRESS | nothing | 3h | 2026-12-24 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c. Evidence: conversation_intents.best_time and callback_e164 have no reader in src |
+| 12 | Q151 | The first-call check for an echoed credential proves nothing, because a stored event is blanked once processed; mask it when the event arrives and log that it happened | An echoed credential is masked when the event arrives and a log line says it happened | IN_PROGRESS | nothing | 2h | 2026-12-23 | Evidence: src/modules/calls/ingest.ts scrubSecrets drops known keys only, supabase/migrations/20261212030100_inbox_lanes.sql inbox_complete blanks the payload, docs/09-operations.md step 4. Added 2026-12-22 |
 
 ## Waiting on the owner (21)
 
@@ -59,7 +60,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | Q93 | Voice booking: a staging test call books a real visit, then the owner signs the booking review | Staging call books into a test Google Calendar; owner signs BOOKING_REVIEW; site booking claim becomes true | NOT_STARTED | Q45 | 3h | 2026-12-27 | Owner 2026-12-16: test, then switch on; today callers hear booking is unavailable; date moved: needs the first real staging call (P65), which waits for the owner |
 | 5 | Q101 | Revisit: signed_up_by ON DELETE SET NULL when self-service account deletion is built | Re-rule before account deletion ships | NOT_STARTED | nothing | 0.5h | 2026-12-31 | Q98 Lens panel 2026-12-18 item 3 accepted for now (no app path deletes an account) |
 | 6 | Q113 | A returning fully refunded customer pays the setup fee again but gets no new setup-fee refund row | Owner: should the second setup fee be refundable | NOT_STARTED | nothing | 1h | 2026-12-28 | Q98 builder note 2026-12-18 (PR 144) |
-| 7 | P65 | First real staging call end to end, docs/09 first-connection checklist, capture the real webhook | Real calls 0 to 1 | NOT_STARTED | H01 | 1d | 2026-12-24 | Launch plan 2026-12-18 (local); date moved 2026-12-22: waits for the merges of PRs 158 and 168, the owner's yes to the staging database update, and about 45 minutes of the owner's time; PRs 158 and 168 are merged; the staging database update and the owner's... |
+| 7 | P65 | First real staging call end to end, docs/09 first-connection checklist, capture the real webhook | Real calls 0 to 1 | NOT_STARTED | H01 Q151 | 1d | 2026-12-24 | Launch plan 2026-12-18 (local); date moved 2026-12-22: waits for the merges of PRs 158 and 168, the owner's yes to the staging database update, and about 45 minutes of the owner's time; PRs 158 and 168 are merged; the staging database update and the owner's... |
 | 8 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | NOT_STARTED | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local) |
 | 9 | P72 | Customer 1 by hand: facts sheet, setup call, private test, pay at Go live, timed rollback | Paying live businesses 0 to 1 | NOT_STARTED | P66 P71 E01 Q124 Q135 Q137 Q139 Q141 Q144 Q146 Q147 Q148 Q150 | 3h owner | 2027-01-08 | Launch plan 2026-12-18 (local); owner decision 1 |
 | 10 | Q120 | Review the safety word list and the recording refusal word list after 100 real calls | Check the word list against what real callers said; also look at false alarms from things that collapsed (not people), a caller shocked by a price and a locksmith's fire safe, and at the missed wordings the PR 152 reviewer listed; do the same for the words by which a caller refuses to be recorded, and check how often an ordinary sentence was taken for a refusal, because that call then loses its... | NOT_STARTED | P72 | 1h | 2027-02-15 | the date is a planning guess (added 2026-12-21); the review of PR 178 found an ordinary sentence about cameras that record being taken for a refusal; look at it together with the word list, and in any case before a camera or alarm installer goes live |
