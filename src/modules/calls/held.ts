@@ -32,5 +32,5 @@ export async function holdCallIfOutOfService(
   if (await isInService(db, tenantId)) return false;
   const { data, error } = await db.rpc("service_held_call_record_service", { p_tenant_id: tenantId, p_conversation_id: call.conversationId });
   if (error) throw new Error("held_call_record_failed");
-  return true;
+  return data === true;
 }
