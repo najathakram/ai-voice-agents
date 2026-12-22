@@ -3,7 +3,7 @@ import { createPhonicClient, type PhonicAgentReadBack, type PhonicResult, type P
 import { allToolDefinitions } from "@/modules/receptionist/compile";
 import { agentIdOf, agentSlug, connectAgent, secretHash, type AgentRow, type ConnectDeps } from "@/modules/receptionist/connect";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
-import { providerToolName } from "@/modules/receptionist/tool-names";
+import { providerTool, providerToolName } from "@/modules/receptionist/tool-names";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 
 const TENANT = "00000000-0000-4000-8000-000000000051";
@@ -353,6 +353,16 @@ describe("connectAgent", () => {
     // A repair of an agent that does not exist or is a draft is refused.
     expect(await connectAgent(world({ row: null }).deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
     expect(await connectAgent(world({ row: { ...ACTIVE, status: "draft" } }).deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
+  });
+
+  it.each([false, true])("Q88: repair passes the foreign tool check for decline_recording (Phonic already holds it: %s)", async (holds) => {
+    const decline = providerToolName("decline_recording", ROW_ID);
+    const ours = allToolDefinitions(BASE).map((d) => providerTool(d, ROW_ID));
+    // A business connected before Q88 has every tool but this one.
+    const w = world({ row: ACTIVE, existingTools: Object.fromEntries(ours.filter((t) => holds || t.name !== decline).map((t) => [t.name, t as unknown as Record<string, unknown>])) });
+    expect(await connectAgent(w.deps, TENANT, NUMBER, { repair: true })).toMatchObject({ ok: true });
+    expect(w.calls.filter((c) => c.op === "createTool").map((c) => (c.arg as { tool: { name: string } }).tool.name)).toEqual(holds ? [] : [decline]);
+    expect(w.calls.filter((c) => c.op === "updateTool")).toHaveLength(TOOLS.length - (holds ? 0 : 1));
   });
 
   it("repair takes the number from the row read AFTER the lease: none is no_number, one another admin just set is the one written", async () => {
