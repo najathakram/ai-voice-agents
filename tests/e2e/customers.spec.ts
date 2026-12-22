@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { expectNoSeriousA11yViolations, memberClient, resetCustomers, signIn } from "./helpers";
+import { expectNoSeriousA11yViolations, hydrated, memberClient, resetCustomers, signIn } from "./helpers";
 import { customerFacts, loadWorld, serviceClient, tenantDay, type Project } from "./world";
 
 /**
@@ -490,6 +490,25 @@ test("undo a merge that was merged again later: refused in order, works in rever
   expect(first.error).toBeNull();
   const after = await db.from("contacts").select("id, merged_into_id").in("id", [c.dupA, c.dupB, c.dupC]);
   expect(after.data?.every((r) => r.merged_into_id === null)).toBe(true);
+});
+
+// The screen refreshes itself, so a teammate's merge arrives while someone is typing. A server redirect() closed the dialog.
+test("Q118: a customer merged away elsewhere does not close an open dialog", async ({ page }, info) => {
+  const c = ids(info);
+  await signIn(page, world.ownerA);
+  await openCustomer(page, c.dupB);
+  const add = page.getByRole("button", { name: "Add customer" });
+  await hydrated(page, add);
+  await add.click();
+  const name = page.getByRole("dialog").getByLabel("Name");
+  await name.fill("Half typed");
+  const owner = await memberClient(world.ownerA);
+  const merged = await owner.rpc("contact_merge", { p_tenant_id: world.alpha.tenantId, p_from_id: c.dupB, p_into_id: c.dupA });
+  expect(merged.error).toBeNull();
+  // The same refresh as the 60 second one.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(page).toHaveURL(new RegExp(`c=${c.dupA}`));
+  await expect(name).toHaveValue("Half typed");
 });
 
 test("a merged-away customer link goes to the customer it was merged into", async ({ page }, info) => {
