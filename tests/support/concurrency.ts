@@ -96,10 +96,10 @@ export async function newLead(w: World, contactId: string): Promise<string> {
   expect(r.error).toBeNull();
   return r.data as string;
 }
-export async function newCall(w: World, contactId: string | null = null, id: string = randomUUID()): Promise<string> {
+export async function newCall(w: World, contactId: string | null = null): Promise<string> {
   const r = await db
     .from("calls")
-    .insert({ id, tenant_id: w.tenantId, agent_id: w.tenant.agentId, provider_conversation_id: `conc-${randomUUID()}`, caller_e164: "+15550170999", ...(contactId ? { contact_id: contactId } : {}) })
+    .insert({ tenant_id: w.tenantId, agent_id: w.tenant.agentId, provider_conversation_id: `conc-${randomUUID()}`, caller_e164: "+15550170999", ...(contactId ? { contact_id: contactId } : {}) })
     .select("id")
     .single();
   expect(r.error).toBeNull();

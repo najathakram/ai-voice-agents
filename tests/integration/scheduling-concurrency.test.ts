@@ -8,7 +8,6 @@
  * Test (iii) of the ledger design (a claim does not modify `appointments`) is dropped: there is no claim any more.
  * Each guard fails on the engine of fix/s2 (8a12705) according to the spec's findings (section 7, "Breaks of R8 today").
  */
-import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { confirmVisit, holdVisit, moveVisit, type Deps } from "@/modules/scheduling/book";
 import { ageHold, iso, lockStaff, newCall, newContact, newLead, pidOf, recording, sink, waitBlocked, waitLockWaiters } from "../support/concurrency";
@@ -242,16 +241,20 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
       for (let round = 0; round < Math.min(ROUNDS, 10); round += 1) {
         const [from, into] = [await newContact(w), await newContact(w)];
         const s = await env.newStaff(false);
-        // The higher id is inserted first, so the table holds the two calls against id order. Random ids left that to chance
-        // (none of ten rounds about once in 1,024 runs, Q118).
-        const [low, high] = [randomUUID(), randomUUID()].sort();
-        const [c1, c2] = [await newCall(w, from, high), await newCall(w, from, low)];
+        const [c1, c2] = [await newCall(w, from), await newCall(w, from)];
         const h1 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), sourceCallId: c1 }));
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
         // The deadlock needs the merge's scan order (physical, by ctid) to differ from the sweep's lock order (lowest id first).
-        const physical = (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
-        if (physical !== (c1 < c2 ? c1 : c2)) flipped += 1;
+        // Where the rows sit is chance (the holds rewrote both), and in some runs no round of ten was in the needed order
+        // (Q118). So rewrite them, higher id first, until the table holds them that way, and read it back.
+        const [lowCall, highCall] = [c1, c2].sort();
+        const first = async () => (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
+        for (let writes = 0; writes < 50 && (await first()) !== highCall; writes += 1) {
+          await ownerSqlFast(`update public.calls set caller_e164 = caller_e164 where id = '${highCall}';
+            update public.calls set caller_e164 = caller_e164 where id = '${lowCall}';`);
+        }
+        if ((await first()) === highCall) flipped += 1;
         const blocker = openOwnerSession();
         const merger = openOwnerSession();
         try {
@@ -274,8 +277,8 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
-      // The test is only able to fail if the calls' physical order differs from their id order in some rounds.
-      expect(flipped).toBeGreaterThan(0);
+      // The test is only able to fail if the calls' physical order differs from their id order.
+      expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
