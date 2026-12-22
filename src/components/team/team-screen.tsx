@@ -13,6 +13,7 @@ import { cancelInvitation, changeMemberRole, inviteMember, removeMember, resendI
 import {
   INVITES_UNPAID_TEXT,
   INVITE_SAVED,
+  removeNotice,
   ROLE_OPTIONS,
   roleLabel,
   roleWithArticle,
@@ -32,7 +33,7 @@ type Shown = ToastState & { text: string };
 const first = (name: string) => name.split(" ")[0] || name;
 
 /** The Team section. Owners invite, change roles and remove; managers read the same list and are told why they cannot change it. */
-export function TeamScreen({ canEdit, members, invitations, invitesHeld = false }: { canEdit: boolean; members: TeamMember[]; invitations: InvitationView[]; invitesHeld?: boolean }) {
+export function TeamScreen({ canEdit, members, invitations, invitesHeld = false, bookableUserIds = [] }: { canEdit: boolean; members: TeamMember[]; invitations: InvitationView[]; invitesHeld?: boolean; bookableUserIds?: string[] }) {
   const router = useRouter();
   const tenantId = useTenantStamp();
   const [toast, setToast] = useState<Shown | null>(null);
@@ -57,7 +58,7 @@ export function TeamScreen({ canEdit, members, invitations, invitesHeld = false 
 
   function failed(code: TeamFailCode) {
     show(teamMessage(code), { failure: true });
-    if (code === "stale" || code === "invite_closed" || code === "forbidden") router.refresh();
+    if (code === "stale" || code === "invite_closed" || code === "member_gone" || code === "forbidden") router.refresh();
   }
 
   async function setRole(m: TeamMember, role: MemberRole) {
@@ -284,11 +285,7 @@ export function TeamScreen({ canEdit, members, invitations, invitesHeld = false 
           <DialogHeader>
             <DialogTitle>{removing?.isMe ? "Remove yourself?" : `Remove ${removing?.name}?`}</DialogTitle>
             <DialogDescription id="team-remove-desc">
-              {removing
-                ? removing.isMe
-                  ? "You lose access to this business right away, and you cannot undo this yourself. Another owner would have to invite you again."
-                  : `${first(removing.name)} loses access to this business right away. Their past work stays. You can invite them again, or press Undo straight after.`
-                : ""}
+              {removing ? removeNotice(removing, bookableUserIds.includes(removing.userId)) : ""}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -1,16 +1,12 @@
-import { createECDH } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { generateVAPIDKeys } from "web-push";
 import { sendPush, PUSH_TTL_SECONDS, type PushAlert, type PushDeps } from "@/modules/notifications/push";
 import { vapidFrom, vapidPublicKey } from "@/modules/notifications/vapid";
 import { FakePush } from "../support/fake-push";
 
-// Throwaway P-256 key, generated here: no real key is ever in source.
-const pair = (() => {
-  const e = createECDH("prime256v1");
-  e.generateKeys();
-  return { privateKey: e.getPrivateKey().toString("base64url"), publicKey: e.getPublicKey().toString("base64url") };
-})();
+// Throwaway P-256 key, generated here: no real key is ever in source. web-push pads to 32 bytes; raw ECDH sometimes gives 31.
+const pair = generateVAPIDKeys();
 
 const NOTE = "44444444-4444-4444-8444-444444444444";
 const alert = (o: Partial<PushAlert> = {}): PushAlert => ({

@@ -2,7 +2,7 @@
  * P61 web push, against the LOCAL Supabase stack with a FAKE push service (nothing leaves the machine): the worker
  * claims the push channel, sends, finishes the row, drops dead endpoints, and an old build never claims a push row.
  */
-import { createECDH } from "node:crypto";
+import { generateVAPIDKeys } from "web-push";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deliverNotificationsBatch } from "@/modules/notifications/deliver";
 import { listCouldNotDeliver } from "@/modules/notifications/queries";
@@ -19,9 +19,7 @@ let owner: Awaited<ReturnType<typeof createMemberSession>>;
 let n = 0;
 const EP = (name: string) => `https://fcm.googleapis.com/fcm/send/synthetic-${name}-${process.pid}`;
 
-const ecdh = createECDH("prime256v1");
-ecdh.generateKeys();
-const vapid = { publicKey: ecdh.getPublicKey().toString("base64url"), privateKey: ecdh.getPrivateKey().toString("base64url"), subject: "https://app.example.test" };
+const vapid = { ...generateVAPIDKeys(), subject: "https://app.example.test" };
 
 const deps = (push: FakePush | null) => ({
   email: new FakeEmail(),
