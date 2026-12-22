@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-271 tasks: 15 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 212 done.
+275 tasks: 19 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 212 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (15)
+## In progress (19)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -26,6 +26,10 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 13 | Q152 | The health address is built once per release and always answers ok, so a monitor on it would never fire | The health answer is produced at the time of each request, so a monitor on it can fire | IN_PROGRESS | nothing | 1h | 2026-12-24 | Evidence: src/app/api/health/route.ts; live answer cached with a growing age, 2026-12-22 |
 | 14 | Q154 | Make the receptionist's phone conversation natural | New wording is reviewed, live on staging before the first call, and the owner has approved the booking words again | IN_PROGRESS | Q149 | 1d | 2026-12-23 | Source: the owner, 2026-12-22 ("I want the conversation to be more natural"); started 2026-12-22 |
 | 15 | Q155 | Calls we read later or that hold one unusual line keep their transcript, and a slow answer still saves the callback | A missed event read back on the last look is stored in full; one transcript line we do not know is skipped and the call kept, on both routes; every tool's work finishes after the answer is sent; tests for each | IN_PROGRESS | nothing | 4h | 2026-12-23 | Source: ponytail audit 2026-12-22 (local). Part of P65. Added 2026-12-22 |
+| 16 | Q156 | Staff see same-day times, and the caller's name stays on the visit | New visit and Move show times inside a type's notice period; a visit booked from a number that belongs to another customer shows the caller's name in its notes; tests | IN_PROGRESS | nothing | 4h | 2026-12-24 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
+| 17 | Q157 | Every failed call, alert, booking and billing job reaches a person | As ruled by the panel record 2026-12-22-nothing-fails-silently | IN_PROGRESS | nothing | 1d | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
+| 18 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | IN_PROGRESS | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
+| 19 | Q159 | A person with no visit types ticked can take every type, in the database too | As ruled by the panel record 2026-12-22-visit-type-rule | IN_PROGRESS | nothing | 4h | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
 
 ## Waiting on the owner (21)
 
