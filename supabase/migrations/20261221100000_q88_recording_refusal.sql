@@ -38,9 +38,11 @@ begin
     return new;
   end if;
   new.consent_state := 'refused';
+  new.summary := null;
   -- 'deleted' (a blank row kept for billing, hidden from members) stays as it is.
   if v_marked and new.recording_state <> 'deleted' then
     new.recording_state := 'withheld';
+    new.audio_object_key := null;
   end if;
   return new;
 end;
@@ -89,7 +91,7 @@ revoke all on function private.forget_refused_call() from public, anon, authenti
 -- Not while the call runs (the provider answers 409, and the job would retry). A call that only ever gets a partial record
 -- still counts once it has ended.
 create trigger calls_forget_refused after insert or update on public.calls
-  for each row when (new.consent_state = 'refused' and new.has_full_snapshot)
+  for each row when (new.consent_state = 'refused' and (new.has_full_snapshot or new.ended_at is not null))
   execute function private.forget_refused_call();
 
 -- ---------------------------------------------------------------- the one writer
@@ -104,7 +106,8 @@ declare
   v_call_id uuid;
   v_intent uuid;
 begin
-  if p_tenant_id is null or p_conversation_id is null or char_length(p_conversation_id) not between 1 and 200 then
+  if p_tenant_id is null or p_conversation_id is null or char_length(p_conversation_id) not between 1 and 200
+     or p_source is null or p_source not in ('tool', 'words', 'manual') then
     raise exception 'invalid_refusal' using errcode = '22023';
   end if;
   -- The lock apply_call_snapshot takes: a snapshot running now either lands first (cleared below) or sees the refusal.
@@ -123,7 +126,7 @@ begin
   end if;
   if v_intent is not null then
     perform private.write_audit(p_tenant_id, null, 'service', 'call.recording_refused', 'conversation_intent', v_intent,
-      '{}'::jsonb);
+      jsonb_build_object('source', p_source));
   end if;
 end;
 $$;
@@ -435,9 +438,11 @@ begin
       'Of the calls this week that finished more than an hour ago, those with no transcript.', 'week',
       (select count(*) from public.calls c where c.tenant_id = p_tenant_id and c.sort_at >= v_from and c.sort_at < v_to
          and c.status = 'completed' and coalesce(c.ended_at, c.created_at) < v_now - interval '1 hour'
+         and c.consent_state is distinct from 'refused'
          and not exists (select 1 from public.transcript_turns tt where tt.tenant_id = c.tenant_id and tt.call_id = c.id)),
       (select count(*) from public.calls c where c.tenant_id = p_tenant_id and c.sort_at >= v_from and c.sort_at < v_to
-         and c.status = 'completed' and coalesce(c.ended_at, c.created_at) < v_now - interval '1 hour')),
+         and c.status = 'completed' and coalesce(c.ended_at, c.created_at) < v_now - interval '1 hour'
+         and c.consent_state is distinct from 'refused')),
     private.pilot_metric('exports_run', 'UC21', 'info', 'Calls exports run',
       'Times someone downloaded the calls list this week.', 'week',
       (select count(*) from public.audit_log al
