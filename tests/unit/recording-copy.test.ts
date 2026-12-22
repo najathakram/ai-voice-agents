@@ -54,7 +54,7 @@ function harness(over: {
 } = {}): Harness {
   const h: Harness = { deps: undefined as unknown as CopyDeps, uploaded: [], removed: [], failed: [], stored: [], fetched: [] };
   h.deps = {
-    unkept: async () => ({ verdict: "wait" }),
+    unkept: async () => "wait",
     forget: async () => {},
     deleteStuck: async () => {},
     audio:
@@ -150,6 +150,12 @@ describe("copyRecording", () => {
     expect(keys[0]).toMatchObject({ p_kind: "recording_refusal_not_saved", p_tenant_id: TENANT, p_dedupe_key: `recording_refusal_not_saved:${TENANT}:conv_synthetic_1:delete` });
     expect(String(keys[1]!.p_dedupe_key)).toHaveLength(200);
     expect(String(keys[1]!.p_dedupe_key).endsWith(":delete")).toBe(true);
+  });
+
+  it("Q124: a stuck-delete alert that could not be stored is an error, not silence", async () => {
+    const db = { rpc: async () => ({ data: null, error: { code: "XX000" } }) } as unknown as SupabaseClient;
+    const deps = createCopyDeps(db, phonicAudioSource({} as PhonicClient));
+    await expect(deps.deleteStuck(TENANT, "conv_synthetic_1")).rejects.toThrow("alert_not_stored");
   });
 
   it("stores a plain wav at the fixed key and records it as stored", async () => {

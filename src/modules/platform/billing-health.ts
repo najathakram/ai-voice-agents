@@ -14,6 +14,9 @@ export function parseBillingHealth(data: unknown): BillingHealth | null {
   return r.success ? r.data : null;
 }
 
+/** The /admin name for a `recording_refusal_not_saved` row whose key ends ":delete" (Q124). Not a database kind. */
+export const STUCK_DELETE_KIND = "recording_delete_stuck";
+
 /** A billing alert still waiting: its kind and the business it is about (null for none). Never the dedupe key or any Stripe id. */
 export type WaitingAlert = { kind: string; tenantId: string | null };
 
@@ -21,6 +24,7 @@ export type WaitingAlert = { kind: string; tenantId: string | null };
 export function alertKindLabel(kind: string): string {
   if (kind === "service_after_lapse") return "Lapsed or suspended, still taking calls";
   if (kind === "recording_refusal_not_saved") return "Recording refusal may not be saved";
+  if (kind === STUCK_DELETE_KIND) return "A recording delete has not gone through";
   if (kind === "service_held") return "Out of service: holding line on, follow the runbook";
   if (kind === "service_switch_failed") return "Receptionist could not be switched or restored";
   const words = kind.replace(/^platform_/, "").replaceAll("_", " ").trim();

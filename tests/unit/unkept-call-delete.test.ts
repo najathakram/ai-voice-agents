@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EmailProvider } from "@/integrations/email/provider";
 import { runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
 import { fakeConversation, FakePhonic } from "../support/fake-phonic";
 
@@ -12,6 +13,8 @@ const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const OUT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const CALL = "33333333-3333-4333-8333-333333333333";
+/** What the published receptionist says first: not the holding line. */
+const RECEPTIONIST = "Thanks for calling Acme. This call is recorded.";
 
 type Row = Record<string, unknown>;
 
@@ -79,11 +82,12 @@ function world() {
         return { data: true, error: null };
       }
       if (name === "inbox_enqueue") {
-        tables.webhook_inbox!.push({ id: tables.webhook_inbox!.length + 1, provider: "phonic", dedupe_key: args.p_dedupe_key, lane: "event", state: "pending" });
+        tables.webhook_inbox!.push({ id: tables.webhook_inbox!.length + 1, provider: "phonic", dedupe_key: args.p_dedupe_key, event_type: args.p_event_type, payload: args.p_payload, lane: "event", state: "pending", attempts: 0 });
         return { data: "inserted", error: null };
       }
       if (name === "inbox_claim") {
-        const due = db.jobs().filter((r) => (r.state === "pending" || r.state === "failed") && Date.parse(r.next_attempt_at as string) <= db.clock);
+        const lane = (args.p_lane as string | undefined) ?? "job";
+        const due = tables.webhook_inbox!.filter((r) => r.lane === lane && (r.state === "pending" || r.state === "failed") && !(Date.parse(r.next_attempt_at as string) > db.clock));
         const claimed = due.slice(0, args.p_batch as number);
         for (const r of claimed) Object.assign(r, { state: "processing", attempts: (r.attempts as number) + 1, claim_token: "token" });
         return { data: claimed.map((r) => ({ ...r })), error: null };
@@ -92,7 +96,7 @@ function world() {
         const row = tables.webhook_inbox!.find((r) => r.id === args.p_id)!;
         if (name === "inbox_complete") Object.assign(row, { state: "processed" });
         else Object.assign(row, { state: "failed", next_attempt_at: new Date(db.clock + 3_600_000).toISOString(), last_error: args.p_error });
-        return { data: null, error: null };
+        return { data: name === "inbox_fail" ? "failed" : null, error: null };
       }
       if (name === "billing_alert_record") {
         if (!db.alerts.some((a) => a.p_dedupe_key === args.p_dedupe_key)) db.alerts.push(args);
@@ -113,18 +117,29 @@ vi.mock("@/modules/billing/plan", () => ({ getActivePlan: async () => ({ graceDa
 
 const { ingestPhonicWebhook } = await import("@/modules/calls/ingest");
 const { supabaseReconcileStore } = await import("@/modules/calls/reconcile");
+const { processInboxBatch } = await import("@/modules/calls/process");
 const { createCopyDeps, phonicAudioSource, runRecordingCopyBatch } = await import("@/modules/calls/recording-copy");
 
 const asClient = () => db as unknown as SupabaseClient;
 
 /** A conversation Phonic holds, and the webhook that reports it ended. */
-async function deliver(conv: string, agentId = "agent_out", words = "Hi, my roof is leaking.") {
-  const payload = endedPayload({ conversationId: conv, agentId, projectId: "proj_1" });
+async function deliver(conv: string, agentId = "agent_out", words = "Hi, my roof is leaking.", greeting: string | null = HOLDING_GREETING) {
+  // Null: the payload carries no `welcome_message` at all.
+  const payload = endedPayload({ conversationId: conv, agentId, projectId: "proj_1", greeting: greeting ?? undefined });
   payload.data.conversation.items[1]!.post_call_transcript = words;
   const body = JSON.stringify(payload);
   return ingestPhonicWebhook(body, signedHeaders(body, SECRET));
 }
 const atPhonic = (conv: string) => phonic.add(fakeConversation({ id: conv, agentId: "agent_out", projectId: "proj_1", startedAt: new Date(Date.now() - 3600_000) }));
+/** The same ended event of a call the receptionist (not the holding line) answered. */
+const answered = (conv: string, words = "Hi, my roof is leaking.") => deliver(conv, "agent_out", words, RECEPTIONIST);
+/** An analysis or transferred event: no agent, no greeting. */
+async function deliverOther(conv: string, eventType: "conversation.analysis" | "conversation.transferred") {
+  const body = JSON.stringify({ event_type: eventType, created_at: new Date().toISOString(), data: { conversation: { id: conv }, call_info: { to_phone_number: "+15550100002" } } });
+  return ingestPhonicWebhook(body, signedHeaders(body, SECRET));
+}
+const reconciled = (conv: string, greeting: string | undefined = HOLDING_GREETING) => supabaseReconcileStore(asClient()).hasFullCall(conv, "agent_out", greeting);
+const events = () => db.tables.webhook_inbox!.filter((r) => r.lane === "event");
 const deletes = () => phonic.calls.filter((c) => c.op === "delete").map((c) => c.id);
 
 /** Runs the recording job `after` milliseconds from now. */
@@ -164,7 +179,7 @@ describe("a call we count and do not store is deleted at Phonic", () => {
     const conv = conversationId();
     atPhonic(conv);
     db.lapse();
-    expect(await supabaseReconcileStore(asClient()).hasFullCall(conv, "agent_out")).toBe(true);
+    expect(await reconciled(conv)).toBe(true);
     await runJobs();
     expect(deletes()).toEqual([conv]);
   });
@@ -185,7 +200,7 @@ describe("a call we count and do not store is deleted at Phonic", () => {
     db.lapse();
     await deliver(conv);
     await deliver(conv);
-    await supabaseReconcileStore(asClient()).hasFullCall(conv, "agent_out");
+    await reconciled(conv);
     await runJobs();
     await deliver(conv);
     await runJobs();
@@ -298,11 +313,11 @@ describe("a call we store, or may store, is never deleted", () => {
     expect(deletes()).toEqual([]);
   });
 
-  it("a counted call that also landed refused keeps no words: it is deleted, with our own audio file", async () => {
-    const conv = await counted((c) => callRow(c, { consent_state: "refused", recording_state: "withheld" }));
-    expect(await runJobs()).toMatchObject({ discarded: 1 });
-    expect(deletes()).toEqual([conv]);
-    expect(db.removed).toEqual([`${OUT}/${CALL}/audio.wav`]);
+  it("a call row is never deleted from here, even refused: the refusal queues its own delete (Q88 trigger)", async () => {
+    await counted((c) => callRow(c, { consent_state: "refused", recording_state: "withheld" }));
+    expect(await runJobs()).toMatchObject({ skipped: 1 });
+    expect(deletes()).toEqual([]);
+    expect(db.removed).toEqual([]);
   });
 
   it("an in-service business's call queues no delete", async () => {
@@ -313,19 +328,92 @@ describe("a call we store, or may store, is never deleted", () => {
   });
 });
 
+describe("a call the receptionist answered is stored, however late its event arrives", () => {
+  const paths = [
+    ["webhook", async (conv: string, greeting: string | null) => void (await deliver(conv, "agent_out", "Hi.", greeting))],
+    ["reconciliation", async (conv: string, greeting: string | null) => expect(await supabaseReconcileStore(asClient()).hasFullCall(conv, "agent_out", greeting)).toBe(false)],
+  ] as const;
+
+  describe.each(paths)("%s", (path, arrive) => {
+    it.each([
+      ["the receptionist's greeting", RECEPTIONIST],
+      ["no greeting at all", null],
+    ])("after the lapse, with %s: not counted, nothing asked of Phonic", async (_name, greeting) => {
+      const conv = conversationId();
+      atPhonic(conv);
+      db.lapse();
+      await arrive(conv, greeting);
+      expect(db.tables.service_held_calls).toEqual([]);
+      expect(db.jobs()).toEqual([]);
+      expect(events()).toHaveLength(path === "webhook" ? 1 : 0);
+    });
+  });
+
+  it("with a refusal: stored like any call, so the refusal path keeps the no and deletes it (integration test)", async () => {
+    const conv = conversationId();
+    db.lapse();
+    await answered(conv, "Please don't record me.");
+    expect(events()).toMatchObject([{ dedupe_key: `conversation.ended:${conv}` }]);
+    expect(db.tables.service_held_calls).toEqual([]);
+    expect(db.jobs()).toEqual([]);
+  });
+
+  it("counted before the greeting was looked at, then delivered again: still not stored, and not deleted", async () => {
+    const conv = conversationId();
+    db.lapse();
+    db.tables.service_held_calls!.push({ tenant_id: OUT, provider_conversation_id: conv });
+    await answered(conv);
+    await reconciled(conv, RECEPTIONIST);
+    await deliverOther(conv, "conversation.analysis");
+    expect(events()).toEqual([]);
+    expect(db.jobs()).toEqual([]);
+  });
+
+  it.each(["conversation.analysis", "conversation.transferred"] as const)("%s first, then a holding-line call: counted once, the early event is finished", async (eventType) => {
+    const conv = conversationId();
+    atPhonic(conv);
+    db.lapse();
+    await deliverOther(conv, eventType);
+    expect(db.tables.service_held_calls).toEqual([]);
+    expect(events()).toHaveLength(1);
+    await deliver(conv);
+    expect(db.tables.service_held_calls).toHaveLength(1);
+    expect(await processInboxBatch({}, asClient())).toMatchObject({ claimed: 1, processed: 1, retried: 0, dead: 0 });
+    await runJobs();
+    expect(deletes()).toEqual([conv]);
+  });
+
+  it("an analysis event first, then the receptionist's call: both are queued to be stored", async () => {
+    const conv = conversationId();
+    db.lapse();
+    await deliverOther(conv, "conversation.analysis");
+    await answered(conv);
+    expect(events().map((r) => r.dedupe_key)).toEqual([`conversation.analysis:${conv}`, `conversation.ended:${conv}`]);
+    expect(db.tables.service_held_calls).toEqual([]);
+  });
+
+  it("an early event whose call is unknown still waits", async () => {
+    db.lapse();
+    await deliverOther(conversationId(), "conversation.analysis");
+    expect(await processInboxBatch({}, asClient())).toMatchObject({ claimed: 1, processed: 0, retried: 1 });
+  });
+});
+
 describe("the staff email for a recording alert", () => {
   const emailed = async (dedupeKey: string) => {
     const texts: string[] = [];
     await runPlatformAlertEmails({
       store: { listUndelivered: async () => [{ id: "a", kind: "recording_refusal_not_saved", tenantId: OUT, dedupeKey, createdAt: "2026-12-22T00:00:00Z" }], markDelivered: async () => undefined },
-      email: { configured: () => true, send: async (m) => (texts.push(m.text), { kind: "sent", providerMessageId: "e" }) } as EmailProvider,
+      email: { configured: () => true, send: async (m) => (texts.push(`${m.subject}\n${m.text}`), { kind: "sent", providerMessageId: "e" }) } as EmailProvider,
       to: "staff@example.test",
     });
     return texts[0]!;
   };
 
   it("a delete that has not gone through is not called an unsaved refusal", async () => {
-    expect(await emailed(`recording_refusal_not_saved:${OUT}:conv-1:delete`)).toContain("a recording delete has not gone through");
+    const stuck = await emailed(`recording_refusal_not_saved:${OUT}:conv-1:delete`);
+    expect(stuck.split("\n").slice(0, 2)).toEqual(["oiee billing alert: a recording delete has not gone through", "Billing alert: a recording delete has not gone through"]);
+    expect(await emailed(`recording_refusal_not_saved:${OUT}:conv-1`)).toContain("oiee billing alert: recording_refusal_not_saved");
     expect(await emailed(`recording_refusal_not_saved:${OUT}:conv-1`)).toContain("a caller refused the recording and it may not have been saved");
   });
 });

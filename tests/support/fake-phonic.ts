@@ -90,6 +90,7 @@ export function fakeConversation(opts: {
   postCall?: boolean;
   from?: string | null;
   audio?: boolean;
+  greeting?: string;
 }): PhonicConversation {
   counter += 1;
   const id = opts.id ?? `conv_00000000-0000-4000-8000-${String(counter).padStart(12, "0")}`;
@@ -106,6 +107,7 @@ export function fakeConversation(opts: {
     started_at: opts.startedAt.toISOString(),
     ended_at: ended ? ended.toISOString() : null,
     ended_by: ended ? "user" : null,
+    welcome_message: opts.greeting,
     items: [
       { item_idx: 0, role: "assistant", live_transcript: "Thanks for calling.", started_at: opts.startedAt.toISOString(), duration_ms: 2000 },
       {

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isInService } from "@/modules/billing/service-state";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { COPY_JOB_EVENT_TYPE } from "./recording-copy";
 
 /** Q124: the delete waits out the settle window, so a delivery already under way has written what it was going to. */
@@ -27,16 +28,20 @@ async function queuePhonicDelete(db: SupabaseClient, tenantId: string, conversat
 }
 
 /**
- * Q104: is this call one that arrived while its business was out of service? If so it is counted (once per conversation) and
+ * Q104: is this a holding-line call of a business that is out of service? If so it is counted (once per conversation) and
  * the caller stores nothing else: no payload, transcript, audio, caller number, job or summary. Phonic is asked to delete
- * its copy (Q124). Used by call ingest (the webhook) and by reconciliation. A read that fails answers false (in service). A
- * count or a delete request that cannot be written throws, so the webhook is delivered again instead of the call being
- * stored or lost.
+ * its copy (Q124). Used by call ingest (the webhook) and by reconciliation.
+ *
+ * A holding-line call is one Phonic says was answered with HOLDING_GREETING (`welcome_message`), whenever it arrives. Every
+ * other call, also one without the field (analysis and transferred events have none), is stored as usual: a call the
+ * receptionist answered before the lapse is never lost here. A read that fails answers false. A count or a delete request
+ * that cannot be written throws, so the webhook is delivered again instead of the call being stored or lost.
  */
 export async function holdCallIfOutOfService(
   db: SupabaseClient,
-  call: { conversationId: string; providerAgentId?: string | null; dialed?: string | null },
+  call: { conversationId: string; providerAgentId?: string | null; dialed?: string | null; greeting?: unknown },
 ): Promise<boolean> {
+  const holdingLine = call.greeting === HOLDING_GREETING;
   let tenantId: string;
   let counted = false;
   try {
@@ -45,7 +50,8 @@ export async function holdCallIfOutOfService(
       tenantId = held.data.tenant_id as string;
       counted = true;
     } else {
-      // The analysis and transferred payloads name no agent: the number that was dialled does.
+      if (!holdingLine) return false;
+      // A payload that names no agent: the number that was dialled does.
       const owner = call.providerAgentId
         ? await db.from("agents").select("tenant_id").eq("provider", "phonic").eq("provider_agent_id", call.providerAgentId).maybeSingle()
         : call.dialed
@@ -65,6 +71,7 @@ export async function holdCallIfOutOfService(
     if (error) throw new Error("held_call_record_failed");
     if (data !== true) return false;
   }
-  await queuePhonicDelete(db, tenantId, call.conversationId);
+  // A counted call is dropped whatever the event says, but only the holding line's own greeting asks for the delete.
+  if (holdingLine) await queuePhonicDelete(db, tenantId, call.conversationId);
   return true;
 }
