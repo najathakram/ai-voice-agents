@@ -36,8 +36,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 
 ## L-019 domain: never overwrite what you know about an outside system; append it
 - Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost a calendar event (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
-- Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path.
+- Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path. Before writing to a provider object found by name, check it is the same kind of object as ours, not only that it points at our address.
 - Guard: S2-fix-brief-3 invariants and property tests (random timeouts, 5xx, disconnects, owner actions; every event that may exist is findable). Pending: round 3 build and its review.
+- Again (PR 165): a tool the provider held under one of our names with another type was not recognised as someone else's. Guard: tests/unit/connect-agent.test.ts and tests/unit/publish-release.test.ts.
 
 ## L-020 domain: a timeout is not a cancellation
 - Symptom: a calendar write abandoned at the 8 second budget could still be sent after a slow token refresh, creating an event after the visit was marked failed and its slot freed.
@@ -167,8 +168,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-094 domain: a failed save must reach a caller that can retry it
 - Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
 - Root cause: the notifier port answered "failed" but never threw, the thin adapter dropped the answer, and a catch-all wrapper (safeAlert) swallowed any error to protect the money path.
-- Lesson: a "never throws" port returns its failure and the first caller that can retry raises it; a catch-all around a dedupe-keyed write only hides the loss. Write the alert before the step that makes a retry impossible (alert, then state change).
+- Lesson: a "never throws" port returns its failure and the first caller that can retry raises it; a catch-all around a dedupe-keyed write only hides the loss. Write the alert before the step that makes a retry impossible (alert, then state change). Give "nothing was written" its own value, apart from "not delivered", and re-check every `=== "failed"` when you split it.
 - Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
+- Again (PR 165): one answer meant both not delivered and not recorded, so every caller had to guess. Guard: tests/unit/billing-notifier.test.ts.
 
 ## L-095 security: a member-callable write to a globally unique key lets one business squat on another's
 - Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
