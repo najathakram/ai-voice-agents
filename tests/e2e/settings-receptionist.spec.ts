@@ -48,7 +48,7 @@ async function open(page: Page, role: Role) {
   );
 }
 
-test("owner: adds a question as a draft, publishes it, adds a price as a draft and approves it, saves the transfer number", async ({ page }) => {
+test("owner: adds a question as a draft, approves it, adds a price as a draft and approves it, saves the transfer number", async ({ page }) => {
   await open(page, "owner");
   await expect(page.getByRole("heading", { level: 1, name: "Receptionist" })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
@@ -59,12 +59,12 @@ test("owner: adds a question as a draft, publishes it, adds a price as a draft a
   await page.getByLabel("Answer", { exact: true }).fill("Yes, estimates are free.");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
-  await expect(page.getByTestId("faq-state")).toHaveText("Draft: not published");
+  await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
   await expect(page.getByText(q)).toBeVisible();
 
-  await page.getByRole("button", { name: "Publish" }).click();
-  await expect(page.getByTestId("faq-state")).toHaveText("Published");
-  await expect(page.getByRole("button", { name: "Publish" })).toBeDisabled();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("faq-state")).toHaveText("Approved");
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
 
   await page.getByRole("button", { name: "Add a price" }).click();
   await page.getByLabel("Service", { exact: true }).fill(`Drain clearing ${world.suffix}`);
@@ -89,10 +89,10 @@ test("owner: adds a question as a draft, publishes it, adds a price as a draft a
   expect(data).toEqual([{ phone_e164: "+15550100123", active: true }]);
 });
 
-test("manager: can write drafts but sees why Publish, Approve and the transfer form are off", async ({ page }) => {
+test("manager: can write drafts but sees why Approve and the transfer form are off", async ({ page }) => {
   await open(page, "manager");
-  await expect(page.getByRole("button", { name: "Publish" })).toBeDisabled();
-  await expect(page.getByText("Only an owner can publish.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+  await expect(page.getByText("Only an owner can approve.")).toBeVisible();
   await expect(page.getByTestId("transfer-readonly")).toContainText("Only an owner can change it.");
   await expect(page.getByRole("button", { name: "Save number" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add a price" }).click();
@@ -114,7 +114,7 @@ test("staff: sees the permission state, not the screen", async ({ page }) => {
 
 const owner = (page: Page) => open(page, "owner");
 
-test("Q63: saving, removing and publishing a question keeps what is typed in the other forms, and the message stays", async ({ page }) => {
+test("Q63: saving, removing and approving a question keeps what is typed in the other forms, and the message stays", async ({ page }) => {
   await owner(page);
   await page.getByLabel("Name", { exact: true }).fill("Typed office");
   await page.getByLabel("Phone number", { exact: true }).fill("(512) 555-0190");
@@ -142,9 +142,9 @@ test("Q63: saving, removing and publishing a question keeps what is typed in the
   await page.getByLabel("Answer", { exact: true }).fill("Yes.");
   await page.getByRole("button", { name: "Save draft" }).first().click();
   await expect(page.getByText("Saved as a draft.")).toBeVisible();
-  await expect(page.getByText(q)).toBeVisible(); // the list is the new revision; the message shows a moment before it, and Publish sends the revision on screen
-  await page.getByRole("button", { name: "Publish", exact: true }).first().click();
-  await expect(page.getByText("Published.", { exact: true })).toBeVisible();
+  await expect(page.getByText(q)).toBeVisible(); // the list is the new revision; the message shows a moment before it, and Approve sends the revision on screen
+  await page.getByRole("button", { name: "Approve", exact: true }).first().click();
+  await expect(page.getByText("Approved. Now publish below so callers hear it.", { exact: true })).toBeVisible();
   await keeps();
 });
 
@@ -314,7 +314,7 @@ test("transfer form: a normal save leaves no false leave-site prompt, and an unt
   expect(seen).toEqual([]);
 });
 
-test("Q63 follow-up: Remove and Publish ask before dropping unsaved text, and a stale save keeps it", async ({ page, context }) => {
+test("Q63 follow-up: Remove and Approve ask before dropping unsaved text, and a stale save keeps it", async ({ page, context }) => {
   await owner(page);
   const q = `Ask first ${world.suffix}?`;
   await page.getByRole("button", { name: "Add a question" }).click();
@@ -328,7 +328,7 @@ test("Q63 follow-up: Remove and Publish ask before dropping unsaved text, and a 
   await expect(page.getByRole("dialog")).toContainText("not saved");
   await page.getByRole("button", { name: "Keep editing" }).click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Unsaved typing");
-  await page.getByRole("button", { name: "Publish", exact: true }).first().click();
+  await page.getByRole("button", { name: "Approve", exact: true }).first().click();
   await expect(page.getByRole("dialog")).toContainText("not saved");
   await page.getByRole("button", { name: "Keep editing" }).click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Unsaved typing");

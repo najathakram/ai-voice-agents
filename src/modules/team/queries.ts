@@ -44,6 +44,17 @@ export async function loadMyInvitations(): Promise<MyInvitationView[] | null> {
   return parseMyInvitations(data).map((i) => ({ ...i, expiresLabel: formatDateTime(i.expiresAt, i.timezone) }));
 }
 
+/** True when invitations from this business wait for its first payment (the same gate as the send). A failed read says no, so nothing false is claimed. Owners only. */
+export async function invitesHeld(tenantId: string): Promise<boolean> {
+  if (!UUID_RE.test(tenantId)) return false;
+  try {
+    const { data, error } = await createServiceClient().rpc("tenant_may_spend_service", { p_tenant: tenantId });
+    return !error && data === false;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether the invitation named on an expired-link page is still open, so the page can offer a new link. Service read, boolean only. */
 export async function invitationIsOpen(invitationId: string): Promise<boolean> {
   if (!UUID_RE.test(invitationId)) return false;
