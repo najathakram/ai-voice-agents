@@ -126,12 +126,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
 - Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
 
-## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
-- Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
-- Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
-- Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
-- Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).
-
 ## L-066 testing: a test for a fix is run against the old code before it counts
 - Symptom: PR 27 was green with a new test for the stuck-calendar fix, but the test also passed without the fix.
 - Root cause: the test deleted the event straight from the fake's map instead of through the fake's own delete, so the fake gave the easy answer and the new path never ran.
@@ -253,3 +247,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: both changed the behaviour of the same function, and each was tested only against main without the other.
 - Lesson: before calling open PRs that touch the same function compatible, test-merge them and run the unit suite on the result.
 - Guard: none (process); the reviewer runs the merged tree.
+
+## L-107 integrations: a provider can say one thing in two fields, and an unmatched event still reaches a person
+- Symptom: a plan canceled from the provider's billing page could still show as renewing, and a card dispute that matched no saved payment told nobody (PR 181).
+- Root cause: only one of the two fields that mean "ending" was read, and a "no matching row" answer returned normally.
+- Lesson: check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
+- Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
