@@ -80,7 +80,7 @@ select is((select count(*)::int from public.webhook_inbox where dedupe_key = 're
 select lives_ok($$ select public.recording_refuse_service('88888888-8888-4888-8888-888888888888', 'conv_q88_6', 'words') $$,
   'the word check says it decided');
 select is((select string_agg(a.metadata ->> 'source', ',' order by i.provider_conversation_id)
-           from public.audit_log a join public.conversation_intents i on i.id = a.resource_id
+           from public.audit_log a join public.conversation_intents i on i.id::text = a.resource_id
            where a.action = 'call.recording_refused' and i.provider_conversation_id in ('conv_q88_1', 'conv_q88_6')),
   'manual,words', 'the audit row carries the code and nothing else the caller said');
 select throws_ok($$ select public.recording_refuse_service('88888888-8888-4888-8888-888888888888', 'conv_q88_7', 'the caller said no') $$,
