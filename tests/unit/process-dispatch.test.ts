@@ -40,6 +40,7 @@ import { buildReconciledPayload } from "@/integrations/phonic/reconciled";
 interface Row {
   id: number;
   provider: string;
+  dedupe_key?: string;
   event_type: string;
   payload: unknown;
   claim_token: string;
@@ -388,10 +389,67 @@ describe("processInboxBatch safety-word check (X6)", () => {
   it("a reconciled row runs the check once", async () => {
     const conversation = fakeConversation({ id: "conv_synthetic-0002", agentId: "prov-agent", projectId: "proj-1", startedAt: new Date(), endedAgoMs: 60_000, postCall: false });
     conversation.items[1]!.live_transcript = danger;
-    const row = stripeRow({ provider: "phonic", event_type: "conversation.reconciled", payload: buildReconciledPayload(conversation) });
+    const row = stripeRow({ provider: "phonic", event_type: "conversation.reconciled", dedupe_key: "reconcile.ended:conv_synthetic-0002", payload: buildReconciledPayload(conversation) });
     const { db, seen, failed } = phonicDb(row);
     await processInboxBatch({}, db);
     expect(failed).toEqual([]);
     expect(seen.filter((n) => n === "urgent_intent_check_service")).toHaveLength(1);
+  });
+});
+
+describe("a conversation we read ourselves: first look and repair look", () => {
+  const ID = "conv_synthetic-0002";
+
+  /** One reconciled row through the handler. The refusal RPC marks the call, as the database does. */
+  async function apply(look: "ended" | "repair", change: (c: ReturnType<typeof fakeConversation>) => void = () => undefined) {
+    const conversation = fakeConversation({ id: ID, agentId: "prov-agent", projectId: "proj-1", startedAt: new Date(Date.now() - 3600_000), postCall: false });
+    change(conversation);
+    const row = { id: 1, provider: "phonic", event_type: "conversation.reconciled", dedupe_key: `reconcile.${look}:${ID}`, payload: buildReconciledPayload(conversation), claim_token: "tok-1" };
+    const names: string[] = [];
+    const args: Record<string, Record<string, unknown>> = {};
+    const call = { recording_state: "pending", consent_state: "unknown" };
+    const answer = (data: unknown) => {
+      const chain: unknown = new Proxy(() => undefined, { get: (_t, p) => (p === "maybeSingle" ? async () => ({ data, error: null }) : () => chain) });
+      return chain;
+    };
+    const db = {
+      from: (table: string) => answer(table === "calls" ? call : { id: "agent-1", tenant_id: "tenant-1", provider_project_id: "proj-1" }),
+      rpc: async (name: string, a: Record<string, unknown>) => {
+        names.push(name);
+        args[name] = a;
+        if (name === "inbox_claim") return { data: a.p_lane === "reconcile" ? [row] : [], error: null };
+        if (name === "recording_refuse_service") call.consent_state = "refused";
+        if (name === "apply_call_snapshot") return { data: "call-1", error: null };
+        if (name === "inbox_complete") return { data: true, error: null };
+        return { data: null, error: null };
+      },
+    };
+    await processInboxBatch({}, db as never);
+    expect(names).toContain("inbox_complete");
+    return { full: args.apply_call_snapshot?.p_full, turns: args.apply_call_snapshot?.p_turns as Array<{ text: string }>, copies: names.filter((n) => n === "inbox_enqueue_if_absent").length, args };
+  }
+
+  it("the first look is partial while a caller line has no post-call transcript", async () => {
+    expect(await apply("ended")).toMatchObject({ full: false, copies: 0 });
+  });
+
+  it("the repair look is full, keeps the live words and queues the recording copy once", async () => {
+    const r = await apply("repair");
+    expect(r).toMatchObject({ full: true, copies: 1 });
+    expect(r.turns.map((t) => t.text)).toEqual(["Thanks for calling.", "hi i need a callback"]);
+    expect(r.args.inbox_enqueue_if_absent).toMatchObject({ p_dedupe_key: `recording.copy:${ID}` });
+  });
+
+  it("the repair look is full when the caller said nothing", async () => {
+    expect(await apply("repair", (c) => void (c.items = [c.items[0]!]))).toMatchObject({ full: true, copies: 1 });
+  });
+
+  it("the repair look queues no copy when the caller refused the recording", async () => {
+    expect(await apply("repair", (c) => void (c.items[1]!.live_transcript = "please don't record me"))).toMatchObject({ full: true, copies: 0 });
+  });
+
+  it("the repair look stays partial for a call that has not ended, and for one with no words", async () => {
+    expect(await apply("repair", (c) => void (c.ended_at = null))).toMatchObject({ full: false, copies: 0 });
+    expect(await apply("repair", (c) => void (c.items = []))).toMatchObject({ full: false, copies: 0 });
   });
 });

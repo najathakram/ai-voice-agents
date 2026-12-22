@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createPhonicClient } from "@/integrations/phonic/client";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { buildReconciledPayload } from "@/integrations/phonic/reconciled";
@@ -126,5 +126,45 @@ describe("Phonic REST (OpenAPI shapes)", () => {
     status = 409;
     expect(await client.deleteConversation("conv_x")).toEqual({ ok: false, reason: "conflict" });
     expect(seen[0]).toBe("DELETE https://api.phonic.ai/v1/conversations/conv_x");
+  });
+});
+
+describe("one odd line never costs the call, on both routes", () => {
+  const ID = "conv_894dcb66-c3dd-4160-8606-30387e8ab9b5";
+  const LINES = [
+    { role: "assistant", live_transcript: "first" },
+    { role: "system", live_transcript: "private words" },
+    { role: "system", live_transcript: "private words", tool_calls: [{ tool: { name: "decline_recording_0a1b" } }] },
+    "not a line",
+    { role: "user", live_transcript: "kept too", duration_ms: -1 },
+    { item_idx: 9, role: "user", live_transcript: "last" },
+  ];
+
+  async function bothRoutes() {
+    const wire = contractFixture<{ data: { conversation: Record<string, unknown> } }>("phonic", "webhook-conversation-ended");
+    wire.data.conversation.items = LINES;
+    const listed = contractFixture<{ conversations: Array<Record<string, unknown>> }>("phonic", "rest-conversations-list");
+    const body = { ...listed, conversations: [{ ...listed.conversations[0], id: ID, items: LINES }] };
+    const client = createPhonicClient({ apiKey: "synthetic", fetch: (async () => json(body)) as unknown as typeof fetch });
+    const r = await client.listConversations({ project: "main", startedAtMin: new Date("2025-07-14T00:00:00Z"), startedAtMax: new Date("2025-07-15T00:00:00Z") });
+    if (!r.ok || !r.data.conversations[0]) throw new Error("the conversation was not listed");
+    return [
+      normalizePhonicEvent(PhonicWebhookPayload.parse(wire)),
+      normalizePhonicEvent({ ...buildReconciledPayload(r.data.conversations[0]), event_type: "conversation.ended" }),
+    ];
+  }
+
+  it("keeps the other lines under the same numbers, keeps a left-out line's tool names, and logs a count", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const e of await bothRoutes()) {
+      expect(e.turns.map((t) => [t.seq, t.speaker, t.text])).toEqual([
+        [0, "assistant", "first"],
+        [4, "caller", "kept too"],
+        [9, "caller", "last"],
+      ]);
+      expect(e.declineToolCalled).toBe(true);
+    }
+    expect(log.mock.calls).toEqual([[`phonic_lines_left_out 3 ${ID}`], [`phonic_lines_left_out 3 ${ID}`]]);
+    log.mockRestore();
   });
 });

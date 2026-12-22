@@ -33,9 +33,27 @@ const ConversationItem = z.object({
   post_call_transcript: z.string().nullish(),
   redacted_transcript: z.string().nullish(),
   started_at: z.string().nullish(),
-  duration_ms: z.number().nonnegative().nullish(),
+  // An odd length reads as none: the line keeps its words.
+  duration_ms: z.number().nonnegative().nullish().catch(null),
   tool_calls: ToolCalls,
 });
+
+/**
+ * The one line check, for the webhook and the REST read. A line that does not read is left out and the call is kept; its
+ * tool names stay, on a line with no words. A line with no `item_idx` is numbered by its place in what Phonic sent.
+ */
+export function readLines(conversationId: string, lines: unknown[]): z.output<typeof ConversationItem>[] {
+  let leftOut = 0;
+  const read = lines.flatMap((raw, index): z.output<typeof ConversationItem>[] => {
+    const line = ConversationItem.safeParse(raw);
+    if (line.success) return [{ ...line.data, item_idx: line.data.item_idx ?? index }];
+    leftOut += 1;
+    const tool_calls = ToolCalls.parse((raw as { tool_calls?: unknown } | null)?.tool_calls);
+    return tool_calls?.length ? [{ item_idx: index, role: "assistant", tool_calls }] : [];
+  });
+  if (leftOut) console.error(`phonic_lines_left_out ${leftOut} ${conversationId}`);
+  return read;
+}
 
 const ConversationRef = z.object({
   id: z.string().regex(/^conv_[0-9a-zA-Z-]{8,}$/, "unexpected conversation id format"),
@@ -54,8 +72,8 @@ export const ConversationEndedPayload = z.object({
       started_at: z.string().nullish(),
       ended_at: z.string().nullish(),
       ended_by: z.string().nullish(),
-      items: z.array(ConversationItem).default([]),
-    }),
+      items: z.array(z.unknown()).default([]),
+    }).transform((c) => ({ ...c, items: readLines(c.id, c.items) })),
     call_info: CallInfo,
   }),
 });

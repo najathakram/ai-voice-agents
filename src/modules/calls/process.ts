@@ -14,6 +14,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import { createBillingNotifier } from "@/modules/billing/notifier";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
 import { queuePhonicDelete } from "./held";
+import { REPAIR_KEY_PREFIX } from "./reconcile";
 import { refusalSource } from "./refusal-words";
 import { raiseSafetyWordUrgent } from "./safety-words";
 import type { NormalizedCallEvent } from "./types";
@@ -21,6 +22,7 @@ import type { NormalizedCallEvent } from "./types";
 interface InboxRow {
   id: number;
   provider: string;
+  dedupe_key: string;
   event_type: string;
   payload: unknown;
   claim_token: string;
@@ -119,15 +121,18 @@ async function applyStripeEvent(_db: SupabaseClient, row: InboxRow, ctx: RowCont
 /**
  * A wire event normalizes as it is. A `conversation.reconciled` row (our own read of the conversation) normalizes as an
  * ended conversation, but lands as a FULL snapshot only when the post-call pass is done (isFullReconciledSnapshot);
- * otherwise it is partial and never replaces transcript turns.
+ * otherwise it is partial and never replaces transcript turns. The repair row is the last look: it is also full when the
+ * call has ended and has words.
  */
 function parseEvent(row: InboxRow): NormalizedCallEvent {
   if (row.event_type === RECONCILED_EVENT_TYPE) {
     const parsed = ConversationReconciledPayload.safeParse(row.payload);
     if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
     const ev = normalizePhonicEvent({ ...parsed.data, event_type: "conversation.ended" });
+    // The repair look keeps what there is (live words where the better ones are missing), so the transcript and audio are saved.
+    const lastLook = row.dedupe_key.startsWith(REPAIR_KEY_PREFIX) && Boolean(ev.endedAt) && ev.turns.length > 0;
     // Full also needs the project named; with no agent, resolveAgent takes the tenant from the existing calls row instead.
-    const full = isFullReconciledSnapshot(parsed.data) && Boolean(parsed.data.data.conversation.project?.id);
+    const full = (lastLook || isFullReconciledSnapshot(parsed.data)) && Boolean(parsed.data.data.conversation.project?.id);
     return { ...ev, eventType: RECONCILED_EVENT_TYPE, full };
   }
   const parsed = PhonicWebhookPayload.safeParse(row.payload);
