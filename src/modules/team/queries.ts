@@ -32,6 +32,16 @@ export async function loadRoster(tenantId: string, timeZone: string): Promise<Ro
   };
 }
 
+/**
+ * The account ids of this business's active people in Scheduling (RLS: the signed-in person's own client). Only used to
+ * add a sentence to the remove confirmation, so a failed read claims nothing.
+ */
+export async function loadBookableUserIds(tenantId: string): Promise<string[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("staff").select("user_id").eq("tenant_id", tenantId).eq("active", true).not("user_id", "is", null);
+  return error ? [] : (data ?? []).map((r) => String(r.user_id));
+}
+
 export interface MyInvitationView extends MyInvitation {
   expiresLabel: string;
 }

@@ -29,8 +29,9 @@ import type { MemberRole } from "@/modules/tenancy/model";
 /**
  * Team actions. Every business-changing call is one audited database function; the business is always the one in the
  * verified session, never one the caller names. `not_found` from the database is shown as "forbidden": a screen never
- * learns whether an id exists elsewhere. Resend and Cancel run after `requireRole` proved the owner, so there
- * `not_found` means the invitation is not open for this business (closed, run out, unknown or another's: one answer).
+ * learns whether an id exists elsewhere. Resend, Cancel and the member actions run after `requireRole` proved the owner,
+ * so there `not_found` means the invitation is not open (`invite_closed`), or the person is not on this team or the
+ * caller's own role changed meanwhile (`member_gone`). Closed or removed, unknown and another business's: one answer.
  */
 const Role = z.enum(MEMBER_ROLES);
 const Id = z.uuid();
@@ -45,6 +46,11 @@ async function ownerTenant(input: unknown): Promise<{ tenantId: string } | Fail>
     if (e instanceof AuthorizationError) return fail(e.reason === "stale_tenant" ? "stale_tenant" : "forbidden");
     return fail("failed");
   }
+}
+
+/** The member actions' `not_found` (parsed as "forbidden"), seen after the owner was proven. */
+function gone<T extends { ok: true } | Fail>(r: T): T | Fail {
+  return !r.ok && r.code === "forbidden" ? fail("member_gone") : r;
 }
 
 function refresh() {
@@ -125,7 +131,7 @@ export async function changeMemberRole(input: { tenantId: string; userId: string
     if (error) return fail("failed");
     const r = parseSetRoleAnswer(data);
     refresh();
-    return r;
+    return gone(r);
   } catch {
     return fail("failed");
   }
@@ -142,7 +148,7 @@ export async function removeMember(input: { tenantId: string; userId: string }):
     if (error) return fail("failed");
     const r = parseRemoveAnswer(data);
     refresh();
-    return r;
+    return gone(r);
   } catch {
     return fail("failed");
   }
@@ -164,7 +170,7 @@ export async function restoreMember(input: { tenantId: string; userId: string; r
     if (error) return fail("failed");
     const r = parseSimpleAnswer(data);
     refresh();
-    return r;
+    return gone(r);
   } catch {
     return fail("failed");
   }
