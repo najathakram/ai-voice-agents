@@ -22,7 +22,7 @@ import type { Notice } from "./use-notice";
 
 function title(row: TroubleRow): string {
   if (row.source === "customer") return "Text to a customer";
-  return row.kind ? notificationLine(row.kind, row.reason) : "An alert";
+  return row.kind ? notificationLine(row.kind, row.reason, 1, row.callReason) : "An alert";
 }
 
 /**
