@@ -38,6 +38,65 @@ describe("safetyReason", () => {
     (text) => expect(safetyReason(caller(text))).toBeNull(),
   );
 
+  it.each([
+    "Not sure, I smell gas",
+    "I can't breathe, I smell gas",
+    "I don't know, I smell gas",
+    "I'm not kidding there's a gas leak",
+    "No heat and I smell gas",
+    "No I smell gas",
+    "No the pipe burst",
+    "No actually smoke is coming out of the vent",
+    "I can't see smoke is coming out of the furnace",
+    "The water is not stopping, basement flooding",
+    "It's not a drill, house fire",
+    "I don't smell gas now but the house is on fire",
+    "There is a fire",
+    "there is a fire alarm going off",
+    "someone passed out",
+    "he is not breathing",
+    "I smell propane",
+    "there is a propane leak",
+    "CO2 alarm going off",
+    "the CO detector just went off",
+    "the carbon monoxide alarm won't stop",
+    "we have burst pipes",
+    "my pipes burst",
+    "the pipe has burst",
+    "gas is leaking",
+    "there's gas leaking",
+    "I smell some gas",
+    "I can smell the gas",
+    "we smell a lot of gas",
+    "there is smoke in my house",
+    // accepted false alarms
+    "we had a gas leak last winter",
+    "I don't think there is a gas leak",
+    "you are on fire today, great work",
+  ])("flags: %s", (text) => expect(safetyReason(caller(text))).not.toBeNull());
+
+  it.each([
+    "I don't smell gas",
+    "I don’t smell gas",
+    "I can't smell gas",
+    "I don't really smell gas",
+    "There is no gas smell",
+    "It's not a gas leak",
+    "We don't have any gas leak",
+    "It is no longer flooding",
+    "It isn't on fire",
+    "there is no fire",
+    "I don't smell propane",
+    "nobody passed out",
+    "someone passed out flyers last week",
+    "there is a fire pit in the yard",
+    "there is a fireplace to service",
+    "there is a fire alarm to install",
+    "CO2 alarm keeps chirping",
+    "hot water smells like rotten eggs",
+    "flooding last spring, quote a sump pump",
+  ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
+
   it("never matches what the assistant said", () => {
     expect(safetyReason([{ seq: 0, speaker: "assistant", startedAt: null, durationMs: null, text: "If you smell gas, leave the house and call 911." }])).toBeNull();
   });

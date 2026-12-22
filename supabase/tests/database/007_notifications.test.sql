@@ -513,10 +513,10 @@ select is(public.notification_pref_set(pg_temp.ta(), 'made_up', true, null) ->> 
 select is(public.notification_pref_set(pg_temp.ta(), 'new_job', null, null) ->> 'error', 'invalid', 'a call that changes nothing is refused');
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), false, 'effective: the owner email for urgent calls is off (their switch)');
 select is((select sms from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), true, 'effective: sms is on');
-select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'booking_not_confirmed'), false, 'effective: booking_not_confirmed email is off, as sent');
+select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'booking_not_confirmed'), true, 'effective: booking_not_confirmed email is on (X6 default in a new business)');
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'usage_100'), true, 'effective: usage_100 email is on, as sent');
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'visit_changed'), false, 'effective: off for the rest');
-select is((select count(*)::int from public.notification_prefs), 4, 'the owner reads only their own saved switches (the urgent email and sms changes share one row, plus the three X6 defaults)');
+select is((select count(*)::int from public.notification_prefs), 5, 'the owner reads only their own saved switches (the urgent email and sms changes share one row, plus the four X6 defaults)');
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-0000000000a2","role":"authenticated"}';
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), true, 'effective: the manager default email is on');
 select is((select sms from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), false, 'and sms is off for managers by default');
