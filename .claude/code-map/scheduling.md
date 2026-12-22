@@ -24,6 +24,9 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 ## src/integrations/google/calendar.ts
 - Writes carry private properties `{rcpt_tenant, rcpt_v}`, `sendUpdates=none`, no attendees. `listEvents` sends ONE `privateExtendedProperty` filter, no syncToken, timeMin now-24h, timeMax +400d, 250/page. `getEvent` maps a cancelled stub to `not_found{cancelled}`.
 
+## supabase/migrations/20261222030000_visit_type_rule.sql (Q159)
+- `private.appointment_slot_error` re-created whole (latest definition): who can do a visit type is the person's own ticks, the same as `slotInputFor` (queries.ts). No `staff_appointment_types` rows for a person = every type; rows = those types only. Hold and move both call it. tests/integration/scheduling.test.ts compares free times with the hold.
+
 ## supabase/migrations/20261214010000_voice_booking.sql (Q45)
 - `appointments.source_conversation_id` + unique live voice visit per (tenant, conversation); service_role-only definer RPCs `appointment_hold_voice_service` (links the call by conversation at once), `appointment_confirm_voice_service` (receptionist visit of the same conversation only), `appointment_link_conversation_service` (process.ts after the call links); `appointment_confirm` now wraps `private.appointment_confirm_core` unchanged.
 
