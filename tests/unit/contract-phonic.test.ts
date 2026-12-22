@@ -85,6 +85,14 @@ describe("Phonic REST (OpenAPI shapes)", () => {
     expect(seen[0]!.searchParams.get("started_at_min")).toBe("2025-07-14T00:00:00.000Z");
   });
 
+  it("Q124: an odd welcome_message reads as none and does not take its conversation out of the listing", async () => {
+    const listed = contractFixture<{ conversations: Array<Record<string, unknown>> }>("phonic", "rest-conversations-list");
+    const body = { ...listed, conversations: [{ ...listed.conversations[0], welcome_message: 42 }] };
+    const client = createPhonicClient({ apiKey: "synthetic", fetch: (async () => json(body)) as unknown as typeof fetch });
+    const r = await client.listConversations({ project: "main", startedAtMin: new Date("2025-07-14T00:00:00Z"), startedAtMax: new Date("2025-07-15T00:00:00Z"), limit: 2 });
+    expect(r).toMatchObject({ ok: true, data: { conversations: [{ id: listed.conversations[0]!.id, welcome_message: null }] } });
+  });
+
   it("Q88: a request with no body says no Content-Type; one with a body does", async () => {
     const types: Array<string | null> = [];
     const client = createPhonicClient({

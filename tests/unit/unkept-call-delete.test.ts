@@ -406,6 +406,8 @@ describe("a call the receptionist answered is stored, however late its event arr
     await deliver(conv);
     expect(db.tables.service_held_calls).toHaveLength(1);
     expect(await processInboxBatch({}, asClient())).toMatchObject({ claimed: 1, processed: 1, retried: 0, dead: 0 });
+    // Finished without a write: no call row for a counted call (apply_call_snapshot is never reached).
+    expect(db.tables.calls).toEqual([]);
     await runJobs();
     expect(deletes()).toEqual([conv]);
   });
