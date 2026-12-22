@@ -38,7 +38,7 @@ export async function loadSetupData(
 }
 
 /**
- * The Google Calendar facts for /setup, read with their own client (RLS decides): whether anyone in the business has a
+ * The Google Calendar facts for /setup, read with their own client (RLS decides): whether any active person in the business has a
  * connected calendar, and the signed-in person's own connection. A failed read
  * throws: the page shows its "Setup could not load" state rather than a step that tells the owner something untrue.
  */
@@ -46,7 +46,7 @@ export async function loadSetupCalendar(tenantId: string, userId: string): Promi
   const configured = await googleConfigured();
   const bookingOn = bookingApproved();
   const db = await createClient();
-  const any = await db.from("calendar_connections").select("id").eq("tenant_id", tenantId).eq("status", "connected").limit(1);
+  const any = await db.from("calendar_connections").select("id, staff!inner(active)").eq("tenant_id", tenantId).eq("status", "connected").eq("staff.active", true).limit(1);
   if (any.error) throw new Error("setup calendar read failed");
   const anyConnected = (any.data?.length ?? 0) > 0;
   const staff = await db.from("staff").select("id").eq("tenant_id", tenantId).eq("user_id", userId).eq("active", true).limit(1).maybeSingle();

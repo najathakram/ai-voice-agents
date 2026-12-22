@@ -128,7 +128,7 @@ describe("answers of the team functions", () => {
 describe("words", () => {
   const states: SendState[] = ["sent", "failed", "unknown", "sending", "not_sent"];
   const errors: (SendErrorCode | null)[] = [null, "send_failed", "rate_limited", "not_configured", "invalid_address", "payment_required"];
-  const codes: TeamFailCode[] = ["forbidden", "invalid", "already_member", "already_invited", "too_many", "last_owner", "stale", "expired", "too_soon", "failed", "payment_required"];
+  const codes: TeamFailCode[] = ["forbidden", "invalid", "already_member", "already_invited", "too_many", "last_owner", "stale", "invite_closed", "expired", "too_soon", "failed", "payment_required"];
 
   it("the roster never calls an unrecorded send sent", () => {
     expect(sendStateText("unknown", null)).not.toMatch(/sent\./i);
