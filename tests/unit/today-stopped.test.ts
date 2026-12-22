@@ -97,32 +97,44 @@ describe("Today, an empty needs list", () => {
       expect(html).not.toContain(CHECK);
       expect(html).not.toContain("They appear here");
       expect(html.includes("See handled calls")).toBe(anyCalls);
-      expect(html.includes("No calls yet.")).toBe(!anyCalls);
+      expect(html).not.toContain("No calls yet.");
+      expect(html.includes("No calls to show.")).toBe(!anyCalls);
     }
   });
 });
 
 describe("queryToday.anyCalls", () => {
+  const isProbe = (calls: [string, unknown[]][]) => calls.every(([m]) => m === "select" || m === "eq" || m === "limit");
+
   /** A client where only the unfiltered one-row read of calls answers with rows: every filtered list and count is empty. */
-  const client = (rows: { id: string }[], error: unknown = null) =>
+  const client = (rows: { id: string }[], error: unknown = null, reads: [string, unknown[]][][] = []) =>
     ({
       from() {
-        const used = new Set<string>();
+        const calls: [string, unknown[]][] = [];
+        reads.push(calls);
         const q: unknown = new Proxy(
           {},
           {
             get: (_t, name: string) => {
               if (name === "then") {
-                const probe = [...used].every((m) => m === "select" || m === "eq" || m === "limit");
+                const probe = isProbe(calls);
                 return (ok: (v: unknown) => void) => ok(probe ? { data: rows, error, count: 0 } : { data: [], error: null, count: 0 });
               }
-              return () => (used.add(name), q);
+              return (...args: unknown[]) => (calls.push([name, args]), q);
             },
           },
         );
         return q;
       },
     }) as unknown as SupabaseClient;
+
+  it("reads this business's calls only", async () => {
+    const reads: [string, unknown[]][][] = [];
+    await queryToday(client([], null, reads), "t-1", { tab: "needs" });
+    const probes = reads.filter(isProbe);
+    expect(probes).toHaveLength(1);
+    expect(probes[0]!.filter(([m]) => m === "eq").map(([, args]) => args)).toEqual([["tenant_id", "t-1"]]);
+  });
 
   it("is true for a business whose calls are all outside the lists, false for one with none; a failed read throws", async () => {
     expect((await queryToday(client([{ id: "c-1" }]), "t-1", { tab: "needs" })).anyCalls).toBe(true);

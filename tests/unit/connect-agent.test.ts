@@ -239,17 +239,29 @@ describe("connectAgent", () => {
 
   it("an existing tool of this business is updated by id with the new header and no type; one on another origin is a conflict", async () => {
     const name = providerToolName("knowledge", NEW_ID);
-    const mine = world({ existingTools: { [name]: { endpoint_url: `${BASE}/api/tools/knowledge` } } });
+    const mine = world({ existingTools: { [name]: { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/knowledge` } } });
     expect(await connectAgent(mine.deps, TENANT, NUMBER)).toMatchObject({ ok: true });
     const update = argOf<{ id: string; tool: Record<string, unknown> }>(mine, "updateTool");
     expect(update.id).toBe(`tool_${name}`);
     expect(update.tool).not.toHaveProperty("type");
     expect(update.tool.endpoint_headers).toEqual({ Authorization: `Bearer ${NEW_ID}.${SECRET}` });
-    const other = world({ existingTools: { [name]: { endpoint_url: "https://elsewhere.example.test/api/tools/knowledge" } } });
+    const other = world({ existingTools: { [name]: { type: "custom_webhook", endpoint_url: "https://elsewhere.example.test/api/tools/knowledge" } } });
     expect(await connectAgent(other.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "tool_conflict", changed: true });
     expect(ops(other)).not.toContain("updateTool");
     expect(fns(other)).not.toContain(SERVICE_RPC.agentConnect);
     expect(await connectAgent(world({ createTool: { ok: false, reason: "conflict" } }).deps, TENANT, NUMBER)).toMatchObject({ ok: false, reason: "tool_conflict" });
+  });
+
+  it("a same-named tool of another type, even at our address, is a conflict and is not updated, on connect and on repair (Q94)", async () => {
+    const name = providerToolName(TOOLS[0]!, ROW_ID);
+    const url = allToolDefinitions(BASE)[0]!.endpoint_url;
+    const existingTools = { [name]: { name, type: "built_in_transfer_to_phone_number", endpoint_url: url } };
+    for (const [typed, options] of [[NUMBER, {}], [null, { repair: true }]] as const) {
+      const w = world({ row: typed === null ? ACTIVE : { ...ACTIVE, status: "draft" }, existingTools });
+      expect(await connectAgent(w.deps, TENANT, typed, options)).toMatchObject({ ok: false, reason: "tool_conflict" });
+      expect(ops(w)).not.toContain("updateTool");
+      expect(ops(w)).not.toContain("createTool");
+    }
   });
 
   it("a slug whose agent another business holds is never touched: no write anywhere", async () => {
@@ -405,7 +417,7 @@ describe("connectAgent", () => {
   it("a failed first connect and its retry use the same agent id, so the retry reuses the tools it left", async () => {
     const first = world({ createTool: { ok: false, reason: "unavailable" } });
     expect(await connectAgent(first.deps, TENANT, NUMBER)).toMatchObject({ ok: false });
-    const second = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { endpoint_url: `${BASE}/api/tools/${n}` }])) });
+    const second = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }])) });
     const out = await connectAgent(second.deps, TENANT, NUMBER);
     expect(out).toMatchObject({ ok: true, value: { agentId: NEW_ID } });
     expect(second.calls.filter((c) => c.op === "createTool")).toHaveLength(0);

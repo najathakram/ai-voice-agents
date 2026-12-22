@@ -16,7 +16,7 @@ import type { PhonicFailure, PhonicResult, PhonicWriter } from "@/integrations/p
 import { allToolDefinitions } from "./compile";
 import { E164, type ConnectReason } from "./connect-model";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "./holding-lines";
-import { originOf, type ReleaseDb } from "./releases";
+import { foreignTool, type ReleaseDb } from "./releases";
 import { providerTool } from "./tool-names";
 import { SERVICE_RPC } from "./types";
 
@@ -190,7 +190,7 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: s
       const tool = { ...providerTool(def, agentId), endpoint_headers: headers };
       const got = await deps.phonic.getTool(tool.name, deps.project);
       if (got.ok) {
-        if (originOf(got.data.fields.endpoint_url) !== originOf(tool.endpoint_url)) return fail("tool_conflict");
+        if (foreignTool(got.data.fields, tool)) return fail("tool_conflict");
         const patch: Record<string, unknown> = { ...tool };
         delete patch.type; // a tool's type cannot be changed
         const updated = await write(() => deps.phonic.updateTool(got.data.id, patch));

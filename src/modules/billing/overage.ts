@@ -339,7 +339,7 @@ export async function followOverageInvoices(deps: OverageDeps, summary: OverageS
           subjectId: p.id,
           dedupeKey: `overage_not_billed:${p.id}`,
         });
-        if (told === "failed") throw new Error("overage_alert_failed");
+        if (told === "not_stored") throw new Error("overage_alert_failed");
         if (await deps.store.transition(p.id, "billing", "void")) summary.voided += 1;
       }
     } catch {
