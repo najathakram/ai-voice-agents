@@ -3,15 +3,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isInService } from "@/modules/billing/service-state";
 import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { COPY_JOB_EVENT_TYPE } from "./recording-copy";
+import type { RefusalSource } from "./refusal-words";
 
 /** Q124: the delete waits out the settle window, so a delivery already under way has written what it was going to. */
 const DELETE_DELAY_MS = 15 * 60_000;
 
 /**
- * Q124: asks Phonic to delete its copy of a counted call, through the recording job's delete (Q88): its queue, retries and
- * alert. Ids only, one row per conversation. The job reads again what we hold before it deletes (recording-copy.ts).
+ * Asks Phonic to delete its copy of a call we hold no row for, through the recording job's delete (Q88): its queue, retries
+ * and alert. Ids only, one row per conversation. The job reads again what we hold before it deletes (recording-copy.ts).
+ * Two callers: a counted call (Q124), and a refused call the owner deleted before it was stored (Q135), which carries
+ * `refused`, as nothing we keep will say so later.
  */
-async function queuePhonicDelete(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
+export async function queuePhonicDelete(db: SupabaseClient, tenantId: string, conversationId: string, refused?: RefusalSource): Promise<void> {
   const { error } = await db.from("webhook_inbox").upsert(
     {
       provider: "phonic",
@@ -20,11 +23,11 @@ async function queuePhonicDelete(db: SupabaseClient, tenantId: string, conversat
       lane: "job",
       max_attempts: 50,
       next_attempt_at: new Date(Date.now() + DELETE_DELAY_MS).toISOString(),
-      payload: { tenant_id: tenantId, conversation_id: conversationId, forget: true },
+      payload: { tenant_id: tenantId, conversation_id: conversationId, forget: true, ...(refused ? { refused } : {}) },
     },
     { onConflict: "provider,dedupe_key", ignoreDuplicates: true },
   );
-  if (error) throw new Error("held_call_delete_queue_failed");
+  if (error) throw new Error("provider_delete_queue_failed");
 }
 
 /**

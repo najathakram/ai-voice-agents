@@ -51,14 +51,15 @@ export interface CopyCall {
 }
 
 /**
- * Q124: what we hold, now, of a call that was counted and not stored. A delete is final, so only `delete` asks for one:
- * `keep` = we store this call, `wait` = it cannot be told.
+ * Q124, Q135: what we hold, now, of a call we were asked to delete and have no row for: counted and not stored, or refused
+ * and deleted by the owner first. A delete is final, so only `delete` asks for one: `keep` = we store this call,
+ * `wait` = it cannot be told.
  */
 export type Unkept = "delete" | "keep" | "wait";
 
 export interface CopyDeps {
-  /** Q124: throws when it cannot be read. */
-  unkept(tenantId: string, conversationId: string): Promise<Unkept>;
+  /** Q124: `refused` = the job carries a refusal (Q135). Throws when it cannot be read. */
+  unkept(tenantId: string, conversationId: string, refused: boolean): Promise<Unkept>;
   /** Q88: deletes the conversation at the provider. Resolves when it is gone there; throws otherwise. */
   forget(conversationId: string): Promise<void>;
   /** Q88: tells staff that the provider keeps refusing that delete. */
@@ -77,8 +78,8 @@ const JobIds = { tenant_id: z.uuid(), conversation_id: z.string().min(1).max(200
 export const CopyJobPayload = z.union([
   /** `forget` (Q88): the caller refused. Delete instead of copy (queued by the database, migration 20261221100000). */
   z.object({ ...JobIds, call_id: z.uuid(), forget: z.boolean().optional() }),
-  /** Q124: a call we keep nothing of has no call row (queued by calls/held.ts). */
-  z.object({ ...JobIds, call_id: z.undefined().optional(), forget: z.literal(true) }),
+  /** Q124, Q135: a call we keep nothing of has no call row (queued through calls/held.ts). `refused`: what proved the no. */
+  z.object({ ...JobIds, call_id: z.undefined().optional(), forget: z.literal(true), refused: z.enum(["tool", "words"]).optional() }),
 ]);
 export type CopyJob = z.infer<typeof CopyJobPayload>;
 
@@ -157,7 +158,7 @@ export async function copyRecording(
   try {
     if (job.forget) {
       if (!job.call_id) {
-        const verdict = await deps.unkept(tenantId, job.conversation_id);
+        const verdict = await deps.unkept(tenantId, job.conversation_id, "refused" in job && Boolean(job.refused));
         if (verdict === "keep") return { kind: "skipped" };
         if (verdict !== "delete") throw new TransientError("unkept_unclear");
       }
@@ -278,7 +279,7 @@ export function createCopyDeps(db: SupabaseClient, audio: AudioSource & Pick<Cop
       // The runner logs it: an alert nobody could write down must not look sent.
       if (result === "not_stored") throw new Error("alert_not_stored");
     },
-    async unkept(tenantId, conversationId) {
+    async unkept(tenantId, conversationId, refused) {
       const read = async <T>(query: PromiseLike<{ data: T; error: unknown }>): Promise<T> => {
         const { data, error } = await query;
         if (error) throw new TransientError("unkept_lookup_failed");
@@ -286,8 +287,15 @@ export function createCopyDeps(db: SupabaseClient, audio: AudioSource & Pick<Cop
       };
       // Conversation ids are unique across businesses, so the call row is looked up whoever's it is: a stored call is never
       // deleted from here. A refused one gets its own delete (Q88 trigger calls_forget_refused).
-      const call = await read(db.from("calls").select("id").eq("provider", "phonic").eq("provider_conversation_id", conversationId).maybeSingle());
-      if (call) return "keep";
+      const call = await read(db.from("calls").select("consent_state").eq("provider", "phonic").eq("provider_conversation_id", conversationId).maybeSingle());
+      // Q135: the blank row a customer delete leaves for billing may not say refused: still never deleted from here, and a
+      // person is told.
+      if (call) return refused && call.consent_state !== "refused" ? "wait" : "keep";
+      if (refused) {
+        // The no came with the event that queued this. Delete only what this business's owner deleted.
+        const gone = await read(db.from("deleted_conversations").select("tenant_id").eq("tenant_id", tenantId).eq("provider", "phonic").eq("provider_conversation_id", conversationId).maybeSingle());
+        return gone ? "delete" : "wait";
+      }
       // The same facts service_held_call_record_service checked when it counted the call, read again: an ended event in the
       // queue (storing pending or failed) or a tool that ran means it cannot be told.
       const [counted, ended, tools] = await Promise.all([
