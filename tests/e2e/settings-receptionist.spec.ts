@@ -224,12 +224,15 @@ test("Q71: Edit on another question asks before dropping typed text", async ({ p
   const qs = [`First ${world.suffix}?`, `Second ${world.suffix}?`] as [string, string];
   for (const q of qs) {
     await page.getByRole("button", { name: "Add a question" }).click();
+    // P59: the form opens under the list, so it takes the focus (which scrolls it into view).
+    await expect(page.getByLabel("Question", { exact: true })).toBeFocused();
     await page.getByLabel("Question", { exact: true }).fill(q);
     await page.getByLabel("Answer", { exact: true }).fill("Answer.");
     await page.getByRole("button", { name: "Save draft" }).first().click();
     await expect(page.getByRole("button", { name: `Edit: ${q}` })).toBeVisible();
   }
   await page.getByRole("button", { name: `Edit: ${qs[0]}` }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toBeFocused();
   await page.getByLabel("Answer", { exact: true }).fill("Typed and not saved");
   await page.getByRole("button", { name: `Edit: ${qs[1]}` }).click();
   await expect(page.getByRole("dialog")).toContainText("not saved");
