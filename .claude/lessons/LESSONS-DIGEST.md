@@ -25,7 +25,6 @@
 - L-062 · security · every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
 - L-065 · tooling · in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
 - L-066 · testing · before a regression test counts, see it fail on the old code (revert the fix, or run both versions side by side); put a fake into a state only through its own methods, never by editing its data.
-- L-067 · domain · before a function sets a status, read every trigger on that table and follow the rows it creates; run the steps that create rows first, and repeat the rule in the final pick, so a row that slipped in is still refused.
 - L-069 · domain · count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
 - L-074 · domain · before adding a join or lookup to a shared reader, list every caller and its page size; keep the extra read with the caller that shows it, or batch an `in()` list to 200 ids or fewer; test the largest caller.
 - L-075 · domain · before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
@@ -42,3 +41,4 @@
 - L-099 · tooling · change SQL with the Edit tool or a replacer function (`replace(a, () => b)`); after any scripted edit of a file with dollar-quoting, diff it.
 - L-100 · domain · for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each.
 - L-101 · domain · read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source.
+- L-102 · domain · derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen.
