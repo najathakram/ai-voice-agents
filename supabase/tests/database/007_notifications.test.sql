@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(210);
+select plan(214);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -333,13 +333,26 @@ select is((select count(*)::int from got), 0, 'deliveries claim twice returns ea
 
 insert into ids select 'x_ma_email', pg_temp.did(pg_temp.ma(), 'urgent:conv-n-1:gas_smell', 'email');
 update public.notification_deliveries set locked_at = now() - interval '6 minutes' where id = (select v from ids where k = 'x_ma_email');
-insert into got select id from public.notification_deliveries_claim_service(100);
-select is((select count(*)::int from got where id = (select v from ids where k = 'x_ma_email')), 0, 'claim never returns a sending row after lease expiry');
-select is((select status from public.notification_deliveries where id = (select v from ids where k = 'x_ma_email')), 'unknown', 'it becomes unknown');
+-- A push row of the same alert, its worker dead too.
+with q as (
+  insert into public.notification_deliveries (tenant_id, notification_id, user_id, channel, status, attempts, locked_at)
+  select tenant_id, notification_id, user_id, 'push', 'sending', 1, now() - interval '6 minutes'
+  from public.notification_deliveries where id = (select v from ids where k = 'x_ma_email')
+  returning id)
+insert into ids select 'x_ma_push', id from q;
 delete from got;
-insert into got select id from public.notification_deliveries_claim_service(100);
-select is((select count(*)::int from got where id = (select v from ids where k = 'x_ma_email')), 0, 'and the next claim does not take it either');
-select is((select status from public.notification_deliveries where id = (select v from ids where k = 'x_ma_email')), 'unknown', 'it stays unknown for a person to retry');
+insert into got select id from public.notification_deliveries_claim_service(100, array['email', 'sms', 'push']);
+select is((select status || '|' || attempts::text from public.notification_deliveries where id = (select v from ids where k = 'x_ma_email')
+           and id in (select id from got)), 'sending|2', 'an urgent email whose worker died is claimed again');
+select is((select status || '|' || attempts::text from public.notification_deliveries where id = (select v from ids where k = 'x_ma_push')
+           and id in (select id from got)), 'sending|2', 'a push goes again');
+update public.notification_deliveries set attempts = 5, locked_at = now() - interval '6 minutes' where id = (select v from ids where k = 'x_ma_email');
+update public.notification_deliveries set attempts = 4, locked_at = now() - interval '6 minutes' where id = (select v from ids where k = 'x_ma_push');
+delete from got;
+insert into got select id from public.notification_deliveries_claim_service(100, array['email', 'sms', 'push']);
+select is((select status from public.notification_deliveries where id = (select v from ids where k = 'x_ma_email')), 'unknown', 'after 5 claims it is unknown');
+select is((select status from public.notification_deliveries where id = (select v from ids where k = 'x_ma_push')), 'unknown', 'at 4 a push is unknown');
+select is((select count(*)::int from got where id in (select v from ids where k in ('x_ma_email', 'x_ma_push'))), 0, 'and neither is handed out again');
 
 -- retries: email 1 min, 5 min, 30 min, 2 h, then failed
 insert into ids select 'y_oa_email', pg_temp.did(pg_temp.oa(), 'urgent:conv-n-1:gas_smell', 'email');
@@ -426,6 +439,17 @@ select is((select status from public.notification_deliveries where id = pg_temp.
 select is(pg_temp.dc(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'email'), 1, 'and exactly one fallback email is queued now');
 select is((select last_error_code from public.notification_deliveries where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-429:caller_emergency', 'sms')), '20429',
   'the error code is kept');
+
+-- A text whose worker died is never sent again (no key at the carrier): the fallback email stands in.
+select public.notify_urgent_call_service(pg_temp.ta(), 'conv-n-lease', null, 'caller_emergency', '+15550170032');
+insert into got select id from public.notification_deliveries_claim_service(100, array['sms']);
+update public.notification_deliveries set locked_at = now() - interval '6 minutes' where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-lease:caller_emergency', 'sms');
+delete from got;
+insert into got select id from public.notification_deliveries_claim_service(100, array['sms']);
+select is((select status from public.notification_deliveries where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-lease:caller_emergency', 'sms')), 'unknown', 'a text stays unknown');
+select is((select count(*)::int from got where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-lease:caller_emergency', 'sms')), 0, 'and is not sent again');
+select is((select status from public.notification_deliveries where id = pg_temp.did(pg_temp.oa(), 'urgent:conv-n-lease:caller_emergency', 'email')), 'waiting',
+  'its fallback email waits');
 
 -- ------------------------------------------------------------ the owner phone proof
 set local role authenticated;
@@ -581,13 +605,13 @@ insert into public.calls (id, tenant_id, provider_conversation_id, status, dispo
 -- 21: by staff; 22: its call alert already said not confirmed; 23: its call alert was about a failed call; 24: its call was never stored.
 insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at, created_by_kind, source_call_id, source_conversation_id, created_at)
 select v.id::uuid, pg_temp.ta(), '5a000000-0000-4000-8000-000000000001', '7a000000-0000-4000-8000-000000000001',
-  pg_temp.day(v.d, 10), pg_temp.day(v.d, 11), pg_temp.day(v.d, 10), pg_temp.day(v.d, 11), 'held', now() + interval '1 hour', v.by, v.call::uuid, v.conv, now() - v.age
+  pg_temp.day(v.d, 10), pg_temp.day(v.d, 11), pg_temp.day(v.d, 10), pg_temp.day(v.d, 11), 'held', now() + interval '1 hour', v.made_by, v.call_id::uuid, v.conv, now() - v.age
 from (values
   ('9a000000-0000-4000-8000-000000000021', 21, 'user', null, null, interval '40 minutes'),
   ('9a000000-0000-4000-8000-000000000022', 22, 'receptionist', 'c1000000-0000-4000-8000-000000000021', null, interval '40 minutes'),
   ('9a000000-0000-4000-8000-000000000023', 23, 'receptionist', 'c1000000-0000-4000-8000-000000000022', null, interval '40 minutes'),
   ('9a000000-0000-4000-8000-000000000024', 24, 'receptionist', null, 'conv-n-never', interval '31 minutes')
-) v(id, d, by, call, conv, age);
+) v(id, d, made_by, call_id, conv, age);
 select pg_temp.upd(a.id, 'pending_external') from public.appointments a where a.id::text like '9a000000-0000-4000-8000-00000000002_';
 update public.appointments set sync_dirty_since = now() - interval '31 minutes' where id::text like '9a000000-0000-4000-8000-00000000002_';
 select public.appointments_flag_stale_service();

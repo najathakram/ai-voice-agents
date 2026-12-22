@@ -4,7 +4,13 @@ import { deliverNotificationsBatch } from "@/modules/notifications/deliver";
 import { resetServerEnvForTests, serverEnv } from "@/server/env";
 
 // The stored-value table is empty here: getConfig is the environment (its own tests cover the override).
-vi.mock("@/server/config", () => ({ getConfig: async () => serverEnv() }));
+const config = vi.hoisted(() => ({ fail: false }));
+vi.mock("@/server/config", () => ({
+  getConfig: async () => {
+    if (config.fail) throw new Error("config_read_failed");
+    return serverEnv();
+  },
+}));
 import { FakeEmail } from "../support/fake-email";
 import { FakePush } from "../support/fake-push";
 import { FakeSms } from "../support/fake-sms";
@@ -56,6 +62,7 @@ describe("email lookups", () => {
     resetServerEnvForTests();
   });
   afterEach(() => {
+    config.fail = false;
     vi.unstubAllEnvs();
     resetServerEnvForTests();
   });
@@ -95,6 +102,21 @@ describe("email lookups", () => {
     const { db, finishes } = fakeDb({ noEmail: true });
     await deliverNotificationsBatch({}, db, deps(new FakeEmail()));
     expect(finishes[0]).toMatchObject({ p_outcome: "rejected", p_code: "no_address" });
+  });
+
+  it("settings that cannot be read claim nothing, so no row is left sending", async () => {
+    config.fail = true;
+    const { db } = fakeDb({});
+    await expect(deliverNotificationsBatch({}, db, deps(new FakeEmail()))).rejects.toThrow("config_read_failed");
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it("409 same key finishes as unknown: an earlier try used the key, so it may have arrived", async () => {
+    const { db, finishes } = fakeDb({});
+    const email = new FakeEmail();
+    email.send = async () => ({ kind: "rejected", code: "invalid_idempotent_request" });
+    await deliverNotificationsBatch({}, db, deps(email));
+    expect(finishes).toEqual([{ p_delivery_id: row.id, p_outcome: "unknown", p_code: "invalid_idempotent_request", p_message_id: null }]);
   });
 
   it("a send that throws is retryable, not left to turn unknown, and the retry reuses the delivery id as key", async () => {
