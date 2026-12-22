@@ -45,3 +45,9 @@
 {"type":"run","date":"2026-12-18","task":"Q102","what":"PR 141 Q102 flaky mobile toast dismiss; code map refresh","agents":1,"tokens":9399672,"minutes":70,"reviewRounds":1,"result":"merged","sha":"2024c96"}
 {"type":"run","date":"2026-12-18","task":"Q98","what":"PR 144 Q98 money follow-ups","agents":3,"tokens":37638754,"minutes":150,"reviewRounds":2,"result":"merged","sha":"37b98c0"}
 {"type":"run","date":"2026-12-18","task":"Q107","what":"PR 146 inbox lease, fail-mark errors, CSV guard (Q107 Q111 Q112)","agents":1,"tokens":11074026,"minutes":70,"reviewRounds":1,"result":"merged","sha":"37b98c0"}
+{"type":"run","date":"2026-12-18","task":"Q100","what":"PR 145 Q100 alert save, Q80 neutral error","agents":2,"tokens":40293725,"minutes":164,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
+{"type":"run","date":"2026-12-18","task":"Q105","what":"PR 147 sign-up gate, lapse alert (Q105 Q104)","agents":2,"tokens":55063236,"minutes":182,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
+{"type":"run","date":"2026-12-18","task":"Q103","what":"PR 148 voice tools (Q103 Q106 Q109 Q110)","agents":2,"tokens":38863828,"minutes":200,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
+{"type":"run","date":"2026-12-18","task":"Q108","what":"PR 149 Q99 PR2 trial column, Q108","agents":2,"tokens":53882800,"minutes":219,"reviewRounds":2,"result":"merged","sha":"284e4b2"}
+{"type":"run","date":"2026-12-18","task":"Q116","what":"PR 154 urgent-first claim order","agents":1,"tokens":4132830,"reviewRounds":1,"result":"merged","sha":"a2eca1b"}
+{"type":"run","date":"2026-12-18","task":"Q114","what":"PR 155 trial-only billing holes","agents":2,"tokens":16520394,"reviewRounds":2,"result":"merged","sha":"a2eca1b"}

@@ -5,6 +5,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import {
   BillingPermanentError,
   createEventContext,
+  ensureSetupItem,
   getBillingAlert,
   FIRST_PAYMENT_REASONS,
   recordFirstPaymentForInvoice,
@@ -41,6 +42,8 @@ const DAY_MS = 24 * HOUR_MS;
 const DEAD_ROW_WINDOW_MS = 7 * DAY_MS;
 /** A subscription this new may simply be waiting for its webhook: no "first payment missing" alert yet. */
 const FIRST_PAYMENT_GRACE_MS = HOUR_MS;
+/** After a trial's end the first invoice is drafted, finalized and charged: three hours before it counts as missing. */
+const TRIAL_FIRST_PAYMENT_GRACE_MS = 3 * HOUR_MS;
 
 /** True when a job has not run for more than twice its interval (or has never run). */
 export function isHeartbeatStale(lastRunAt: string | null, intervalMinutes: number, nowMs: number): boolean {
@@ -208,6 +211,15 @@ async function reconcileCustomer(
   const summaries = await store.listSubscriptionSummaries(customer.tenant_id);
   for (const sub of summaries) {
     if (sub.payment || sub.status === "incomplete" || sub.status === "incomplete_expired") continue;
+    // A lost checkout.session.completed skipped the trial's setup item: make it now (a no-op when it exists, nothing at trial_days 0).
+    if (sub.status === "trialing") {
+      try {
+        await ensureSetupItem(event, customer.tenant_id, customer.stripe_customer_id, sub.stripe_subscription_id);
+      } catch (error) {
+        if (!(error instanceof BillingPermanentError)) throw error;
+        failed = true;
+      }
+    }
     const invoices = await event.stripe.invoices.list({
       customerId: customer.stripe_customer_id,
       subscriptionId: sub.stripe_subscription_id,
@@ -215,6 +227,8 @@ async function reconcileCustomer(
     // No date filter: the search is one call per subscription with no payment recorded whatever its age, and a payment
     // made long before a late apply is recorded all the same (recording is idempotent per invoice).
     // Stripe lists newest first: the first payment is the OLDEST paid invoice above $0 (a trial's $0 invoice is not one).
+    const created = Date.parse(sub.created_at);
+    const due = Date.parse(sub.current_period_start ?? sub.created_at);
     const first = [...invoices].reverse().find((i) => FIRST_PAYMENT_REASONS.includes(i.billingReason ?? "") && i.status === "paid" && i.amountPaidCents > 0);
     if (first) {
       try {
@@ -229,7 +243,7 @@ async function reconcileCustomer(
       // past_due with no payment is a failed first charge (a trial's end): invoice.payment_failed already told staff, once.
       sub.status === "active" &&
       // The wait starts when the first charge was due: for a trial that is its end, not the day the card was saved.
-      startedAt - Math.max(Date.parse(sub.created_at), Date.parse(sub.current_period_start ?? sub.created_at)) > FIRST_PAYMENT_GRACE_MS
+      startedAt - Math.max(created, due) > (due > created ? TRIAL_FIRST_PAYMENT_GRACE_MS : FIRST_PAYMENT_GRACE_MS)
     ) {
       await event.alert("first_payment_missing", { tenant_id: customer.tenant_id, subscription_id: sub.id });
     }
