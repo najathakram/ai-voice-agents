@@ -19,6 +19,8 @@ const w = defineWorld("sched-conc", { firstDay: 5 });
 
 const ROUNDS = Number(process.env.CONC_ROUNDS ?? 15);
 const LONG = 280_000;
+const STRESS = { timeout: LONG, repeats: Number(process.env.STRESS ?? 1) - 1 };
+let runs = 0;
 
 beforeEach(() => void (sink.length = 0));
 
@@ -230,7 +232,7 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
 });
 
 describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with two calls, each the source of a stale hold, against the hold sweep`, () => {
-  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", async () => {
+  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", STRESS, async () => {
     // The twin of (vii) with contact_merge. Before Q34 the merge locked the calls in the order its UPDATE scanned them while
     // the sweep locks them in id order: a cycle when the two orders differed. The merge runs as the signed-in owner (so
     // auth.uid() and has_role pass) with index scans off: a plan that reads in id order could never show the cycle.
@@ -275,13 +277,14 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
+      console.log(`Q118RUN xi ${++runs} flipped=${flipped}`);
       // The test is only able to fail if the calls' physical order differs from their id order.
       expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
     expect(problems).toEqual([]);
-  }, LONG);
+  });
 });
 
 /** A visit on `staffId` for `contactId` that waits on Google (pending_external) and has waited 40 minutes. */
