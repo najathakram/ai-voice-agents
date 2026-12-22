@@ -108,10 +108,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
 - Root cause: the spec filled date and time inputs in a streamed section before React attached; hydration reset the controlled values to state, so the screen never saw the edit.
-- Lesson: before fill() on a form in a streamed or client section, wait until that form carries React props; a typed value that vanishes is hydration, not the product. The product must survive it too: an effect that moves or scrolls the page on mount also runs inside a person's first tap, so it skips the move inside an input event. A server `redirect()` reached during a refresh unmounts the whole page; follow the change with a client `router.replace`.
+- Lesson: before fill() on a form in a streamed or client section, wait until that form carries React props; a typed value that vanishes is hydration, not the product. The product must survive it too: an effect that moves or scrolls the page on mount also runs inside a person's first tap, so it skips the move inside an input event. A server `redirect()` reached during a refresh unmounts the whole page; follow the change with a client `router.replace`. To freeze React in a test, hold the scheduler's message where it arrives, not where it is sent.
 - Guard: open() in tests/e2e/pause.spec.ts and tests/e2e/settings-scheduling.spec.ts waits for the form; signInWithForm in tests/e2e/helpers.ts.
 - Again (PR 169): React hydrates an untouched server-drawn part synchronously on `pointerdown`, so a mount effect scrolled the page under the finger and the tap landed elsewhere. Skip the move when the effect runs inside an input event, and test it by holding hydration and clicking. Guard: tests/e2e/streamed-page.spec.ts.
 - Again (PR 175): a customer merged elsewhere made a streamed pane redirect on refresh, closing an open dialog and losing the typed text. Guard: tests/e2e/customers.spec.ts "Q118".
+- Again (Q145): a test paused React where the message was sent, so one already in flight was still delivered. Guard: tests/e2e/streamed-page.spec.ts.
 
 ## L-056 domain: a time written after waiting for a lock is never earlier than a time another writer committed
 - Symptom: CI on 0559d3c: under parallel pause, resume and schedule calls, pause_resume failed the check `ended_at >= started_at` (23514).
@@ -125,12 +126,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
 - Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
 
-## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
-- Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
-- Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
-- Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
-- Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).
-
 ## L-066 testing: a test for a fix is run against the old code before it counts
 - Symptom: PR 27 was green with a new test for the stuck-calendar fix, but the test also passed without the fix.
 - Root cause: the test deleted the event straight from the fake's map instead of through the fake's own delete, so the fake gave the easy answer and the new path never ran.
@@ -141,8 +136,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
-- Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose. A green check hides tests that passed only on retry, so read the e2e jobs' flaky count before merging.
-- Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board".
+- Lesson: a status a session plans from comes from the repository being worked in, and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose. A green check hides tests that passed only on retry, so read the e2e jobs' flaky count before merging.
+- Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board". The repository being worked in is the edited file's repo, then the cwd's.
 - Again (PR 161, 2026-12-21): merged on a green check before the retry count was read; 3 phone tests had passed only on retry.
 
 ## L-081 security: what a caller says never replaces what the carrier proves, and a switched-off tool writes nothing
@@ -188,8 +183,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
 - Symptom: the voice tools said "already booked" for a visit only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price with no quantity. Setup showed "payment is in" because a subscription was `active`, though no invoice was paid yet.
 - Root cause: each path fell to a default (one fixed line, the generic error, the newest rule) or to a proxy (subscription status) instead of reading the record that decides what is true.
-- Lesson: for every caller-facing answer list the states of the thing it describes (confirmed, held, pending, finished, still running, input missing); each gets its own wording or a question; a pending or in-progress state never gets the error line; a missing input never lets a sort order choose among options that differ in money; "paid" is read only from the payment row. A database `not_found` after the action has already proven the role means the thing is gone; never word it as a permission refusal. The message chosen for a `not_found` is true for every way of reaching it.
-- Guard: tests/unit/tool-handler.test.ts (pending line), tests/unit/pricing-evaluate.test.ts (size bands), case 15b in tests/integration/voice-booking.test.ts, tests/unit/billing-queries.test.ts "[Q99] active or ending with no paid payment row".
+- Lesson: for every caller-facing answer list the states of the thing it describes; each gets its own wording or a question; a pending or in-progress state never gets the error line; a missing input never lets a sort order choose among options that differ in money; "paid" is read only from the payment row. A database `not_found` after the action has already proven the role means the thing is gone; never word it as a permission refusal. The message chosen for a `not_found` is true for every way of reaching it.
+- Guard: tests/unit/tool-handler.test.ts (pending line), tests/unit/pricing-evaluate.test.ts (size bands), case 15b in tests/integration/voice-booking.test.ts, tests/unit/billing-queries.test.ts "[Q99] active or ending with no paid payment row". The states are confirmed, held, pending, finished, still running and input missing.
 - Again (PR 163): a `not_found` shown as a permission refusal told an owner that only an owner could do it.
 - Again (PR 171): a removed person's `not_found` can also be reached from a paused Undo toast pressed after the database's window, so the wording must hold there too.
 
@@ -208,8 +203,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-100 domain: a cancel path's cleanup lists every state the object can reach
 - Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
 - Root cause: the cleanup covered only the pending state of the object.
-- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
-- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice".
+- Lesson: for every object a cancel path cleans, list the states it can reach and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
+- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice". The states were pending, attached to draft, attached to open and paid.
 - Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-101 domain: an amount owed is read from the terms recorded when the offer was made
@@ -237,8 +232,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-104 testing: a safety check is judged by danger sentences, and a rule that quiets it can hide the danger
 - Symptom: PR 152 failed review on plain emergencies the word list missed, and a later rule added to quiet a false alarm hid sentences where someone was hurt.
 - Root cause: the words and their exceptions were tried against the sentences they were written for, not against injured-person sentences written by someone else.
-- Lesson: judge a safety word list against plain danger and ordinary sentences written by someone other than its author, and assert which reason came back; test every quieting rule with sentences where someone is hurt, and when the two cannot be told apart keep the false alarm.
+- Lesson: judge a safety word list against plain danger and ordinary sentences written by someone other than its author, and assert which reason came back; test every quieting rule with sentences where someone is hurt, and when the two cannot be told apart keep the false alarm. For a sentence that must be true to callers, list what is allowed, not forbidden.
 - Guard: tests/unit/safety-words.test.ts.
+- Again (PR 180): a list of forbidden phrases accepted recording notices that said calls are not recorded and refused an ordinary one. Guard: the allow-list check on a business's own notice.
 
 ## L-105 domain: a new default that must spare existing rows differs from its backfill
 - Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
@@ -251,3 +247,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: both changed the behaviour of the same function, and each was tested only against main without the other.
 - Lesson: before calling open PRs that touch the same function compatible, test-merge them and run the unit suite on the result.
 - Guard: none (process); the reviewer runs the merged tree.
+
+## L-107 integrations: a provider can say one thing in two fields, and an unmatched event still reaches a person
+- Symptom: a plan canceled from the provider's billing page could still show as renewing, and a card dispute that matched no saved payment told nobody (PR 181).
+- Root cause: only one of the two fields that mean "ending" was read, and a "no matching row" answer returned normally.
+- Lesson: check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
+- Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
