@@ -149,3 +149,9 @@ test("the button works without JavaScript and can be pressed again after Back", 
   await page.goBack();
   await expect(button).toBeEnabled();
 });
+
+test("the error page for a dead reset link offers a new one", async ({ page }) => {
+  await page.goto("/auth/error?reason=reset_invalid");
+  await page.getByRole("link", { name: "Ask for a new link" }).click();
+  await expect(page).toHaveURL(/\/auth\/forgot-password$/);
+});
