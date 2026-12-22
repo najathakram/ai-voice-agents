@@ -200,7 +200,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       choice("topic", "What the caller asks about.", KNOWLEDGE_TOPICS, true),
       str("question", "The caller's question in a few words."),
     ]),
-    def("pricing", "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.", [
+    def("pricing", "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.", [
       str("service_key", "The service the caller asks about.", true),
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),
@@ -218,7 +218,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       str("best_time", "The best time to call."),
       str("callback_number", "A number to call, as the caller said it."),
     ]),
-    def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.", [
+    def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.", [
       choice("kind", "The kind of emergency.", EMERGENCY_KINDS, true),
     ]),
     def("decline_recording", "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first.", []),

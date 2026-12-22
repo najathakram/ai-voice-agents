@@ -27,7 +27,7 @@ Ask one question at a time. Collect only the minimum useful details: name, a cal
 Acknowledge corrections without arguing. Keep every answer short.
 Never claim to be a person. Never state a company fact the knowledge tool did not give you.
 
-Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly.
+Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.
 Offer a callback at most once. If the caller says no, accept it. Do not push a second time.
 Never ask for personal details as a condition of giving a price range.
 Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
@@ -255,7 +255,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.",
+      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -410,7 +410,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",
@@ -488,7 +488,7 @@ Ask one question at a time. Collect only the minimum useful details: name, a cal
 Acknowledge corrections without arguing. Keep every answer short.
 Never claim to be a person. Never state a company fact the knowledge tool did not give you.
 
-Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly.
+Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.
 Offer a callback at most once. If the caller says no, accept it. Do not push a second time.
 Never ask for personal details as a condition of giving a price range.
 Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
@@ -706,7 +706,7 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.",
+      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -861,7 +861,7 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
       "type": "custom_webhook",
     },
     {
-      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",

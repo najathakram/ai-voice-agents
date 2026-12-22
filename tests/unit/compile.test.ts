@@ -180,9 +180,21 @@ describe("compileAgent", () => {
   });
 
   it("Q149q: the transfer and decline_recording tool descriptions leave danger to the danger rule", () => {
-    expect(transferToolConfig("+15550100142").description).toContain("when the caller asks for a person, the owner allows it and nobody is in danger.");
+    expect(transferToolConfig("+15550100142").description).toBe("Transfer you to the team when the caller asks for a person, or when something urgent is happening, and nobody is in danger. Tell the caller you will transfer them, then use this tool. If nobody answers, come back and offer a callback.");
     const decline = allToolDefinitions("https://app.example.test").find((t) => t.name === "decline_recording")!;
     expect(decline.description).toMatch(/Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first\.$/);
+  });
+
+  // Q149: a tool description must not order what the prompt forbids, or forbid what the prompt orders.
+  const describedAs = (name: string) => allToolDefinitions("https://app.example.test").find((t) => t.name === name)!.description;
+
+  it("Q149: pricing holds the answer back only to get the service name or the quantity", () => {
+    expect(describedAs("pricing")).toBe("Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.");
+    expect(compileAgent(input()).agent.system_prompt).toContain("Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.\n");
+  });
+
+  it("Q149: the emergency tool is also for something urgent with nobody in danger", () => {
+    expect(describedAs("emergency")).toBe("Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.");
   });
 
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {
