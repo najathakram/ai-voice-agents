@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { SettingsPermissionState } from "@/components/settings/permission-state";
 import { TeamScreen } from "@/components/team/team-screen";
 import { Skeleton } from "@/components/ui/skeleton";
-import { invitesHeld, loadRoster } from "@/modules/team/queries";
+import { invitesHeld, loadBookableUserIds, loadRoster } from "@/modules/team/queries";
 import { requireMembership } from "@/modules/tenancy/context";
 import { canOpenSection } from "../../sections";
 
@@ -13,7 +13,12 @@ async function TeamContent() {
   const { active } = await requireMembership();
   // Owners edit, managers read, staff get the permission state. The layout checks too; this page does not rely on it.
   if (!canOpenSection(active.role, "team")) return <SettingsPermissionState />;
-  const [roster, held] = await Promise.all([loadRoster(active.tenantId, active.tenant.timezone), active.role === "owner" ? invitesHeld(active.tenantId) : false]);
+  const owner = active.role === "owner";
+  const [roster, held, bookable] = await Promise.all([
+    loadRoster(active.tenantId, active.tenant.timezone),
+    owner ? invitesHeld(active.tenantId) : false,
+    owner ? loadBookableUserIds(active.tenantId) : [],
+  ]);
   if (!roster) {
     return (
       <div className="flex max-w-xl flex-col gap-2 rounded-lg border bg-card p-6" role="group" aria-label="Team">
@@ -24,7 +29,7 @@ async function TeamContent() {
   }
   return (
     <TenantStamp id={active.tenantId}>
-      <TeamScreen canEdit={active.role === "owner"} members={roster.members} invitations={roster.invitations} invitesHeld={held} />
+      <TeamScreen canEdit={owner} members={roster.members} invitations={roster.invitations} invitesHeld={held} bookableUserIds={bookable} />
     </TenantStamp>
   );
 }
