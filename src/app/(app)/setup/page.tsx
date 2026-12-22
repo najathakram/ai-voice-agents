@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { Check } from "lucide-react";
 import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { SETTINGS_PERMISSION_SENTENCE } from "@/components/settings/permission-state";
 import { Suspense } from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loadSetupCalendar, loadSetupData } from "@/modules/setup/load";
+import { loadSetupCalendar, loadSetupData, loadSetupProgress } from "@/modules/setup/load";
 import { setupView } from "@/modules/setup/steps";
 import { requireMembership } from "@/modules/tenancy/context";
 
@@ -27,9 +29,10 @@ async function SetupContent() {
   }
   let data;
   let calendar;
+  let progress;
   try {
     data = await loadSetupData(active.tenantId, active.role);
-    calendar = await loadSetupCalendar(active.tenantId, userId);
+    [calendar, progress] = await Promise.all([loadSetupCalendar(active.tenantId, userId), loadSetupProgress(active.tenantId)]);
   } catch {
     return (
       <div className="flex flex-col items-start gap-3 rounded-lg border bg-card p-6" role="alert">
@@ -39,15 +42,22 @@ async function SetupContent() {
       </div>
     );
   }
-  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, firstPaymentRecorded: data.firstPaymentRecorded, calendar });
+  const view = setupView({ billingState: data.state, role: active.role, plan: data.plan, firstPaymentRecorded: data.firstPaymentRecorded, calendar, progress });
+  const doneCount = view.steps.filter((s) => s.done).length;
   return (
     <TenantStamp id={active.tenantId}>
       <p className="text-sm text-muted-foreground">{view.intro}</p>
+      <p className="text-sm font-medium" data-testid="setup-progress">{doneCount} of {view.steps.length} steps done.</p>
       <ol className="flex flex-col gap-4">
         {view.steps.map((step, i) => (
           <li key={step.title} className="flex flex-col gap-2 rounded-lg border bg-card p-4 md:p-5" aria-labelledby={`step-${i}`}>
             <h2 id={`step-${i}`} className="text-base font-semibold">
               Step {i + 1}. {step.title}
+              {step.done && (
+                <Badge variant="secondary" className="ml-2 align-middle" data-testid={`step-${i}-done`}>
+                  <Check aria-hidden="true" /> Done
+                </Badge>
+              )}
             </h2>
             <p className="text-sm">{step.body}</p>
             {step.agreement && (
