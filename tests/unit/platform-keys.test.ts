@@ -1,6 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { generateVAPIDKeys } from "web-push";
 import { describe, expect, it } from "vitest";
-import { PROVIDERS, fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
+import { MANUAL_STEPS, PROVIDERS, fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
 import { pasteUrls } from "@/modules/platform/keys-urls";
 import { runProviderTest, senderDomain, type Doer } from "@/modules/platform/secret-tests";
 
@@ -184,4 +185,14 @@ describe("status, field lines and checklist", () => {
   it("refusal words never carry a value", () => {
     for (const r of ["empty", "stripe_key", "format", "key_root", "not_found", "failed"] as const) expect(saveMessage(r)).not.toMatch(/sk_(test|live)_[a-z0-9]{4}/);
   });
+});
+
+// Q134: the screen once named a secret the scheduled jobs never read, so following it left every job doing nothing.
+it("the Vault step names the two secrets the latest job_invoke reads", () => {
+  const dir = "supabase/migrations";
+  const jobInvoke = readdirSync(dir).sort().map((f) => readFileSync(`${dir}/${f}`, "utf8")).filter((sql) => sql.includes("function public.job_invoke")).at(-1)!;
+  const names = [...new Set(jobInvoke.match(/\boiee_job_[a-z_]+/g))].sort();
+  expect(names).toEqual(["oiee_job_base_url", "oiee_job_runner_secret"]);
+  const step = MANUAL_STEPS.find((s) => s.startsWith("Vault job secrets"))!;
+  for (const name of names) expect(step).toContain(name);
 });
