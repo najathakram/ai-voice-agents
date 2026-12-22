@@ -182,7 +182,7 @@ export function checkStoredConfig(config: unknown, toolsBaseUrl: string, agentId
 }
 
 // endpoint_headers is not compared and never sent by a publish: it holds the secret the connect step wrote.
-const TOOL_FIELDS = ["description", "type", "execution_mode", "endpoint_method", "endpoint_url", "endpoint_timeout_ms"] as const;
+const TOOL_FIELDS = ["description", "type", "execution_mode", "endpoint_method", "endpoint_url", "endpoint_timeout_ms", "require_speech_before_tool_call", "uninterruptible"] as const;
 const TRANSFER_TYPE = "built_in_transfer_to_phone_number";
 const PARAM_FIELDS = ["type", "description", "is_required", "location", "enum_values"] as const;
 
