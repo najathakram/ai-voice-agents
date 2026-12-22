@@ -384,6 +384,50 @@ describe("Q88 refusal to be recorded", () => {
     await expectDropped(lapsing, conv);
     const { data: held } = await db.from("service_held_calls").select("provider_conversation_id").eq("tenant_id", t);
     expect(held).toEqual([{ provider_conversation_id: other }]);
+
+    // Q124: Phonic is asked to delete the counted call, once however often it is delivered, and never a stored one.
+    await ended(lapsing, other);
+    const job = (id: string) => db.from("webhook_inbox").select("state, attempts, max_attempts, payload").eq("dedupe_key", `recording.unkept:${id}`);
+    expect((await job(other)).data).toEqual([
+      { state: "pending", attempts: 0, max_attempts: 50, payload: { tenant_id: t, conversation_id: other, forget: true } },
+    ]);
+    expect((await job(conv)).data).toEqual([]);
+
+    const phonic = new FakePhonic();
+    for (const id of [conv, other]) {
+      phonic.add(fakeConversation({ id, agentId: lapsing.tenant.providerAgentId, projectId: lapsing.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    }
+    const due = (id: string) => db.from("webhook_inbox").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("dedupe_key", `recording.unkept:${id}`);
+    const runUntil = async (id: string) => {
+      for (let i = 0; i < 500; i += 1) {
+        const r = await runRecordingCopyBatch(db, createCopyDeps(db, phonicAudioSource(phonic)), { leaseSeconds: 330 });
+        const state = (await job(id)).data![0]!.state;
+        if (state !== "pending" || r.claimed === 0) return state;
+      }
+      return "not_run";
+    };
+    await due(other);
+    expect(await runUntil(other)).toBe("processed");
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === other)).toHaveLength(1);
+
+    // A call that is stored but also counted (two deliveries at once, the business lapsing between them) stays at Phonic.
+    const stored = conversationId();
+    await ended(alpha, stored);
+    phonic.add(fakeConversation({ id: stored, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    expect((await db.from("service_held_calls").insert({ tenant_id: alpha.tenant.tenantId, provider_conversation_id: stored })).error).toBeNull();
+    await ended(alpha, stored);
+    await due(stored);
+    expect(await runUntil(stored)).toBe("processed");
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === stored)).toEqual([]);
+
+    // Counted, with an ended row still in the queue and no call row: left alone, to be tried again.
+    const unclear = conversationId();
+    await ended(lapsing, unclear);
+    await db.from("webhook_inbox").insert({ provider: "phonic", dedupe_key: `conversation.ended:${unclear}`, event_type: "conversation.ended", payload: {}, state: "dead" });
+    await due(unclear);
+    expect(await runUntil(unclear)).toBe("failed");
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === unclear)).toEqual([]);
+    await db.from("webhook_inbox").delete().like("dedupe_key", `%${unclear}`);
   });
 
   it("another business cannot set it", async () => {

@@ -47,6 +47,11 @@ function world(tables: Record<string, Row[]> = {}) {
         not: (c: string, _op: string, v: unknown) => ((rows = rows.filter((r) => (r[c] ?? null) !== v)), q),
         maybeSingle: async () => answer(rows[0] ?? null),
         then: (ok: (v: unknown) => void) => ok(answer(rows)),
+        /** Q124: the queue row asking Phonic to delete a counted call. */
+        upsert: async (row: Row) => {
+          (tables[table] ??= []).push(row);
+          return { error: null };
+        },
       };
       return q;
     },

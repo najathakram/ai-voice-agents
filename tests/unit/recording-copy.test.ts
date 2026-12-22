@@ -54,6 +54,7 @@ function harness(over: {
 } = {}): Harness {
   const h: Harness = { deps: undefined as unknown as CopyDeps, uploaded: [], removed: [], failed: [], stored: [], fetched: [] };
   h.deps = {
+    unkept: async () => ({ verdict: "wait" }),
     forget: async () => {},
     deleteStuck: async () => {},
     audio:

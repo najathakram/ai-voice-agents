@@ -71,6 +71,10 @@ function serviceLines(kind: string, dedupeKey: string): string[] {
 const RECORDING_REFUSAL_LINE =
   "What to do: a caller refused the recording and it may not have been saved. Follow docs/09-operations.md, section 'A refused recording was not saved'.";
 
+/** The recording job's key for a delete still failing (Q88), or one it will not make because it cannot tell (Q124). */
+const STUCK_DELETE_LINE =
+  "What to do: a recording delete has not gone through. Follow docs/09-operations.md, section 'A refused recording was not saved', the ':delete' paragraph.";
+
 export interface PlatformAlertRow {
   id: string;
   kind: string;
@@ -128,7 +132,7 @@ export async function runPlatformAlertEmails(deps: {
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
       ...serviceLines(kind, row.dedupeKey),
-      ...(kind === "recording_refusal_not_saved" ? [RECORDING_REFUSAL_LINE] : []),
+      ...(kind === "recording_refusal_not_saved" ? [row.dedupeKey.endsWith(":delete") ? STUCK_DELETE_LINE : RECORDING_REFUSAL_LINE] : []),
     ];
     const result = await deps.email.send({
       to: deps.to,

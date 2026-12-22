@@ -50,7 +50,15 @@ export interface CopyCall {
   providerConversationId: string;
 }
 
+/**
+ * Q124: what we hold, now, of a call that was counted and not stored. A delete is final, so only `delete` asks for one:
+ * `keep` = we store this call, `wait` = it cannot be told. `callId` is a refused call's row: our own file goes too.
+ */
+export type Unkept = { verdict: "delete"; callId?: string } | { verdict: "keep" | "wait" };
+
 export interface CopyDeps {
+  /** Q124: throws when it cannot be read. */
+  unkept(tenantId: string, conversationId: string): Promise<Unkept>;
   /** Q88: deletes the conversation at the provider. Resolves when it is gone there; throws otherwise. */
   forget(conversationId: string): Promise<void>;
   /** Q88: tells staff that the provider keeps refusing that delete. */
@@ -65,13 +73,13 @@ export interface CopyDeps {
   maxBytes?: number;
 }
 
-export const CopyJobPayload = z.object({
-  tenant_id: z.uuid(),
-  call_id: z.uuid(),
-  conversation_id: z.string().min(1).max(200),
-  /** Q88: the caller refused. Delete instead of copy (queued by the database, migration 20261221100000). */
-  forget: z.boolean().optional(),
-});
+const JobIds = { tenant_id: z.uuid(), conversation_id: z.string().min(1).max(200) };
+export const CopyJobPayload = z.union([
+  /** `forget` (Q88): the caller refused. Delete instead of copy (queued by the database, migration 20261221100000). */
+  z.object({ ...JobIds, call_id: z.uuid(), forget: z.boolean().optional() }),
+  /** Q124: a call we keep nothing of has no call row (queued by calls/held.ts). */
+  z.object({ ...JobIds, call_id: z.undefined().optional(), forget: z.literal(true) }),
+]);
 export type CopyJob = z.infer<typeof CopyJobPayload>;
 
 export type CopyOutcome =
@@ -145,15 +153,24 @@ export async function copyRecording(
   options: { lastAttempt?: boolean } = {},
 ): Promise<CopyOutcome> {
   const maxBytes = deps.maxBytes ?? MAX_AUDIO_BYTES;
-  const { tenant_id: tenantId, call_id: callId } = job;
+  const { tenant_id: tenantId } = job;
   try {
     if (job.forget) {
+      let callId = job.call_id;
+      if (!callId) {
+        const found = await deps.unkept(tenantId, job.conversation_id);
+        if (found.verdict === "keep") return { kind: "skipped" };
+        if (found.verdict !== "delete") throw new TransientError("unkept_unclear");
+        callId = found.callId;
+      }
       // No call row needed: a customer deleted meanwhile must not leave the recording at the provider.
       // Both are tried, so our own removal failing never stops the provider being asked. Either failure retries the job.
-      const tried = await Promise.allSettled([deps.store.remove(audioKey(tenantId, callId)), deps.forget(job.conversation_id)]);
+      const removed = callId ? deps.store.remove(audioKey(tenantId, callId)) : Promise.resolve();
+      const tried = await Promise.allSettled([removed, deps.forget(job.conversation_id)]);
       for (const t of tried) if (t.status === "rejected") throw t.reason;
       return { kind: "discarded" };
     }
+    const callId = job.call_id;
     const call = await deps.loadCall(tenantId, callId);
     if (!call) return { kind: "skipped" };
     if (call.consentState === "refused") {
@@ -187,9 +204,9 @@ export async function copyRecording(
     }
     return { kind: "stored" };
   } catch (err) {
-    if (err instanceof TooLargeError) {
+    if (err instanceof TooLargeError && job.call_id) {
       try {
-        return await fail(deps, tenantId, callId, "too_large");
+        return await fail(deps, tenantId, job.call_id, "too_large");
       } catch {
         return { kind: "retry", error: "failed_rpc_failed" };
       }
@@ -260,6 +277,28 @@ export function createCopyDeps(db: SupabaseClient, audio: AudioSource & Pick<Cop
         subjectId: null,
         dedupeKey: `${`recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 193)}:delete`,
       });
+    },
+    async unkept(tenantId, conversationId) {
+      const read = async <T>(query: PromiseLike<{ data: T; error: unknown }>): Promise<T> => {
+        const { data, error } = await query;
+        if (error) throw new TransientError("unkept_lookup_failed");
+        return data;
+      };
+      // Conversation ids are unique across businesses, so the call row is looked up whoever's it is: a stored call stays.
+      const call = await read(
+        db.from("calls").select("id, tenant_id, consent_state").eq("provider", "phonic").eq("provider_conversation_id", conversationId).maybeSingle(),
+      );
+      if (call) {
+        return call.tenant_id === tenantId && call.consent_state === "refused" ? { verdict: "delete", callId: call.id as string } : { verdict: "keep" };
+      }
+      // The same facts service_held_call_record_service checked when it counted the call, read again: an ended event in the
+      // queue (storing pending or failed) or a tool that ran means it cannot be told.
+      const [counted, ended, tools] = await Promise.all([
+        read(db.from("service_held_calls").select("tenant_id").eq("tenant_id", tenantId).eq("provider_conversation_id", conversationId).maybeSingle()),
+        read(db.from("webhook_inbox").select("id").eq("provider", "phonic").in("dedupe_key", [`conversation.ended:${conversationId}`, `reconcile.ended:${conversationId}`]).limit(1)),
+        read(db.from("tool_calls").select("id").eq("tenant_id", tenantId).eq("provider_conversation_id", conversationId).limit(1)),
+      ]);
+      return { verdict: counted && !ended?.length && !tools?.length ? "delete" : "wait" };
     },
     store: supabaseCopyStore(db),
     fetchAudio: (url, signal) => fetch(url, { signal, redirect: "follow", cache: "no-store" }),
@@ -389,7 +428,7 @@ async function copyClaimed(
           console.error("recording_delete_alert_failed", parsed.data.tenant_id, parsed.data.conversation_id);
         }
       }
-      if (row.attempts >= row.max_attempts) {
+      if (row.attempts >= row.max_attempts && parsed.data.call_id) {
         // Last attempt: the row goes dead, so say so on the call instead of leaving it pending for the sweep.
         try {
           await deps.markFailed(parsed.data.tenant_id, parsed.data.call_id, "provider_error");
