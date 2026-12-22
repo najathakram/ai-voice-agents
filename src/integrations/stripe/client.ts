@@ -124,15 +124,17 @@ function mapSubscription(s: Stripe.Subscription): StripeSubscription {
   const items = s.items?.data ?? [];
   const starts = items.map((i) => i.current_period_start);
   const ends = items.map((i) => i.current_period_end);
+  const periodEnd = ends.length > 0 ? Math.max(...ends) : null;
   return {
     id: s.id,
     customerId: idOf(s.customer) ?? "",
     status: s.status,
     pauseCollection: s.pause_collection != null,
-    cancelAtPeriodEnd: s.cancel_at_period_end,
+    // Q140: in flexible billing mode a portal cancel sets cancel_at and leaves the flag false. A later date renews first.
+    cancelAtPeriodEnd: s.cancel_at_period_end || (s.cancel_at != null && periodEnd !== null && s.cancel_at <= periodEnd),
     canceledAt: s.canceled_at,
     currentPeriodStart: starts.length > 0 ? Math.min(...starts) : null,
-    currentPeriodEnd: ends.length > 0 ? Math.max(...ends) : null,
+    currentPeriodEnd: periodEnd,
     trialEnd: s.trial_end,
     metadata: s.metadata ?? {},
     priceIds: items.map((i) => i.price.id),
