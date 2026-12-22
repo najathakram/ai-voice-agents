@@ -122,8 +122,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-062 security: a role rule held only by the screen or the action is not enforced
 - Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
 - Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
-- Lesson: every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
-- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).
+- Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
+- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
 
 ## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
 - Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
@@ -181,8 +181,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-096 security: a switch that only guards a page or a route is not a gate
 - Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
 - Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
-- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths (invited, owner, replay) before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
-- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts.
+- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
+- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts. The unaffected paths were invited, owner and replay.
 - Again (PR 158): a refusal can be saved before the call row exists. Guard: supabase/tests/database, pgTAP 056.
 
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
@@ -208,8 +208,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-100 domain: a cancel path's cleanup lists every state the object can reach
 - Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
 - Root cause: the cleanup covered only the pending state of the object.
-- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each.
+- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
 - Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice".
+- Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-101 domain: an amount owed is read from the terms recorded when the offer was made
 - Symptom: a handler charged the setup fee from the current plan row, which could differ from what the buyer was shown at Checkout.
