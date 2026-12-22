@@ -98,7 +98,7 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
   const summary: ServiceHoldSummary = { switched: 0, restored: 0, failed: 0, unknown: 0, deferred: 0 };
   const startedAt = deps.now().getTime();
   const overBudget = () => deps.now().getTime() - startedAt > BUDGET_MS;
-  /** A restore's key ends with a fixed reason code, which the staff email turns into what to do. */
+  /** A key may end with a fixed reason code, which the staff email turns into what to say. */
   const alert = (tenantId: string, what: "hold" | "restore", reason?: string) =>
     deps.notifier.notify({
       kind: "service_switch_failed",
@@ -168,9 +168,11 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
         if (await hold(deps, agent.providerAgentId)) summary.switched += 1;
       });
       if (!ran) summary.deferred += 1;
-    } catch {
+    } catch (e) {
       summary.failed += 1;
-      await alert(agent.tenantId, "hold");
+      // Only these two say the agent was read off the holding line and could not be put on it.
+      const switchFailed = e instanceof Error && (e.message === "agent_write_failed" || e.message === "agent_mismatch");
+      await alert(agent.tenantId, "hold", switchFailed ? undefined : "unchecked");
     }
   }
   return summary;

@@ -473,7 +473,8 @@ export function TodayQueue(props: TodayQueueProps) {
                   <p className="font-medium">No handled calls in the last 7 days.</p>
                 ) : (
                   <>
-                    <p className="font-medium">No calls yet.</p>
+                    {/* A stopped business's callers hear the holding line and are not stored, so "yet" would not be true. */}
+                    <p className="font-medium">{state === "stopped" ? "No calls to show." : "No calls yet."}</p>
                     {state !== "stopped" && <p className="text-sm text-muted-foreground">They appear here a few seconds after each call ends.</p>}
                   </>
                 )}
