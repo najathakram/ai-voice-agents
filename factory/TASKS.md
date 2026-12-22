@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-275 tasks: 19 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 212 done.
+280 tasks: 20 in progress; 21 waiting on the owner; 27 queued; 0 waiting for the merge; 212 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (19)
+## In progress (20)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -30,6 +30,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 17 | Q157 | Every failed call, alert, booking and billing job reaches a person | As ruled by the panel record 2026-12-22-nothing-fails-silently | IN_PROGRESS | nothing | 1d | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
 | 18 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | IN_PROGRESS | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
 | 19 | Q159 | A person with no visit types ticked can take every type, in the database too | As ruled by the panel record 2026-12-22-visit-type-rule | IN_PROGRESS | nothing | 4h | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
+| 20 | Q160 | Screens say when a save failed, and ask before typed text is lost | A request that throws returns the screen to the true state with a failure message; failures are not shown as success; the Google leftover link opens the visit's own day; leaving a page inside the app asks when text is unsaved; New visit lists the most recent customers first; tests | IN_PROGRESS | nothing | 1d | 2026-12-24 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22 |
 
 ## Waiting on the owner (21)
 
@@ -57,7 +58,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-27 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject); date moved: needs the first real staging call (P65), which waits for the owner |
 
-## Queue, in the order it will be done (23)
+## Queue, in the order it will be done (27)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -84,6 +85,10 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 21 | Q149 | Smaller faults in what the receptionist says: price assumption wording, a price follow-up promised with no callback saved, this weekend answers without Saturday, service area zip codes never reach it, two rules about transfer that disagree, no time of day when offering visits | Each listed fault is corrected | NOT_STARTED | nothing | 1d | 2026-12-27 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
 | 22 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | NOT_STARTED | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
 | 23 | Q153 | Before live payments: the billing jobs report ok with no Stripe key, so release:check passes with billing not set up, and the portal set-up script refuses a live key | The release check fails while billing is not set up, and the portal can be set up for live payments | NOT_STARTED | nothing | 3h | 2027-01-04 | Evidence: src/modules/billing/reconcile.ts, scripts/stripe-portal-config.mjs, docs/18-release.md. Added 2026-12-22 |
+| 24 | Q161 | One key opens the job routes | The unused second way to start jobs and its secret are gone from code, key screen and runbook; ADR-005 updated; tests | NOT_STARTED | nothing | 4h | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued |
+| 25 | Q162 | Remove code and packages nothing uses | Only code without a product caller is deleted, all checks green | NOT_STARTED | nothing | 4h | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued |
+| 26 | Q163 | Checks on a pull request finish in about 7 minutes | Same tests, same required names, measured before and after | NOT_STARTED | nothing | 1d | 2027-01-15 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued |
+| 27 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued |
 
 ## Done (212)
 
