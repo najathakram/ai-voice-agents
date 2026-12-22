@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-269 tasks: 13 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 212 done.
+270 tasks: 14 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 212 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (13)
+## In progress (14)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -24,6 +24,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 11 | Q148 | The callback number and best time a caller gives are saved but no screen shows them | A screen shows the callback number and best time | IN_PROGRESS | nothing | 3h | 2026-12-24 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c. Evidence: conversation_intents.best_time and callback_e164 have no reader in src |
 | 12 | Q151 | The first-call check for an echoed credential proves nothing, because a stored event is blanked once processed; mask it when the event arrives and log that it happened | An echoed credential is masked when the event arrives and a log line says it happened | IN_PROGRESS | nothing | 2h | 2026-12-23 | Evidence: src/modules/calls/ingest.ts scrubSecrets drops known keys only, supabase/migrations/20261212030100_inbox_lanes.sql inbox_complete blanks the payload, docs/09-operations.md step 4. Added 2026-12-22 |
 | 13 | Q152 | The health address is built once per release and always answers ok, so a monitor on it would never fire | The health answer is produced at the time of each request, so a monitor on it can fire | IN_PROGRESS | nothing | 1h | 2026-12-24 | Evidence: src/app/api/health/route.ts; live answer cached with a growing age, 2026-12-22 |
+| 14 | Q154 | Make the receptionist's phone conversation natural | New wording is reviewed, live on staging before the first call, and the owner has approved the booking words again | IN_PROGRESS | Q149 | 1d | 2026-12-23 | Source: the owner, 2026-12-22 ("I want the conversation to be more natural"); started 2026-12-22 |
 
 ## Waiting on the owner (21)
 
