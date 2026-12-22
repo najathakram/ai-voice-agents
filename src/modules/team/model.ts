@@ -113,7 +113,7 @@ export type TeamFailCode =
   | "failed";
 
 /** An unpaid self-created business: the invitation is saved and goes out after its first payment. */
-export const INVITES_UNPAID_TEXT = "Invites go out once you've paid at Go live.";
+export const INVITES_UNPAID_TEXT = "You can send invites once you've paid at Go live.";
 
 export function teamMessage(code: TeamFailCode): string {
   switch (code) {
