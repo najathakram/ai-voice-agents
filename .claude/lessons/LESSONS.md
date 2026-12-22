@@ -27,9 +27,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 
 ## L-017 domain: every function that locks two related rows takes them in one order
 - Symptom: merge (contact, then jobs) against a stage change (job, then contact) deadlocked under 20 parallel rounds; a call linked during a merge landed on the merged-away contact.
-- Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix. "Write only if none exists" is one database step under a lock every writer takes, never a read and then a write from the application; decide whether the product means one per call or one per reason, because a uniqueness key with the reason in it does not give one per call.
+- Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix. "Write only if none exists" is one database step under a lock every writer takes, never a read and then a write from the application; decide whether the product means one per call or one per reason.
 - Guard: tests/integration/customers.test.ts (merge versus link, merge versus stage, 20 rounds each).
-- Again (PR 168): two writers of an urgent flag could each read "none" and both write. Prove it by holding a lock that lets both read and stops both writing, then releasing it. Guard: supabase/tests/database/057_q117_one_urgent_alert.test.sql.
+- Again (PR 168): two writers of an urgent flag could each read "none" and both write. A uniqueness key with the reason in it does not give one per call. Prove it by holding a lock that lets both read and stops both writing, then releasing it. Guard: supabase/tests/database/057_q117_one_urgent_alert.test.sql.
 
 ## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
 - Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
@@ -108,7 +108,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
 - Root cause: the spec filled date and time inputs in a streamed section before React attached; hydration reset the controlled values to state, so the screen never saw the edit.
-- Lesson: before fill() on a form in a streamed or client section, wait until that form carries React props (the signInWithForm pattern); a typed value that vanishes is hydration, not the product. The product must survive it too: an effect that moves or scrolls the page on mount also runs inside a person's first tap, so it skips the move inside an input event. A server `redirect()` reached during a refresh unmounts the whole page; follow the change with a client `router.replace`.
+- Lesson: before fill() on a form in a streamed or client section, wait until that form carries React props; a typed value that vanishes is hydration, not the product. The product must survive it too: an effect that moves or scrolls the page on mount also runs inside a person's first tap, so it skips the move inside an input event. A server `redirect()` reached during a refresh unmounts the whole page; follow the change with a client `router.replace`.
 - Guard: open() in tests/e2e/pause.spec.ts and tests/e2e/settings-scheduling.spec.ts waits for the form; signInWithForm in tests/e2e/helpers.ts.
 - Again (PR 169): React hydrates an untouched server-drawn part synchronously on `pointerdown`, so a mount effect scrolled the page under the finger and the tap landed elsewhere. Skip the move when the effect runs inside an input event, and test it by holding hydration and clicking. Guard: tests/e2e/streamed-page.spec.ts.
 - Again (PR 175): a customer merged elsewhere made a streamed pane redirect on refresh, closing an open dialog and losing the typed text. Guard: tests/e2e/customers.spec.ts "Q118".
@@ -155,8 +155,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
 - Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
 - Root cause: recursive deletes on Windows (git worktree remove, robocopy /MIR, rmdir /s on some paths) can follow a directory junction and delete the target's contents, not just the link.
-- Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install (pnpm hard-links from the store) instead of a junction.
-- Guard: none (process); lead brief for builders says install per worktree, never junction node_modules.
+- Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install instead of a junction.
+- Guard: none (process); lead brief for builders says install per worktree (pnpm hard-links from the store), never junction node_modules.
 
 ## L-093 domain: a serial batch on one lease checks the lease before each row
 - Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
@@ -222,8 +222,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
 - Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
 - Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
-- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen.
+- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen. A setup text that repeats a name the code reads gets a test that takes the name from the code.
 - Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
+- Again (PR 176): a setup step and a doc named a Vault secret the scheduled jobs do not read, so following them gave jobs that did nothing. Guard: tests/unit/platform-keys.test.ts reads the names from the latest job_invoke migration.
 
 ## L-103 domain: a stop rule gates every output, and a live provider agent is one of them
 - Symptom: a rule that stops service was first written for our own routes, while a live agent at the voice provider would have gone on saying what it said before (PR 157).
