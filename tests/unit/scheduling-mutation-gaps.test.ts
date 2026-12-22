@@ -4,7 +4,7 @@ import { settingsResult } from "@/modules/scheduling/result";
 import { isOpenItem, OPEN_ITEM_STATUSES } from "@/modules/scheduling/status";
 import { computeSlots, hoursProblems, type SlotInput } from "@/modules/scheduling/slots";
 
-// Gaps a mutation run (pnpm mutate:scheduling, P12 pilot) found: each test fails against the named mutant.
+// Gaps a mutation run (P12 pilot) found: each test fails against the named mutant.
 
 describe("hours: the time pattern is anchored at both ends", () => {
   const ok = (opens: string, closes: string) => HoursSchema.safeParse({ hours: [{ weekday: 1, opens, closes }] }).success;

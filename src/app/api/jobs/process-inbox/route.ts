@@ -9,14 +9,10 @@ export const maxDuration = 300;
 /**
  * Bounded worker invocation. POST for our own schedulers (Bearer JOB_RUNNER_SECRET).
  */
-async function run(request: NextRequest, secret: string | undefined) {
-  if (!hasBearer(request.headers, secret)) {
+export async function POST(request: NextRequest) {
+  if (!hasBearer(request.headers, serverEnv().JOB_RUNNER_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const result = await processInboxBatch({ batch: 25, leaseSeconds: 300 });
   return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
-}
-
-export async function POST(request: NextRequest) {
-  return run(request, serverEnv().JOB_RUNNER_SECRET);
 }

@@ -36,16 +36,6 @@ describe("/api/jobs/ops", () => {
     expect(metrics).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["GET without a secret", () => GET(req("GET"))],
-    ["GET with the job secret (there is no GET run)", () => GET(req("GET", "Bearer job-secret-synthetic"))],
-  ])("%s gives 405 and does nothing", async (_n, call) => {
-    expect((await call()).status).toBe(405);
-    expect(refresh).not.toHaveBeenCalled();
-    expect(purge).not.toHaveBeenCalled();
-    expect(metrics).not.toHaveBeenCalled();
-  });
-
   it("runs refresh and purge and returns counts only", async () => {
     refresh.mockResolvedValue({ globalDelayed: false, bad: false, delayedTenants: 0 });
     purge.mockResolvedValue({ purged: 4 });

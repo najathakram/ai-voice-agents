@@ -153,13 +153,13 @@ function blockOf(startMs: number, type: SlotType): { start: number; end: number 
   };
 }
 
-function busyFor(busy: readonly BusyBlock[], staffId: string): Array<{ start: number; end: number; block: BusyBlock }> {
-  const out: Array<{ start: number; end: number; block: BusyBlock }> = [];
+function busyFor(busy: readonly BusyBlock[], staffId: string): Array<{ start: number; end: number }> {
+  const out: Array<{ start: number; end: number }> = [];
   for (const b of busy) {
     if (b.staffId !== staffId) continue;
     const s = Date.parse(b.start);
     const e = Date.parse(b.end);
-    if (Number.isFinite(s) && Number.isFinite(e) && e > s) out.push({ start: s, end: e, block: b });
+    if (Number.isFinite(s) && Number.isFinite(e) && e > s) out.push({ start: s, end: e });
   }
   return out;
 }
