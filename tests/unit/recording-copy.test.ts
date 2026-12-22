@@ -6,11 +6,14 @@ import {
   MAX_AUDIO_BYTES,
   audioKey,
   copyRecording,
+  createCopyDeps,
+  phonicAudioSource,
   runRecordingCopyBatch,
   type AudioSource,
   type CopyDeps,
   type RecordingFailReason,
 } from "@/modules/calls/recording-copy";
+import type { PhonicClient } from "@/integrations/phonic/client";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const CALL = "22222222-2222-4222-8222-222222222222";
@@ -51,6 +54,8 @@ function harness(over: {
 } = {}): Harness {
   const h: Harness = { deps: undefined as unknown as CopyDeps, uploaded: [], removed: [], failed: [], stored: [], fetched: [] };
   h.deps = {
+    forget: async () => {},
+    deleteStuck: async () => {},
     audio:
       over.source ??
       ({ getConversationAudio: async () => ({ status: "ok", audioUrl: SYNTHETIC_LINK, audioDeletedAt: null }) } satisfies AudioSource),
@@ -85,6 +90,67 @@ function harness(over: {
 const signal = () => new AbortController().signal;
 
 describe("copyRecording", () => {
+  it("Q88: a forget job removes any stored copy and deletes the conversation at the provider, and copies nothing", async () => {
+    const deleted: string[] = [];
+    const lookups = vi.fn(async () => ({ status: "not_found" as const }));
+    const h = harness({ call: null, source: { getConversationAudio: lookups } });
+    h.deps.forget = async (id) => void deleted.push(id);
+    expect(await copyRecording({ ...JOB, forget: true }, h.deps, signal())).toEqual({ kind: "discarded" });
+    expect(deleted).toEqual(["conv_synthetic_1"]);
+    expect(h.removed).toEqual([audioKey(TENANT, CALL)]);
+    expect([lookups.mock.calls.length, h.fetched, h.uploaded, h.stored]).toEqual([0, [], [], []]);
+  });
+
+  it("Q88: our own removal failing does not stop the provider being asked, and the job is retried", async () => {
+    const deleted: string[] = [];
+    const h = harness();
+    h.deps.store.remove = async () => {
+      throw new Error("synthetic");
+    };
+    h.deps.forget = async (id) => void deleted.push(id);
+    expect((await copyRecording({ ...JOB, forget: true }, h.deps, signal())).kind).toBe("retry");
+    expect(deleted).toEqual(["conv_synthetic_1"]);
+  });
+
+  it("Q88: a delete the provider did not take is retried, not dropped", async () => {
+    const h = harness();
+    h.deps.forget = async () => {
+      throw new Error("synthetic");
+    };
+    expect((await copyRecording({ ...JOB, forget: true }, h.deps, signal())).kind).toBe("retry");
+  });
+
+  it("Q88: a refusal seen by a copy job that already uploaded removes the file", async () => {
+    const h = harness({ call: { recordingState: "withheld", consentState: "refused" } });
+    expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "discarded" });
+    expect(h.removed).toEqual([audioKey(TENANT, CALL)]);
+    expect([h.fetched, h.uploaded, h.stored]).toEqual([[], [], []]);
+  });
+
+  it.each([
+    ["conflict", true],
+    ["unavailable", true],
+    ["unauthorized", true],
+    ["not_found", false],
+  ])("Q88: a provider delete answering %s throws: %s", async (reason, throws) => {
+    const source = phonicAudioSource({ deleteConversation: async () => ({ ok: false, reason }) } as unknown as PhonicClient);
+    const attempt = source.forget("conv_synthetic_1");
+    if (throws) await expect(attempt).rejects.toThrow(`provider_delete_${reason}`);
+    else await expect(attempt).resolves.toBeUndefined();
+  });
+
+  it("Q88: the stuck-delete alert has its own dedupe key, within the key's length limit", async () => {
+    const rpcs: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const db = { rpc: async (name: string, args: Record<string, unknown>) => (rpcs.push({ name, args }), { data: true, error: null }) } as unknown as SupabaseClient;
+    const deps = createCopyDeps(db, phonicAudioSource({} as PhonicClient));
+    await deps.deleteStuck(TENANT, "conv_synthetic_1");
+    await deps.deleteStuck(TENANT, "c".repeat(200));
+    const keys = rpcs.filter((r) => r.name === "billing_alert_record").map((r) => r.args);
+    expect(keys[0]).toMatchObject({ p_kind: "recording_refusal_not_saved", p_tenant_id: TENANT, p_dedupe_key: `recording_refusal_not_saved:${TENANT}:conv_synthetic_1:delete` });
+    expect(String(keys[1]!.p_dedupe_key)).toHaveLength(200);
+    expect(String(keys[1]!.p_dedupe_key).endsWith(":delete")).toBe(true);
+  });
+
   it("stores a plain wav at the fixed key and records it as stored", async () => {
     const h = harness();
     const outcome = await copyRecording(JOB, h.deps, signal());
@@ -165,8 +231,8 @@ describe("copyRecording", () => {
     expect(h.removed).toEqual([audioKey(TENANT, CALL)]);
   });
 
-  it("skips a call that is gone, already available, or refused, without any provider call", async () => {
-    for (const call of [null, { recordingState: "available", consentState: "unknown" }, { recordingState: "pending", consentState: "refused" }]) {
+  it("skips a call that is gone or already available, without any provider call", async () => {
+    for (const call of [null, { recordingState: "available", consentState: "unknown" }]) {
       const lookups = vi.fn();
       const h = harness({ call, source: { getConversationAudio: lookups } });
       expect(await copyRecording(JOB, h.deps, signal())).toEqual({ kind: "skipped" });
@@ -275,6 +341,37 @@ describe("runRecordingCopyBatch", () => {
     expect(log).not.toHaveBeenCalled();
     expect(warn).not.toHaveBeenCalled();
     expect(err).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("Q88: a delete the provider keeps refusing is not silent", () => {
+  const forgetJob = (attempts: number) => claimed({ attempts, max_attempts: 50, payload: { ...JOB, forget: true } });
+  async function run(attempts: number, over: { forget?: () => Promise<void>; alert?: () => Promise<void> } = {}) {
+    const alerts: string[][] = [];
+    const h = harness();
+    h.deps.forget = over.forget ?? (async () => Promise.reject(new Error("synthetic")));
+    h.deps.deleteStuck = async (tenantId, conversationId) => {
+      alerts.push([tenantId, conversationId]);
+      await over.alert?.();
+    };
+    const { db, calls } = fakeDb([forgetJob(attempts)]);
+    await runRecordingCopyBatch(db, h.deps, { leaseSeconds: 330 });
+    return { alerts, settled: calls[1]!.name };
+  }
+
+  it("says nothing before the tenth attempt", async () => {
+    expect(await run(9)).toEqual({ alerts: [], settled: "inbox_fail" });
+  });
+  it.each([10, 11])("tells staff from attempt 10 (attempt %s), and keeps retrying", async (attempts) => {
+    expect(await run(attempts)).toEqual({ alerts: [[TENANT, "conv_synthetic_1"]], settled: "inbox_fail" });
+  });
+  it("says nothing when the tenth attempt works", async () => {
+    expect(await run(10, { forget: async () => {} })).toEqual({ alerts: [], settled: "inbox_complete" });
+  });
+  it("an alert that cannot be written still settles the job", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await run(10, { alert: async () => Promise.reject(new Error("synthetic")) })).toMatchObject({ settled: "inbox_fail" });
     vi.restoreAllMocks();
   });
 });

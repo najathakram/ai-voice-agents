@@ -29,6 +29,15 @@ describe("QueueCard heads the card with the customer's name (F01)", () => {
   });
 });
 
+describe("QueueCard with no summary", () => {
+  it("says none yet for an ordinary call, and none kept for a refused one (Q88)", () => {
+    expect(html({ summary: null })).toContain("No summary yet");
+    const refused = html({ summary: null, refused: true });
+    expect(refused).toContain("No summary kept");
+    expect(refused).not.toContain("No summary yet");
+  });
+});
+
 describe("QueueCard says why once", () => {
   it("callback: the need line only, not the disposition badge", () => {
     const out = html({ reason: "callback", disposition: "callback_requested" });

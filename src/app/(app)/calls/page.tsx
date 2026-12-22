@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DetailsBadge, DispositionBadge, FollowUpBadge, NeedBadge, StatusBadge, UrgentBadge } from "@/components/calls/status-badges";
+import { noSummaryLabel } from "@/components/calls/consent";
 import { ExportDialog } from "@/components/calls/export-dialog";
 import { Last7Skeleton, Last7Strip } from "@/components/calls/last7-strip";
 import { OutcomeChips } from "@/components/calls/outcome-chips";
@@ -168,7 +169,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                       </Link>
                     </TableCell>
                     <TableCell className="max-w-[22rem] truncate text-muted-foreground" title={c.summary ?? undefined}>
-                      {c.summary ?? "No summary yet"}
+                      {c.summary ?? noSummaryLabel(c.refused)}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">
@@ -199,7 +200,7 @@ async function CallsContent({ searchParams }: { searchParams: Search }) {
                       {timeAndDuration(formatDateTime(c.startedAt ?? c.sortAt, tz), c.durationSeconds)}
                     </span>
                   </div>
-                  <p className="line-clamp-2 text-sm text-muted-foreground">{c.summary ?? "No summary yet"}</p>
+                  <p className="line-clamp-2 text-sm text-muted-foreground">{c.summary ?? noSummaryLabel(c.refused)}</p>
                   <div className="flex flex-wrap gap-1.5">
                     <RowFlag call={c} />
                     <StatusBadge value={c.status} />

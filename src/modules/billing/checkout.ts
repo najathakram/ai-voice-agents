@@ -136,7 +136,7 @@ function monthlyPriceMatches(price: StripePrice, plan: BillingPlan): boolean {
   );
 }
 
-function setupPriceMatches(price: StripePrice, plan: BillingPlan): boolean {
+export function setupPriceMatches(price: StripePrice, plan: BillingPlan): boolean {
   return (
     price.active &&
     price.type === "one_time" &&

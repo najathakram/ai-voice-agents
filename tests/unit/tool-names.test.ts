@@ -40,7 +40,7 @@ describe("provider tool names", () => {
     expect(p.agent.system_prompt.match(new RegExp(`transfer_to_team_${SUFFIX}`, "g"))).toHaveLength(2);
   });
 
-  it("a compiled config (booking approved, so all seven tools) names no plain tool anywhere: not in the agent's list, the tools, or the prompt", () => {
+  it("a compiled config (booking approved, so all eight tools) names no plain tool anywhere: not in the agent's list, the tools, or the prompt", () => {
     const saved = { ...BOOKING_REVIEW };
     BOOKING_REVIEW.approvedBy = "owner";
     BOOKING_REVIEW.sha256 = sha256Hex(bookingCanonical());

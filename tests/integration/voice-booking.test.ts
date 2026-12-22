@@ -28,6 +28,7 @@ const { POST: check } = await import("@/app/api/tools/check_availability/route")
 const { POST: book } = await import("@/app/api/tools/book_visit/route");
 const { POST: callbackTool } = await import("@/app/api/tools/callback/route");
 const { POST: leadTool } = await import("@/app/api/tools/lead/route");
+const { POST: emergencyTool } = await import("@/app/api/tools/emergency/route");
 
 const w = defineWorld("voice-booking");
 const CALLER = "+15550100061";
@@ -500,8 +501,13 @@ describe("after the call: one owner email per alert (X6, protective emails on)",
   const snapshot = async () => ({ first: await emailIds(owners[0]!), second: await emailIds(owners[1]!), other: await emailIds(otherOwner) });
 
   /** The real post-call path: webhook, inbox, then every link function in the worker's order. */
-  async function endCall(c: string, tenant: SyntheticTenant = w.tenant) {
-    const raw = JSON.stringify(endedPayload({ conversationId: c, agentId: tenant.providerAgentId, projectId: tenant.providerProjectId, from: CALLER }));
+  async function endCall(c: string, tenant: SyntheticTenant = w.tenant, callerSays?: string) {
+    const payload = endedPayload({ conversationId: c, agentId: tenant.providerAgentId, projectId: tenant.providerProjectId, from: CALLER });
+    if (callerSays) {
+      payload.data.conversation.items[1]!.live_transcript = callerSays;
+      delete (payload.data.conversation.items[1] as { post_call_transcript?: string }).post_call_transcript;
+    }
+    const raw = JSON.stringify(payload);
     expect((await ingestPhonicWebhook(raw, signedHeaders(raw, process.env.PHONIC_WEBHOOK_SECRET!))).status).toBe(200);
     for (let i = 0; i < 10; i += 1) if ((await processInboxBatch({ batch: 50 }, db)).claimed === 0) break;
     const call = await db.from("calls").select("id").eq("tenant_id", tenant.tenantId).eq("provider_conversation_id", c).single();
@@ -529,6 +535,20 @@ describe("after the call: one owner email per alert (X6, protective emails on)",
     await endCall(c);
     expect(await emailedSince(owners[0]!, before.first)).toEqual(kinds);
     expect(await emailedSince(owners[1]!, before.second)).toEqual(kinds);
+    expect(await emailedSince(otherOwner, before.other)).toEqual([]);
+  }, T);
+
+  it.each([
+    ["the receptionist flagged it and the caller also said a safety word", true],
+    ["only the check after the call caught it", false],
+  ])("a booking and an emergency (%s): one urgent email and the booking email", async (_label, toolFlagged) => {
+    const c = conv();
+    const before = await snapshot();
+    await bookedOn(c);
+    if (toolFlagged) expect((await post(emergencyTool, c, { kind: "other" })).body?.status).toBe("ok");
+    await endCall(c, w.tenant, "i smell gas in my basement");
+    expect(await emailedSince(owners[0]!, before.first)).toEqual(["urgent_call", "visit_booked"]);
+    expect(await emailedSince(owners[1]!, before.second)).toEqual(["urgent_call", "visit_booked"]);
     expect(await emailedSince(otherOwner, before.other)).toEqual([]);
   }, T);
 

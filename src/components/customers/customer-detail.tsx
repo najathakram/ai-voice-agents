@@ -43,6 +43,9 @@ function DetailBody({ d }: { d: DetailVM }) {
   // moves it); the name stays one swipe up.
   const jobRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    // A tap on the server-drawn page hydrates this card inside the tap's own pointerdown, and this effect runs right there.
+    // Scrolling then moves the button from under the finger and the click lands on something else (Q118).
+    if (/^(pointer|mouse|touch|key|click|focus)/.test(window.event?.type ?? "")) return;
     if (!window.matchMedia("(max-width: 767px)").matches || window.scrollY >= 120) return;
     jobRef.current?.querySelector("form")?.scrollIntoView({ block: "end" });
   }, [d.id]);

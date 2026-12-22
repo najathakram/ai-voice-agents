@@ -45,25 +45,16 @@ export function safetyReason(turns: NormalizedCallEvent["turns"]): UrgentReason 
 /**
  * Ingest check (X6): a call the receptionist did not flag urgent whose caller said a safety word gets the same urgent intent the
  * emergency tool records; link_conversation_artifacts (next step in ingest) then marks the call urgent and raises the one owner
- * alert, deduped per conversation and reason. A replay finds the intent (the AI's or ours) and does nothing.
- * Never swallowed: a failed read or write retries the inbox row.
+ * alert. The database looks and writes in one step (Q117): a call that already has a flag (the AI's or ours) gets nothing, and
+ * the AI's own flag arriving later takes ours over. Never swallowed: a failed write retries the inbox row.
  */
 export async function raiseSafetyWordUrgent(db: SupabaseClient, tenantId: string, ev: NormalizedCallEvent): Promise<void> {
   const reason = safetyReason(ev.turns);
   if (!reason) return;
-  const { data, error } = await db
-    .from("conversation_intents")
-    .select("id")
-    .eq("tenant_id", tenantId)
-    .eq("provider_conversation_id", ev.providerConversationId)
-    .eq("kind", "urgent")
-    .limit(1);
-  if (error) throw new Error("safety_lookup_failed");
-  if (data.length > 0) return;
-  const { error: rpcError } = await db.rpc(SERVICE_RPC.urgentIntent, {
+  const { error } = await db.rpc(SERVICE_RPC.urgentIntentCheck, {
     p_tenant_id: tenantId,
     p_conversation_id: ev.providerConversationId,
     p_reason: reason,
   });
-  if (rpcError) throw new Error("safety_intent_failed");
+  if (error) throw new Error("safety_intent_failed");
 }

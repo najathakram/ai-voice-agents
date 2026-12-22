@@ -43,4 +43,9 @@ describe("recordingPanel (A8: say only what the record says)", () => {
       expect(JSON.stringify(panel)).not.toMatch(/[\u2013\u2014]/);
     }
   });
+
+  it("Q88: a refused call says nothing is kept, and never that the call was not recorded", () => {
+    const panel = recordingPanel({ consentState: "refused", recordingState: "withheld", hasUrl: false });
+    expect(panel).toEqual({ kind: "message", text: "No recording is kept because the caller declined recording." });
+  });
 });

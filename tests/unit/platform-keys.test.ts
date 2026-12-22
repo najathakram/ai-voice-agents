@@ -1,4 +1,4 @@
-import { createECDH } from "node:crypto";
+import { generateVAPIDKeys } from "web-push";
 import { describe, expect, it } from "vitest";
 import { PROVIDERS, fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
 import { pasteUrls } from "@/modules/platform/keys-urls";
@@ -115,9 +115,7 @@ describe("Resend test", () => {
 });
 
 describe("Push alerts card (webpush, no network)", () => {
-  const e = createECDH("prime256v1");
-  e.generateKeys();
-  const good = e.getPrivateKey().toString("base64url");
+  const good = generateVAPIDKeys().privateKey;
   const throwing: Doer = async () => {
     throw new Error("the test must not call out");
   };

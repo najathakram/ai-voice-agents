@@ -84,4 +84,34 @@ describe("Phonic REST (OpenAPI shapes)", () => {
     expect([...seen[0]!.searchParams.keys()].sort()).toEqual(["after", "limit", "project", "started_at_max", "started_at_min"]);
     expect(seen[0]!.searchParams.get("started_at_min")).toBe("2025-07-14T00:00:00.000Z");
   });
+
+  it("Q88: a request with no body says no Content-Type; one with a body does", async () => {
+    const types: Array<string | null> = [];
+    const client = createPhonicClient({
+      apiKey: "synthetic",
+      fetch: (async (_url: string, init: RequestInit) => {
+        types.push(new Headers(init.headers).get("content-type"));
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    await client.deleteConversation("conv_x");
+    await client.createTool("synthetic-project", { name: "synthetic_tool" });
+    expect(types).toEqual([null, "application/json"]);
+  });
+
+  it("Q88: deleteConversation sends DELETE /conversations/{id}, and a 409 (call still running) is not success", async () => {
+    const seen: string[] = [];
+    let status = 200;
+    const client = createPhonicClient({
+      apiKey: "synthetic",
+      fetch: (async (url: string, init: RequestInit) => {
+        seen.push(`${init.method} ${url}`);
+        return new Response(JSON.stringify({ success: status === 200 }), { status });
+      }) as unknown as typeof fetch,
+    });
+    expect((await client.deleteConversation("conv_x")).ok).toBe(true);
+    status = 409;
+    expect(await client.deleteConversation("conv_x")).toEqual({ ok: false, reason: "conflict" });
+    expect(seen[0]).toBe("DELETE https://api.phonic.ai/v1/conversations/conv_x");
+  });
 });
