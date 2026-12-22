@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-248 tasks: 7 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 200 done.
+249 tasks: 8 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 200 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (7)
+## In progress (8)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -18,6 +18,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | Q129 | First payment is held when the setup Price changed after checkout: the handler looks for the plan's current setup Price, so a buyer correctly billed the old Price is held as setup_line_missing and is never announced as paid | Recognise the setup line that was agreed at Checkout | IN_PROGRESS | Q119 | 2h | 2026-12-24 | High: needed before any setup price change and before trials are switched on. Source: review of PR 166; added 2026-12-22; the date is a planning guess |
 | 6 | Q130 | The hourly sweep adds a setup item to an unpaid trial subscription made by hand in Stripe when the business has a setup amount from an earlier Checkout, without looking at payment history | Add the setup item only for the subscription that came out of our own Checkout | IN_PROGRESS | Q119 | 1h | 2026-12-24 | Same PR as Q129. Source: review of PR 166. Before customer 1 if a trial is ever set up by hand; added 2026-12-22; the date is a planning guess |
 | 7 | Q132 | First payment: compare the setup amount inside the database, and repair a sweep that died before its alerts | A wrong setup amount is held in the same transaction that records the payment; a payment recorded by a sweep that died still raises new_business_paid; a replay compares with the amount recorded for that payment. One migration, pgTAP, tests that fail first. Before production | IN_PROGRESS | Q129 | 3h | 2026-12-24 | Priority 1. Opus review of PR 173 (PASS at 2efc98a7782db7c9056cfbb9d18bcf3a01407ac1); src/modules/billing/events.ts, src/modules/billing/reconcile.ts, billing_record_first_payment. Notes: today no money can leave without an admin's approval; before Stripe T... |
+| 8 | Q133 | Staging runs an older version than main: Vercel's daily build limit was reached | Staging runs main's newest commit, checked before the first staging call; pushes are batched, or the plan is upgraded (the owner's purchase, already approved for before Jan 3) | IN_PROGRESS | nothing | 1h | 2026-12-23 | Priority 1. The Vercel status on 4cb841f80374920a985cb9a71c94c9c61de5f1f8 is "Deployment rate limited, retry in 24 hours"; staging runs 55e5b7f8332efd14ae4d262e7e79dc2906ddab5b, without PR 158 |
 
 ## Waiting on the owner (21)
 
