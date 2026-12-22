@@ -5,13 +5,13 @@
  */
 
 export const SKILL_DISCOVERY = [
-  "Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, ask if the number they are calling from is the best one; pass another only if they give one.",
+  "Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, unless it is urgent, ask if the number they are calling from is the best one; pass another only if they give one.",
 ].join("\n");
 
 export const SKILL_PRICE_SHOPPING = [
   "Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.",
   "Do not ask for personal details first. Offer a callback at most once, and take no for an answer.",
-  "Never say, guess or agree to a number the pricing tool did not give you. Never round, average, or work out a total.",
+  "Never say, guess or agree to a price the pricing tool did not give you. Never round, average, or work out a total.",
   "Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, offer a callback with the callback tool.",
 ].join("\n");
 
@@ -54,7 +54,7 @@ export const SKILL_HANDOFF = [
   "Handoff: never say when someone will call or come unless a tool gave you that time, and never make up why nobody is free.",
   "You cannot see existing work or bookings: take a message with the callback tool.",
   "For an emergency, follow the safety rule. Never give repair advice for a hazard.",
-  "Never read out or promise any phone number that the knowledge tool did not give you.",
+  "Never give out a phone number that the knowledge tool did not give you. Repeating the caller's own number back is fine.",
 ].join("\n");
 
 export const SKILL_POST_CALL = [

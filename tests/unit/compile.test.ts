@@ -394,13 +394,18 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
   it("own words never change a figure, a day or a condition", () => {
     expect(prompt()).toContain("keep every name, number, day, time and condition, and add no fact, time or promise.");
     expect(prompt()).toContain("call the pricing tool and say its answer exactly");
-    expect(prompt()).toContain("Never say, guess or agree to a number the pricing tool did not give you.");
+    expect(prompt()).toContain("Never say, guess or agree to a price the pricing tool did not give you. Never round, average, or work out a total.");
     expect(prompt()).toContain("never make up why nobody is free");
     expect(SKILL_BOOKING_V2).toContain("Say the book_visit answer exactly. Until it says booked, never say booked, held, confirmed or all set.");
   });
 
-  it("asks once whether the calling number is the best one before a callback", () => {
-    expect(prompt()).toContain("Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, ask if the number they are calling from is the best one; pass another only if they give one.\n");
+  it("asks once whether the calling number is the best one before a callback, but not before an urgent one", () => {
+    expect(prompt()).toContain("Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, unless it is urgent, ask if the number they are calling from is the best one; pass another only if they give one.\n");
+  });
+
+  // A bare "number" rule would also stop the read-back of the caller's own number.
+  it("the knowledge rule is about numbers given out, never the caller's own read back", () => {
+    expect(prompt()).toContain("Never give out a phone number that the knowledge tool did not give you. Repeating the caller's own number back is fine.");
   });
 
   it("no tool description orders word for word what may now be said in own words", () => {
@@ -444,9 +449,9 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
   });
   const live = { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] };
   it.each([
-    ["booking on", true, demo, 6775, 1248],
-    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5818, 1068],
-    ["live transfer", false, demo, 5990, 1096],
+    ["booking on", true, demo, 6830, 1258],
+    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5873, 1078],
+    ["live transfer", false, demo, 6045, 1106],
   ])("prompt length, %s", (_name, booking, knowledge, characters, words) => {
     const saved = { ...BOOKING_REVIEW };
     if (booking) Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", sha256: sha256Hex(bookingCanonical()) });
