@@ -67,6 +67,7 @@ function deps(over: Partial<BillingJobDeps> = {}) {
     refund: emptyRefund,
     lapse: emptyLapse,
     lapsedService: emptyLapsedService,
+    serviceHold: async () => ({ switched: 0, restored: 0, failed: 0, unknown: 0, deferred: 0 }),
     alertStore: { listUndelivered: async () => [], markDelivered: async () => undefined },
     emailPlatformAlerts: async () => ({ sent: 0, failed: 0, configured: false }),
     countUndelivered: async () => 0,
@@ -153,6 +154,11 @@ describe("the billing job", () => {
     expect(broken.errors).toBe(1);
     const capped = await runBillingJob(deps({ lapsedService: { ...lapsedService, listLapsed: async () => ({ businesses: [], capped: true }) } }).d);
     expect(capped.errors).toBe(1);
+  });
+
+  it("a hold step with a failed switch or an unreadable state is counted as errors (Q104)", async () => {
+    const r = await runBillingJob(deps({ serviceHold: async () => ({ switched: 0, restored: 0, failed: 2, unknown: 1, deferred: 0 }) }).d);
+    expect(r.errors).toBe(3);
   });
 
   it("a notification that comes back failed (not delivered and not written down) counts as an error in the job", async () => {

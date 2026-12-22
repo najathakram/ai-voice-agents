@@ -28,6 +28,8 @@ export const BILLING_NOTIFICATION_KINDS = [
   "billing_lapsed",
   "new_business_paid",
   "service_after_lapse",
+  "service_held",
+  "service_switch_failed",
 ] as const;
 export type BillingNotificationKind = (typeof BILLING_NOTIFICATION_KINDS)[number];
 
@@ -51,7 +53,9 @@ const AUDIENCE: Record<BillingNotificationKind, readonly NotificationAudience[]>
   billing_attention: ["platform_admin"],
   billing_lapsed: ["owner", "platform_admin"],
   new_business_paid: ["platform_admin"], // the staff go-live trigger; the owner sees the payment on Billing
-  service_after_lapse: ["platform_admin"], // a suspended or lapsed business still takes calls or sends texts; staff act by hand (runbook)
+  service_after_lapse: ["platform_admin"], // a suspended or lapsed business still receives calls; staff act by hand (runbook)
+  service_held: ["platform_admin"], // Q104: switched to the holding line; steps and the 14 day date
+  service_switch_failed: ["platform_admin"], // Q104: the live agent could not be switched or restored
 };
 
 export function audienceFor(kind: BillingNotificationKind): readonly NotificationAudience[] {

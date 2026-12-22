@@ -89,7 +89,7 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   },
   urgent_call: {
     name: "An urgent call",
-    sentence: "A caller reports a gas smell, a carbon monoxide alarm or an emergency, or is waiting on a booking.",
+    sentence: "A caller reports a gas smell, a carbon monoxide alarm or an emergency, or is waiting on a booking. We also mark a call urgent if the caller said words like gas leak or fire and your receptionist missed it. This check can miss things, so look through your calls too.",
     line: "Urgent call",
   },
   customer_replied: {

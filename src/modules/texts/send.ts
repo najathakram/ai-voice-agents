@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { createTwilioSms } from "@/integrations/twilio/sms";
+import { isInService } from "@/modules/billing/service-state";
 import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
@@ -46,11 +47,17 @@ export interface SendDeps {
   now: () => Date;
   /** APP_BASE_URL. Without it Twilio has nowhere to report status, so nothing is sent. */
   appBaseUrl: string | null;
+  /** Q104: false for a suspended or lapsed business, which sends no text at all; a state that cannot be read is true. */
+  inService: (tenantId: string) => Promise<boolean>;
 }
 
 export type SendOutcome = { kind: "sent" | "skipped" | "held" | "retry" | "failed" | "unknown"; reason?: string };
 
 export async function sendText(job: TextJob, deps: SendDeps): Promise<SendOutcome> {
+  if (!(await deps.inService(job.tenantId))) {
+    await deps.finish(job, { outcome: "skipped", code: "not_allowed" });
+    return { kind: "skipped", reason: "not_allowed" };
+  }
   const now = deps.now();
   const sid = job.sender.messagingServiceSid;
   const decision = decideText({ now, job, transportReady: deps.sms.transports(sid) && deps.appBaseUrl !== null });
@@ -122,6 +129,7 @@ export function defaultSendDeps(db: SupabaseClient, sms: SmsProvider): SendDeps 
     sms,
     now: () => new Date(),
     appBaseUrl: serverEnv().APP_BASE_URL ?? null,
+    inService: (tenantId) => isInService(db, tenantId),
     finish: async (job, f) => {
       const code = f.code ?? null;
       const sid = f.sid ?? null;

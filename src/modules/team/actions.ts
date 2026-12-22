@@ -29,7 +29,8 @@ import type { MemberRole } from "@/modules/tenancy/model";
 /**
  * Team actions. Every business-changing call is one audited database function; the business is always the one in the
  * verified session, never one the caller names. `not_found` from the database is shown as "forbidden": a screen never
- * learns whether an id exists elsewhere.
+ * learns whether an id exists elsewhere. Resend and Cancel run after `requireRole` proved the owner, so there
+ * `not_found` means the invitation is not open for this business (closed, run out, unknown or another's: one answer).
  */
 const Role = z.enum(MEMBER_ROLES);
 const Id = z.uuid();
@@ -84,7 +85,7 @@ export async function resendInvitation(input: { tenantId: string; invitationId: 
     const sent = await sendInvitationEmail(id.data, { tenantId: who.tenantId, minGapSeconds: RESEND_GAP_SECONDS });
     refresh();
     if (sent.status === "done") return { ok: true, sendState: sent.state, sendError: sent.error };
-    return fail(sent.status === "too_soon" || sent.status === "payment_required" ? sent.status : sent.status === "not_found" ? "forbidden" : "failed");
+    return fail(sent.status === "too_soon" || sent.status === "payment_required" ? sent.status : sent.status === "not_found" ? "invite_closed" : "failed");
   } catch {
     return fail("failed");
   }
@@ -101,7 +102,7 @@ export async function cancelInvitation(input: { tenantId: string; invitationId: 
     if (error) return fail("failed");
     const r = parseSimpleAnswer(data);
     if (r.ok) refresh();
-    return r;
+    return !r.ok && r.code === "forbidden" ? fail("invite_closed") : r;
   } catch {
     return fail("failed");
   }

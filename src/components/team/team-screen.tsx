@@ -57,7 +57,7 @@ export function TeamScreen({ canEdit, members, invitations, invitesHeld = false 
 
   function failed(code: TeamFailCode) {
     show(teamMessage(code), { failure: true });
-    if (code === "stale" || code === "forbidden") router.refresh();
+    if (code === "stale" || code === "invite_closed" || code === "forbidden") router.refresh();
   }
 
   async function setRole(m: TeamMember, role: MemberRole) {
