@@ -11,6 +11,8 @@ type Args = Record<string, unknown>;
 const calls: { name: string; args: Args }[] = [];
 /** What goes wrong, by function name: how many of the next calls answer an error. */
 let failing: Record<string, number> = {};
+/** The tool call record the database answers with. */
+let begun: Args = {};
 
 async function rpc(name: string, args: Args) {
   calls.push({ name, args });
@@ -19,7 +21,7 @@ async function rpc(name: string, args: Args) {
     return { data: null, error: { code: "XX000" } };
   }
   if (name === SERVICE_RPC.toolCallBegin) await hold;
-  if (name === SERVICE_RPC.toolCallBegin) return { data: [{ id: "r1", existing_result: null, is_new: true }], error: null };
+  if (name === SERVICE_RPC.toolCallBegin) return { data: [begun], error: null };
   return { data: null, error: null };
 }
 
@@ -62,6 +64,7 @@ const alerts = () => calls.filter((c) => c.name === "billing_alert_record");
 beforeEach(() => {
   calls.length = 0;
   failing = {};
+  begun = { id: "r1", existing_result: null, is_new: true };
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
@@ -102,6 +105,15 @@ describe("decline_recording", () => {
       afters = null;
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ["is still unfinished", { id: "r1", existing_result: null, is_new: false }],
+    ["already holds an answer", { id: "r1", existing_result: { status: "ok", say: "SYNTHETIC stored answer", data: null }, is_new: false }],
+  ])("a replayed tool call whose record %s is not answered from it: the refusal is saved", async (_label, record) => {
+    begun = record;
+    expect(await decline()).toMatchObject({ status: "ok", say: FIXED_LINES.recording_declined.en });
+    expect(saves()).toHaveLength(1);
   });
 
   it("a save that works raises none", async () => {

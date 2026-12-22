@@ -32,7 +32,7 @@ export const KnowledgeContentSchema = z.object({
   greeting: text(300),
   /** Q88: null = no text of their own, so the default notice is spoken (fixed-lines). There is no way to switch it off. */
   recordingNotice: z.string().trim().min(1).max(300)
-    .refine((v) => !/\b(not|never|cannot|can['’]?t|isn['’]?t|aren['’]?t|don['’]?t|won['’]?t)\s+(be\s+|being\s+)?record|\bno\s+recording\s+is\s+made\b/i.test(v), "The notice cannot say the call is not recorded.")
+    .refine((v) => !/\b(not|never|cannot|can['’]?t|isn['’]?t|aren['’]?t|don['’]?t|won['’]?t)\s+(be\s+|being\s+)?record|\bno\s+recording\s+is\s+made\b|\bno\s+calls?\s+(is|are)\s+recorded\b|\brecording\s+is\s+off\b|\bunrecorded\b/i.test(v), "The notice cannot say the call is not recorded.")
     .nullable(),
   about: z.string().trim().max(600),
   services: z.array(ServiceSchema).max(60).refine(uniqueIds, "Two services share an id"),

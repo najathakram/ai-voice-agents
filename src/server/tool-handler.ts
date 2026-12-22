@@ -69,7 +69,8 @@ export interface ToolDef<S extends z.ZodType> {
    * A write that must not be lost or fail in silence (Q88: the caller's refusal). The write must be idempotent, because
    * it runs every time: a bad `lang` or a tool record that cannot be read or written does not stop it, and no stored
    * answer stands in for it. Every signed-in request that does not end `ok` calls this; the conversation is null when
-   * none was named.
+   * none was named. One exception: a business out of service (Q104) gets the holding line, nothing is written and
+   * this is not called.
    */
   notSaved?: (f: { db: SupabaseClient; tenantId: string; conversationId: string | null }) => Promise<void>;
   /** What to say, instead of the neutral fallback line, when the budget cuts the answer or a retry finds the call unfinished (Q45: booking_pending). */

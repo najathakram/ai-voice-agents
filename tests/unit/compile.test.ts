@@ -188,8 +188,15 @@ describe("compileAgent", () => {
     "We never record calls.",
     "This line isn\u2019t being recorded.",
     "We don't record this call.",
+    "No calls are recorded.",
+    "Recording is off.",
+    "This call is unrecorded.",
   ])("Q88: a notice that says there is no recording is refused: %s", (recordingNotice) => {
     expect(KnowledgeContentSchema.safeParse({ ...MINIMAL, recordingNotice }).success).toBe(false);
+  });
+
+  it("Q88: the default notice passes the check a business's own notice must pass", () => {
+    expect(KnowledgeContentSchema.safeParse({ ...MINIMAL, recordingNotice: FIXED_LINES.recording_notice.en }).success).toBe(true);
   });
 
   it("Q88: every agent has the decline_recording tool and the rule to use it", () => {

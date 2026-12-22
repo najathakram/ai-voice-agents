@@ -64,7 +64,7 @@ A caller said they did not want to be recorded and the save during the call fail
 2. Check: the call shows "Recording consent: Declined", and the conversation is gone in the Phonic dashboard within a few minutes. If it is not, delete it there.
 3. Close the alert with `select public.billing_alert_mark_delivered('<dedupe key>');` if the email has not already done so.
 
-A dedupe key ending in `:delete` is different: the refusal is saved, but Phonic has refused to delete the conversation 10 times. Delete that conversation by hand in the Phonic dashboard, then close the alert (step 3); the queued job then finds it gone.
+A dedupe key ending in `:delete` is different: the refusal is saved, but the delete has failed 10 times, at Phonic or of our own stored file. Delete that conversation by hand in the Phonic dashboard and check our stored file (Storage bucket `recordings`, folder of the business id), then close the alert (step 3); the queued job then finds it gone.
 
 ## Incidents
 P0 cross-tenant leak, routing loop, false pricing/booking: disable affected feature safely, alert owner, preserve audit evidence, restore approved fallback. P1 webhook failures: retry/reconcile, surface data lag. Provider outage: use tested carrier/Twilio fallback where possible. Never guarantee automatic failover until tested. Publish incident and recovery notes.

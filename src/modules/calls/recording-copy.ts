@@ -149,8 +149,9 @@ export async function copyRecording(
   try {
     if (job.forget) {
       // No call row needed: a customer deleted meanwhile must not leave the recording at the provider.
-      await deps.store.remove(audioKey(tenantId, callId));
-      await deps.forget(job.conversation_id);
+      // Both are tried, so our own removal failing never stops the provider being asked. Either failure retries the job.
+      const tried = await Promise.allSettled([deps.store.remove(audioKey(tenantId, callId)), deps.forget(job.conversation_id)]);
+      for (const t of tried) if (t.status === "rejected") throw t.reason;
       return { kind: "discarded" };
     }
     const call = await deps.loadCall(tenantId, callId);

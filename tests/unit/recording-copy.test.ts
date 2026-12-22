@@ -101,6 +101,17 @@ describe("copyRecording", () => {
     expect([lookups.mock.calls.length, h.fetched, h.uploaded, h.stored]).toEqual([0, [], [], []]);
   });
 
+  it("Q88: our own removal failing does not stop the provider being asked, and the job is retried", async () => {
+    const deleted: string[] = [];
+    const h = harness();
+    h.deps.store.remove = async () => {
+      throw new Error("synthetic");
+    };
+    h.deps.forget = async (id) => void deleted.push(id);
+    expect((await copyRecording({ ...JOB, forget: true }, h.deps, signal())).kind).toBe("retry");
+    expect(deleted).toEqual(["conv_synthetic_1"]);
+  });
+
   it("Q88: a delete the provider did not take is retried, not dropped", async () => {
     const h = harness();
     h.deps.forget = async () => {
