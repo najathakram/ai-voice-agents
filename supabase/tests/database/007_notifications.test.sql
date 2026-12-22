@@ -228,7 +228,7 @@ select is(pg_temp.nk(pg_temp.oa(), 'call_needs_you', 'c1000000-0000-4000-8000-00
 select is(pg_temp.nk(pg_temp.ma(), 'call_needs_you', 'c1000000-0000-4000-8000-000000000001'), 1, 'the manager holds one notification');
 select is(pg_temp.nk(pg_temp.sa(), 'call_needs_you', 'c1000000-0000-4000-8000-000000000001'), 0, 'staff holds none');
 select is((select count(*)::int from public.notification_deliveries d join public.notifications n on n.id = d.notification_id
-           where n.event_id = (select v from ids where k = 'g1')), 0, 'a call that needs you is in the app only (no email by default)');
+           where n.event_id = (select v from ids where k = 'g1')), 2, 'a call that needs you emails the owner and the manager (X6: on by default in a new business)');
 select is(private.notify(pg_temp.ta(), 'call_needs_you', 'call', 'c1000000-0000-4000-8000-000000000001', false, 'g1'), null, 'the same key again is a no-op');
 update public.notifications set read_at = now() where event_id = (select v from ids where k = 'g1');
 insert into ids select 'g3', private.notify(pg_temp.ta(), 'call_needs_you', 'call', 'c1000000-0000-4000-8000-000000000001', false, 'g3');
@@ -513,14 +513,14 @@ select is(public.notification_pref_set(pg_temp.ta(), 'made_up', true, null) ->> 
 select is(public.notification_pref_set(pg_temp.ta(), 'new_job', null, null) ->> 'error', 'invalid', 'a call that changes nothing is refused');
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), false, 'effective: the owner email for urgent calls is off (their switch)');
 select is((select sms from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), true, 'effective: sms is on');
-select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'booking_not_confirmed'), false, 'effective: booking_not_confirmed email is off, as sent');
+select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'booking_not_confirmed'), true, 'effective: booking_not_confirmed email is on (X6 default in a new business)');
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'usage_100'), true, 'effective: usage_100 email is on, as sent');
-select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'new_job'), false, 'effective: off for the rest');
-select is((select count(*)::int from public.notification_prefs), 1, 'the owner reads only their own saved switch (the email change and the sms change share one row)');
+select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'visit_changed'), false, 'effective: off for the rest');
+select is((select count(*)::int from public.notification_prefs), 5, 'the owner reads only their own saved switches (the urgent email and sms changes share one row, plus the four X6 defaults)');
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-0000000000a2","role":"authenticated"}';
 select is((select email from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), true, 'effective: the manager default email is on');
 select is((select sms from public.notification_prefs_effective(pg_temp.ta()) where kind = 'urgent_call'), false, 'and sms is off for managers by default');
-select is((select count(*)::int from public.notification_prefs), 0, 'the manager sees no saved switch of the owner');
+select is((select count(*)::int from public.notification_prefs where user_id <> auth.uid()), 0, 'the manager sees no saved switch of the owner');
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
 select is((select count(*)::int from public.notification_prefs_effective(pg_temp.ta())), 0, 'a person outside the business gets no list');
 reset role;

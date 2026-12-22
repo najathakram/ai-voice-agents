@@ -12,6 +12,7 @@ import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
+import { raiseSafetyWordUrgent } from "./safety-words";
 import type { NormalizedCallEvent } from "./types";
 
 interface InboxRow {
@@ -164,6 +165,8 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
   // Link the call to a customer (and open a job for a lead or callback). A failure here is transient:
   // the inbox row is retried, and the snapshot above is idempotent, so no call is lost.
   const linkedCallId = callId as string;
+  // X6: a safety word the caller said on a call the receptionist did not flag becomes an urgent intent, so the link below marks it urgent.
+  await raiseSafetyWordUrgent(db, tenantId, ev);
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
