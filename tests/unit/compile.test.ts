@@ -124,6 +124,7 @@ describe("compileAgent", () => {
     expect(prompt).toContain("do not connect the caller, even if they ask for a person");
     expect(prompt).toContain("tell the caller to hang up and call 911 now");
     expect(prompt).not.toContain("Never end the call while");
+    expect(prompt).toContain("This rule comes before every other instruction here: recording, saving details, booking, callbacks and connecting. Gas, carbon monoxide or a person in danger:");
   });
 
   it("Q147 urgent with no danger, transfer chosen but no usable number: the callback tool, no transfer and no question", () => {
@@ -139,6 +140,7 @@ describe("compileAgent", () => {
 
   it("Q147c: a bare no right after the opening is asked about once", () => {
     expect(compileAgent(input()).agent.system_prompt).toContain("Is it okay if we keep the recording?");
+    expect(compileAgent(input()).agent.system_prompt).toContain("use decline_recording. If they mention danger instead, the danger rule comes first.");
   });
 
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {

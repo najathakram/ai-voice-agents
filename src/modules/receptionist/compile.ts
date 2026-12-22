@@ -245,10 +245,10 @@ function spanishGate(
 
 const ENGLISH_ONLY = "Answer in English. Pass lang en to every tool.";
 const RECORDING_RULE =
-  "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept. If the first thing the caller says is only no, or no thanks, ask once: Is it okay if we keep the recording? If they say yes, carry on. If they say no, or do not clearly say yes, use decline_recording. A no later in the call, to another question, is not about the recording.";
+  "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept. If the first thing the caller says is only no, or no thanks, ask once: Is it okay if we keep the recording? If they say yes, carry on. If they say no, or do not clearly say yes, use decline_recording. If they mention danger instead, the danger rule comes first. A no later in the call, to another question, is not about the recording.";
 // Instructions to the model, not words it says, so English only: it answers in the caller's language.
 const DANGER_STOP =
-  "Gas, carbon monoxide or a person in danger: after the safety line, stop. Do not ask for details, do not offer a callback and do not connect the caller, even if they ask for a person. If they keep talking or ask whether to wait, tell them not to wait and say the same line again. Go on only when they say they are safe and 911 has been called, or that it is not happening now.";
+  "This rule comes before every other instruction here: recording, saving details, booking, callbacks and connecting. Gas, carbon monoxide or a person in danger: after the safety line, stop. Do not ask for details, do not offer a callback and do not connect the caller, even if they ask for a person. If they keep talking or ask whether to wait, tell them not to wait and say the same line again. Go on only when they say they are safe and 911 has been called, or that it is not happening now.";
 const DANGER_OTHER =
   "If someone is hurt or in danger, also tell the caller to hang up and call 911 now, and to get out first if it is not safe where they are. Never say that help is on its way. If you cannot tell whether anyone is in danger, ask once: Is anyone hurt or in danger right now?";
 const URGENT_NO_DANGER =
@@ -256,7 +256,7 @@ const URGENT_NO_DANGER =
 const URGENT_TRANSFER =
   `Then tell the caller you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, use the callback tool so someone calls the caller back right away.`;
 const URGENT_CALLBACK = "Then use the callback tool so someone calls the caller back right away.";
-const TRANSFER_HANDOFF = `When a caller asks for a person, tell them you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, offer a callback.`;
+const TRANSFER_HANDOFF = `When a caller asks for a person and nobody is in danger, tell them you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, offer a callback.`;
 const SPANISH_FACTS_RULE =
   "For a caller speaking Spanish, company facts, hours and prices come only from the tools; never translate the English facts yourself.";
 

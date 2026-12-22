@@ -121,6 +121,7 @@ describe("Q131: what we ship passes", () => {
     expect(content.emergency.script).not.toMatch(/valuables/);
     // Q147f: the demo never shows words we no longer say.
     expect(seed).not.toContain("This is the virtual receptionist");
+    expect(seed).not.toContain("recepcionista virtual");
   });
 
   it("a new business's first greeting passes, whatever its name", () => {
