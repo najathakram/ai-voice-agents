@@ -13,10 +13,10 @@ import { SignedOutNotice } from "@/components/session/signed-out-notice";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
-import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
+import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer, saveWording } from "@/modules/receptionist/agent-actions";
 import { formatCents } from "@/modules/billing/money";
 import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
-import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
+import type { PriceRow, StoredWording, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
 import type { PublishView } from "@/modules/receptionist/publish-server";
 import { PublishSection } from "./publish-section";
@@ -31,6 +31,8 @@ export interface ReceptionistScreenProps {
   isLive: boolean;
   /** Null when the knowledge could not be read. */
   knowledgeReadable: boolean;
+  /** Q131: set only when the stored greeting or notice is refused. */
+  wording: StoredWording | null;
   prices: PriceRow[] | null;
   transfer: TransferView | null | undefined;
   today: string;
@@ -164,6 +166,7 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
           {p.isOwner ? "" : " Managers can write drafts; an owner approves and publishes."}
         </p>
       </div>
+      <Wording wording={p.wording} revision={p.revision} />
       <Faqs {...p} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} />
@@ -178,6 +181,52 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Q131: shown only while the stored greeting or notice is refused; the fix is a draft like any other (Approve, then Publish). */
+function Wording({ wording, revision }: { wording: StoredWording | null; revision: number | null }) {
+  const ids = useId();
+  const tenantId = useTenantStamp();
+  const { busy, status, run } = useRun();
+  const [typed, setTyped] = useState<{ greeting: string; recordingNotice: string } | null>(null);
+  useUnsavedGuard(typed !== null);
+  // The status line outlives the form: after a good save the form is gone and "Saved" is still said.
+  if (!wording && !status) return null;
+  const value = typed ?? { greeting: wording?.greeting ?? "", recordingNotice: wording?.recordingNotice ?? "" };
+  const refused = (field: "greeting" | "recordingNotice") => wording?.problems.find((x) => x.field === field);
+  return (
+    <section aria-labelledby="wording-heading" className={card} data-testid="wording-section">
+      <h2 id="wording-heading" className="text-lg font-semibold">What callers hear first</h2>
+      {wording ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => saveWording({ tenantId, ...value, revision }), "Saved as a draft. Approve it below, then publish.", () => setTyped(null));
+          }}
+        >
+          {refused("greeting") ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${ids}-g`}>Greeting</Label>
+              <Input id={`${ids}-g`} className="h-11" maxLength={300} required aria-describedby={`${ids}-gn`} value={value.greeting} onChange={(e) => setTyped({ ...value, greeting: e.target.value })} />
+              <p id={`${ids}-gn`} className="text-sm text-destructive">{refused("greeting")!.message}</p>
+            </div>
+          ) : null}
+          {refused("recordingNotice") ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${ids}-r`}>Recording notice (leave empty for the standard one)</Label>
+              <Textarea id={`${ids}-r`} maxLength={300} aria-describedby={`${ids}-rn`} value={value.recordingNotice} onChange={(e) => setTyped({ ...value, recordingNotice: e.target.value })} />
+              <p id={`${ids}-rn`} className="text-sm text-destructive">{refused("recordingNotice")!.message}</p>
+            </div>
+          ) : null}
+          <div>
+            <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>
+          </div>
+        </form>
+      ) : null}
+      <Status status={status} id={`${ids}-st`} />
+    </section>
   );
 }
 

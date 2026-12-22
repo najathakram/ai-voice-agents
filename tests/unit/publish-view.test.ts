@@ -10,7 +10,7 @@ const AGENT = "00000000-0000-4000-8000-000000000002";
 const BASE = "https://app.example.test";
 const tenant = { name: "Example Plumbing", timezone: "America/Chicago" };
 const content = {
-  companyName: tenant.name, greeting: "Thanks for calling.", recordingNotice: null, about: "", services: [], serviceArea: { summary: "", zips: [] },
+  companyName: tenant.name, greeting: "Thanks for calling.", recordingNotice: null as string | null, about: "", services: [], serviceArea: { summary: "", zips: [] },
   faqs: [{ id: "free", question: "Free estimates?", answer: "Yes." }], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [],
 };
 const { agent, tools } = compileForAgent(
@@ -45,12 +45,23 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client() }))
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => client() }));
 vi.mock("@/server/config", () => ({ getConfig: async () => ({ PHONIC_API_KEY: "synthetic", APP_BASE_URL: BASE }) }));
 
-const { loadPublishView } = await import("@/modules/receptionist/publish-server");
+const { compileForTenant, loadPublishView } = await import("@/modules/receptionist/publish-server");
 
 describe("loadPublishView", () => {
   it("has no changes when the live release matches, and changes when only its fixed lines are old", async () => {
     expect(await loadPublishView(TENANT, tenant)).toMatchObject({ unfinished: null, hasChanges: false });
     liveSha = "0".repeat(64);
     expect(await loadPublishView(TENANT, tenant)).toMatchObject({ unfinished: null, hasChanges: true });
+  });
+
+  it("Q131: a stored notice that says calls are not recorded blocks publishing and says what to write", async () => {
+    content.recordingNotice = "This call is off the record.";
+    expect(await compileForTenant(TENANT, tenant)).toMatchObject({ error: "recording_notice" });
+    expect((await loadPublishView(TENANT, tenant))?.problem).toContain("This call is recorded.");
+    content.recordingNotice = null;
+    content.greeting = "This call is not recorded.";
+    expect(await compileForTenant(TENANT, tenant)).toMatchObject({ error: "greeting_recording" });
+    expect((await loadPublishView(TENANT, tenant))?.problem).toContain("Leave recording out of your greeting.");
+    content.greeting = "Thanks for calling.";
   });
 });

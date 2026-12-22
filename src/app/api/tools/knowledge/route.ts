@@ -3,7 +3,7 @@ import { hoursTargets, findFacts } from "@/modules/receptionist/lookup";
 import { line, hoursSentence, spanishAllowed } from "@/modules/receptionist/say";
 import {
   KNOWLEDGE_TOPICS,
-  KnowledgeContentSchema,
+  KnowledgeFactsSchema,
   type KnowledgeContent,
   type Lang,
   SERVICE_RPC,
@@ -49,7 +49,8 @@ async function facts(ctx: ToolCtx, topic: Exclude<(typeof KNOWLEDGE_TOPICS)[numb
   if (error) return { status: "error", say: line("error", ctx.lang) };
   const version = (rows as { version: number; content: unknown; published_at: string }[] | null)?.[0];
   if (!version) return none;
-  if (!KnowledgeContentSchema.safeParse(version.content).success) return none;
+  // Q131: the greeting and notice are not facts, so stored ones the check now refuses must not silence the facts.
+  if (!KnowledgeFactsSchema.safeParse(version.content).success) return none;
   // The stored text, not the parsed copy: the database hashed it exactly as stored (no trimming).
   const content = version.content as KnowledgeContent;
 
