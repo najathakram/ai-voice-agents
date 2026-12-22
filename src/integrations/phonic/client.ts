@@ -24,7 +24,7 @@ export const PhonicConversation = z
     summary: z.string().nullish(),
     /** The greeting the call was answered with (Q124). An odd value reads as none, never as a rejected conversation. */
     welcome_message: z.string().nullish().catch(null),
-    duration_ms: z.number().nonnegative().nullish(),
+    duration_ms: z.number().nonnegative().nullish().catch(null),
     audio_url: z.string().nullish(),
     started_at: z.string().nullish(),
     ended_at: z.string().nullish(),

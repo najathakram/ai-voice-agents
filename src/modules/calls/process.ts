@@ -159,6 +159,7 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
   if (deleted) return tenantId;
+  if (ev.unread.length > 0) await createBillingNotifier(db).notify({ kind: "billing_attention", tenantId: null, subjectId: null, dedupeKey: `phonic_lines_unread:${new Date().toISOString().slice(0, 10)}` });
 
   // Q88, after-call check: a refusal the tool did not save (it failed, or was never called) is saved before anything is
   // stored. A failure here retries the row with nothing written.
