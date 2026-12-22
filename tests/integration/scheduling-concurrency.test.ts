@@ -8,6 +8,7 @@
  * Test (iii) of the ledger design (a claim does not modify `appointments`) is dropped: there is no claim any more.
  * Each guard fails on the engine of fix/s2 (8a12705) according to the spec's findings (section 7, "Breaks of R8 today").
  */
+import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { confirmVisit, holdVisit, moveVisit, type Deps } from "@/modules/scheduling/book";
 import { ageHold, iso, lockStaff, newCall, newContact, newLead, pidOf, recording, sink, waitBlocked, waitLockWaiters } from "../support/concurrency";
@@ -140,7 +141,9 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
     const probe = openOwnerSession();
     try {
       for (let i = 0; i < Math.min(ROUNDS, 10); i += 1) {
-        const [a, b] = [await newContact(w), await newContact(w)];
+        // Contact ids are random and the order of a and b decides which half of the rule below a round checks: alternate it.
+        const pair = [await newContact(w), await newContact(w)].sort();
+        const [a, b] = i % 2 === 0 ? [pair[1]!, pair[0]!] : [pair[0]!, pair[1]!];
         const lead = await newLead(w, a);
         const s = await env.newStaff(false);
         const v = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), contactId: a, leadId: lead }));
@@ -180,8 +183,9 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
     // fail an engine that still orders them differently: the blocker holds both calls, the unmerge is started alone and
     // the database must show it queued; then the sweep is started and the database must show BOTH queued; when the
     // blocker lets go each takes a call and asks for the other if the orders differ (40P01). Set-up rules (review 2): a
-    // hold on a person expires that person's stale holds first, so BOTH holds are made before EITHER is aged. Each round
-    // makes the visits' id order differ from the calls' id order half the time, so a sweep in visit order is caught.
+    // hold on a person expires that person's stale holds first, so BOTH holds are made before EITHER is aged. A sweep in
+    // visit order can only be caught when the visits' id order differs from their calls' id order. Both ids are random (by
+    // chance no round of ten differed about once in 1,024 runs, Q118), so every round sets it: lower visit, higher call.
     const problems: string[] = [];
     const probe = openOwnerSession();
     try {
@@ -193,7 +197,12 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
         const h1 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), sourceCallId: c1 }));
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
-        if ((h1.id < h2.id) !== (c1 < c2)) flipped += 1;
+        const [lowVisit, highVisit] = [h1.id, h2.id].sort();
+        const [lowCall, highCall] = [c1, c2].sort();
+        await ownerSqlFast(`select set_config('app.appointment_write', 'on', true);
+          update public.appointments set source_call_id = case id when '${lowVisit}' then '${highCall}'::uuid else '${lowCall}'::uuid end
+          where id in ('${lowVisit}', '${highVisit}');`);
+        if ((await w.row(lowVisit!)).source_call_id === highCall) flipped += 1; // read back: the rows the sweep will see
         expect((await w.owner.client.rpc("contact_merge", { p_tenant_id: w.tenantId, p_from_id: from, p_into_id: into })).error).toBeNull();
         const blocker = openOwnerSession();
         try {
@@ -212,8 +221,8 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
-      // The test is only able to fail if the visits' order differs from the calls' order in some rounds.
-      expect(flipped).toBeGreaterThan(0);
+      // The test is only able to fail if the visits' order differs from the calls' order.
+      expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
@@ -233,7 +242,10 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
       for (let round = 0; round < Math.min(ROUNDS, 10); round += 1) {
         const [from, into] = [await newContact(w), await newContact(w)];
         const s = await env.newStaff(false);
-        const [c1, c2] = [await newCall(w, from), await newCall(w, from)];
+        // The higher id is inserted first, so the table holds the two calls against id order. Random ids left that to chance
+        // (none of ten rounds about once in 1,024 runs, Q118).
+        const [low, high] = [randomUUID(), randomUUID()].sort();
+        const [c1, c2] = [await newCall(w, from, high), await newCall(w, from, low)];
         const h1 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), sourceCallId: c1 }));
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
