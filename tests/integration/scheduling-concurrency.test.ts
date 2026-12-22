@@ -140,7 +140,9 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
     const probe = openOwnerSession();
     try {
       for (let i = 0; i < Math.min(ROUNDS, 10); i += 1) {
-        const [a, b] = [await newContact(w), await newContact(w)];
+        // Contact ids are random and the order of a and b decides which half of the rule below a round checks: alternate it.
+        const pair = [await newContact(w), await newContact(w)].sort();
+        const [a, b] = i % 2 === 0 ? [pair[1]!, pair[0]!] : [pair[0]!, pair[1]!];
         const lead = await newLead(w, a);
         const s = await env.newStaff(false);
         const v = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), contactId: a, leadId: lead }));
@@ -180,8 +182,9 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
     // fail an engine that still orders them differently: the blocker holds both calls, the unmerge is started alone and
     // the database must show it queued; then the sweep is started and the database must show BOTH queued; when the
     // blocker lets go each takes a call and asks for the other if the orders differ (40P01). Set-up rules (review 2): a
-    // hold on a person expires that person's stale holds first, so BOTH holds are made before EITHER is aged. Each round
-    // makes the visits' id order differ from the calls' id order half the time, so a sweep in visit order is caught.
+    // hold on a person expires that person's stale holds first, so BOTH holds are made before EITHER is aged. A sweep in
+    // visit order can only be caught when the visits' id order differs from their calls' id order. Both ids are random (by
+    // chance no round of ten differed about once in 1,024 runs, Q118), so every round sets it: lower visit, higher call.
     const problems: string[] = [];
     const probe = openOwnerSession();
     try {
@@ -193,7 +196,12 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
         const h1 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), sourceCallId: c1 }));
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
-        if ((h1.id < h2.id) !== (c1 < c2)) flipped += 1;
+        const [lowVisit, highVisit] = [h1.id, h2.id].sort();
+        const [lowCall, highCall] = [c1, c2].sort();
+        await ownerSqlFast(`select set_config('app.appointment_write', 'on', true);
+          update public.appointments set source_call_id = case id when '${lowVisit}' then '${highCall}'::uuid else '${lowCall}'::uuid end
+          where id in ('${lowVisit}', '${highVisit}');`);
+        if ((await w.row(lowVisit!)).source_call_id === highCall) flipped += 1; // read back: the rows the sweep will see
         expect((await w.owner.client.rpc("contact_merge", { p_tenant_id: w.tenantId, p_from_id: from, p_into_id: into })).error).toBeNull();
         const blocker = openOwnerSession();
         try {
@@ -212,8 +220,8 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
-      // The test is only able to fail if the visits' order differs from the calls' order in some rounds.
-      expect(flipped).toBeGreaterThan(0);
+      // The test is only able to fail if the visits' order differs from the calls' order.
+      expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
@@ -238,8 +246,13 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
         // The deadlock needs the merge's scan order (physical, by ctid) to differ from the sweep's lock order (lowest id first).
+        // Where the rows sit is otherwise chance (the holds rewrote both), and in some runs no round of ten was in the needed
+        // order (Q118). So lay the table out in descending id order, which Postgres guarantees, and read the order back.
+        await ownerSqlFast(`create index calls_against_id_order on public.calls (id desc);
+          cluster public.calls using calls_against_id_order;
+          drop index public.calls_against_id_order;`);
         const physical = (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
-        if (physical !== (c1 < c2 ? c1 : c2)) flipped += 1;
+        if (physical === (c1 < c2 ? c2 : c1)) flipped += 1;
         const blocker = openOwnerSession();
         const merger = openOwnerSession();
         try {
@@ -262,8 +275,8 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
-      // The test is only able to fail if the calls' physical order differs from their id order in some rounds.
-      expect(flipped).toBeGreaterThan(0);
+      // The test is only able to fail if the calls' physical order differs from their id order.
+      expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
