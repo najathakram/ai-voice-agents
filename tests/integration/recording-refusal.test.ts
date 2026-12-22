@@ -232,8 +232,8 @@ describe("Q88 refusal to be recorded", () => {
   it.each([
     ["through the tool", "link_call_contact", true],
     ["in words", "link_call_contact", false],
-    ["through the tool", "urgent_intent_service", true],
-    ["in words", "urgent_intent_service", false],
+    ["through the tool", "urgent_intent_check_service", true],
+    ["in words", "urgent_intent_check_service", false],
   ])("a gas smell and a refusal %s, the job failing once at %s: one urgent alert, nothing said is kept, the delete is queued", async (_label, failing, viaTool) => {
     const conv = conversationId();
     if (viaTool) await tool(decline, alpha, conv);

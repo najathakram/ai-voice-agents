@@ -374,14 +374,14 @@ describe("processInboxBatch safety-word check (X6)", () => {
     const items = payload.data.conversation.items as unknown as Record<string, unknown>[];
     items[1]!.post_call_transcript = inWords ? `${danger}. please don't record me` : danger;
     if (!inWords) items[0]!.tool_calls = [{ tool: { name: "decline_recording_0a1b2c3d4e5f" } }];
-    const { db, seen, failed } = phonicDb(stripeRow({ provider: "phonic", payload }), { data: [], error: null });
+    const { db, seen, failed } = phonicDb(stripeRow({ provider: "phonic", payload }));
     const reasons: unknown[] = [];
     const client = db as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> };
     const rpc = client.rpc;
-    client.rpc = (n, a) => (n === "urgent_intent_service" && reasons.push(a.p_reason), rpc(n, a));
+    client.rpc = (n, a) => (n === "urgent_intent_check_service" && reasons.push(a.p_reason), rpc(n, a));
     await processInboxBatch({}, db);
     expect(failed).toEqual([]);
-    expect(seen.filter((n) => /^(recording_refuse_service|apply_call_snapshot|urgent_intent_service)$/.test(n))).toEqual(["recording_refuse_service", "apply_call_snapshot", "urgent_intent_service"]);
+    expect(seen.filter((n) => /^(recording_refuse_service|apply_call_snapshot|urgent_intent_check_service)$/.test(n))).toEqual(["recording_refuse_service", "apply_call_snapshot", "urgent_intent_check_service"]);
     expect(reasons).toEqual(["gas_smell"]);
   });
 
