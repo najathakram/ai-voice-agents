@@ -240,6 +240,12 @@ describe("safetyReason", () => {
     ["my roofer fell off the roof and isn't moving", "caller_emergency"],
     ["one of the guys fell off the roof and is not moving", "caller_emergency"],
     ["a man out here isn't moving on the ground", "caller_emergency"],
+    ["he isn't moving any more", "caller_emergency"],
+    ["my dad isn't moving yet", "caller_emergency"],
+    ["he fell and isn't moving yet", "caller_emergency"],
+    ["fell off the ladder and isn't moving", "caller_emergency"],
+    ["he's on the floor and isn't moving", "caller_emergency"],
+    ["one of my guys fell down the back stairs and is not moving", "caller_emergency"],
   ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
 
   it.each([
@@ -261,7 +267,7 @@ describe("safetyReason", () => {
     "she isn't moving over until spring",
     "he isn't moving off that price",
     "my husband isn't moving with us",
-    "she isn't moving yet",
+    "the price fell and isn't moving",
   ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
 
   it("a very long turn stays fast: the negation is looked for just before the match only", () => {
@@ -274,6 +280,7 @@ describe("safetyReason", () => {
     const started = performance.now();
     expect(safetyReason(caller("he isn't moving out ".repeat(10_000)))).toBeNull();
     expect(safetyReason(caller("fell off the roof and isn't ".repeat(10_000)))).toBeNull();
+    expect(safetyReason(caller("fell on the floor ".repeat(10_000)))).toBeNull();
     expect(performance.now() - started).toBeLessThan(1_500);
   });
 
