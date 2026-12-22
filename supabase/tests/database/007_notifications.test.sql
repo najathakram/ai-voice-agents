@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(200);
+select plan(210);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000000a1', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -572,6 +572,49 @@ values (pg_temp.ta(), pg_temp.oa(), 'verify_code', 'sms', 'sending', '123456', n
 insert into got select id from public.notification_deliveries_claim_service(100);
 select is((select count(*)::int from public.notification_deliveries where tenant_id = pg_temp.ta() and kind = 'verify_code' and status = 'unknown'
            and verify_code is null), 1, 'a verify code whose lease ran out is unknown and the code is gone');
+
+-- ------------------------------------------------------------ a visit given up after 30 minutes (Google did not answer)
+select set_config('request.jwt.claims', '', true);
+insert into public.calls (id, tenant_id, provider_conversation_id, status, disposition, caller_e164) values
+  ('c1000000-0000-4000-8000-000000000021', pg_temp.ta(), 'conv-n-21', 'completed', 'booking_pending', '+15550170050'),
+  ('c1000000-0000-4000-8000-000000000022', pg_temp.ta(), 'conv-n-22', 'failed', 'unknown', '+15550170051');
+-- 21: by staff; 22: its call alert already said not confirmed; 23: its call alert was about a failed call; 24: its call was never stored.
+insert into public.appointments (id, tenant_id, staff_id, appointment_type_id, starts_at, ends_at, block_start, block_end, status, hold_expires_at, created_by_kind, source_call_id, source_conversation_id, created_at)
+select v.id::uuid, pg_temp.ta(), '5a000000-0000-4000-8000-000000000001', '7a000000-0000-4000-8000-000000000001',
+  pg_temp.day(v.d, 10), pg_temp.day(v.d, 11), pg_temp.day(v.d, 10), pg_temp.day(v.d, 11), 'held', now() + interval '1 hour', v.by, v.call::uuid, v.conv, now() - v.age
+from (values
+  ('9a000000-0000-4000-8000-000000000021', 21, 'user', null, null, interval '40 minutes'),
+  ('9a000000-0000-4000-8000-000000000022', 22, 'receptionist', 'c1000000-0000-4000-8000-000000000021', null, interval '40 minutes'),
+  ('9a000000-0000-4000-8000-000000000023', 23, 'receptionist', 'c1000000-0000-4000-8000-000000000022', null, interval '40 minutes'),
+  ('9a000000-0000-4000-8000-000000000024', 24, 'receptionist', null, 'conv-n-never', interval '31 minutes')
+) v(id, d, by, call, conv, age);
+select pg_temp.upd(a.id, 'pending_external') from public.appointments a where a.id::text like '9a000000-0000-4000-8000-00000000002_';
+update public.appointments set sync_dirty_since = now() - interval '31 minutes' where id::text like '9a000000-0000-4000-8000-00000000002_';
+select public.appointments_flag_stale_service();
+select is(pg_temp.nk(pg_temp.oa(), 'booking_not_confirmed', '9a000000-0000-4000-8000-000000000021'), 1, 'a staff visit given up after 30 minutes tells the owner');
+select is(pg_temp.nk(pg_temp.oa(), 'call_needs_you', 'c1000000-0000-4000-8000-000000000021'), 1, 'fixture: the call alert said not confirmed yet');
+select is(pg_temp.nk(pg_temp.oa(), 'booking_not_confirmed', '9a000000-0000-4000-8000-000000000022'), 0, 'no second alert when the call alert already said not confirmed yet');
+select is(pg_temp.nk(pg_temp.oa(), 'booking_not_confirmed', '9a000000-0000-4000-8000-000000000023'), 1, 'a visit whose call alert was about something else is told');
+select is(pg_temp.nk(pg_temp.oa(), 'booking_not_confirmed', '9a000000-0000-4000-8000-000000000024'), 1, 'a given-up visit whose call was never stored is told');
+select is((select e.urgent from public.notification_events e where e.tenant_id = pg_temp.ta() and e.kind = 'booking_not_confirmed'
+           and e.subject_id = '9a000000-0000-4000-8000-000000000024'), false, 'and it is not urgent: nobody is on the line');
+select is((select count(*)::int from public.notification_events where tenant_id = pg_temp.ta() and dedupe_key = 'urgent:conv-n-never:booking_waiting'), 0,
+  'so no urgent call alert');
+
+-- ------------------------------------------------------------ a calendar that has not answered for 30 minutes
+update public.calendar_connections set status = 'replaced' where id = 'ca000000-0000-4000-8000-000000000002';
+insert into public.calendar_connections (id, tenant_id, staff_id, provider_calendar_id) values
+  ('ca000000-0000-4000-8000-000000000003', pg_temp.ta(), '5a000000-0000-4000-8000-000000000001', 'primary');
+select public.calendar_connection_note_available_service(pg_temp.ta(), 'ca000000-0000-4000-8000-000000000003', false);
+update public.calendar_connections set unavailable_since = now() - interval '31 minutes' where id = 'ca000000-0000-4000-8000-000000000003';
+select public.calendar_connection_note_available_service(pg_temp.ta(), 'ca000000-0000-4000-8000-000000000003', false);
+select is(pg_temp.nk(pg_temp.oa(), 'calendar_disconnected', 'ca000000-0000-4000-8000-000000000003'), 0, 'two refused tries tell nobody');
+select public.calendar_connection_note_available_service(pg_temp.ta(), 'ca000000-0000-4000-8000-000000000003', false);
+select is(pg_temp.nk(pg_temp.oa(), 'calendar_disconnected', 'ca000000-0000-4000-8000-000000000003'), 1, 'a calendar refused 3 times over 31 minutes tells the owner');
+-- Read, so the 10 minute grouping cannot be what keeps the next try quiet.
+update public.notifications set read_at = now() where tenant_id = pg_temp.ta() and user_id = pg_temp.oa();
+select public.calendar_connection_note_available_service(pg_temp.ta(), 'ca000000-0000-4000-8000-000000000003', false);
+select is(pg_temp.nk(pg_temp.oa(), 'calendar_disconnected', 'ca000000-0000-4000-8000-000000000003'), 1, 'and only once a day');
 
 -- ------------------------------------------------------------ nothing failed quietly
 select is((select count(*)::int from public.audit_log where action = 'trigger.failed' and created_at >= now()), 0, 'no alert trigger failed in this test');

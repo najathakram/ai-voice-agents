@@ -76,6 +76,7 @@ describe("email lookups", () => {
     const { db, finishes } = fakeDb({ callAlert: { disposition: "booking_pending" } });
     await deliverNotificationsBatch({}, db, deps(email));
     expect(email.calls[0]!.subject).toBe("A caller asked for a visit that is not confirmed yet");
+    expect(email.calls[0]!.text).toContain("Look at it in Appointments in an hour. If it says Needs checking, please call the customer.");
     expect(finishes[0]).toMatchObject({ p_outcome: "sent" });
     const failing = fakeDb({ callAlert: { error: true } });
     const email2 = new FakeEmail();

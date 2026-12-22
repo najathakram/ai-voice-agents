@@ -33,8 +33,14 @@ const LINES: Record<NotificationKind, { subject: string; line: string }> = {
   visit_booked: { subject: "A visit was booked", line: "A visit was booked for your business." },
   visit_changed: { subject: "A visit was changed", line: "A visit was moved. Open it to see the new time." },
   visit_cancelled: { subject: "A visit was cancelled", line: "A visit was cancelled." },
-  booking_not_confirmed: { subject: "A booking could not be confirmed", line: "A booking could not be confirmed. Please call the customer." },
-  calendar_disconnected: { subject: "Your calendar stopped working", line: "Your calendar is not connected anymore. Reconnect it so new visits can be booked." },
+  booking_not_confirmed: {
+    subject: "A visit needs checking",
+    line: "We could not confirm a visit with Google Calendar, so it may or may not be on your calendar. Open it and check. If the customer is waiting for an answer, please call them.",
+  },
+  calendar_disconnected: {
+    subject: "Your calendar stopped working",
+    line: "oiee cannot use your Google Calendar right now, so new visits may not be confirmed. An owner can fix this: open Settings, then Scheduling, and press Reconnect, or Check now if that is what you see. If it still does not work an hour later, contact us.",
+  },
   ingest_delayed: { subject: "Calls are arriving late", line: "Some calls are taking longer than usual to show up. They are not lost." },
   urgent_call: { subject: "Urgent call: call back now", line: "A caller needs you now." },
   customer_replied: { subject: "A customer replied to a text", line: "A customer replied to a text. Please call them." },
@@ -55,13 +61,18 @@ const LINES: Record<NotificationKind, { subject: string; line: string }> = {
   },
 };
 
+// A visit still pending has no second alert when Google gives up (appointments_notify_trigger), so this mail carries the next step.
+const BOOKING_PENDING_LINE = "A caller asked for a visit that is not confirmed yet. Look at it in Appointments in an hour. If it says Needs checking, please call the customer.";
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 export function renderEmail(kind: NotificationKind, ctx: EmailContext): RenderedEmail {
   const reason = kind === "call_needs_you" ? ctx.callReason : null;
-  const { subject, line } = reason ? { subject: CALL_ALERT_LINE[reason], line: `${CALL_ALERT_LINE[reason]}. Open it to see the details.` } : LINES[kind];
+  const { subject, line } = reason
+    ? { subject: CALL_ALERT_LINE[reason], line: reason === "booking_pending" ? BOOKING_PENDING_LINE : `${CALL_ALERT_LINE[reason]}. Open it to see the details.` }
+    : LINES[kind];
   const first = ctx.firstName?.trim() ? ` from ${ctx.firstName.trim().slice(0, 40)}` : "";
   const lead = kind === "call_needs_you" || kind === "urgent_call" || kind === "customer_replied" ? `${line}${first ? ` The call is${first}.` : ""}` : line;
   const callback = kind === "urgent_call" && ctx.callbackE164 ? formatPhone(ctx.callbackE164) : null;

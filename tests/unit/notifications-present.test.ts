@@ -315,6 +315,33 @@ describe("why a call alert was raised", () => {
   });
 });
 
+describe("visit and calendar words", () => {
+  const ctx = { businessName: "Northside Plumbing", link: null };
+  it("a visit that needs checking never says it is not on the calendar", () => {
+    const m = renderEmail("booking_not_confirmed", ctx);
+    expect(m.subject).toBe("A visit needs checking");
+    expect(m.text).toBe(
+      "Northside Plumbing\n\nWe could not confirm a visit with Google Calendar, so it may or may not be on your calendar. Open it and check. If the customer is waiting for an answer, please call them.",
+    );
+    expect(notificationLine("booking_not_confirmed", null)).toBe("A visit needs checking");
+  });
+  it("the pending visit call alert carries the next step", () => {
+    const m = renderEmail("call_needs_you", { ...ctx, callReason: "booking_pending" });
+    expect(m.subject).toBe("A caller asked for a visit that is not confirmed yet");
+    expect(m.text).toBe(
+      "Northside Plumbing\n\nA caller asked for a visit that is not confirmed yet. Look at it in Appointments in an hour. If it says Needs checking, please call the customer.",
+    );
+  });
+  it("a calendar that stopped working says how to fix it, without claiming it is disconnected", () => {
+    const m = renderEmail("calendar_disconnected", ctx);
+    expect(m.subject).toBe("Your calendar stopped working");
+    expect(m.text).toBe(
+      "Northside Plumbing\n\noiee cannot use your Google Calendar right now, so new visits may not be confirmed. An owner can fix this: open Settings, then Scheduling, and press Reconnect, or Check now if that is what you see. If it still does not work an hour later, contact us.",
+    );
+    expect(notificationLine("calendar_disconnected", null)).toBe("Your calendar is not working");
+  });
+});
+
 describe("urgent_call settings sentence", () => {
   it("says the safety-word check can mark a call urgent and can miss things", () => {
     expect(KIND_INFO.urgent_call.sentence).toBe(

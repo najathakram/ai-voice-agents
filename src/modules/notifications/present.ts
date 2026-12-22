@@ -75,12 +75,12 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   booking_not_confirmed: {
     name: "A booking could not be confirmed",
     sentence: "A caller asked for a visit and we could not put it on your calendar.",
-    line: "A booking could not be confirmed",
+    line: "A visit needs checking",
   },
   calendar_disconnected: {
     name: "Your calendar is disconnected",
     sentence: "We lost the link to your calendar, so new visits cannot be booked.",
-    line: "Your calendar is disconnected",
+    line: "Your calendar is not working",
   },
   ingest_delayed: {
     name: "Calls are arriving late",
