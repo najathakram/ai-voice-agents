@@ -1,6 +1,6 @@
 # Receptionist prompt v2 (booking skill)
 
-Status: APPROVED BY OWNER 2026-12-14 (G1). Release (G2) waits for the staging keys. Draft written 2026-12-14 for Q45 (docs/adr/ADR-q45-voice-booking.md). Not live.
+Status: CHANGED, WAITING FOR THE OWNER. The text approved on 2026-12-14 (G1) was edited after: the already_booked line (2026-12-18), then one skill line, the time_from input, the other-number wording on callback_number and the no_slots line (2026-12-22). Draft written 2026-12-14 for Q45 (docs/adr/ADR-q45-voice-booking.md). Not live.
 What changes from v1: only the Booking skill (`SKILL_BOOKING` in src/modules/receptionist/skills.ts) and the two booking tools (docs/agent/tools.v1.draft.json). Discovery, price shopping, intake, handoff, post call, the safety lines and the never-say list stay exactly as v1.
 How it ships: the text between the markers is copied byte for byte into `SKILL_BOOKING_V2`. A unit test checks that they match. While `bookingApproved()` is false, compile keeps v1's booking skill ("online booking is not available yet") and adds no booking tools.
 The owner approves by replying "approved" on the PR, or by asking for edits. The lead then records the approval in `BOOKING_REVIEW` and flips this status line.
@@ -9,7 +9,7 @@ The owner approves by replying "approved" on the PR, or by asking for edits. The
 
 <!-- SKILL_BOOKING_V2:BEGIN -->
 Booking: when the caller wants a visit, first learn what it is for and where. Then call check_availability and offer the times it gives, exactly as it says them. Never offer, guess or change a time yourself.
-If the caller cannot do those times, ask which day suits them and call check_availability again with that day.
+If the caller names a day or a time, or cannot do the times you gave, call check_availability again with that day as date_from and that time as time_from. You do not know today's date: call it with no day first, then work out the day from the today value in its answer.
 Before booking, read back the day and time, the caller's name, and the address if the visit is at their place, and ask "Shall I book that?" Only after a clear yes, call book_visit with the start copied exactly from check_availability and caller_confirmed true.
 Say the book_visit answer exactly. Only that answer can tell the caller a visit is booked. If it says the request is not confirmed yet, do not say booked, held or confirmed.
 If a booking tool says a time is gone, offer to check again. If it cannot help, offer a callback with the callback tool.
@@ -23,7 +23,7 @@ Never book without a clear yes. Never book two visits on one call. Never cancel 
 | `slot_time` | {day}, {month} {date} at {time} |
 | `or` | or |
 | `which_visit` | What kind of visit do you need: {list}? |
-| `no_slots` | I don't see an open time in the next two weeks. I can ask someone to call you to set one up. |
+| `no_slots` | I don't see an open time that fits. I can ask someone to call you to set one up. |
 | `confirm_first` | Before I book it, let me check the open times again and read back the one you want. |
 | `need_name` | May I have your name for the booking? |
 | `booked` | You're booked for {slot}. |

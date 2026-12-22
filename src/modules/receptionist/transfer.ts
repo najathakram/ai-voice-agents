@@ -50,7 +50,7 @@ export function transferToolConfig(dest: string): TransferToolConfig {
   return {
     name: TRANSFER_TOOL_NAME,
     description:
-      "Transfer you to the team when the caller asks for a person and the owner allows it. Tell the caller you will transfer them, then use this tool. If nobody answers, come back and offer a callback.",
+      "Transfer you to the team when the caller asks for a person, the owner allows it and nobody is in danger. Tell the caller you will transfer them, then use this tool. If nobody answers, come back and offer a callback.",
     type: "built_in_transfer_to_phone_number",
     execution_mode: "sync",
     phone_number: dest,

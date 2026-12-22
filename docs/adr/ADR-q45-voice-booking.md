@@ -7,7 +7,7 @@ Drafts that need the owner's approval: docs/agent/receptionist-prompt.v2.draft.m
 ## Context
 - The tool runtime exists: `toolRoute` (src/server/tool-handler.ts) gives every `/api/tools/*` route auth, body limits, language, a 4.5 s budget, `tool_calls` idempotency and an always-200 `{status, say, data}` envelope. `authenticateTool` (src/server/tool-auth.ts) takes `Authorization: Bearer <agentId>.<secret>`, compares sha256 digests with `timingSafeEqual` (dummy digest for unknown agents) and returns the tenant from the `tool_credentials` row.
 - The booking engine exists: `appointment_hold_service` (service role, `created_by_kind = 'receptionist'`, lead time enforced), `appointment_confirm` (members only: needs `auth.uid()`), `syncVisit` and the 1-minute reconcile job. A visit with a calendar becomes `confirmed` only inside `calendar_sync_record_service`, after Google answers. A visit without a calendar is confirmed at once (our calendar is the record).
-- `slotInputFor`/`nextFreeSlotsReport` compute free times from hours, closed days, our visits and Google free/busy; they take any client and filter by `tenant_id` themselves.
+- `slotInputFor`/`computeSlots` compute free times from hours, closed days, our visits and Google free/busy; they take any client and filter by `tenant_id` themselves.
 - The text and notification triggers already read `to_jsonb(appointments) ->> 'source_conversation_id'`; the column was never added.
 - Missing: a service path to confirm, a way to tie a visit to the call that is still in progress, the two routes, the prompt text.
 

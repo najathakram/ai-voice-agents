@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Temporal } from "temporal-polyfill";
+import { DAY_NAMES } from "@/modules/receptionist/fixed-lines";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { confirmVoiceVisit, holdVoiceVisit, type VisitResult } from "./book";
 import { type CalendarResolver, sameInstant } from "./provider";
 import { loadSetup, slotInputFor, tenantZone } from "./queries";
-import { computeSlots, nextFreeSlotsReport } from "./slots";
+import { computeSlots, type SlotsByStaff } from "./slots";
 
 /**
  * Voice booking (Q45, docs/adr/ADR-q45-voice-booking.md): what the receptionist may offer and book during a call. No framework
@@ -35,9 +36,10 @@ const MIN = 60_000;
 type Json = Record<string, unknown>;
 
 export type Offer =
-  | { ok: true; visitTypeId: string; timeZone: string; starts: string[] }
-  | { ok: false; reason: "which_visit"; names: string[] }
-  | { ok: false; reason: "no_slots" | "calendar_unavailable" | "unavailable" };
+  | { ok: true; today: string; visitTypeId: string; timeZone: string; starts: string[] }
+  | { ok: false; reason: "which_visit"; today: string; names: string[] }
+  | { ok: false; reason: "no_slots"; today: string }
+  | { ok: false; reason: "calendar_unavailable" | "unavailable" };
 
 /** The first instant to offer from: the start of `dateFrom` (a business-local day), never earlier than now. */
 function offerFrom(dateFrom: string | null, zone: string, now: Date): Date {
@@ -52,26 +54,35 @@ function offerFrom(dateFrom: string | null, zone: string, now: Date): Date {
   return now;
 }
 
+/** The first three distinct starts at or after `timeFrom` (business-local HH:MM; anything else is ignored). */
+export function firstStarts(slots: SlotsByStaff, zone: string, timeFrom: string | null): string[] {
+  const from = timeFrom && /^([01]\d|2[0-3]):[0-5]\d$/.test(timeFrom) ? timeFrom : "00:00";
+  const local = (s: string) => Temporal.Instant.from(s).toZonedDateTimeISO(zone).toPlainTime().toString({ smallestUnit: "minute" });
+  return [...new Set(Object.values(slots).flat())].sort().filter((s) => local(s) >= from).slice(0, OFFER_COUNT);
+}
+
 /** Up to three open starts within two weeks, lead time applied, one entry per start (not per person). */
-export async function offerSlots(deps: VoiceDeps, tenantId: string, input: { visitType: string | null; dateFrom: string | null }): Promise<Offer> {
+export async function offerSlots(deps: VoiceDeps, tenantId: string, input: { visitType: string | null; dateFrom: string | null; timeFrom: string | null }): Promise<Offer> {
   const now = (deps.now ?? (() => new Date()))();
   try {
     const setup = await loadSetup(deps.service, tenantId);
     const types = setup.types.filter((t) => t.active);
     if (types.length === 0) return { ok: false, reason: "unavailable" };
+    const zone = await tenantZone(deps.service, tenantId);
+    // The model is not told today's date: every answer it works a day out from carries it.
+    const date = Temporal.Instant.fromEpochMilliseconds(now.getTime()).toZonedDateTimeISO(zone).toPlainDate();
+    const today = `${date}, ${DAY_NAMES.en[date.dayOfWeek % 7]}`;
     const wanted = input.visitType?.trim().toLowerCase();
     const type = types.length === 1 ? types[0] : types.find((t) => t.name.trim().toLowerCase() === wanted);
-    if (!type) return { ok: false, reason: "which_visit", names: types.map((t) => t.name) };
+    if (!type) return { ok: false, reason: "which_visit", today, names: types.map((t) => t.name) };
 
-    const zone = await tenantZone(deps.service, tenantId);
     const from = offerFrom(input.dateFrom, zone, now);
     const to = new Date(from.getTime() + OFFER_DAYS * 24 * 60 * MIN);
     const slotInput = await slotInputFor(deps.service, deps.read, tenantId, { appointmentTypeId: type.id, from: from.toISOString(), to: to.toISOString(), applyLeadTime: true, now }, setup);
     // Times from our own records alone are never offered when someone's calendar could not be read.
     if (slotInput.externalUnavailable) return { ok: false, reason: "calendar_unavailable" };
-    const report = nextFreeSlotsReport(slotInput, OFFER_COUNT * Math.max(slotInput.staff.length, 1));
-    const starts = [...new Set(report.slots.map((s) => s.start))].slice(0, OFFER_COUNT);
-    return starts.length === 0 ? { ok: false, reason: "no_slots" } : { ok: true, visitTypeId: type.id, timeZone: zone, starts };
+    const starts = firstStarts(computeSlots(slotInput), zone, input.timeFrom);
+    return starts.length === 0 ? { ok: false, reason: "no_slots", today } : { ok: true, today, visitTypeId: type.id, timeZone: zone, starts };
   } catch {
     return { ok: false, reason: "unavailable" };
   }
