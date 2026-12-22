@@ -36,6 +36,13 @@ describe("refusesRecording", () => {
     "I don't want you to keep it",
     "don't record it",
     "don't record that",
+    "I don't consent to your recording",
+    "I do not consent to your recording this call",
+    "I do not agree to your recording",
+    "I don't consent to recorded calls",
+    "I don't want your recording of me",
+    "I don't like your recording me",
+    "I don't want you recording calls",
   ])("a refusal: %s", (said) => expect(refusesRecording(said)).toBe(true));
 
   it.each([
