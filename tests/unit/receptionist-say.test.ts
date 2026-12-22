@@ -25,7 +25,7 @@ describe("priceSentence", () => {
     expect(priceSentence("en", 150000, 450000, "visit", null)).toBe("It's 1500 to 4500 dollars a visit.");
   });
   it("19999 cents is 199 dollars and 99 cents, not 200", () => {
-    expect(priceSentence("en", 19999, 19999, "job", null)).toBe("It's 199 dollars and 99 cents for the job.");
+    expect(priceSentence("en", 19999, 19999, "job", null)).toBe("It's 199 dollars and 99 cents per job.");
     expect(priceSentence("es", 19999, 19999, "job", null)).toBe("Cuesta 199 dólares con 99 centavos por trabajo.");
   });
   it("min equal to max says one figure", () => {
@@ -33,9 +33,9 @@ describe("priceSentence", () => {
   });
   it("a range with cents keeps both amounts complete", () => {
     expect(priceSentence("en", 19999, 29999, "job", null)).toBe(
-      "It's 199 dollars and 99 cents to 299 dollars and 99 cents for the job.",
+      "It's 199 dollars and 99 cents to 299 dollars and 99 cents per job.",
     );
-    expect(priceSentence("en", 10000, 29999, "job", null)).toBe("It's 100 to 299 dollars and 99 cents for the job.");
+    expect(priceSentence("en", 10000, 29999, "job", null)).toBe("It's 100 to 299 dollars and 99 cents per job.");
   });
   it("adds the assumptions sentence", () => {
     expect(priceSentence("en", 400, 600, "sq_ft", "a standard slab.")).toBe(
@@ -47,11 +47,11 @@ describe("priceSentence", () => {
   });
   it("Q147h: an owner's whole sentences read as sentences", () => {
     expect(priceSentence("en", 10000, 20000, "job", "Depends on the cause and roof pitch. Final price after the visit.")).toBe(
-      "It's 100 to 200 dollars for the job. Depends on the cause and roof pitch. Final price after the visit.",
+      "It's 100 to 200 dollars per job. Depends on the cause and roof pitch. Final price after the visit.",
     );
   });
   it("blank assumptions add nothing", () => {
-    expect(priceSentence("en", 400, 600, "job", "  ")).toBe("It's 4 to 6 dollars for the job.");
+    expect(priceSentence("en", 400, 600, "job", "  ")).toBe("It's 4 to 6 dollars per job.");
   });
 });
 

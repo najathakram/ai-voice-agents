@@ -387,7 +387,8 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
     const talk = prompt().split("\n").find((l) => l.startsWith("How you talk:")) ?? "";
     expect(talk.split(/\s+/).length).toBeGreaterThan(20);
     expect(talk.split(/\s+/).length).toBeLessThanOrEqual(120);
-    expect(talk).toMatch(/anyone in danger, skip all this: say the safety line before anything else\.$/);
+    expect(talk).toMatch(/anyone in danger, skip all this: follow the safety rule at once, and say nothing before its line\.$/);
+    expect(talk).toContain("Repeat back only a phone number, an address or a visit you're about to book.");
     expect(prompt().match(/one question/g)).toHaveLength(1);
   });
 
@@ -449,9 +450,9 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
   });
   const live = { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] };
   it.each([
-    ["booking on", true, demo, 6830, 1258],
-    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5873, 1078],
-    ["live transfer", false, demo, 6045, 1106],
+    ["booking on", true, demo, 6859, 1264],
+    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5902, 1084],
+    ["live transfer", false, demo, 6074, 1112],
   ])("prompt length, %s", (_name, booking, knowledge, characters, words) => {
     const saved = { ...BOOKING_REVIEW };
     if (booking) Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", sha256: sha256Hex(bookingCanonical()) });

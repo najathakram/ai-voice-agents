@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { bookingCanonical } from "@/modules/receptionist/compile";
 import { DAY_NAMES, FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
+import { offerText } from "@/modules/receptionist/say";
 import { BOOKING_REVIEW } from "@/modules/receptionist/skills";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { ingestPhonicWebhook } from "@/modules/calls/ingest";
@@ -157,8 +158,12 @@ describe("auth (1) and the gate (2)", () => {
 describe("the offer (3, 4, 5)", () => {
   it("3: up to 3 distinct future starts, none over a visit or an outside busy time; the words are the fixed line", async () => {
     const { env, staff, day } = await scene(true);
-    const first = (await offered(conv(), day)).starts;
+    const { body: opening, starts: first } = await offered(conv(), day);
     expect(first.length).toBe(3);
+    // Several starts on one day are said as one phrase: the day once, not a list of full dates.
+    expect(new Set(first.slice(0, 2).map(dayOf))).toEqual(new Set([day]));
+    expect(opening.say.split(DAY_NAMES.en[Temporal.PlainDate.from(day).dayOfWeek % 7]!)).toHaveLength(2);
+    expect(opening.say).toBe(`I have ${offerText(first, "America/New_York", opening.data!.today as string, "en")}. Which works best for you?`);
     // A visit on the first start and a busy block on the second: neither is offered again.
     await hold(env, staff, first[0]!);
     env.fake.busy.set(env.calOf(staff), [{ start: first[1]!, end: new Date(Date.parse(first[1]!) + 3600_000).toISOString() }]);

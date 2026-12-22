@@ -91,7 +91,7 @@ export const FIXED_LINES = {
 export type FixedLineKey = keyof typeof FIXED_LINES;
 
 export const UNIT_PHRASE: Record<PriceUnit, Pair> = {
-  job: { en: "for the job", es: "por trabajo" },
+  job: { en: "per job", es: "por trabajo" },
   visit: { en: "a visit", es: "por visita" },
   hour: { en: "an hour", es: "por hora" },
   sq_ft: { en: "a square foot", es: "por pie cuadrado" },
