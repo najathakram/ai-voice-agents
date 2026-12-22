@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { bookingApproved } from "@/modules/receptionist/compile";
-import { fillLine, line, listText, slotSay } from "@/modules/receptionist/say";
+import { fillLine, line, listText, offerText, slotSay } from "@/modules/receptionist/say";
 import { voiceDepsFor } from "@/modules/scheduling/voice-deps";
 import { offerSlots } from "@/modules/scheduling/voice";
 import { toolRoute, type ToolCtx, type ToolOutcome } from "@/server/tool-handler";
@@ -18,7 +18,7 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
     const slots = offer.starts.map((start) => ({ start, say: slotSay(start, offer.timeZone, ctx.lang) }));
     return {
       status: "ok",
-      say: fillLine("slots_offer", ctx.lang, { list: listText(slots.map((s) => s.say), ctx.lang) }),
+      say: fillLine("slots_offer", ctx.lang, { list: offerText(offer.starts, offer.timeZone, offer.today, ctx.lang) }),
       data: { slots, visit_type_id: offer.visitTypeId, today: offer.today },
     };
   }

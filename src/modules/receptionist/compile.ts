@@ -49,6 +49,8 @@ export interface ToolDefinition {
   endpoint_method: "POST";
   endpoint_url: string;
   endpoint_timeout_ms: number;
+  require_speech_before_tool_call: boolean;
+  uninterruptible: boolean;
   parameters: ToolParameter[];
 }
 
@@ -129,6 +131,11 @@ const flag = (name: string, description: string, required = false): ToolParamete
 const OTHER_NUMBER = "If the caller wants to be called back on another number, use the callback tool with that number.";
 const LANG = choice("lang", "The language the caller is speaking now: en or es.", ["en", "es"], true);
 
+// Phonic makes the agent speak before every tool unless told not to: nothing may come before a safety or recording line, and a save needs no announcement.
+const QUIET_TOOLS: readonly ToolName[] = ["emergency", "decline_recording", "lead"];
+// Caller speech during a tool call cancels it, so only a look-up may be interrupted: every tool that does something runs to the end.
+const LOOKUP_TOOLS: readonly ToolName[] = ["knowledge", "pricing", "check_availability"];
+
 const toolDef =
   (base: string) =>
   (name: ToolName, description: string, parameters: ToolParameter[]): ToolDefinition => ({
@@ -139,6 +146,8 @@ const toolDef =
     endpoint_method: "POST",
     endpoint_url: `${base}/api/tools/${name}`,
     endpoint_timeout_ms: TOOL_TIMEOUT_MS,
+    require_speech_before_tool_call: !QUIET_TOOLS.includes(name),
+    uninterruptible: !LOOKUP_TOOLS.includes(name),
     parameters: [...parameters, LANG],
   });
 
@@ -146,7 +155,7 @@ const toolDef =
 export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
   const def = toolDef(baseUrl.replace(/\/+$/, ""));
   return [
-    def("check_availability", "Find open visit times. Say the answer exactly, except when you called only to read the today value: then say nothing from it, unless it asks what kind of visit. Never offer a time this tool did not give you.", [
+    def("check_availability", "Find open visit times. When you called only to read the today value, say nothing from the answer, unless it asks what kind of visit. Never offer a time this tool did not give you.", [
       str("visit_type", "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said."),
       str("date_from", "The first day the caller can do, as YYYY-MM-DD. Leave empty for the soonest times."),
       str("time_from", "The earliest time of day the caller can do, as HH:MM in 24 hour time. Use 12:00 for the afternoon. Leave empty for any time."),
@@ -162,7 +171,7 @@ export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
   ];
 }
 
-const BOOKING_LINE_KEYS = ["slots_offer", "slot_time", "or", "which_visit", "no_slots", "confirm_first", "need_name", "booked", "booking_pending", "slot_gone", "already_booked"] as const;
+const BOOKING_LINE_KEYS = ["slots_offer", "slot_time", "slot_near", "or", "which_visit", "no_slots", "confirm_first", "need_name", "booked", "booking_pending", "slot_gone", "already_booked"] as const;
 
 /**
  * The text the owner approves for booking (BOOKING_REVIEW.sha256 is its sha256): the v2 skill, the two tool definitions
@@ -196,7 +205,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
   const base = baseUrl.replace(/\/+$/, "");
   const def = toolDef(base);
   return [
-    def("knowledge", "Look up an approved company fact. Say the answer exactly.", [
+    def("knowledge", "Look up an approved company fact.", [
       choice("topic", "What the caller asks about.", KNOWLEDGE_TOPICS, true),
       str("question", "The caller's question in a few words."),
     ]),
@@ -205,7 +214,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),
     ]),
-    def("lead", `Save what the caller told you about their project. Call again when you learn more. ${OTHER_NUMBER}`, [
+    def("lead", `Save what the caller told you about their project. Call again when you learn more. Once it is saved, just carry on; do not announce it. ${OTHER_NUMBER}`, [
       str("caller_name", "The caller's name."),
       str("callback_number", `A number to call back, as the caller said it. ${OTHER_NUMBER}`),
       str("scope", "What the caller needs done."),
@@ -246,6 +255,10 @@ function spanishGate(
   return { additional: on ? ["es"] : [], coverage };
 }
 
+const HOW_YOU_TALK =
+  "How you talk: warm, relaxed and brief, in everyday words and contractions. React in a few words to what they said, then ask one question. Vary okay, sure and got it, or skip them. If something went wrong, say you're sorry to hear it, without taking blame, arguing or promising a fix. Let people finish and think. Repeat back only a phone number, an address or a visit you're about to book. When they seem done, ask once if there's anything else, then a short goodbye. With gas, carbon monoxide or anyone in danger, skip all this: follow the safety rule at once, and say nothing before its line.";
+const TOOL_ANSWERS =
+  "Tool answers: say one exactly when told to. Put the others briefly in your own words, but keep every name, number, day, time and condition, and add no fact, time or promise.";
 const ENGLISH_ONLY = "Answer in English. Pass lang en to every tool.";
 const RECORDING_RULE =
   "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept. If the first thing the caller says is no, or starts with no as an answer (not like no heat or no hot water), and it is not clear that the recording is fine with them, ask once: Is it okay if we keep the recording? If they say yes, carry on. If they say no, or do not clearly say yes, use decline_recording. If they mention danger instead, or refuse the recording and mention danger, the danger rule comes first: say the safety line, then use decline_recording, do not say its answer, and say only the safety line again. A no later in the call, to another question, is not about the recording.";
@@ -302,7 +315,9 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
   emergencyLines.push(DANGER_STOP, DANGER_OTHER, fx(`${URGENT_NO_DANGER} ${transfer ? URGENT_TRANSFER : URGENT_CALLBACK}`));
   if (k.emergency.script) emergencyLines.push(`Only when nobody is in danger, you may also say this from the business: ${k.emergency.script}`);
   const parts = [
-    `You are the virtual receptionist for ${input.tenant.name}. You are not a person and you never imply you are one. Keep answers short and natural, one question at a time. Speak only company facts you were given here or by a tool.`,
+    `You are the virtual receptionist for ${input.tenant.name}. You are not a person and you never imply you are one. Speak only company facts you were given here or by a tool.`,
+    HOW_YOU_TALK,
+    fx(TOOL_ANSWERS),
     "Approved facts:\n" + factsSummary(k, input.tenant.name),
     "Skills:\n" + fx([SKILLS.discovery, SKILLS.priceShopping, SKILLS.intake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n")),
     ...(spanish ? [fx(PROMPT_SWITCH), fx(SPANISH_FACTS_RULE)] : [fx(ENGLISH_ONLY)]),

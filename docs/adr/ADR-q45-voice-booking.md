@@ -75,7 +75,7 @@ UNVERIFIED (do not rely on them; the design covers each):
 - U1 Whether Phonic retries a tool call (on timeout, 5xx or cancel). Covered: three idempotency layers.
 - U2 What the agent does with a non-2xx, a timeout or a non-JSON body. Covered: we always answer 200 JSON inside 4.5 s; a 401 is a setup fault and is tested in staging (G4).
 - U3 Whether a cancelled sync call aborts our HTTP request. Covered: the work continues server-side; the retry replays.
-- U4 Whether `uninterruptible` and `can_run_during_user_speech` are accepted on `custom_webhook` (the flag-by-type table was not readable). Not sent in v1.
+- U4 Whether `can_run_during_user_speech` is accepted on `custom_webhook` (the flag-by-type table was not readable). Not sent. Since Q154 `uninterruptible` IS sent on every tool (the Phonic 0.33.12 request types allow it on a sync `custom_webhook`; not yet tried live): true for each tool that does something, `book_visit` included, false for the look-ups (knowledge, pricing, check_availability). `require_speech_before_tool_call` is sent too: false for emergency, decline_recording and lead.
 - U5 Whether `twilio_call_sid` appears in tool `call_info`. Not used.
 - U6 How array-form `boolean` parameters show up in the body (true/false JSON, or a string). Covered: the server accepts only JSON `true`. A string `"true"` is refused as `needs_info`, and G4 checks it on staging.
 
