@@ -47,6 +47,8 @@ interface Org {
 
 let alpha: Org;
 let bravo: Org;
+/** Its own business, because a test lapses it. */
+let lapsing: Org;
 
 async function makeOrg(label: string): Promise<Org> {
   const tenant = await createTenant(db, label);
@@ -129,10 +131,11 @@ async function everywhere(org: Org, conv: string): Promise<string> {
 beforeAll(async () => {
   alpha = await makeOrg("q88-alpha");
   bravo = await makeOrg("q88-bravo");
+  lapsing = await makeOrg("q88-lapsing");
 });
 
 afterAll(async () => {
-  for (const org of [alpha, bravo]) {
+  for (const org of [alpha, bravo, lapsing]) {
     if (!org) continue;
     await db.from("billing_alerts").delete().eq("tenant_id", org.tenant.tenantId);
     await deleteTenant(db, org.tenant.tenantId);
@@ -326,6 +329,29 @@ describe("Q88 refusal to be recorded", () => {
     expect((await db.storage.from("recordings").list(folder)).data).toEqual([]);
     expect(phonic.getCount(conv)).toBe(0);
     expect(phonic.calls.filter((c) => c.op === "delete" && c.id === conv)).toHaveLength(1);
+  });
+
+  it("refused through the tool, then the business lapses before the webhook: still refused, and the delete is queued", async () => {
+    const conv = conversationId();
+    expect((await tool(decline, lapsing, conv)).status).toBe("ok");
+    const t = lapsing.tenant.tenantId;
+    const customer = await db.from("billing_customers").insert({ tenant_id: t, stripe_customer_id: `cus_q88${randomBytes(6).toString("hex")}` }).select("id").single();
+    expect(customer.error).toBeNull();
+    const sub = await db.from("billing_subscriptions").insert({
+      tenant_id: t, customer_id: customer.data!.id, stripe_subscription_id: `sub_q88${randomBytes(6).toString("hex")}`,
+      plan_code: "standard", status: "canceled", stripe_updated_at: new Date().toISOString(),
+    });
+    expect(sub.error).toBeNull();
+
+    // The lapse is real: another call of this business, with no tool run, is only counted.
+    const other = conversationId();
+    await ended(lapsing, other);
+    expect(await callOf(other)).toBeNull();
+
+    await ended(lapsing, conv);
+    await expectDropped(lapsing, conv);
+    const { data: held } = await db.from("service_held_calls").select("provider_conversation_id").eq("tenant_id", t);
+    expect(held).toEqual([{ provider_conversation_id: other }]);
   });
 
   it("another business cannot set it", async () => {
