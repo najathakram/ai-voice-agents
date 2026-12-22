@@ -4,7 +4,9 @@ import { z } from "zod";
 import type { PhonicWriter } from "@/integrations/phonic/client";
 import { createRecordingNotifier } from "@/modules/billing/notifier";
 import { runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
-import { HOLDING_GREETING, HOLDING_PROMPT, OUT_OF_SERVICE_GREETING, OUT_OF_SERVICE_PROMPT } from "@/modules/receptionist/holding-lines";
+import { currentFixedLinesSha256 } from "@/modules/receptionist/compile";
+import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
+import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
 import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
 import { FakeSms, makeCallerJob, makeOwnerJob, NOON } from "../support/fake-sms";
 
@@ -17,6 +19,8 @@ const at = (days: number) => new Date(NOW.getTime() + days * DAY).toISOString();
 const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const OUT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
+const DANGER = "If anyone is in danger, get to a safe place and call 911.";
+const GREETING = `Thanks for calling. ${DANGER} We cannot take your call right now. Please try again later. Goodbye.`;
 
 type Row = Record<string, unknown>;
 
@@ -83,6 +87,7 @@ const { ingestPhonicWebhook } = await import("@/modules/calls/ingest");
 const { sendText } = await import("@/modules/texts/send");
 const { createServiceHoldStore, runServiceHold } = await import("@/modules/receptionist/service-hold");
 const { supabaseReconcileStore } = await import("@/modules/calls/reconcile");
+const { POST: emergency } = await import("@/app/api/tools/emergency/route");
 
 beforeEach(() => {
   auth = { ...auth, tenantId: OUT };
@@ -119,6 +124,21 @@ describe("one in service decision", () => {
   });
 });
 
+describe("the holding line words", () => {
+  it("the greeting is the ruled text", () => {
+    expect(HOLDING_GREETING).toBe("Thanks for calling. If anyone is in danger, get to a safe place and call 911. We cannot take your call right now. Please try again later. Goodbye.");
+  });
+
+  it("the prompt carries both fixed safety lines word for word, promises no callback and leaves the fixed lines alone", () => {
+    expect(HOLDING_PROMPT).toContain(`say only this: ${FIXED_LINES.safety_gas.en} `);
+    expect(HOLDING_PROMPT).toContain(`say only this: ${FIXED_LINES.safety_co.en} `);
+    expect(HOLDING_PROMPT).toContain(`For any other emergency, say only this: ${DANGER} `);
+    expect(HOLDING_PROMPT).toContain(`say once: ${DANGER} We cannot take your call right now. Please try again later. Goodbye. `);
+    expect(HOLDING_PROMPT).not.toContain("I will ask someone");
+    expect(currentFixedLinesSha256()).toBe("fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4");
+  });
+});
+
 describe("tool routes", () => {
   const request = () =>
     new Request("http://localhost/api/tools/x", { method: "POST", body: JSON.stringify({ lang: "en", call_info: { conversation_id: "conv-1" } }) });
@@ -126,10 +146,24 @@ describe("tool routes", () => {
   const answer = async (safety: boolean) =>
     (await (await toolRoute({ tool: safety ? "emergency" : "lead", schema: z.object({}), run, ...(safety ? { safetyAnswer: () => "SAFE" } : {}) })(request())).json()) as { status: string; say: string };
 
+  it.each([
+    ["gas", FIXED_LINES.safety_gas.en],
+    ["carbon_monoxide", FIXED_LINES.safety_co.en],
+    ["other", DANGER],
+    [undefined, DANGER],
+    ["no body", DANGER],
+  ])("out of service: the emergency tool, kind %s, says its safety line and writes nothing", async (kind, said) => {
+    db = lapsed();
+    const body = kind === "no body" ? "not json" : JSON.stringify({ kind, lang: "en", call_info: { conversation_id: "conv-1" } });
+    const res = await emergency(new Request("http://localhost/api/tools/emergency", { method: "POST", body }));
+    expect(await res.json()).toEqual({ status: "ok", say: said, data: null });
+    expect(db.rpcs).toEqual([]);
+  });
+
   it.each([false, true])("out of service: the holding line, nothing run and nothing written (safety tool: %s)", async (safety) => {
     db = lapsed();
     run.mockClear();
-    expect(await answer(safety)).toMatchObject({ say: OUT_OF_SERVICE_GREETING });
+    expect(await answer(safety)).toMatchObject({ say: safety ? DANGER : GREETING });
     expect(run).not.toHaveBeenCalled();
     expect(db.rpcs).toEqual([]);
   });
@@ -265,7 +299,8 @@ describe("switching the live agent", () => {
   it("switches to the holding line with no tools, and a replay writes nothing", async () => {
     const w = hold();
     expect(await w.run()).toMatchObject({ switched: 1, failed: 0 });
-    expect(w.live.writes).toEqual([{ generate_welcome_message: false, welcome_message: OUT_OF_SERVICE_GREETING, system_prompt: OUT_OF_SERVICE_PROMPT, tools: [] }]);
+    // Exactly these keys: no pause or interrupt setting, which a publish would not take back.
+    expect(w.live.writes).toEqual([{ generate_welcome_message: false, welcome_message: GREETING, system_prompt: HOLDING_PROMPT, tools: [] }]);
     expect(await w.run()).toMatchObject({ switched: 0, failed: 0 });
     expect(w.live.writes).toHaveLength(1);
     expect(new Set(w.notifier.sent.map((n) => n.dedupeKey))).toEqual(new Set([`service_held:${OUT}:${NOW.toISOString()}`]));
@@ -295,12 +330,13 @@ describe("switching the live agent", () => {
     expect(w.marks.size).toBe(0);
   });
 
-  it("an agent never published goes back to the connect step's holding line", async () => {
+  it("an agent never published keeps the same holding line on restore", async () => {
     const w = hold({ published: null });
     await w.run();
     w.tenants[OUT] = "in_service";
     expect(await w.run()).toMatchObject({ restored: 1 });
-    expect(w.live.agent).toMatchObject({ welcome_message: HOLDING_GREETING, system_prompt: HOLDING_PROMPT, tools: [] });
+    expect(w.live.agent).toMatchObject({ welcome_message: GREETING, system_prompt: HOLDING_PROMPT, tools: [] });
+    expect(w.live.writes).toHaveLength(1);
     expect(w.sent).toEqual([]);
   });
 

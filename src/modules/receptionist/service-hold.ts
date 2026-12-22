@@ -5,17 +5,17 @@ import { createLapsedServiceStore } from "@/modules/billing/lapsed-service";
 import type { BillingNotifier } from "@/modules/billing/notifier";
 import { getActivePlan } from "@/modules/billing/plan";
 import { readServiceState, type ServiceState } from "@/modules/billing/service-state";
-import { HOLDING_GREETING, HOLDING_PROMPT, OUT_OF_SERVICE_GREETING, OUT_OF_SERVICE_PROMPT } from "./holding-lines";
+import { HOLDING_GREETING, HOLDING_PROMPT } from "./holding-lines";
 import type { ReleaseDb, ReleaseResult } from "./releases";
 import { SERVICE_RPC } from "./types";
 
 /**
  * Q104: keeps each live agent in step with "in service" (billing/service-state.ts). Run by the billing job, so it retries
  * every 15 minutes until it has worked.
- *  - Out of service: the agent gets the out-of-service greeting and prompt with no tools. The agent is READ first and after
+ *  - Out of service: the agent gets the holding greeting and prompt with no tools. The agent is READ first and after
  *    the write, so a replay writes nothing, and a change made since (a publish that slipped through) is put back.
- *  - Back in service: the published release is sent again through the publish code; an agent never published goes back to
- *    the connect step's holding line.
+ *  - Back in service: the published release is sent again through the publish code; an agent never published keeps the
+ *    holding line (the same one the connect step writes).
  *  - `agents.service_hold_since` is written before the first provider write and cleared only after a restore worked.
  *  - A state that cannot be read changes nothing either way (counted). Every failed switch or restore alerts staff.
  * The phone number is never released here: staff do that by hand (docs/09-operations.md).
@@ -65,15 +65,16 @@ export interface ServiceHoldSummary {
   deferred: number;
 }
 
-async function say(deps: ServiceHoldDeps, agentId: string, greeting: string, prompt: string): Promise<boolean> {
+/** Writes the holding line unless the agent already has it. True when it wrote. */
+async function hold(deps: ServiceHoldDeps, agentId: string): Promise<boolean> {
   const matches = async () => {
     const r = await deps.phonic.getAgent(agentId);
     if (!r.ok) throw new Error("agent_read_failed");
     const a = r.data;
-    return a.welcome_message === greeting && a.system_prompt === prompt && a.tools.length === 0 && (a.generateWelcomeMessage ?? false) === false;
+    return a.welcome_message === HOLDING_GREETING && a.system_prompt === HOLDING_PROMPT && a.tools.length === 0 && (a.generateWelcomeMessage ?? false) === false;
   };
   if (await matches()) return false;
-  const patched = await deps.phonic.updateAgent(agentId, { generate_welcome_message: false, welcome_message: greeting, system_prompt: prompt, tools: [] });
+  const patched = await deps.phonic.updateAgent(agentId, { generate_welcome_message: false, welcome_message: HOLDING_GREETING, system_prompt: HOLDING_PROMPT, tools: [] });
   if (!patched.ok) throw new Error("agent_write_failed");
   if (!(await matches())) throw new Error("agent_mismatch");
   return true;
@@ -122,7 +123,7 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
           continue;
         }
         if (!sent.ok) throw new Error("restore_failed");
-      } else if (!(await leased(deps, agent.agentId, async () => void (await say(deps, agent.providerAgentId, HOLDING_GREETING, HOLDING_PROMPT))))) {
+      } else if (!(await leased(deps, agent.agentId, async () => void (await hold(deps, agent.providerAgentId))))) {
         summary.deferred += 1;
         continue;
       }
@@ -148,7 +149,7 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
         const since = await deps.store.mark(agent.tenantId, agent.agentId, true);
         // Before the provider write, so staff hear of the business even when the switch fails (L-094). One per spell.
         await deps.notifier.notify({ kind: "service_held", tenantId: agent.tenantId, subjectId: null, dedupeKey: `service_held:${agent.tenantId}:${since}` });
-        if (await say(deps, agent.providerAgentId, OUT_OF_SERVICE_GREETING, OUT_OF_SERVICE_PROMPT)) summary.switched += 1;
+        if (await hold(deps, agent.providerAgentId)) summary.switched += 1;
       });
       if (!ran) summary.deferred += 1;
     } catch {
