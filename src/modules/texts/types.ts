@@ -40,18 +40,6 @@ export const TEXT_SKIP_REASONS = [
 ] as const;
 export type TextSkipReason = (typeof TEXT_SKIP_REASONS)[number];
 
-export type TextStatus = "waiting" | "held" | "sending" | "unknown" | "sent" | "delivered" | "undelivered" | "failed" | "skipped";
-
-/** Monotonic order of the progress statuses. The terminal ones (undelivered, failed, skipped) are outside it. */
-export const STATUS_RANK: Readonly<Record<"waiting" | "held" | "sending" | "unknown" | "sent" | "delivered", number>> = {
-  waiting: 0,
-  held: 1,
-  sending: 2,
-  unknown: 3,
-  sent: 4,
-  delivered: 5,
-};
-
 export type SenderScope = "platform" | "tenant";
 export type SenderState = "not_set_up" | "pending" | "ready" | "suspended";
 

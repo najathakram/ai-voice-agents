@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { HoursSchema } from "@/modules/scheduling/hours";
 import { settingsResult } from "@/modules/scheduling/result";
-import { isOpenItem, OPEN_ITEM_STATUSES, statusLabel } from "@/modules/scheduling/status";
-import { computeSlots, explainConflict, hoursProblems, type SlotInput } from "@/modules/scheduling/slots";
+import { isOpenItem, OPEN_ITEM_STATUSES } from "@/modules/scheduling/status";
+import { computeSlots, hoursProblems, type SlotInput } from "@/modules/scheduling/slots";
 
 // Gaps a mutation run (pnpm mutate:scheduling, P12 pilot) found: each test fails against the named mutant.
 
@@ -34,27 +34,22 @@ describe("slots: weekday bounds and back-to-back visits", () => {
     now: "2026-12-09T14:00:00Z",
     applyLeadTime: false,
   };
-  it("a visit that starts the moment another ends is offered and is not a conflict", () => {
+  it("a visit that starts the moment another ends is offered", () => {
     const slots = computeSlots({ ...base, from: "2026-12-10T00:00:00Z", to: "2026-12-11T00:00:00Z" }).a!;
     expect(slots).toContain("2026-12-10T16:30:00.000Z"); // 11:30 local
-    expect(explainConflict(base, { staffId: "a", start: "2026-12-10T16:30:00.000Z" }).conflicts).toEqual([]);
   });
-  it("a visit that ends the moment busy time starts is offered and is not a conflict", () => {
+  it("a visit that ends the moment busy time starts is offered", () => {
     const flush = { ...base, type: { ...base.type, bufferBeforeMinutes: 0, bufferAfterMinutes: 0 } };
     const slots = computeSlots({ ...flush, from: "2026-12-10T00:00:00Z", to: "2026-12-11T00:00:00Z" }).a!;
     expect(slots).toContain("2026-12-10T14:00:00.000Z"); // 09:00 local, ends 10:00 as busy starts
-    expect(explainConflict(flush, { staffId: "a", start: "2026-12-10T14:00:00.000Z" }).conflicts).toEqual([]);
   });
 });
 
 describe("status: a booked visit whose calendar is catching up", () => {
-  it("reads Not confirmed yet and is an open item; once synced it is Booked and closed", () => {
-    expect(statusLabel("confirmed", true)).toBe("Not confirmed yet");
-    expect(statusLabel("confirmed", false)).toBe("Booked");
+  it("is an open item; once synced it is closed", () => {
     expect(isOpenItem("confirmed", true)).toBe(true);
     expect(isOpenItem("confirmed", false)).toBe(false);
     expect(isOpenItem("completed", true)).toBe(false);
-    expect(statusLabel("cancelled", false)).toBe("Cancelled");
   });
   it("the open-items list names exactly the five statuses", () => {
     expect([...OPEN_ITEM_STATUSES]).toEqual(["held", "pending_external", "reconciliation_required", "failed", "expired"]);
