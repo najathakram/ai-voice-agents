@@ -42,7 +42,7 @@ export function NotificationSettings({
 
   async function flip(kind: NotificationKind, next: boolean) {
     setEmailOn((s) => ({ ...s, [kind]: next }));
-    const r = await setEmailPref({ tenantId, kind, email: next });
+    const r = await setEmailPref({ tenantId, kind, email: next }).catch(() => ({ ok: false as const, code: "failed" as const }));
     if (!r.ok) {
       setEmailOn((s) => ({ ...s, [kind]: !next }));
       notify(failureText(r.code), { failure: true });

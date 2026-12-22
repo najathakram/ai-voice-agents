@@ -52,11 +52,11 @@ export async function freeTimes(input: {
   }
 }
 
-/** The customers a new visit can be for (RLS read, this business only; the first 200 by name). Never a raw error. */
+/** The customers a new visit can be for (RLS read, this business only; the 200 most recently active). Never a raw error. */
 export async function customerChoices(): Promise<{ ok: true; customers: Array<{ id: string; label: string }> } | { ok: false }> {
   const ctx = await requireMembership();
   try {
-    const r = await (await createClient()).from("contacts").select("id, name, phone_e164").eq("tenant_id", ctx.active.tenantId).is("merged_into_id", null).order("name", { nullsFirst: false }).limit(200);
+    const r = await (await createClient()).from("contacts").select("id, name, phone_e164").eq("tenant_id", ctx.active.tenantId).is("merged_into_id", null).order("last_activity_at", { ascending: false }).limit(200);
     if (r.error) return { ok: false };
     const customers = (r.data as Array<{ id: string; name: string | null; phone_e164: string | null }>).flatMap((c) => {
       const label = c.name ?? (c.phone_e164 ? formatPhone(c.phone_e164) : null);

@@ -69,8 +69,10 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
 
   async function flipCaller(next: boolean) {
     setState((s) => ({ ...s, showCaller: next }));
-    const endpoint = await currentEndpoint(api);
-    const r = endpoint ? await setPushDetail({ tenantId, endpoint, show: next }) : { ok: false as const, code: "failed" };
+    const failed = { ok: false as const, code: "failed" as const };
+    const r = await currentEndpoint(api)
+      .then((endpoint) => (endpoint ? setPushDetail({ tenantId, endpoint, show: next }) : failed))
+      .catch(() => failed);
     if (!r.ok) {
       setState((s) => ({ ...s, showCaller: !next }));
       notify(failureText(r.code), { failure: true });

@@ -95,12 +95,12 @@ function useRun() {
  * The open form of an Edit-in-place list. Anything that would drop typed text (another Edit, Remove, Approve) asks first via
  * `ask`; a reload or tab close warns (Q71). `onChange` runs when a form opens or closes (clears a stale field error).
  */
-function useEditing<T extends object>(onChange?: () => void) {
+function useEditing<T extends object>(saving: boolean, onChange?: () => void) {
   const [editing, setEditing] = useState<T | null>(null);
   const [start, setStart] = useState<T | null>(null);
   const [asking, setAsking] = useState<(() => void) | null>(null);
   const dirty = editing !== null && JSON.stringify(editing) !== JSON.stringify(start);
-  useUnsavedGuard(dirty);
+  useUnsavedGuard(dirty && !saving);
   const begin = (next: T) => {
     setEditing(next);
     setStart(next);
@@ -191,7 +191,7 @@ export function Wording({ wording, revision, typing }: { wording: StoredWording 
   const tenantId = useTenantStamp();
   const { busy, status, run } = useRun();
   const [typed, setTyped] = useState<{ greeting: string; recordingNotice: string } | null>(null);
-  useUnsavedGuard(typed !== null);
+  useUnsavedGuard(typed !== null && !busy);
   // The status line outlives the form: after a good save the form is gone and "Saved" is still said.
   if (!wording && !status) return null;
   const value = typed ?? { greeting: wording?.greeting ?? "", recordingNotice: wording?.recordingNotice ?? "" };
@@ -257,7 +257,7 @@ function Faqs(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void
 function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void; ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
   const { ids, busy, status, run, onTyping } = p;
   const tenantId = useTenantStamp();
-  const { editing, dirty, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  const { editing, dirty, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>(busy);
   useEffect(() => {
     onTyping(dirty);
     return () => onTyping(false);
@@ -351,7 +351,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
   const ids = useId();
   const tenantId = useTenantStamp();
   const { busy, refreshing, status, fieldError: fe, run, clearFieldError } = useRun();
-  const { editing, setEditing, asking, begin, open, close, keep, discard } = useEditing<PriceDraft>(clearFieldError);
+  const { editing, setEditing, asking, begin, open, close, keep, discard } = useEditing<PriceDraft>(busy, clearFieldError);
   // Keyboard focus never drops to the page: a form that opens takes it (Service), a saved draft passes it to its Approve once the
   // refreshed list is in, and an approval passes it to the status line (the Approve button is gone by then).
   const serviceRef = useRef<HTMLInputElement>(null);
@@ -540,7 +540,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
   const [typedPhone, setTypedPhone] = useState<string | null>(null);
   const label = typedLabel ?? transfer?.label ?? "";
   const phone = typedPhone ?? transfer?.phone ?? "";
-  useUnsavedGuard(label !== (transfer?.label ?? "") || phone !== (transfer?.phone ?? ""));
+  useUnsavedGuard(!busy && (label !== (transfer?.label ?? "") || phone !== (transfer?.phone ?? "")));
 
   return (
     <section aria-labelledby="transfer-heading" className={card} data-testid="transfer-section">
