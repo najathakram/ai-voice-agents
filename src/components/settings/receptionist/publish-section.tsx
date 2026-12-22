@@ -57,7 +57,7 @@ export function PublishSection({
       {status?.text ?? ""}
     </p>
   );
-  async function useStandardNotice(greeting: string) {
+  async function saveStandardNotice(greeting: string) {
     setBusy(true);
     setStatus(null);
     try {
@@ -79,7 +79,7 @@ export function PublishSection({
       </p>
       {opening.ownNotice ? (
         <div>
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined} onClick={() => useStandardNotice(opening.greeting)}>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined} onClick={() => saveStandardNotice(opening.greeting)}>
             Use the standard notice
           </Button>
         </div>
