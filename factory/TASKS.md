@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-239 tasks: 9 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 189 done.
+240 tasks: 9 in progress; 21 waiting on the owner; 21 queued; 0 waiting for the merge; 189 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -18,7 +18,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | P64 | Hosted sign-up opening (C2): PR-1 neutral auth answers and sign-up flag, PR-2 Turnstile captcha, hosted config | Open sign-up on staging, then production after run A, soak, Terms and E01 | IN_PROGRESS | nothing | 8h | 2026-12-24 | Panel Full 2026-12-18 O1 amended (local decision); PR-1 builder started; owner boxes 1-6 open; PR 138 (PR-1) merged 3bbd6c5 2026-12-18 with owner-approved text; PR-2 Turnstile building; owner: open only after captcha live and lawyer-checked Terms; PR 140 (P... |
 | 6 | Q104 | MAJOR: a canceled, lapsed or suspended business keeps getting answered calls and caller texts with no staff alert | Staff alert and runbook now; stop rule after owner ruling | IN_PROGRESS | nothing | 3h | 2026-12-23 | Launch audit bug hunt 2026-12-18 (local report); owner to rule on stopping service; PR 147 merged bec1d03: staff alert service_after_lapse only; stopping service is owner decision; Owner 2026-12-21: holding line only, nothing stored but a count, number rele... |
 | 7 | P67 | Safety-word check flags urgent calls the AI missed; protective alerts on by default for new businesses | Unflagged-emergency paths 1 to 0 | IN_PROGRESS | nothing | 0.5d | 2026-12-23 | Launch plan 2026-12-18 (local); word list and defaults need owner approval; Word list and default emails ruled 2026-12-21; PR 152 open. |
-| 8 | P69 | Honest first-run status on Today, setup, Publish and invites | False status screens 4 to 0 | IN_PROGRESS | nothing | 1d | 2026-12-23 | Launch plan 2026-12-18 (local); wording needs owner approval; Wording ruled 2026-12-21; PR 151 open, in review. |
+| 8 | P69 | Honest first-run status on Today, setup, Publish and invites | False status screens 4 to 0 | IN_PROGRESS | nothing | 1d | 2026-12-23 | Launch plan 2026-12-18 (local); wording needs owner approval; Wording ruled 2026-12-21; PR 151 open, first review FAIL, fixes under way. |
 | 9 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | IN_PROGRESS | nothing | 1h | 2026-12-28 | CI 2026-12-18 |
 
 ## Waiting on the owner (21)
@@ -47,7 +47,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-27 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject); date moved: needs the first real staging call (P65), which waits for the owner |
 
-## Queue, in the order it will be done (20)
+## Queue, in the order it will be done (21)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -71,6 +71,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 18 | Q121 | Publish the one-business-day reply line on the site once hello@oiee.io is proven to deliver | Add the reply-time line after a test email to hello@oiee.io arrives | NOT_STARTED | nothing | 0.5h | 2027-01-05 | the date is a planning guess (added 2026-12-21) |
 | 19 | Q122 | Put text message wording back on the site when the carrier approves texting | Change the site wording from alerts back to text messages | NOT_STARTED | nothing | 1h | 2027-01-31 | the date is a planning guess (added 2026-12-21) |
 | 20 | Q123 | Public demo phone number with the docs/28 cost guards | A number anyone can call to try oiee, with the cost limits in docs/28 | NOT_STARTED | P72 | 1d | 2027-02-15 | the date is a planning guess (added 2026-12-21) |
+| 21 | Q124 | Ask Phonic to delete its own copy of calls answered with the holding line (we store only a count, Phonic keeps the call) | Ask Phonic how to delete its copy of holding-line calls and set that up | NOT_STARTED | Q104 | 2h | 2027-01-05 | the date is a planning guess (added 2026-12-21) |
 
 ## Done (189)
 
