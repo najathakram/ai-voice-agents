@@ -188,6 +188,8 @@ export interface RefundCopyInput {
   setupFeeCents: number | null;
   /** What was sent to the bank, as recorded (setup line plus its tax). Used from "submitted" on only. */
   refundCents: number;
+  /** Why a held row waits for a person; null otherwise. */
+  holdReason?: string | null;
   /** First real customer call (ended_live) or when the refund moved (submitted, succeeded). */
   firstCallAt: string | null;
   movedAt: string | null;
@@ -215,7 +217,10 @@ export function refundCopy(i: RefundCopyInput): RefundCopy | null {
     case "failed":
       return refundReview(i);
     case "held":
-      // A held row means a person must look. No amount, no date.
+      // A held row means a person must look. No amount, no date. With no setup line and nothing to refund, say no "refund".
+      if (i.holdReason === "setup_line_missing" && i.refundCents === 0) {
+        return { summary: "Our team is checking your setup fee. You don't need to do anything.", detail: null };
+      }
       return { summary: "Our team needs to check your setup fee refund. You do not need to do anything. We will email you the result.", detail: null };
     case "submitted":
       return refundSubmitted(i);

@@ -24,6 +24,7 @@ export function RefundPanel({
     windowEndsAt: refund.windowEndsAt,
     setupFeeCents: refund.setupFeeCents,
     refundCents: refund.refundCents,
+    holdReason: refund.holdReason,
     firstCallAt: refund.firstCallAt,
     movedAt: refund.movedAt,
     cancelAfterRefund,
