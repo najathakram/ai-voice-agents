@@ -2,14 +2,15 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { createUserWithAuthenticator, nextTotpCode } from "../support/platform";
+import { confirmPath, MAILPIT, waitForMail } from "../support/team";
 import { expectNoSeriousA11yViolations, signInWithForm } from "./helpers";
 import { createMemberSessionCreds, createTenant, serviceClient } from "./world";
 
 /**
  * Q25b: a person who set up an authenticator app is at aal1 after a password reset link, and Auth refuses a new password from
  * an aal1 session ("AAL2 session is required"). The update-password page asks that person for the code first. A person with no
- * authenticator app sees the password form at once. The reset email is not sent here (the local mail allowance is spent by
- * admin.spec and team.spec); the person signs in with the password, which is the same aal1 session a reset link gives.
+ * authenticator app sees the password form at once. For those two the person signs in with the password, which is the same aal1
+ * session a reset link gives. The last two tests follow real email links through the Continue button.
  */
 function db() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) process.loadEnvFile(".env.local");
@@ -91,4 +92,60 @@ test("a reset link opened with no session says where to open it, and offers a ne
   await expectNoSeriousA11yViolations(page);
   await page.getByRole("link", { name: "Ask for a new link" }).click();
   await expect(page).toHaveURL(/\/auth\/forgot-password$/);
+});
+
+test("a reset link opened by a scanner first still works in another browser", async ({ page, browser, request }) => {
+  const { tenantId } = await createTenant(db(), "reset");
+  const person = await createMemberSessionCreds(db(), tenantId, "staff");
+  const newPassword = `New-${randomBytes(12).toString("base64url")}7b`;
+  await page.goto("/auth/forgot-password");
+  await formReady(page);
+  await page.getByLabel("Email").fill(person.email);
+  await page.getByRole("button", { name: "Send reset email" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  const mail = await waitForMail(person.email);
+  const message = (await (await fetch(`${MAILPIT}/api/v1/message/${mail.id}`)).json()) as { HTML: string };
+  // The local default template links to Auth itself; its `token` is what the hosted template gets as {{ .TokenHash }}.
+  const token = /[?&]token=([^&"]+)/.exec(message.HTML.replaceAll("&amp;", "&"))?.[1] ?? "";
+  expect(token).toMatch(/^pkce_/);
+  const link = `/auth/confirm?token_hash=${encodeURIComponent(token)}&type=recovery`;
+  expect((await request.head(link)).status()).toBe(200);
+  expect((await request.get(link)).status()).toBe(200);
+
+  const fresh = await browser.newContext({ baseURL: test.info().project.use.baseURL });
+  try {
+    const other = await fresh.newPage();
+    await other.goto(link);
+    await other.getByRole("button", { name: "Continue" }).click();
+    await expect(other.getByRole("heading", { level: 1, name: "Reset your password" })).toBeVisible({ timeout: 15_000 });
+    await formReady(other);
+    await other.getByLabel("New password").fill(newPassword);
+    await other.getByRole("button", { name: "Save new password" }).click();
+    await expect(other).not.toHaveURL(/\/auth\/update-password/, { timeout: 15_000 });
+    expect(await canSignIn(person.email, newPassword)).toBe(true);
+  } finally {
+    await fresh.close();
+  }
+});
+
+test("the button works without JavaScript and can be pressed again after Back", async ({ page, browser }) => {
+  const { tenantId } = await createTenant(db(), "nojs");
+  const person = await createMemberSessionCreds(db(), tenantId, "staff");
+  const noScript = await browser.newContext({ baseURL: test.info().project.use.baseURL, javaScriptEnabled: false });
+  try {
+    const plain = await noScript.newPage();
+    await plain.goto(await confirmPath(db(), person.email, "magiclink"));
+    await plain.getByRole("button", { name: "Continue" }).click();
+    // /join needs a session, so staying there shows the press signed the person in.
+    await expect(plain).toHaveURL(/\/join$/);
+  } finally {
+    await noScript.close();
+  }
+
+  await page.goto("/auth/confirm?token_hash=made-up&type=email");
+  const button = page.getByRole("button", { name: "Continue" });
+  await button.click();
+  await expect(page).toHaveURL(/\/auth\/error\?reason=link_invalid$/);
+  await page.goBack();
+  await expect(button).toBeEnabled();
 });
