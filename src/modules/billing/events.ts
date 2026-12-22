@@ -695,7 +695,7 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   }
   let held = result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null;
   // The database does not compare the line with the agreed amount, so the row it just made eligible is held here. A crash
-  // before this is repaired by the retry, which comes back as a duplicate.
+  // before this is repaired only by the webhook's retry (a duplicate): the sweep skips a subscription that has a payment.
   if (wrongAmount && result.d4 === "created" && result.d4State === "eligible" && result.d4Id) {
     await ctx.store.holdSetupMismatch(result.d4Id);
     held = { d4Id: result.d4Id, lineMissing: false };

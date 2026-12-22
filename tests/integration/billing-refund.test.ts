@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StripeCharge, StripeRefund } from "@/integrations/stripe/billing";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createStrictStripeFake } from "@/integrations/stripe/fake";
+import { createBillingEventStore } from "@/modules/billing/events";
 import { createRecordingNotifier } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
 import { createRefundStore, runRefundSteps, stepEligible, stepSubmit, emptyRefundSummary, type RefundDeps } from "@/modules/billing/refund";
@@ -249,6 +250,19 @@ describe("what Checkout recorded decides the D4 row, not today's plan row (prici
     await db.from("billing_plans").update({ setup_cents: 0 }).eq("active", true);
     expect((await refundRow(a.refundId)).state).toBe("eligible");
     expect((await refundRow(b.refundId)).state).toBe("not_offered");
+  });
+
+  it("Q129: a setup line of another amount is moved to held setup_mismatch, and no job step proposes or refunds it", async () => {
+    const p = await paid("d4m", { paidAgoHours: 336 + 24, terms: 59_900, line: 60_000 }); // window over: eligible would be proposed
+    expect((await refundRow(p.refundId)).state).toBe("eligible");
+    await createBillingEventStore(db).holdSetupMismatch(p.refundId);
+    expect(await refundRow(p.refundId)).toMatchObject({ state: "held", hold_reason: "setup_mismatch" });
+    const fake = createStrictStripeFake();
+    const { d } = deps({ stripe: fake.stripe });
+    await stepEligible(d, emptyRefundSummary());
+    await stepSubmit(d, emptyRefundSummary());
+    expect((await refundRow(p.refundId)).state).toBe("held");
+    expect(fake.callsOf("refunds.create")).toHaveLength(0);
   });
 });
 
