@@ -380,6 +380,25 @@ describe("processInboxBatch safety-word check (X6)", () => {
     expect(seen).not.toContain("inbox_complete");
   });
 
+  it.each([
+    ["through the tool", false],
+    ["in words", true],
+  ])("a gas report on a call refused %s: the refusal is saved, and the safety check still reads the words", async (_label, inWords) => {
+    const payload = endedPayload({ conversationId: "conv_synthetic-0004", agentId: "prov-agent", projectId: "proj-1" });
+    const items = payload.data.conversation.items as unknown as Record<string, unknown>[];
+    items[1]!.post_call_transcript = inWords ? `${danger}. please don't record me` : danger;
+    if (!inWords) items[0]!.tool_calls = [{ tool: { name: "decline_recording_0a1b2c3d4e5f" } }];
+    const { db, seen, failed } = phonicDb(stripeRow({ provider: "phonic", payload }), { data: [], error: null });
+    const reasons: unknown[] = [];
+    const client = db as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> };
+    const rpc = client.rpc;
+    client.rpc = (n, a) => (n === "urgent_intent_service" && reasons.push(a.p_reason), rpc(n, a));
+    await processInboxBatch({}, db);
+    expect(failed).toEqual([]);
+    expect(seen.filter((n) => /^(recording_refuse_service|apply_call_snapshot|urgent_intent_service)$/.test(n))).toEqual(["recording_refuse_service", "apply_call_snapshot", "urgent_intent_service"]);
+    expect(reasons).toEqual(["gas_smell"]);
+  });
+
   it("a reconciled row runs the check once", async () => {
     const conversation = fakeConversation({ id: "conv_synthetic-0002", agentId: "prov-agent", projectId: "proj-1", startedAt: new Date(), endedAgoMs: 60_000, postCall: false });
     conversation.items[1]!.live_transcript = danger;

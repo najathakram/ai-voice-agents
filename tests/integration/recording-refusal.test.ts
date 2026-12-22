@@ -15,16 +15,21 @@ import { createMemberSession, createTenant, deleteTenant, serviceClient, type Sy
 import { FakePhonic, fakeConversation } from "../support/fake-phonic";
 import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
 
-/** How many of the next refusal saves the database is made to reject (an empty conversation id). */
-const broken = vi.hoisted(() => ({ saves: 0 }));
+/** How many of the next refusal saves the database is made to reject (an empty conversation id), and one other call to fail once. */
+const broken = vi.hoisted(() => ({ saves: 0, once: "" }));
 vi.mock("@/server/supabase-admin", async (original) => {
   const real = await original<typeof import("@/server/supabase-admin")>();
   return {
     createServiceClient: () => {
       const client = real.createServiceClient();
       const rpc = client.rpc.bind(client);
-      client.rpc = ((fn: string, args: Record<string, unknown>) =>
-        rpc(fn, fn === "recording_refuse_service" && broken.saves-- > 0 ? { ...args, p_conversation_id: "" } : args)) as typeof client.rpc;
+      client.rpc = ((fn: string, args: Record<string, unknown>) => {
+        if (fn === broken.once) {
+          broken.once = "";
+          return Promise.resolve({ data: null, error: { code: "XX000" } });
+        }
+        return rpc(fn, fn === "recording_refuse_service" && broken.saves-- > 0 ? { ...args, p_conversation_id: "" } : args);
+      }) as typeof client.rpc;
       return client;
     },
   };
@@ -222,6 +227,33 @@ describe("Q88 refusal to be recorded", () => {
     expect(job).toEqual({ scope: "SYNTHETIC roof leak" });
     const { data: alerts } = await db.from("notification_events").select("id").eq("tenant_id", alpha.tenant.tenantId).eq("kind", "urgent_call");
     expect(alerts!.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["through the tool", "link_call_contact", true],
+    ["in words", "link_call_contact", false],
+    ["through the tool", "urgent_intent_service", true],
+    ["in words", "urgent_intent_service", false],
+  ])("a gas smell and a refusal %s, the job failing once at %s: one urgent alert, nothing said is kept, the delete is queued", async (_label, failing, viaTool) => {
+    const conv = conversationId();
+    if (viaTool) await tool(decline, alpha, conv);
+    const row = () => db.from("webhook_inbox").select("state").eq("dedupe_key", `conversation.ended:${conv}`).single();
+    const alerts = async () =>
+      (await db.from("notification_events").select("reason").eq("tenant_id", alpha.tenant.tenantId).eq("provider_conversation_id", conv).eq("kind", "urgent_call")).data;
+
+    broken.once = failing;
+    await ended(alpha, conv, says(viaTool ? "I smell gas in my basement." : "I smell gas in my basement. Please don't record me."), createServiceClient());
+    expect((await row()).data).toEqual({ state: "failed" });
+    // The transcript is already gone when the job runs again. Failing after the alert it exists, failing before it does not yet.
+    expect(await turnsOf((await callOf(conv))!.id)).toEqual([]);
+    expect(await alerts()).toEqual(failing === "link_call_contact" ? [{ reason: "gas_smell" }] : []);
+
+    await db.from("webhook_inbox").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("dedupe_key", `conversation.ended:${conv}`);
+    await drain(createServiceClient());
+    expect((await row()).data).toEqual({ state: "processed" });
+    expect(await alerts()).toEqual([{ reason: "gas_smell" }]);
+    expect(await callOf(conv)).toMatchObject({ urgency: "urgent" });
+    await expectDropped(alpha, conv);
   });
 
   it("a save that fails raises exactly one staff alert and claims nothing; the retry sets refused", async () => {
