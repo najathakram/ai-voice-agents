@@ -800,13 +800,18 @@ export async function syncRefunds(
   return { tenantId, outcome };
 }
 
+/**
+ * Marks and holds what the disputed charge paid for, then tells a person whatever the database found (Q141): a renewal
+ * charge has no payment row, a dispute can arrive before the first payment is saved, and a charge we cannot place still
+ * has Stripe's answer deadline. An early dispute leaves `billing_payments.disputed` false; no refund goes out on it
+ * because stepSubmit (refund.ts) re-reads the charge first.
+ */
 async function holdForDispute(ctx: EventContext, chargeId: string, disputeId: string): Promise<HandlerResult> {
   const charge = await fetched(() => ctx.stripe.charges.retrieve(chargeId));
-  if (!charge.customerId) return { tenantId: null, outcome: "no_customer" };
-  const tenantId = await ctx.store.tenantForCustomer(charge.customerId);
-  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
-  const result = await ctx.store.holdForDispute(charge.customerId, charge.id);
-  if (result.applied) await ctx.alert("dispute_opened", { tenant_id: tenantId, charge_id: charge.id, dispute_id: disputeId });
+  const tenantId = charge.customerId ? await ctx.store.tenantForCustomer(charge.customerId) : null;
+  const result = charge.customerId && tenantId ? await ctx.store.holdForDispute(charge.customerId, charge.id) : null;
+  await ctx.alert("dispute_opened", { ...(tenantId ? { tenant_id: tenantId } : {}), charge_id: charge.id, dispute_id: disputeId });
+  if (!result) return { tenantId: null, outcome: charge.customerId ? "unknown_customer" : "no_customer" };
   return { tenantId, outcome: result.applied ? (result.held ? "held" : "disputed") : (result.reason ?? "not_applied") };
 }
 
