@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-243 tasks: 7 in progress; 21 waiting on the owner; 19 queued; 0 waiting for the merge; 196 done.
+246 tasks: 9 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 196 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (7)
+## In progress (9)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -18,6 +18,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | Q117 | Safety-word check: concurrent different-reason race can raise two urgent alerts (atomic SQL insert-if-none) | Safety-word check | IN_PROGRESS | nothing | 1h | 2026-12-28 | PR 148 review 2026-12-18; builder started 2026-12-22, branch fix/q117-one-urgent-alert |
 | 6 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | IN_PROGRESS | nothing | 1h | 2026-12-28 | CI 2026-12-18; PR 161 fixes the mobile half (phones drew a streamed page twice); the scheduling-concurrency flake is still open; PR 161 merged 965ab3d (phones no longer draw a streamed page twice); three phone tests then passed only on retry (a click before... |
 | 7 | Q119 | Trial: setup Price change mid-trial with a lost checkout event charges the new price; compare prices.retrieve to checkout_setup_cents before creating the item | Trial setup price drift | IN_PROGRESS | Q99 | 1h | 2026-12-28 | PR 155 review 2026-12-18; builder started 2026-12-22, branch fix/q119-setup-price-drift |
+| 8 | Q129 | First payment is held when the setup Price changed after checkout: the handler looks for the plan's current setup Price, so a buyer correctly billed the old Price is held as setup_line_missing and is never announced as paid | Recognise the setup line that was agreed at Checkout | IN_PROGRESS | Q119 | 2h | 2026-12-24 | High: needed before any setup price change and before trials are switched on. Source: review of PR 166; added 2026-12-22; the date is a planning guess |
+| 9 | Q130 | The hourly sweep adds a setup item to an unpaid trial subscription made by hand in Stripe when the business has a setup amount from an earlier Checkout, without looking at payment history | Look at payment history before the sweep adds a setup item | IN_PROGRESS | Q119 | 1h | 2026-12-24 | Same PR as Q129. Source: review of PR 166. Before customer 1 if a trial is ever set up by hand; added 2026-12-22; the date is a planning guess |
 
 ## Waiting on the owner (21)
 
@@ -45,7 +47,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-27 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject); date moved: needs the first real staging call (P65), which waits for the owner |
 
-## Queue, in the order it will be done (19)
+## Queue, in the order it will be done (20)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -68,6 +70,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 17 | Q123 | Public demo phone number with the docs/28 cost guards | A number anyone can call to try oiee, with the cost limits in docs/28 | NOT_STARTED | P72 | 1d | 2027-02-15 | the date is a planning guess (added 2026-12-21) |
 | 18 | Q124 | Ask Phonic to delete its copy of every call we do not store (holding line, and a refused call when service lapses before the webhook) | Ask Phonic to delete its copy of every call we do not store: holding-line calls, and refused calls when service stops before the webhook, whether the refusal came in words, through the tool while already out of service, or through the tool when its first record was not written. Also find out whether Phonic can leave recording off for the holding line, because those callers hear no recording not... | NOT_STARTED | Q104 | 2h | 2026-12-31 | the date is a planning guess (added 2026-12-21); lead ruling 2026-12-22: now a gate, P72 depends on it; title widened to every call we do not store. |
 | 19 | Q127 | Team screen: changing or removing someone already removed blames the owner's role; a removed member stays active in Scheduling, so their calendar still counts for setup step 3 | Say the person is gone, and stop counting a removed member's calendar | NOT_STARTED | nothing | 2h | 2026-12-23 | builder report on PR 163, 2026-12-22 |
+| 20 | Q128 | Phone pages while they load: early taps on a first visit on a slow phone do nothing for a median 0.9 to 1.8 s; the customer page scrolls by itself on a full load; calls/outcome-chips.tsx scrolls on mount in the same way | Look again on real phones after the first live business | NOT_STARTED | P72 | 2h | 2027-01-31 | added 2026-12-22; the date is a planning guess |
 
 ## Done (196)
 
