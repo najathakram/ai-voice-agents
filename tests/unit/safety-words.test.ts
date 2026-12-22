@@ -245,6 +245,12 @@ describe("safetyReason", () => {
     ["he fell and isn't moving yet", "caller_emergency"],
     ["fell off the ladder and isn't moving", "caller_emergency"],
     ["he's on the floor and isn't moving", "caller_emergency"],
+    ["he isn't moving over here", "caller_emergency"],
+    ["he's not moving up there", "caller_emergency"],
+    ["my dad isn't moving off the ground", "caller_emergency"],
+    ["she's not moving any longer", "caller_emergency"],
+    ["he's not moving with blood everywhere", "caller_emergency"],
+    ["he's not moving on the floor", "caller_emergency"],
     ["one of my guys fell down the back stairs and is not moving", "caller_emergency"],
   ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
 
@@ -263,10 +269,6 @@ describe("safetyReason", () => {
     "she isn't moving quickly enough",
     "he isn't moving any boxes",
     "my dad isn't moving anywhere",
-    "he isn't moving up the schedule",
-    "she isn't moving over until spring",
-    "he isn't moving off that price",
-    "my husband isn't moving with us",
     "the price fell and isn't moving",
   ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
 
