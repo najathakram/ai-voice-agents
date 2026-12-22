@@ -50,10 +50,10 @@ describe("billingHealthLines", () => {
     expect(r.lines[0]).toMatch(/not set/);
   });
 
-  it("with Stripe not set up both jobs say ok because they skipped: never quiet, and the reason is a line of its own", () => {
+  it("with Stripe not set up it is never quiet, even on an older ok heartbeat, and the reason is a line of its own", () => {
     const r = billingHealthLines(well, { ...SET, stripe: false }, NOW);
     expect(r.quiet).toBe(false);
-    expect(r.lines[0]).toBe("Stripe is not set up here, so the billing jobs skip their Stripe work even when they report ok. Set the Stripe key in hosting.");
+    expect(r.lines[0]).toBe("Stripe is not set up here, so the billing jobs skip their Stripe work. Set the Stripe key in hosting.");
     expect(r.lines).toHaveLength(3);
   });
 
@@ -71,6 +71,16 @@ describe("billingHealthLines", () => {
     const stale = billingHealthLines({ ...well, billing_job: ok("2026-12-12T09:05:00.000Z") }, SET, NOW);
     expect(stale.lines[0]).toBe("The billing job last ran Dec 12, 9:05 AM UTC. It should run every 15 minutes, so it may have stopped.");
     expect(stale.lines[1]).toBe("The Stripe reconcile job last ran Dec 13, 8:37 AM UTC and ended well.");
+  });
+
+  it("a job that skipped for want of Stripe says so, not that it ended with problems (Q153)", () => {
+    const off = (at: string) => ({ last_run_at: at, last_result: "not_configured" });
+    const r = billingHealthLines({ ...well, billing_job: off("2026-12-13T09:05:00.000Z"), reconcile_job: off("2026-12-13T08:37:00.000Z") }, SET, NOW);
+    expect(r.quiet).toBe(false);
+    expect(r.lines).toEqual([
+      "The billing job last ran Dec 13, 9:05 AM UTC and skipped its Stripe work because Stripe was not set up.",
+      "The Stripe reconcile job last ran Dec 13, 8:37 AM UTC and skipped its Stripe work because Stripe was not set up.",
+    ]);
   });
 
   it("a reconcile heartbeat of partial (a mail failed) is not well", () => {

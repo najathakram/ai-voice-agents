@@ -507,7 +507,8 @@ describe("lead and callback", () => {
     const r = await call(callback, a, id, { reason: "wants a quote", best_time: "after 3", lang: "es" });
     expect(r.body).toMatchObject({ status: "ok", say: FIXED_LINES.callback_saved.en });
     const { data } = await db.from("conversation_intents").select("reason, best_time, callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback");
-    expect(data).toEqual([{ reason: "wants a quote", best_time: "after 3", callback_e164: CALLER }]);
+    // Only a number the caller spoke is stored on the request (Q148); the customer is still the caller id's.
+    expect(data).toEqual([{ reason: "wants a quote", best_time: "after 3", callback_e164: null }]);
 
     const other = conv();
     const withheld = await call(callback, a, other, { reason: "call me", lang: "en" }, { from: "anonymous" });
@@ -530,6 +531,17 @@ describe("lead and callback", () => {
     expect(owner?.name).not.toBe("Other Customer");
     const { data } = await db.from("conversation_intents").select("callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback");
     expect(data).toEqual([{ callback_e164: spoken }]);
+  });
+
+  it("callback: a later request without a number keeps the one asked for, and a new number wins (Q148)", async () => {
+    const id = conv();
+    const request = async () =>
+      (await db.from("conversation_intents").select("best_time, callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback").single()).data;
+    expect((await call(callback, a, id, { reason: "quote", callback_number: "(555) 010-0098" })).body?.status).toBe("ok");
+    expect((await call(callback, a, id, { reason: "quote", best_time: "after 4" })).body?.status).toBe("ok");
+    expect(await request()).toEqual({ best_time: "after 4", callback_e164: "+15550100098" });
+    expect((await call(callback, a, id, { reason: "quote", callback_number: "(555) 010-0097" })).body?.status).toBe("ok");
+    expect(await request()).toEqual({ best_time: "after 4", callback_e164: "+15550100097" });
   });
 
   it("tenant B's intents and leads for the same conversation id stay in tenant B", async () => {
