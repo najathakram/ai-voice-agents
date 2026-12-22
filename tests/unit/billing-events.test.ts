@@ -138,6 +138,8 @@ function harness(opts: {
   clock?: () => number;
   refundResult?: { applied: boolean; d4Id?: string; d4State?: string };
   firstPayment?: FirstPaymentAnswer | ((call: number) => FirstPaymentAnswer);
+  /** What the database answers to holdForDispute; `unknown_payment` when no payment row has the charge. */
+  disputeResult?: { applied: boolean; held: boolean; reason?: string };
   /** What the business's setup fee row reads as (null: none); an Error makes the read fail. */
   setupFee?: SetupFeeRow | null | Error;
   /** The plan the subscription is on (default: the test plan with a setup fee). */
@@ -189,7 +191,7 @@ function harness(opts: {
     },
     holdForDispute: async (c, ch) => {
       record("holdForDispute", { c, ch });
-      return { applied: true, held: true };
+      return opts.disputeResult ?? { applied: true, held: true };
     },
     periodsAwaitingOverage: async () => opts.periods ?? [],
     overageToFinalReview: async (id, from) => {
@@ -1351,6 +1353,32 @@ describe("refund and dispute events", () => {
     );
     expect(h.writes.holdForDispute?.[0]).toEqual({ c: "cus_A", ch: "ch_1" });
     expect(h.alerts.map((a) => a.kind)).toEqual(["dispute_opened"]);
+  });
+
+  // Q141: a dispute has an answer deadline, so a person hears of every one, placed or not.
+  const disputed = payload({ event_type: "charge.dispute.created", object_id: "dp_1", charge_id: "ch_1", customer_id: null });
+  const disputeWorld = { charges: { retrieve: async () => charge({ disputed: true }) } };
+  const noPaymentRow = { applied: false, held: false, reason: "unknown_payment" };
+
+  it("a dispute with no payment row (a renewal, or before the first payment is saved) still alerts, under the same key", async () => {
+    const early = harness({ stripe: disputeWorld, disputeResult: noPaymentRow });
+    await handleStripeInboxRow({ payload: disputed }, early.deps);
+    expect(early.alerts).toEqual([{ kind: "dispute_opened", ids: { tenant_id: TENANT_A, charge_id: "ch_1", dispute_id: "dp_1" } }]);
+    // Handled again after the payment was saved (a retry): the row is marked, and it is the same message, not a second one.
+    const late = harness({ stripe: disputeWorld });
+    await handleStripeInboxRow({ payload: disputed }, late.deps);
+    const key = (a: (typeof late.alerts)[number]) => notificationForAlert(a.kind, a.ids).dedupeKey;
+    expect(key(late.alerts[0]!)).toBe(key(early.alerts[0]!));
+  });
+
+  it("a dispute on a charge we cannot place (no customer, or one not linked) alerts with no business and writes nothing", async () => {
+    for (const customerId of ["cus_unlinked", null]) {
+      const h = harness({ stripe: { charges: { retrieve: async () => charge({ disputed: true, customerId }) } } });
+      expect(await handleStripeInboxRow({ payload: disputed }, h.deps)).toBeNull();
+      expect(h.alerts).toEqual([{ kind: "dispute_opened", ids: { charge_id: "ch_1", dispute_id: "dp_1" } }]);
+      expect(h.writes.holdForDispute).toBeUndefined();
+      expect(notificationForAlert(h.alerts[0]!.kind, h.alerts[0]!.ids)).toMatchObject({ kind: "billing_attention", tenantId: null });
+    }
   });
 });
 

@@ -67,6 +67,26 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect(await stripe.customers.retrieve("cus_deleted")).toBeNull();
   });
 
+  // Q140: the portal cancels a flexible billing mode subscription with cancel_at and leaves cancel_at_period_end false.
+  it.each<[string, boolean, number | null, boolean]>([
+    ["cancel_at at the period end", false, 2_000_000_000, true],
+    ["cancel_at inside the period", false, 1_999_000_000, true],
+    ["cancel_at after the period end renews first", false, 2_000_000_001, false],
+    ["no cancel_at (never cancelled, or the cancel was undone)", false, null, false],
+    ["cancel_at_period_end alone", true, null, true],
+  ])("subscription ending: %s", async (_name, atPeriodEnd, cancelAt, ending) => {
+    const items = sub.items as { data: Array<Record<string, unknown>> };
+    const answer = {
+      ...sub,
+      cancel_at: cancelAt,
+      cancel_at_period_end: atPeriodEnd,
+      items: { ...items, data: [{ ...items.data[0], current_period_start: 1_990_000_000, current_period_end: 2_000_000_000 }] },
+    };
+    const { stripe } = adapter({ [`GET /v1/subscriptions/${subId}`]: () => json(answer), "GET /v1/subscriptions": () => json(list([answer])) });
+    expect(await stripe.subscriptions.retrieve(subId)).toMatchObject({ cancelAtPeriodEnd: ending, currentPeriodEnd: 2_000_000_000 });
+    expect(await stripe.subscriptions.list({ customerId: customer })).toMatchObject([{ cancelAtPeriodEnd: ending }]);
+  });
+
   it("invoices.list reads every page, so the oldest invoice is never cut off", async () => {
     const inv = fx("invoice");
     let page = 0;
