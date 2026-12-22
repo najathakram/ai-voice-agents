@@ -99,7 +99,7 @@ test("an admin without aal2 is sent to the code check and sees no tenant list", 
   await expect(page.getByLabel("Code from your authenticator app").filter({ visible: true })).toBeVisible();
   await expect(page.getByTestId("admin-tenants")).toHaveCount(0);
   await expect(page.getByText("Everything you open here is recorded.").filter({ visible: true })).toBeVisible();
-  for (const path of ["/admin/tenants/new", `/admin/tenants/${world.tenantId}`]) {
+  for (const path of ["/admin/operations", "/admin/tenants/new", `/admin/tenants/${world.tenantId}`]) {
     await open(page, "aal1", path);
     await expect(page).toHaveURL(/\/admin\/verify$/);
   }
