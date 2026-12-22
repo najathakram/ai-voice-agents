@@ -344,8 +344,10 @@ describe("what the engine reports", () => {
       const r = await owner.client.rpc("staff_types_set", { p_tenant_id: a.tenantId, p_staff_id: staffId, p_type_ids: [ticked] });
       expect(r.data).toHaveProperty("previous_type_ids");
     }
-    const dayStart = new Date(Date.parse(slot(15)) - 12 * 3600_000).toISOString();
-    const dayEnd = new Date(Date.parse(slot(15)) + 12 * 3600_000).toISOString();
+    const base = Date.parse(slot(15)); // read the clock once: midnight UTC must not move the day mid-test
+    const at = (hour: number) => new Date(base + (hour - 15) * 3600_000).toISOString();
+    const dayStart = at(3);
+    const dayEnd = at(27);
 
     for (const [staffId, appointmentTypeId, hour, can] of [
       [none, typeA, 14, true], // nothing ticked, though another person is ticked for A
@@ -354,7 +356,7 @@ describe("what the engine reports", () => {
       [forA, typeB, 17, false], // the same, and nobody is ticked for B
       [none, typeB, 18, true],
     ] as const) {
-      const startsAt = slot(hour);
+      const startsAt = at(hour);
       const report = await freeSlots(owner.client, resolver, a.tenantId, { appointmentTypeId, from: dayStart, to: dayEnd, staffId, applyLeadTime: false });
       const held = await holdVisit(deps(), { tenantId: a.tenantId, staffId, appointmentTypeId, startsAt });
       expect([hour, (report.slots[staffId] ?? []).includes(startsAt), held.ok || held.code]).toEqual([hour, can, can || "staff_unavailable"]);
