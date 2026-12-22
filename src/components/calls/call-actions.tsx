@@ -22,6 +22,7 @@ export function CallActions({
   callerE164,
   withheld,
   label,
+  callBack,
 }: {
   callId: string;
   followUpStatus: FollowUpStatus;
@@ -29,6 +30,8 @@ export function CallActions({
   callerE164: string | null;
   withheld: boolean;
   label: string;
+  /** The caller's call-back request: another number to ring (null when it is their own) and the best time they gave. */
+  callBack?: { other: { e164: string; display: string } | null; bestTime: string | null } | null;
 }) {
   const tenantId = useTenantStamp();
   const today = useTodayActions();
@@ -66,15 +69,46 @@ export function CallActions({
     });
   }
 
-  const canCall = !withheld && Boolean(callerE164);
+  const callerNumber = withheld ? null : callerE164;
+  const dial = callBack?.other?.e164 ?? callerNumber;
 
   return (
     <div className="flex flex-col gap-3">
       {signedOut && <SignedOutNotice />}
+      {callBack && (
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 text-sm">
+          {callBack.other && (
+            <>
+              <dt className="text-muted-foreground">Call back on</dt>
+              <dd className="tabular text-base font-semibold">{callBack.other.display}</dd>
+              {callerNumber && (
+                <>
+                  <dt className="text-muted-foreground">Called from</dt>
+                  <dd>
+                    <a
+                      href={`tel:${callerNumber}`}
+                      onClick={() => setCalled(true)}
+                      className="tabular inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {label}
+                    </a>
+                  </dd>
+                </>
+              )}
+            </>
+          )}
+          {callBack.bestTime && (
+            <>
+              <dt className="text-muted-foreground">Best time</dt>
+              <dd className="break-words">{callBack.bestTime}</dd>
+            </>
+          )}
+        </dl>
+      )}
       <div className="flex flex-wrap items-center gap-3">
-        {canCall ? (
+        {dial ? (
           <Button asChild className="min-h-11">
-            <a href={`tel:${callerE164}`} onClick={() => setCalled(true)}>Call back</a>
+            <a href={`tel:${dial}`} onClick={() => setCalled(true)}>Call back</a>
           </Button>
         ) : (
           <p className="min-w-0 text-sm text-muted-foreground">

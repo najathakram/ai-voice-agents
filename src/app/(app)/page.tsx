@@ -13,7 +13,7 @@ import { PauseBanner } from "@/components/today/pause-banner";
 import { ContinueSetup } from "@/components/today/continue-setup";
 import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
 import { readServiceState } from "@/modules/billing/service-state";
-import { groupByCaller, mostUrgentReason, urgentFirst } from "@/modules/calls/group";
+import { type CallbackRequest, groupByCaller, mostUrgentReason, shownCallback, urgentFirst } from "@/modules/calls/group";
 import { feedbackForCalls } from "@/modules/calls/feedback-queries";
 import { getCall, getToday } from "@/modules/calls/queries";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
@@ -32,7 +32,8 @@ function first(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v) ?? "";
 }
 
-async function TodayDetail({ callId, others }: { callId: string; others: OtherCall[] }) {
+/** `callback` is the caller's request as their card has it; left out when no card holds this call. */
+async function TodayDetail({ callId, others, callback }: { callId: string; others: OtherCall[]; callback?: CallbackRequest | null }) {
   const ctx = await requireMembership();
   const call = await getCall(ctx.active.tenantId, callId);
   if (!call) {
@@ -44,7 +45,7 @@ async function TodayDetail({ callId, others }: { callId: string; others: OtherCa
   }
   return (
     <DetailFrame callId={call.id}>
-      <CallDetailView call={call} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday feedback={(await feedbackForCalls(ctx.active.tenantId, [call.id])).get(call.id)} others={others} />
+      <CallDetailView call={callback === undefined ? call : { ...call, callback }} timeZone={ctx.active.tenant.timezone} headingLevel="h2" inToday feedback={(await feedbackForCalls(ctx.active.tenantId, [call.id])).get(call.id)} others={others} />
     </DetailFrame>
   );
 }
@@ -82,16 +83,25 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
   // The needs list is fetched urgent-first so none is cut off; time order is restored before the calls are grouped by caller.
   const rows = data.items.map((c) => ({ ...c, reason: needReason(c) })).sort((x, y) => (x.sortAt < y.sortAt ? 1 : x.sortAt > y.sortAt ? -1 : x.id < y.id ? 1 : -1));
   const groups = groupByCaller(rows);
+  // The caller's latest call-back request among the calls that still need a person (the newest call when none do).
+  // The card and the pane dial the same number.
+  const callbackOf = (g: typeof rows) => {
+    const open = g.filter((c) => c.reason !== null);
+    return (open.length > 0 ? open : g.slice(0, 1)).find((c) => c.callback)?.callback ?? null;
+  };
   const items: QueueItem[] = urgentFirst(groups.map((g) => {
     const newest = g[0]!;
     const open = g.filter((c) => c.reason !== null);
     const reason = mostUrgentReason(open.map((c) => c.reason));
     const urgent = open.find((c) => c.reason === reason) ?? newest;
+    const asked = shownCallback(callbackOf(g), newest.callerE164);
+    const dial = asked?.number ?? (newest.callerWithheld ? null : newest.callerE164);
     return {
       id: newest.id,
       ids: g.map((c) => c.id),
       open: open.map((c) => ({ id: c.id, followUpStatus: c.followUpStatus })),
-      telHref: !newest.callerWithheld && newest.callerE164 ? `tel:${newest.callerE164}` : null,
+      telHref: dial ? `tel:${dial}` : null,
+      callBack: asked && { number: asked.number ? formatPhone(asked.number) : null, bestTime: asked.bestTime, withheld: newest.callerWithheld },
       name: newest.customerName ?? null,
       number: formatPhone(newest.callerE164, newest.callerWithheld),
       time: formatDateTime(newest.startedAt ?? newest.sortAt, tz),
@@ -146,7 +156,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       >
         {selectedId && (
           <Suspense key={selectedId} fallback={<DetailSkeleton />}>
-            <TodayDetail callId={selectedId} others={others} />
+            <TodayDetail callId={selectedId} others={others} callback={selectedGroup.length > 0 ? callbackOf(selectedGroup) : undefined} />
           </Suspense>
         )}
       </TodayQueue>

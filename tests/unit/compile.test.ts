@@ -125,12 +125,19 @@ describe("compileAgent", () => {
   const DANGER_OTHER =
     "If someone is hurt or in danger, also tell the caller to hang up and call 911 now, and to get out first if it is not safe where they are. Never say that help is on its way. If you cannot tell whether anyone is in danger, ask once: Is anyone hurt or in danger right now?";
   const RECORDING_RULE =
-    "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept. If the first thing the caller says is no, or starts with no, and it is not clear that the recording is fine with them, ask once: Is it okay if we keep the recording? If they say yes, carry on. If they say no, or do not clearly say yes, use decline_recording. If they mention danger instead, or refuse the recording and mention danger, the danger rule comes first: say the safety line, then use decline_recording, do not say its answer, and say only the safety line again. A no later in the call, to another question, is not about the recording.";
+    "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept. If the first thing the caller says is no, or starts with no as an answer (not like no heat or no hot water), and it is not clear that the recording is fine with them, ask once: Is it okay if we keep the recording? If they say yes, carry on. If they say no, or do not clearly say yes, use decline_recording. If they mention danger instead, or refuse the recording and mention danger, the danger rule comes first: say the safety line, then use decline_recording, do not say its answer, and say only the safety line again. A no later in the call, to another question, is not about the recording.";
 
-  it.each(Object.entries(setups))("Q147 danger (%s): the whole danger and recording rules, and the owner's words only when nobody is in danger", (_name, over) => {
+  const URGENT =
+    "If something urgent is happening and nobody is in danger, like water coming through a ceiling or no heat in freezing weather, call the emergency tool with kind other and say its answer.";
+  const URGENT_TRANSFER =
+    "Then tell the caller you are connecting them to the team, then use transfer_to_team. If nobody answers, use the callback tool so someone calls the caller back right away.";
+  const URGENT_CALLBACK = "Then use the callback tool so someone calls the caller back right away.";
+
+  it.each(Object.entries(setups))("Q147 danger (%s): the whole danger, urgent and recording rules, and the owner's words only when nobody is in danger", (name, over) => {
     const prompt = compileAgent(input(over)).agent.system_prompt;
     expect(prompt).toContain(DANGER_STOP);
     expect(prompt).toContain(DANGER_OTHER);
+    expect(prompt).toContain(`\n${URGENT} ${name === "transfer live" ? URGENT_TRANSFER : URGENT_CALLBACK}\n`);
     expect(prompt).toContain(RECORDING_RULE);
     expect(prompt).toContain(`\nOnly when nobody is in danger, you may also say this from the business: ${FULL.emergency.script}`);
     expect(prompt.split(FULL.emergency.script)).toHaveLength(2);
@@ -450,9 +457,9 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
   });
   const live = { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] };
   it.each([
-    ["booking on", true, demo, 6859, 1264],
-    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5902, 1084],
-    ["live transfer", false, demo, 6074, 1112],
+    ["booking on", true, demo, 6907, 1275],
+    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5950, 1095],
+    ["live transfer", false, demo, 6122, 1123],
   ])("prompt length, %s", (_name, booking, knowledge, characters, words) => {
     const saved = { ...BOOKING_REVIEW };
     if (booking) Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", sha256: sha256Hex(bookingCanonical()) });

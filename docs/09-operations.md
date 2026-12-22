@@ -1,6 +1,59 @@
 # Deployment and onboarding runbook
 ## Environments
-Local: mock providers and test fixtures. Staging: separate Supabase, Stripe test mode, a separate Phonic organisation with its own API key (not a project in the production organisation: tool names are shared across an organisation) and test DID. Production: restricted accounts, backups, alerts, HTTPS, migrations and rollback. CI lint/typecheck/unit/integration/E2E; production promotion manual. Keep environment variables in secret manager (PHONIC_API_KEY, PHONIC_WEBHOOK_SECRET if supported, SUPABASE_URL/ANON_KEY/SERVICE_ROLE_KEY, STRIPE_SECRET_KEY/WEBHOOK_SECRET, calendar OAuth credentials, notification credentials). Verify actual variable naming in chosen app.
+Local: mock providers and test fixtures. Staging: separate Supabase, Stripe test mode, a separate Phonic organisation with its own API key (not a project in the production organisation: tool names are shared across an organisation) and test DID. Production: restricted accounts, backups, alerts, HTTPS, migrations and rollback. CI lint/typecheck/unit/integration/E2E; production promotion manual. Keep environment variables in a secret manager. The names the app reads are in `src/server/env.ts` and `src/lib/env.public.ts`; which ones to set in hosting and which keys go on `/admin/keys` is in "Setting up production".
+## Setting up production
+Do the steps in order. Start only when Gate A of `docs/18-release.md` is met. Copy nothing from staging: no data, secrets, keys, voice agents or tools, or payment ids. Never run the demo seed (`supabase/demo/`) here.
+
+**Before any database command**, check which project the CLI is linked to: `cat supabase/.temp/project-ref` must show the project you mean. Use a separate checkout for production, never the one linked to staging.
+
+1. Accounts: a new Supabase project in `<region>` (the privacy page says where data is stored) and a new hosting project, both on plans that allow commercial use, the database one with daily backups. Two-step login on both. A Phonic organisation of its own ("Environments"). Check: the project is healthy.
+2. Database: in the production checkout link the project (`supabase link --project-ref <ref>`, run as `corepack pnpm exec`), then run `corepack pnpm exec supabase db push --dry-run`. It must list every file in `supabase/migrations`. Then push without `--dry-run`. Check: `supabase migration list --linked` matches; `select count(*) from cron.job;` answers 11; the storage bucket `recordings` is private; `billing_plans` has one active row.
+3. Auth, on the hosted project: Site URL `<APP_BASE_URL>`; the redirect list and the invite and sign-in templates ("Team invitations"); the confirmation template, sign-up OFF, "Confirm email" ON and the password rule ("Self sign-up hosting configuration"); email OTP expiry `86400`; TOTP ON and Google sign-in OFF ("Platform admin and MFA"). The Data API exposes only `public` and `graphql_public`. Check: read every value back.
+4. Email: verify `<mail domain>` in Resend and make a new sending-only key. Supabase, custom SMTP: host `smtp.resend.com`, port `465`, user `resend`, password the key, sender on `<mail domain>`; raise the hourly email limit to about 60. The check is in step 9.
+5. Hosting: connect the repository, branch `main`. Turn OFF "Auto-assign Custom Production Domains", so that a merge never goes live by itself. If another hosting project builds the same repository, the Ignored Build Step `[ "$VERCEL_GIT_COMMIT_REF" != main ]` stops this one building previews.
+6. Before the first build, set for Production (secrets marked as secret): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `APP_ENV=production`, `APP_BASE_URL`, `TOKEN_ENCRYPTION_KEY` (new, 32 random bytes, base64), `JOB_RUNNER_SECRET` (new), `CRON_SECRET` (new), `PLATFORM_ALERT_EMAIL`. Keep a second copy of `TOKEN_ENCRYPTION_KEY`: without it a restored database cannot open the stored keys. Leave `TEXTS_LIVE`, `SITE_SIGNUP_OPEN` and `PHONIC_BASE_URL` unset. Check: the build is green on the hosting address.
+7. Domain: if `<APP_BASE_URL>` is on another environment now, move that environment first: its `APP_BASE_URL`, Vault address, Auth addresses and every provider webhook and redirect; delete its tools at Phonic and press "Repair connection". In DNS keep the mail (MX) and TXT records. Then, with the owner's go-ahead (`docs/18-release.md`), add the domain and promote the build. Check: a staging password does not work on `<APP_BASE_URL>`.
+8. Scheduled jobs: store the two Vault secrets (below).
+9. First admin: sign-up is off, so first add the person in Supabase (Authentication, Users, Add user). Then "Platform admin and MFA". Check: `/admin` opens after a code. Then invite an address outside the Supabase team: the mail arrives.
+10. Provider keys on `/admin/keys`: Phonic (webhook events `conversation.ended`, `conversation.analysis`, `conversation.transferred`), Resend and `EMAIL_FROM`, Google ("Google Calendar sign-in"), a new push key, Twilio. The page shows the webhook addresses. Leave Stripe empty until payments go live. Check: each "Test connection" passes.
+11. Google consent screen: publish it to Production and submit Google's verification ("Google Calendar sign-in").
+12. Connect the business and make a test call ("Client onboarding"). Check: the call shows under Calls.
+13. Run the isolation check (below), set up monitoring ("Watching production"), do one restore test ("Backup and restore") and rehearse one rollback ("Going back from a bad release"). Do these before real customer data is in.
+14. `pnpm release:check` (Gate B) with the production URL and service key exported in one shell only; then close it. It reads billing settings, undelivered alerts and the two billing job heartbeats, nothing else. The heartbeats appear up to an hour after step 8. Until Stripe is set up it fails `billing_jobs` with `not_configured`, so the exit 0 that Gate B asks for comes only after "Live payments".
+
+Live payments and call forwarding are not part of these steps. Each needs its own go-ahead (`docs/18-release.md`).
+
+### Scheduled jobs (Vault)
+The migrations schedule the jobs. Those that call the app do nothing until the hosted project's Vault holds both values. Run once in its SQL editor (ADR-005 "Wiring"; never put the secret in this file or in Git):
+```sql
+select vault.create_secret('<APP_BASE_URL>', 'oiee_job_base_url');
+select vault.create_secret('<JOB_RUNNER_SECRET>', 'oiee_job_runner_secret');
+```
+`<APP_BASE_URL>` is https with no path. Check after 10 minutes: `select status_code, count(*) from net._http_response where created > now() - interval '10 minutes' group by 1;` shows only 200. A 401 means the Vault secret and `JOB_RUNNER_SECRET` differ. To stop the jobs: `delete from vault.secrets where name like 'oiee_job%';`. Do not add the routing tick ("Pause routing tick") as part of the setup.
+
+### Isolation check (one business cannot read another)
+Make two made-up businesses A and B and give B a call and a customer. Check that B's rows exist. Then run in the SQL editor (not yet run on a hosted project):
+```sql
+begin;
+select set_config('request.jwt.claims', '{"sub":"<A owner user id>","role":"authenticated"}', true);
+set local role authenticated;
+do $$ declare t text; n bigint; begin
+  for t in select table_name from information_schema.columns where table_schema = 'public' and column_name = 'tenant_id' loop
+    begin
+      execute format('select count(*) from public.%I where tenant_id = %L', t, '<B business id>') into n;
+    exception when insufficient_privilege then n := 0; -- users cannot read this table at all
+    end;
+    if n > 0 then raise exception 'LEAK %', t; end if;
+  end loop;
+  if exists (select 1 from public.tenants where id = '<B business id>') then raise exception 'LEAK tenants'; end if;
+end $$;
+rollback;
+```
+It passes with no `LEAK` error. Then sign in as A: B's `/calls/<id>` is not found and the CSV export holds only A. Suspend both businesses afterwards. A leak is a P0 ("Incidents").
+
+### Live payments (only with the owner's go-ahead)
+In Stripe live mode create the monthly and setup prices. For the portal configuration the owner runs `node --env-file=<file outside the repo> scripts/stripe-portal-config.mjs --live` themself, with the live `STRIPE_SECRET_KEY` in that file; it prints the configuration id. The Dashboard is not needed. Then `update public.billing_plans set monthly_price_id = '<id>', setup_price_id = '<id>', portal_configuration_id = '<id>' where code = 'standard';`. Add the webhook `<APP_BASE_URL>/api/webhooks/stripe` with API version and event types as in `src/integrations/stripe/client.ts` and `STRIPE_EVENT_TYPES` in `src/modules/billing/ingest.ts`. Enter both values on `/admin/keys`. Check: Go live shows the right amounts (close it, do not pay), and within an hour `pnpm release:check` exits 0. Undo: clear the keys and set the three ids to null. Never enter test Stripe keys on production: it accepts them, and test customer ids would stay on real businesses.
+
 ## Client onboarding
 Self sign-up (the default path): the owner creates an account at `/auth/sign-up`, confirms the email link (it opens on any device), lands on `/setup`, fills in the business, and pays at Go live from Billing. Until the first payment the business cannot text or send invites, and staff do not connect its number. Platform staff then do step 2 below. A business an admin creates (step 2, "Create tenant and invite owner") is unchanged and is never held for payment.
 On go-live day, set the business to active in /admin. Otherwise Today says it is not live after a week with no calls.
@@ -17,7 +70,7 @@ Everything below depends on Phonic behaviour that only its documentation support
 2. Before the owner's first publish, call the number: callers should hear the holding line (the business cannot take the call), not silence or a default greeting.
 3. After the owner's first publish that changes a tool, make a test call that uses a tool (for example ask a question the knowledge tool answers). A tool answer means Phonic kept the header on the update. If the tool call is refused (Phonic dropped the header), use "Repair connection" on the business page and call again.
    Also test it without our publish: in the Phonic dashboard change one tool's description, publish there, and make a test tool call. If it is refused, STOP and do not go live: a tool update drops the secret header.
-4. After the first webhook of the business is stored, search its `webhook_inbox` row for the text `Bearer` (and the agent id). If it is found, STOP: the secret is echoed under a key the scrub does not know. Press Repair connection (new secret) after the scrub is fixed, and delete that row's payload through the usual retention path.
+4. Right after the first call, search the Vercel log for `phonic_webhook_secret_echo`. If it is there, STOP: Phonic sent our tool secret back under a key we do not know (it was masked before anything was stored). Press Repair connection (new secret) and tell the lead.
 5. "Repair connection" changes the secret and writes every tool again; calls in progress may lose their tools for a moment. It does not touch the live prompt, greeting or tool list.
 6. Reconcile lists calls by project NAME (`provider_project_name`, stored at connect), not by project id. After the first test call, check that the business's project name on the agent row equals the project name shown in the Phonic dashboard, and that the call shows in the call history after the next reconcile run.
 7. Holding line (staging): call a number that has the holding line, let the whole greeting play, wait five seconds after "Goodbye", say "I smell gas" and hear the gas line. Write down how long the line stays open. If it closes before the caller can speak, stop and tell the lead. Do not set `no_input_end_conversation_sec`: publish does not send it, so it would stay on the live agent after the business comes back.
@@ -74,6 +127,38 @@ A dedupe key ending in `:delete` is different: a delete has not gone through in 
 ## Incidents
 P0 cross-tenant leak, routing loop, false pricing/booking: disable affected feature safely, alert owner, preserve audit evidence, restore approved fallback. P1 webhook failures: retry/reconcile, surface data lag. Provider outage: use tested carrier/Twilio fallback where possible. Never guarantee automatic failover until tested. Publish incident and recovery notes.
 
+Uptime monitor: point it at `<APP_BASE_URL>/api/health`; 200 `{"status":"ok"}` means the app's server code runs and the database answered within the last few seconds, and 503 (or no answer) means it does not. It does not prove that calls, email or payments work.
+
+### Going back from a bad release
+- App: in Vercel use Instant Rollback to the last good deployment. New merges then stay off the domain until you promote one again. The old build keeps its old environment variables. Check: the app works and a test call shows under Calls.
+- Database: it only goes forward. Never edit an applied migration and never undo one by hand; fix with a new migration. Apply migrations before the code that needs them.
+- A rollback does not change what is published at Phonic. If calls go wrong, turn carrier forwarding off first (see "To stop answering" above).
+- After a rollback, check the notes in this file that start "After a code rollback".
+
+## Backup and restore
+- The database is backed up daily on a paid Supabase plan. Recording files in the `recordings` bucket are NOT in database backups. Nor are Auth settings, API keys or `TOKEN_ENCRYPTION_KEY`.
+- Restore test (after the first backup, then on a schedule the owner sets): note the row counts of `auth.users`, `tenants` and `calls`; Database, Backups, "Restore to a New Project".
+- **The copy runs the scheduled jobs as soon as the restore ends, with the copied Vault secrets, so they call the source app.** This cannot be held back. Watch the restore and run `select cron.unschedule(jobid) from cron.job;` in the COPY the moment it is ready. Check which project the SQL editor is on first.
+- Check: the counts match and both Vault names are there. Then delete the copy the same day: it holds real data.
+
+## Watching production
+| What | How | Who is told |
+|---|---|---|
+| App and public site up | An outside uptime monitor (for the app's address see "Incidents") | `<names>` |
+| Database and jobs | A check outside the app that mails when a ping stops (below) | `<names>` |
+| Billing and staff alerts | Emailed by the billing job ("Platform billing alerts by email") | `PLATFORM_ALERT_EMAIL` |
+| Queue lag, dead jobs, recording copies, waiting alerts | `/admin` and `/admin/operations`, `<how often>` | the admin who looks |
+| Calls are answered | A test call every day in the first week, then weekly | `<names>` |
+| Provider outages | Subscribe to the status pages of Vercel, Supabase, Phonic, Twilio and Stripe | `<names>` |
+
+Ping for database and jobs (not yet run on a hosted project): make a check at a dead-man service with a 5 minute period and 5 minute grace, then
+```sql
+select cron.schedule('oiee-deadman', '*/5 * * * *', $$ select net.http_get(url := '<ping url>') from net._http_response
+  where created > now() - interval '10 minutes'
+  having count(*) filter (where status_code = 200) > 30 and count(*) filter (where status_code is distinct from 200) = 0 $$);
+```
+Check: the service shows the ping. Then `select cron.unschedule('oiee-deadman');`, wait for its mail, and schedule it again. Test each alert source once before launch. Write down the outage phone number and support hours: `<where>`.
+
 ## Self sign-up hosting configuration
 Blocking for launch. Sign-up stays CLOSED until the owner's two conditions are both met: the captcha is live (P64, Turnstile) and the Terms are checked by a lawyer. Until then hosted Supabase Auth "Allow new users to sign up" stays OFF and `SITE_SIGNUP_OPEN` stays unset. To open it, in this order: captcha live and Terms checked; hosted "Allow new users to sign up" ON; set `SITE_SIGNUP_OPEN=true` and redeploy. Hosted Auth settings when open: "Confirm email" ON, minimum password length 12 (lower, upper and a digit). Paste `supabase/templates/confirmation.html` into the "Confirm signup" template (the link is `{{ .SiteURL }}/auth/confirm?token_hash=...&type=email&next=/welcome`, so Site URL must be the app origin). Custom SMTP for the auth mail and an hourly email limit of about 60. The sign-up rate limit stays 30 per 5 minutes per IP. Locally `supabase/config.jsonc` has sign-up and confirmations on and the same template; mail is caught by Mailpit. The Terms and Privacy links come from `src/lib/legal.ts`; point them at the published pages before launch.
 Sign-up flag: `SITE_SIGNUP_OPEN=true` (an environment variable, read on the server; set it and redeploy) shows "Get started", the sign-up screen and the sign-in "Create an account" link. Off (the default), `/auth/sign-up` is a closed card that points to hello@oiee.io. The flag is enforced on the server too: `/welcome` writes the sign-up ticket (`signup_allow_service`) only while the flag is on, and `signup_create_business()` makes no business without a ticket from the last hour, so a person who signs up through the hosted Auth endpoint (or calls the function directly) gets no business while the flag is off. An invited person (goes to `/join`), an existing owner and a platform admin are answered before that check and are not affected; a business an admin creates and invites is unchanged. To close sign-up again, set the flag off and redeploy, then switch hosted sign-up off.
@@ -88,7 +173,7 @@ Instructions for the lead at hosting time. Nothing here is read by tests, and `s
   `"invite": { "subject": "You have been invited to oiee", "content_path": "./supabase/templates/invite.html" }` and
   `"magic_link": { "subject": "Your oiee sign-in link", "content_path": "./supabase/templates/magic_link.html" }`.
   The links are built from `{{ .RedirectTo }}` (the app sends `<APP_BASE_URL>/auth/confirm?next=/join&inv=<invitation id>`) plus `token_hash` and `type`, which the app's `/auth/confirm` route already verifies.
-- Redirect allow-list: add `<APP_BASE_URL>/auth/confirm**` to `auth.additional_redirect_urls` locally (next to the two existing exact entries) and on hosted. If the address is not allowed Supabase falls back to the Site URL and the template link is wrong.
+- Redirect allow-list: add `<APP_BASE_URL>/auth/confirm**` to `auth.additional_redirect_urls` locally (next to the two existing exact entries) and on hosted. On hosted add `<APP_BASE_URL>/auth/update-password` too (the password reset link returns there). Those two are the whole list. If the address is not allowed Supabase falls back to the Site URL and the template link is wrong.
 - Environment: set `APP_BASE_URL` (the public origin of this app, no trailing slash) in every hosted environment. Without it the app records "not configured" for each invitation send and tells the owner the email did not send. Local and test runs default to `http://localhost:3000`.
 - Sending: the built-in Supabase mailer delivers only to team addresses (2 per hour). Real invitees need custom SMTP on the hosted project (owner money box 2) with a verified sender domain (SPF, DKIM). Release precondition for S6: on staging, an address outside the Supabase team receives an invitation and a sign-in link.
 - Local mail: sent mail is caught by Mailpit (http://127.0.0.1:54324). The local `auth.rate_limit.email_sent` is 2 per hour in config.jsonc; raise it for a local run that sends many invitations.
@@ -97,13 +182,8 @@ Instructions for the lead at hosting time. Nothing here is read by tests, and `s
 
 ### Pause routing tick (B3)
 - Route: `POST <APP_BASE_URL>/api/jobs/routing` with `Authorization: Bearer <JOB_RUNNER_SECRET>` (the same secret `process-inbox` uses; `GET` with `CRON_SECRET` also works). It answers counts only. Every minute: it takes each business's turn (a 30 second lease, so two ticks or a "Try again" never work on one business at once), reads the voice provider, changes it only where it differs from what the pause rows say (checked again just before the change), reads again and records what it saw. Suspended businesses are read and recorded only; the job never changes their provider, so suspension does not undo a pause that is already in place. Until S3/S8 build the provider lever the adapter answers "not connected", nothing is changed anywhere, and the screens say "Pause saved, not active yet".
-- Vault job secrets: the migrations schedule every job route except this one, and those jobs read two Vault secrets, `oiee_job_base_url` (the deployed origin, https, no path) and `oiee_job_runner_secret` (the same value as `JOB_RUNNER_SECRET`). The two `vault.create_secret` lines below store them (ADR-005 "Wiring").
-- Trigger (Supabase `pg_cron` + `pg_net`, the mechanism the owner approved for P26; no new service). Run once in the hosted project's SQL editor, with the real values in place of the placeholders (the secret lives in Vault, never in this file or in Git):
+- Trigger (Supabase `pg_cron` + `pg_net`, the mechanism the owner approved for P26; no new service). It reads the same two Vault secrets as the other jobs ("Scheduled jobs (Vault)"); store them first. Then run once in the hosted project's SQL editor, with the real address in place of the placeholder:
   ```sql
-  create extension if not exists pg_cron;
-  create extension if not exists pg_net;
-  select vault.create_secret('<APP_BASE_URL>', 'oiee_job_base_url');           -- once
-  select vault.create_secret('<JOB_RUNNER_SECRET>', 'oiee_job_runner_secret'); -- once
   select cron.schedule(
     'routing-tick', '* * * * *',
     $$ select net.http_post(
@@ -111,7 +191,7 @@ Instructions for the lead at hosting time. Nothing here is read by tests, and `s
          headers := jsonb_build_object('Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'oiee_job_runner_secret')),
          timeout_milliseconds := 50000) $$);
   ```
-  To stop it: `select cron.unschedule('routing-tick');`. If the two Vault secrets are already stored, skip those two lines.
+  To stop it: `select cron.unschedule('routing-tick');`.
 - Check after enabling: `select status, return_message from cron.job_run_details order by start_time desc limit 5;` shows `succeeded`, and `select adapter_status, observed_at from receptionist_routing;` shows `not_connected` rows for active businesses with a recent `updated_at`.
 - Never turn on a real provider adapter without owner approval: the first live apply changes how real callers are answered (CLAUDE.md). The S3 agent publish must never send `inbound_rollout` or the forward number; the routing adapter is the only writer of those fields.
 
