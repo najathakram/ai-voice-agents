@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { StripeCharge, StripeInvoice, StripeSubscription } from "@/integrations/stripe/billing";
+import type { StripeCharge, StripeInvoice, StripePrice, StripeSubscription } from "@/integrations/stripe/billing";
 import { StripeApiError } from "@/integrations/stripe/billing";
 import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
 import {
@@ -703,10 +703,19 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     payload({ event_type: "checkout.session.completed", object_id: "cs_test_1", subscription_id: "sub_1", client_reference_id: TENANT_A, payment_status: "no_payment_required", ...over });
   const ours = { id: "ii_setup", customerId: "cus_A", amountCents: 45_600, currency: "usd", invoiceId: null, metadata: { setup_for_subscription: "sub_1" } };
 
+  // Q119: the Checkout recorded 45_600; the plan row and its Price may have moved on since.
+  const prices: Record<string, StripePrice> = {
+    price_setup1: { id: "price_setup1", active: true, currency: "usd", unitAmountCents: 45_600, type: "one_time", recurringInterval: null, recurringIntervalCount: null },
+    price_setup2: { id: "price_setup2", active: true, currency: "usd", unitAmountCents: 60_000, type: "one_time", recurringInterval: null, recurringIntervalCount: null },
+  };
+  const setupPrice = async () => prices.price_setup1!;
+  const repriced = { ...plan, setupPriceId: "price_setup2", setupCents: 60_000 };
+
   it("a trial session (no_payment_required) applies the trialing subscription and makes ONE setup item priced by the plan's setup Price", async () => {
     const h = harness({
       stripe: {
         subscriptions: { retrieve: async () => trialing() },
+        prices: { retrieve: setupPrice },
         invoiceItems: { list: async () => [], createForPrice: async () => ours },
       },
     });
@@ -736,7 +745,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const other = { ...ours, id: "ii_o", metadata: { setup_for_subscription: "sub_other" } };
     const overage = { ...ours, id: "ii_p", metadata: { period_id: PERIOD } };
     const h = harness({
-      stripe: { subscriptions: { retrieve: async () => trialing() }, invoiceItems: { list: async () => [other, overage], createForPrice: async () => ours } },
+      stripe: { subscriptions: { retrieve: async () => trialing() }, prices: { retrieve: setupPrice }, invoiceItems: { list: async () => [other, overage], createForPrice: async () => ours } },
     });
     await handleStripeInboxRow({ payload: session() }, h.deps);
     expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(1);
@@ -773,6 +782,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const h = harness({
       stripe: {
         subscriptions: { retrieve: async () => trialing() },
+        prices: { retrieve: setupPrice },
         invoiceItems: { list: async () => [], createForPrice: async () => { throw new StripeApiError("api_connection_error", 500); } },
       },
     });
@@ -907,7 +917,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
   it("the setup item is owed by the recorded Checkout terms, not by the plan alone", async () => {
     const run = async (checkoutSetupCents: number, setupCents: number) => {
       const p = parsePlanRow({ ...plan, code: "test_plan", currency: "usd", monthly_price_id: "price_monthly1", setup_price_id: "price_setup1", portal_configuration_id: null, monthly_cents: 12_300, setup_cents: setupCents, allowance_minutes: 100, overage_cents_per_minute: 10, alert_thresholds: [80, 100], grace_days: 7, rounding: "period_ceil", min_real_call_seconds: 10, refund_window_hours: 336, settle_hours: 2, refund_mode: "approve", auto_approve_after_hours: 72, overage_mode: "off", cancel_after_refund: false, second_setup_fee: false, excluded_dispositions: [] });
-      const h = harness({ plan: p, checkoutSetupCents, stripe: { subscriptions: { retrieve: async () => trialing() }, invoiceItems: { list: async () => [], createForPrice: async () => ours } } });
+      const h = harness({ plan: p, checkoutSetupCents, stripe: { subscriptions: { retrieve: async () => trialing() }, prices: { retrieve: setupPrice }, invoiceItems: { list: async () => [], createForPrice: async () => ours } } });
       await handleStripeInboxRow({ payload: session() }, h.deps);
       return h.fake.callsOf("invoiceItems.createForPrice").length;
     };
@@ -936,12 +946,89 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
       stripe: {
         subscriptions: { list: async () => [trialing()], retrieve: async () => trialing() },
         invoices: { list: async () => [] },
+        prices: { retrieve: setupPrice },
         invoiceItems: { list: async () => [], createForPrice: async () => ours },
       },
     });
     const result = await runBillingReconcile({ store: reconcileStore("trialing", new Date(NOW).toISOString()), event: h.deps, alert: h.deps.alert, now: () => NOW });
     expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(1);
     expect(result.failed).toBe(0);
+  });
+
+  /** A lost checkout event: only the sweep runs. `charged` is the amount of every setup item Stripe was asked for. */
+  function lostCheckout(row: typeof plan, price: (id: string) => StripePrice = (id) => prices[id]!) {
+    const charged: Array<number | null> = [];
+    const items: Array<typeof ours> = [];
+    const h = harness({
+      plan: row,
+      checkoutSetupCents: 45_600,
+      stripe: {
+        subscriptions: { list: async () => [trialing()], retrieve: async () => trialing() },
+        invoices: { list: async () => [] },
+        prices: { retrieve: async (id: string) => price(id) },
+        invoiceItems: {
+          list: async () => [...items],
+          createForPrice: async (p: { priceId: string }) => {
+            charged.push(price(p.priceId).unitAmountCents);
+            items.push(ours);
+            return ours;
+          },
+        },
+      },
+    });
+    const sweep = () => runBillingReconcile({ store: reconcileStore("trialing", new Date(NOW).toISOString()), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    return { h, charged, sweep };
+  }
+  const mismatch = { kind: "setup_item_late", ids: { tenant_id: TENANT_A, subscription_id: "sub_1", reason: "price_mismatch" } };
+
+  it("Q119: the setup Price changed after Checkout and the event was lost: the new amount is never charged, staff are told", async () => {
+    const w = lostCheckout(repriced);
+    expect((await w.sweep()).failed).toBe(0);
+    await w.sweep();
+    expect(w.charged).toEqual([]);
+    // The same ids every time: one alert row per key.
+    expect(w.h.alerts).toEqual([mismatch, mismatch]);
+  });
+
+  it("Q119: a lost or delayed checkout event at the same price charges the recorded amount once, and a later price change adds nothing", async () => {
+    const w = lostCheckout(plan);
+    await w.sweep();
+    await w.sweep();
+    await handleStripeInboxRow({ payload: session() }, w.h.deps);
+    w.h.deps.store.planForSubscription = async () => repriced;
+    await w.sweep();
+    expect(w.charged).toEqual([45_600]);
+    expect(w.h.fake.callsOf("prices.retrieve")).toHaveLength(1);
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it("Q119: once the plan row names the agreed price again, the next sweep makes the item", async () => {
+    const w = lostCheckout(repriced);
+    await w.sweep();
+    w.h.deps.store.planForSubscription = async () => plan;
+    await w.sweep();
+    expect(w.charged).toEqual([45_600]);
+  });
+
+  it("Q119: a lower amount, another currency, an archived or recurring Price, or no setup Price at all: nothing is charged", async () => {
+    const agreed = prices.price_setup1!;
+    const wrong: Array<Partial<StripePrice>> = [{ unitAmountCents: 100 }, { currency: "eur" }, { active: false }, { type: "recurring" }, { unitAmountCents: null }];
+    const worlds = [...wrong.map((over) => lostCheckout(plan, () => ({ ...agreed, ...over }))), lostCheckout({ ...plan, setupPriceId: null, setupCents: 0 })];
+    for (const w of worlds) {
+      await w.sweep();
+      expect(w.charged).toEqual([]);
+      expect(w.h.alerts).toEqual([mismatch]);
+    }
+  });
+
+  it("Q119: no recorded amount (null in the database) charges nothing and reads no Price", async () => {
+    const w = lostCheckout(repriced);
+    const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: { checkout_setup_cents: null }, error: null }) };
+    w.h.deps.store.checkoutSetupCents = createBillingEventStore({ from: () => query } as unknown as SupabaseClient).checkoutSetupCents;
+    await w.sweep();
+    expect(w.charged).toEqual([]);
+    expect(w.h.fake.callsOf("prices.retrieve")).toHaveLength(0);
+    expect(w.h.alerts).toEqual([]);
   });
 
   it("trial_days 0: the sweep never reads setup terms or items for an active subscription", async () => {
