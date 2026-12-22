@@ -216,6 +216,7 @@ describe("publishRelease", () => {
       `rpc:${SERVICE_RPC.jobLeaseRelease}`,
     ]);
     expect(names.every((n) => n.endsWith(`_${AGENT.replace(/-/g, "").slice(0, 12)}`))).toBe(true); // this business's own tools
+    expect(names.some((n) => n.startsWith("decline_recording_"))).toBe(true); // Q88: it passes the foreign tool check like the rest
     const agent = w.calls.find((c) => c.op === "agent")!.arg as { id: string; body: Record<string, unknown> };
     expect(agent.id).toBe("agent_phonic_1");
     // Publishing never touches the tool secret: PATCH is partial, so template_variables is left out entirely.

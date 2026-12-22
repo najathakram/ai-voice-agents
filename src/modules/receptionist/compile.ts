@@ -218,6 +218,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
     def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.", [
       choice("kind", "The kind of emergency.", EMERGENCY_KINDS, true),
     ]),
+    def("decline_recording", "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping.", []),
     ...(booking ? bookingToolDefinitions(base) : []),
   ];
 }
@@ -243,6 +244,8 @@ function spanishGate(
 }
 
 const ENGLISH_ONLY = "Answer in English. Pass lang en to every tool.";
+const RECORDING_RULE =
+  "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept.";
 // Instructions to the model, not words it says, so English only: it answers in the caller's language.
 const TRANSFER_EMERGENCY =
   `After the safety line, tell the caller you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, use the callback tool so someone calls the caller back right away.`;
@@ -299,6 +302,7 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
     "Skills:\n" + fx([SKILLS.discovery, SKILLS.priceShopping, SKILLS.intake, booking ? SKILL_BOOKING_V2 : SKILLS.booking, SKILLS.handoff, SKILLS.postCall].join("\n\n")),
     ...(spanish ? [fx(PROMPT_SWITCH), fx(SPANISH_FACTS_RULE)] : [fx(ENGLISH_ONLY)]),
     fx(PROMPT_SAFETY),
+    fx(RECORDING_RULE),
     emergencyLines.join("\n"),
   ];
   if (transfer) parts.push(fx(TRANSFER_HANDOFF));
@@ -318,7 +322,8 @@ export function compileAgent(input: CompileInput): CompileResult {
   const live = k.emergency.escalateTo === "transfer" ? (transfer?.tool ?? null) : null;
   const tools: CompiledTool[] = [...toolDefinitions(input.tools.baseUrl, booking), ...(live ? [live] : [])];
   const gate = spanishGate(k, input.translations, input.publishedAt, input.spanishEvalPassed);
-  const welcome = k.recordingNotice ? `${k.greeting} ${k.recordingNotice}` : k.greeting;
+  // Q88: the notice is on for all; null means the default line.
+  const welcome = `${k.greeting} ${k.recordingNotice ?? FIXED_LINES.recording_notice.en}`;
   const agent: AgentBody = {
     generate_welcome_message: false,
     welcome_message: welcome,

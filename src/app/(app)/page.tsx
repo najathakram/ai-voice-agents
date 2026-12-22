@@ -97,6 +97,7 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
       time: formatDateTime(newest.startedAt ?? newest.sortAt, tz),
       reason,
       summary: newest.summary,
+      refused: newest.refused,
       callCount: g.length,
       status: newest.status,
       disposition: newest.disposition,

@@ -79,6 +79,35 @@ test("the owner sees the team, changes a role with Undo, and removes someone wit
   await expect.poll(async () => (await db().from("memberships").select("active").eq("user_id", extra.userId).single()).data?.active).toBe(true);
 });
 
+test("Q127: the remove confirmation warns that a person in Scheduling stays bookable, and a person already removed gets an honest message", async ({ page }) => {
+  const booked = await createMemberSessionCreds(db(), world.tenantId, "staff", `Booked ${world.suffix}`);
+  const plain = await createMemberSessionCreds(db(), world.tenantId, "staff", `Plain ${world.suffix}`);
+  const { error } = await db().from("staff").insert({ tenant_id: world.tenantId, user_id: booked.userId, name: `Booked ${world.suffix}` });
+  expect(error).toBeNull();
+  await open(page, "owner", "/settings/team");
+  const dialog = page.getByRole("dialog");
+  const bookable = "They can still be booked for visits until you make them inactive in Scheduling.";
+
+  await memberRow(page, `Plain ${world.suffix}`).getByRole("button", { name: /^Remove/ }).click();
+  await expect(dialog).toContainText("loses access");
+  await expect(dialog).not.toContainText("booked for visits");
+  await dialog.getByRole("button", { name: /^Keep/ }).click();
+
+  await memberRow(page, `Booked ${world.suffix}`).getByRole("button", { name: /^Remove/ }).click();
+  await expect(dialog).toContainText(bookable);
+  await expect(dialog.getByRole("button", { name: "Remove", exact: true })).toBeInViewport({ ratio: 1 });
+  await expectNoSeriousA11yViolations(page);
+  await test.info().attach("remove-confirmation", { body: await page.screenshot(), contentType: "image/png" });
+  await dialog.getByRole("button", { name: /^Keep/ }).click();
+
+  // Someone else removes Plain while this page is open.
+  expect((await db().from("memberships").update({ active: false }).eq("tenant_id", world.tenantId).eq("user_id", plain.userId)).error).toBeNull();
+  await memberRow(page, `Plain ${world.suffix}`).getByRole("button", { name: /^Remove/ }).click();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("alert").getByText("This person is no longer on the team, or your own access changed. The list now shows the latest.")).toBeVisible();
+  await expect(memberRow(page, `Plain ${world.suffix}`)).toHaveCount(0);
+});
+
 test("the only owner cannot be demoted or removed, and the page says why", async ({ page }) => {
   await open(page, "owner", "/settings/team");
   const row = memberRow(page, `owner ${world.suffix}`);

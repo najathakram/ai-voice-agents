@@ -49,6 +49,7 @@ export function CallDetailView({
   others?: OtherCall[];
 }) {
   const Heading = headingLevel;
+  const refused = call.consentState === "refused";
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
   const reason = needReason(call);
   // The pane shows the newest call but gives the caller's most urgent reason, the same one the card shows (T1).
@@ -121,7 +122,7 @@ export function CallDetailView({
           <Card className="gap-3">
             <CardHeader><CardTitle as={sectionLevel} className="text-base">Summary</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-sm leading-relaxed break-words">{call.summary ?? "No summary was produced for this call."}</p>
+              <p className="text-sm leading-relaxed break-words">{call.summary ?? (refused ? "No summary is kept because the caller declined recording." : "No summary was produced for this call.")}</p>
             </CardContent>
           </Card>
 
@@ -135,7 +136,9 @@ export function CallDetailView({
             <CardContent>
               {call.turns.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {call.hasFullSnapshot ? "The provider returned no transcript for this call." : "The transcript arrives when the call finishes processing."}
+                  {refused
+                    ? "No transcript is kept because the caller declined recording."
+                    : call.hasFullSnapshot ? "The provider returned no transcript for this call." : "The transcript arrives when the call finishes processing."}
                 </p>
               ) : (
                 <ol className="flex flex-col gap-4" aria-label="Transcript">

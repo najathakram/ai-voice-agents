@@ -261,9 +261,68 @@ describe("processInboxBatch lease and settle failures", () => {
   });
 });
 
+describe("Q88: the after-call check for a refused recording", () => {
+  const ended = (edit: (items: Record<string, unknown>[]) => void) => {
+    const payload = endedPayload({ conversationId: "conv_q88synthetic", agentId: "agent-x", projectId: "proj-x" });
+    edit(payload.data.conversation.items as unknown as Record<string, unknown>[]);
+    return { id: 9, provider: "phonic", event_type: "conversation.ended", payload, claim_token: "t9" };
+  };
+  /** The agent lookup and apply_call_snapshot answering nothing (a deleted conversation) end the row early. */
+  function phonicDb(row: Row, refuseFails = false) {
+    const f = fakeDb([row]);
+    const agent = { id: "a", tenant_id: "tn", provider_project_id: "proj-x" };
+    const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: agent, error: null }) };
+    const db = f.db as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown>; from?: () => unknown };
+    const rpc = db.rpc;
+    db.from = () => query;
+    db.rpc = async (n, a) => {
+      const answer = await rpc(n, a);
+      return n === "recording_refuse_service" && refuseFails ? { data: null, error: { code: "XX000" } } : answer;
+    };
+    return { ...f, order: () => f.calls.map((c) => c.name).filter((n) => n === "recording_refuse_service" || n === "apply_call_snapshot") };
+  }
+  const said = (text: string) => ended((items) => void (items[1]!.post_call_transcript = text));
+  const toolListed = (tool_calls: unknown) => ended((items) => void (items[0]!.tool_calls = tool_calls));
+
+  it.each([
+    ["the caller's words", said("please don't record me"), "words"],
+    ["a listed decline tool call", toolListed([{ tool: { name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }]), "tool"],
+  ])("%s: the refusal is saved before the snapshot", async (_label, row, source) => {
+    const f = phonicDb(row);
+    await processInboxBatch({ batch: 1 }, f.db);
+    expect(f.order()).toEqual(["recording_refuse_service", "apply_call_snapshot"]);
+    expect(f.of("recording_refuse_service")[0]!.args).toEqual({ p_tenant_id: "tn", p_conversation_id: "conv_q88synthetic", p_source: source });
+  });
+
+  it("a replay saves again", async () => {
+    const row = said("please don't record me");
+    const f = phonicDb(row);
+    await processInboxBatch({ batch: 1 }, f.db);
+    await processInboxBatch({ batch: 1 }, f.db);
+    expect(f.order().filter((n) => n === "recording_refuse_service")).toHaveLength(2);
+  });
+
+  it("a refusal that cannot be saved stores nothing and the row is retried", async () => {
+    const f = phonicDb(said("please don't record me"), true);
+    expect(await processInboxBatch({ batch: 1 }, f.db)).toMatchObject({ retried: 1, processed: 0 });
+    expect(f.order()).toEqual(["recording_refuse_service"]);
+  });
+
+  it.each([
+    ["an ordinary call", said("I don't mind being recorded")],
+    ["the assistant's own words", ended((items) => void (items[0]!.post_call_transcript = "Please don't record me."))],
+    ["an odd tool_calls value", toolListed("odd")],
+    ["an odd entry in tool_calls", toolListed([null, 7, { tool: null }, { tool: { name: "lead_0a1b2c3d4e5f" } }])],
+  ])("%s: stored as usual, no refusal", async (_label, row) => {
+    const f = phonicDb(row);
+    expect(await processInboxBatch({ batch: 1 }, f.db)).toMatchObject({ processed: 1 });
+    expect(f.order()).toEqual(["apply_call_snapshot"]);
+    });
+  });
+
 describe("processInboxBatch safety-word check (X6)", () => {
-  /** A db that records every call; `from` serves the agent row, and the urgent-intent lookup answers `lookup`. */
-  function phonicDb(row: Row, lookup: { data: unknown; error: unknown }, intentError: unknown = null) {
+  /** A db that records every call; `from` serves the agent row, and the urgent check fails with `checkError`. */
+  function phonicDb(row: Row, checkError: unknown = null) {
     const seen: string[] = [];
     const failed: Record<string, unknown>[] = [];
     const turns: unknown[] = [];
@@ -272,11 +331,7 @@ describe("processInboxBatch safety-word check (X6)", () => {
         get: (_t, p) => (p === "maybeSingle" ? async () => answer : p === "limit" ? async () => answer : () => chain(answer)),
       });
     const db = {
-      from: (table: string) => {
-        if (table !== "conversation_intents") return chain({ data: { id: "agent-1", tenant_id: "tenant-1", provider_project_id: "proj-1" }, error: null });
-        seen.push("safety_lookup");
-        return chain(lookup);
-      },
+      from: () => chain({ data: { id: "agent-1", tenant_id: "tenant-1", provider_project_id: "proj-1" }, error: null }),
       rpc: async (name: string, args: Record<string, unknown>) => {
         seen.push(name);
         if (name === "inbox_claim") return { data: args.p_lane === "event" ? [row] : [], error: null };
@@ -289,7 +344,7 @@ describe("processInboxBatch safety-word check (X6)", () => {
           return { data: "failed", error: null };
         }
         if (name === "inbox_complete") return { data: true, error: null };
-        return { data: null, error: name === "urgent_intent_service" ? intentError : null };
+        return { data: null, error: name === "urgent_intent_check_service" ? checkError : null };
       },
     };
     return { db: db as never, seen, failed, turns };
@@ -297,38 +352,46 @@ describe("processInboxBatch safety-word check (X6)", () => {
 
   const danger = "hi i think i smell gas in my basement";
 
-  it("a failing lookup retries the row, after the call and transcript are already saved", async () => {
+  // tamper-ok: the lookup is gone (one RPC looks and writes), so its failure test and the write's are one.
+  it("a failing urgent check retries the row, after the call and transcript are already saved", async () => {
     const payload = endedPayload({ conversationId: "conv_synthetic-0001", agentId: "prov-agent", projectId: "proj-1" });
     payload.data.conversation.items[1]!.live_transcript = danger;
     delete (payload.data.conversation.items[1] as { post_call_transcript?: string }).post_call_transcript;
-    const { db, seen, failed, turns } = phonicDb(stripeRow({ provider: "phonic", payload }), { data: null, error: { code: "57014" } });
+    const { db, seen, failed, turns } = phonicDb(stripeRow({ provider: "phonic", payload }), { code: "57014" });
     const result = await processInboxBatch({}, db);
     expect(result).toMatchObject({ claimed: 1, processed: 0, retried: 1, dead: 0 });
-    expect(failed).toEqual([expect.objectContaining({ p_error: "safety_lookup_failed", p_permanent: false, p_tenant_id: "tenant-1" })]);
+    expect(failed).toEqual([expect.objectContaining({ p_error: "safety_intent_failed", p_permanent: false, p_tenant_id: "tenant-1" })]);
     expect(turns).toContainEqual(expect.objectContaining({ speaker: "caller", text: danger }));
-    expect(seen.indexOf("apply_call_snapshot")).toBeLessThan(seen.indexOf("safety_lookup"));
+    expect(seen.indexOf("apply_call_snapshot")).toBeLessThan(seen.indexOf("urgent_intent_check_service"));
     expect(seen).not.toContain("inbox_complete");
   });
 
-  it("a failing urgent-intent write retries the row", async () => {
-    const payload = endedPayload({ conversationId: "conv_synthetic-0003", agentId: "prov-agent", projectId: "proj-1" });
-    payload.data.conversation.items[1]!.live_transcript = danger;
-    delete (payload.data.conversation.items[1] as { post_call_transcript?: string }).post_call_transcript;
-    const { db, seen, failed } = phonicDb(stripeRow({ provider: "phonic", payload }), { data: [], error: null }, { code: "57014" });
-    const result = await processInboxBatch({}, db);
-    expect(result).toMatchObject({ claimed: 1, processed: 0, retried: 1, dead: 0 });
-    expect(failed).toEqual([expect.objectContaining({ p_error: "safety_intent_failed", p_permanent: false })]);
-    expect(seen).not.toContain("inbox_complete");
+  it.each([
+    ["through the tool", false],
+    ["in words", true],
+  ])("a gas report on a call refused %s: the refusal is saved, and the safety check still reads the words", async (_label, inWords) => {
+    const payload = endedPayload({ conversationId: "conv_synthetic-0004", agentId: "prov-agent", projectId: "proj-1" });
+    const items = payload.data.conversation.items as unknown as Record<string, unknown>[];
+    items[1]!.post_call_transcript = inWords ? `${danger}. please don't record me` : danger;
+    if (!inWords) items[0]!.tool_calls = [{ tool: { name: "decline_recording_0a1b2c3d4e5f" } }];
+    const { db, seen, failed } = phonicDb(stripeRow({ provider: "phonic", payload }));
+    const reasons: unknown[] = [];
+    const client = db as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> };
+    const rpc = client.rpc;
+    client.rpc = (n, a) => (n === "urgent_intent_check_service" && reasons.push(a.p_reason), rpc(n, a));
+    await processInboxBatch({}, db);
+    expect(failed).toEqual([]);
+    expect(seen.filter((n) => /^(recording_refuse_service|apply_call_snapshot|urgent_intent_check_service)$/.test(n))).toEqual(["recording_refuse_service", "apply_call_snapshot", "urgent_intent_check_service"]);
+    expect(reasons).toEqual(["gas_smell"]);
   });
 
   it("a reconciled row runs the check once", async () => {
     const conversation = fakeConversation({ id: "conv_synthetic-0002", agentId: "prov-agent", projectId: "proj-1", startedAt: new Date(), endedAgoMs: 60_000, postCall: false });
     conversation.items[1]!.live_transcript = danger;
     const row = stripeRow({ provider: "phonic", event_type: "conversation.reconciled", payload: buildReconciledPayload(conversation) });
-    const { db, seen, failed } = phonicDb(row, { data: [], error: null });
+    const { db, seen, failed } = phonicDb(row);
     await processInboxBatch({}, db);
     expect(failed).toEqual([]);
-    expect(seen.filter((n) => n === "safety_lookup")).toHaveLength(1);
-    expect(seen.filter((n) => n === "urgent_intent_service")).toHaveLength(1);
+    expect(seen.filter((n) => n === "urgent_intent_check_service")).toHaveLength(1);
   });
 });

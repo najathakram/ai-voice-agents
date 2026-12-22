@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { noSummaryLabel } from "@/components/calls/consent";
 import { DetailsBadge, DispositionBadge, StatusBadge } from "@/components/calls/status-badges";
 import { cn } from "@/lib/utils";
 import { type FeedbackReason, feedbackNeedLine } from "@/modules/calls/feedback";
@@ -24,6 +25,7 @@ export interface QueueItem {
   time: string;
   reason: NeedReason | null;
   summary: string | null;
+  refused?: boolean;
   /** Calls from this caller on the card (1 for a single call). */
   callCount: number;
   status: CallStatus;
@@ -94,7 +96,7 @@ export function QueueCard({
               </span>
             </p>
           )}
-          <p className="line-clamp-2 min-w-0 text-sm break-words text-muted-foreground">{item.summary ?? "No summary yet"}</p>
+          <p className="line-clamp-2 min-w-0 text-sm break-words text-muted-foreground">{item.summary ?? noSummaryLabel(item.refused)}</p>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-wrap gap-1.5">
               {!item.reason && <DispositionBadge value={item.disposition} />}

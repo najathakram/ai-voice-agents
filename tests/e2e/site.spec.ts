@@ -28,6 +28,8 @@ test("the home page promises alerts, five setup steps and a plain price heading"
   await expect(main).not.toContainText(/\b(texts?|texted|texting|SMS)\b/i);
   await expect(page.locator("#how li").nth(5)).toContainText("It puts the call in the oiee app and alerts you if it’s urgent.");
   await expect(main).not.toContainText(/only when a call is urgent/i);
+  // Q88: what a caller's no to the recording drops.
+  await expect(page.locator("#how")).toContainText("If a caller asks us not to keep the recording, we don’t keep the summary or transcript either.");
   await expect(page.getByRole("heading", { name: "Set up oiee in five steps" })).toBeVisible();
   await expect(page.locator("#setup li b")).toHaveText(["Your business", "What callers hear", "Your calendar", "Your oiee number", "Go live"]);
   await expect(page.getByRole("heading", { name: "What oiee costs" })).toBeVisible();
