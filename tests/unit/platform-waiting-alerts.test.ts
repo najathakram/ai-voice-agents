@@ -37,6 +37,15 @@ describe("loadBillingLines waiting alerts", () => {
     expect(r?.waiting).toEqual([{ kind: "platform_payment_failed", tenantId: "t1" }, { kind: "x", tenantId: null }]);
     expect(JSON.stringify(r)).not.toContain("secret-key");
   });
+  it("a delete that has not gone through is not called an unsaved refusal", async () => {
+    state.rows = [
+      { kind: "recording_refusal_not_saved", tenant_id: "t1", dedupe_key: "recording_refusal_not_saved:t1:conv-1:delete" },
+      { kind: "recording_refusal_not_saved", tenant_id: "t1", dedupe_key: "recording_refusal_not_saved:t1:conv-2" },
+    ];
+    state.error = null;
+    const labels = (await loadBillingLines())?.waiting.map((a) => alertKindLabel(a.kind));
+    expect(labels).toEqual(["A recording delete has not gone through", "Recording refusal may not be saved"]);
+  });
   it("returns null when the alerts cannot be read, so a count is never shown with an empty list", async () => {
     state.rows = null;
     state.error = { message: "boom" };

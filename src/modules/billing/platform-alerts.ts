@@ -71,6 +71,10 @@ function serviceLines(kind: string, dedupeKey: string): string[] {
 const RECORDING_REFUSAL_LINE =
   "What to do: a caller refused the recording and it may not have been saved. Follow docs/09-operations.md, section 'A refused recording was not saved'.";
 
+/** The recording job's key for a delete still failing (Q88), or one it will not make because it cannot tell (Q124). */
+const STUCK_DELETE_LINE =
+  "What to do: a recording delete has not gone through. Follow docs/09-operations.md, section 'A refused recording was not saved', the ':delete' paragraph.";
+
 export interface PlatformAlertRow {
   id: string;
   kind: string;
@@ -122,17 +126,20 @@ export async function runPlatformAlertEmails(deps: {
   const summary: PlatformEmailSummary = { sent: 0, failed: 0, configured: true };
   for (const row of rows) {
     const kind = row.kind.replace(/^platform_/, "");
+    // Q124: the delete alert shares the refusal's kind; its key ends ":delete" and it says what it is.
+    const stuckDelete = kind === "recording_refusal_not_saved" && row.dedupeKey.endsWith(":delete");
+    const title = stuckDelete ? "a recording delete has not gone through" : kind;
     const lines = [
-      `Billing alert: ${kind}`,
+      `Billing alert: ${title}`,
       `Business: ${row.tenantId ?? "none (platform-wide)"}`,
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
       ...serviceLines(kind, row.dedupeKey),
-      ...(kind === "recording_refusal_not_saved" ? [RECORDING_REFUSAL_LINE] : []),
+      ...(kind === "recording_refusal_not_saved" ? [stuckDelete ? STUCK_DELETE_LINE : RECORDING_REFUSAL_LINE] : []),
     ];
     const result = await deps.email.send({
       to: deps.to,
-      subject: `oiee billing alert: ${kind}`,
+      subject: `oiee billing alert: ${title}`,
       text: lines.join("\n"),
       html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join(""),
       idempotencyKey: row.id,

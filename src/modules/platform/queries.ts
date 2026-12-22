@@ -2,7 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { getConfig } from "@/server/config";
-import { billingHealthLines, parseBillingHealth, type WaitingAlert } from "./billing-health";
+import { billingHealthLines, parseBillingHealth, STUCK_DELETE_KIND, type WaitingAlert } from "./billing-health";
 import { parsePausedSenders, type PausedSender } from "./paused-senders";
 import { parseTenant, parseTenantList, type PlatformTenant } from "./model";
 import { parseRefundReview, type RefundReview } from "./refund-review";
@@ -34,11 +34,14 @@ export async function loadBillingLines(): Promise<{ quiet: boolean; lines: strin
   if (!health) return null;
   const env = await getConfig(); // the one service-client read under /admin: the stored provider values
   const alerts = Boolean(env.PLATFORM_ALERT_EMAIL && env.RESEND_API_KEY && env.EMAIL_FROM);
-  // Which alerts are waiting: kind and business only (never the dedupe key). RLS lets only a platform admin read them.
-  const { data: rows, error: alertsError } = await supabase.from("billing_alerts").select("kind, tenant_id").is("delivered_at", null).order("created_at", { ascending: false }).limit(20);
+  // Which alerts are waiting: kind and business only (the dedupe key is read to name a stuck delete and never returned). RLS lets only a platform admin read them.
+  const { data: rows, error: alertsError } = await supabase.from("billing_alerts").select("kind, tenant_id, dedupe_key").is("delivered_at", null).order("created_at", { ascending: false }).limit(20);
   // Null shows the page's "could not be loaded" line and keeps the tenant list; never a count with an empty list.
   if (alertsError) return null;
-  const waiting = (rows ?? []).map((r) => ({ kind: r.kind as string, tenantId: (r.tenant_id as string | null) ?? null }));
+  const waiting = (rows ?? []).map((r) => ({
+    kind: r.kind === "recording_refusal_not_saved" && String(r.dedupe_key).endsWith(":delete") ? STUCK_DELETE_KIND : (r.kind as string),
+    tenantId: (r.tenant_id as string | null) ?? null,
+  }));
   return { ...billingHealthLines(health, { alerts, stripe: (await getStripeBilling()).ok }, Date.now()), waiting };
 }
 
