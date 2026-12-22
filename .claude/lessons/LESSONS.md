@@ -141,8 +141,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
-- Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose. A green check hides tests that passed only on retry, so read the e2e jobs' flaky count before merging.
-- Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board".
+- Lesson: a status a session plans from comes from the repository being worked in, and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose. A green check hides tests that passed only on retry, so read the e2e jobs' flaky count before merging.
+- Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board". The repository being worked in is the edited file's repo, then the cwd's.
 - Again (PR 161, 2026-12-21): merged on a green check before the retry count was read; 3 phone tests had passed only on retry.
 
 ## L-081 security: what a caller says never replaces what the carrier proves, and a switched-off tool writes nothing
@@ -208,8 +208,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-100 domain: a cancel path's cleanup lists every state the object can reach
 - Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
 - Root cause: the cleanup covered only the pending state of the object.
-- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
-- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice".
+- Lesson: for every object a cancel path cleans, list the states it can reach and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
+- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice". The states were pending, attached to draft, attached to open and paid.
 - Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-101 domain: an amount owed is read from the terms recorded when the offer was made
@@ -237,8 +237,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-104 testing: a safety check is judged by danger sentences, and a rule that quiets it can hide the danger
 - Symptom: PR 152 failed review on plain emergencies the word list missed, and a later rule added to quiet a false alarm hid sentences where someone was hurt.
 - Root cause: the words and their exceptions were tried against the sentences they were written for, not against injured-person sentences written by someone else.
-- Lesson: judge a safety word list against plain danger and ordinary sentences written by someone other than its author, and assert which reason came back; test every quieting rule with sentences where someone is hurt, and when the two cannot be told apart keep the false alarm.
+- Lesson: judge a safety word list against plain danger and ordinary sentences written by someone other than its author, and assert which reason came back; test every quieting rule with sentences where someone is hurt, and when the two cannot be told apart keep the false alarm. For a sentence that must be true to callers, list what is allowed, not forbidden.
 - Guard: tests/unit/safety-words.test.ts.
+- Again (PR 180): a list of forbidden phrases accepted recording notices that said calls are not recorded and refused an ordinary one. Guard: the allow-list check on a business's own notice.
 
 ## L-105 domain: a new default that must spare existing rows differs from its backfill
 - Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
