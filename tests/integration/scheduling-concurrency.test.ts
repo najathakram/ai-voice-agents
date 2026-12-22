@@ -19,8 +19,6 @@ const w = defineWorld("sched-conc", { firstDay: 5 });
 
 const ROUNDS = Number(process.env.CONC_ROUNDS ?? 15);
 const LONG = 280_000;
-const STRESS = { timeout: LONG, repeats: Number(process.env.STRESS ?? 1) - 1 };
-let runs = 0;
 
 beforeEach(() => void (sink.length = 0));
 
@@ -232,7 +230,7 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
 });
 
 describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with two calls, each the source of a stale hold, against the hold sweep`, () => {
-  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", STRESS, async () => {
+  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", async () => {
     // The twin of (vii) with contact_merge. Before Q34 the merge locked the calls in the order its UPDATE scanned them while
     // the sweep locks them in id order: a cycle when the two orders differed. The merge runs as the signed-in owner (so
     // auth.uid() and has_role pass) with index scans off: a plan that reads in id order could never show the cycle.
@@ -240,7 +238,6 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
     const probe = openOwnerSession();
     try {
       let flipped = 0;
-      const rewrites: number[] = [];
       for (let round = 0; round < Math.min(ROUNDS, 10); round += 1) {
         const [from, into] = [await newContact(w), await newContact(w)];
         const s = await env.newStaff(false);
@@ -253,9 +250,7 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         // (Q118). So rewrite them, higher id first, until the table holds them that way, and read it back.
         const [lowCall, highCall] = [c1, c2].sort();
         const first = async () => (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
-        rewrites.push(0);
         for (let writes = 0; writes < 50 && (await first()) !== highCall; writes += 1) {
-          rewrites[round]! += 1;
           await ownerSqlFast(`update public.calls set caller_e164 = caller_e164 where id = '${highCall}';
             update public.calls set caller_e164 = caller_e164 where id = '${lowCall}';`);
         }
@@ -282,14 +277,13 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         }
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
-      console.log(`Q118RUN xi ${++runs} flipped=${flipped} rewrites=${rewrites.join(",")}`);
       // The test is only able to fail if the calls' physical order differs from their id order.
       expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
     expect(problems).toEqual([]);
-  });
+  }, LONG);
 });
 
 /** A visit on `staffId` for `contactId` that waits on Google (pending_external) and has waited 40 minutes. */
