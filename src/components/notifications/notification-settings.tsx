@@ -1,7 +1,7 @@
 "use client";
 
 import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { setEmailPref } from "@/modules/notifications/actions";
 import { KIND_INFO, emailStatusLine, failureText, type NotificationKind } from "@/modules/notifications/present";
@@ -40,9 +40,24 @@ export function NotificationSettings({
   // Wants texts but none can go: the urgent alert is emailed whatever this switch says (the database does it).
   const urgentForced = isLead && smsOn && phone?.state !== "verified";
 
+  // One save at a time per switch: two overlapping ones would each put back its own previous value. The ref is what
+  // the toast's Undo reads (an earlier draw made it); the state is what the switch shows.
+  const saving = useRef(new Set<NotificationKind>());
+  const [busy, setBusy] = useState<Partial<Record<NotificationKind, boolean>>>({});
+
+  async function save(kind: NotificationKind, on: boolean) {
+    saving.current.add(kind);
+    setBusy((s) => ({ ...s, [kind]: true }));
+    const r = await setEmailPref({ tenantId, kind, email: on }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    saving.current.delete(kind);
+    setBusy((s) => ({ ...s, [kind]: false }));
+    return r;
+  }
+
   async function flip(kind: NotificationKind, next: boolean) {
+    if (saving.current.has(kind)) return;
     setEmailOn((s) => ({ ...s, [kind]: next }));
-    const r = await setEmailPref({ tenantId, kind, email: next }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    const r = await save(kind, next);
     if (!r.ok) {
       setEmailOn((s) => ({ ...s, [kind]: !next }));
       notify(failureText(r.code), { failure: true });
@@ -50,7 +65,8 @@ export function NotificationSettings({
     }
     notify(`${KIND_INFO[kind].name}: email ${next ? "on" : "off"}.`, {
       undo: async () => {
-        const back = await setEmailPref({ tenantId, kind, email: !next });
+        if (saving.current.has(kind)) return false;
+        const back = await save(kind, !next);
         if (back.ok) setEmailOn((s) => ({ ...s, [kind]: !next }));
         return back.ok;
       },
@@ -128,6 +144,7 @@ export function NotificationSettings({
                         aria-labelledby={nameId}
                         checked={(p.kind === "urgent_call" && urgentForced) || (emailOn[p.kind] ?? false)}
                         disabled={p.kind === "urgent_call" && urgentForced}
+                        busy={busy[p.kind]}
                         onCheckedChange={(next) => void flip(p.kind, next)} />
                     </TableCell>
                   </TableRow>

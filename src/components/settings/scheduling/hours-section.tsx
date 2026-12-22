@@ -50,7 +50,7 @@ export function HoursSection({ hours, timezoneLabel, show }: { hours: BusinessHo
 
   const draftKey = hoursKey(draft);
   const dirty = draftKey !== baseKey;
-  useUnsavedGuard(dirty && !saving);
+  useUnsavedGuard(dirty);
 
   // The saved week changed on the server: take it when there is nothing to lose, and ask when there is.
   if (savedKey !== seen) {

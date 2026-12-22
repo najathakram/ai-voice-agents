@@ -52,7 +52,7 @@ export async function freeTimes(input: {
   }
 }
 
-/** The customers a new visit can be for (RLS read, this business only; the 200 most recently active). Never a raw error. */
+/** The customers a new visit can be for (RLS read, this business only; the 200 most recently active, shown A to Z). Never a raw error. */
 export async function customerChoices(): Promise<{ ok: true; customers: Array<{ id: string; label: string }> } | { ok: false }> {
   const ctx = await requireMembership();
   try {
@@ -62,6 +62,7 @@ export async function customerChoices(): Promise<{ ok: true; customers: Array<{ 
       const label = c.name ?? (c.phone_e164 ? formatPhone(c.phone_e164) : null);
       return label ? [{ id: c.id, label }] : [];
     });
+    customers.sort((a, b) => a.label.localeCompare(b.label));
     return { ok: true, customers };
   } catch {
     return { ok: false };

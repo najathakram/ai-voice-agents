@@ -20,6 +20,7 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
   const [env, setEnv] = useState<PushEnv | null>(null);
   const [state, setState] = useState<PushState>(OFF);
   const [busy, setBusy] = useState(false);
+  const [callerBusy, setCallerBusy] = useState(false);
   const tenantId = useTenantStamp();
   const api = useMemo(() => browserApi(tenantId), [tenantId]);
 
@@ -68,11 +69,14 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
   }
 
   async function flipCaller(next: boolean) {
+    if (callerBusy) return;
+    setCallerBusy(true);
     setState((s) => ({ ...s, showCaller: next }));
     const failed = { ok: false as const, code: "failed" as const };
     const r = await currentEndpoint(api)
       .then((endpoint) => (endpoint ? setPushDetail({ tenantId, endpoint, show: next }) : failed))
       .catch(() => failed);
+    setCallerBusy(false);
     if (!r.ok) {
       setState((s) => ({ ...s, showCaller: !next }));
       notify(failureText(r.code), { failure: true });
@@ -114,7 +118,7 @@ export function PushSwitch({ pushKey, notify }: { pushKey: string | null; notify
               Anyone who can see this phone&apos;s lock screen will see the caller&apos;s name or number.
             </p>
           </div>
-          <Toggle aria-labelledby="push-caller-label" describedBy="push-caller-help" checked={state.showCaller} onCheckedChange={(next) => void flipCaller(next)} />
+          <Toggle aria-labelledby="push-caller-label" describedBy="push-caller-help" checked={state.showCaller} busy={callerBusy} onCheckedChange={(next) => void flipCaller(next)} />
         </div>
       )}
     </div>

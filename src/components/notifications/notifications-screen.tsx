@@ -92,14 +92,16 @@ export function NotificationsScreen({
   }
 
   async function readAll() {
-    setReadNow(new Set(shown.map((i) => i.id)));
+    // Only what this tap marks is taken back on failure: an alert opened and saved before stays read.
+    const marked = shown.filter((i) => !i.read && !readNow.has(i.id)).map((i) => i.id);
+    setReadNow((s) => new Set([...s, ...marked]));
     const r = await markAllRead({ tenantId }).catch(() => ({ ok: false as const, code: "failed" as const }));
     if (r.ok) {
       notify("All alerts marked as read.");
       // Only after a save: a refresh while offline would replace the screen, and the message with it.
       refresh();
     } else {
-      setReadNow(new Set());
+      setReadNow((s) => new Set([...s].filter((x) => !marked.includes(x))));
       notify(failureText(r.code), { failure: true });
     }
   }

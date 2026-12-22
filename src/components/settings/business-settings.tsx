@@ -107,7 +107,7 @@ function Editor({ settings }: { settings: BusinessScreenSettings }) {
     !vm.ok ||
     !baseVm.ok ||
     vm.value !== baseVm.value;
-  useUnsavedGuard(dirty && !saving);
+  useUnsavedGuard(dirty);
 
   // A newer version arrives from the server: adopt it when the form is clean, or when the person asked to load the latest.
   if (settings.updatedAt !== seen) {

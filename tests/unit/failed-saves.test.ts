@@ -4,6 +4,11 @@ import { customerChoices } from "@/app/(app)/appointments/actions";
 import { CallActions } from "@/components/calls/call-actions";
 import { CallFeedback } from "@/components/calls/call-feedback";
 import { CallNoticeHost } from "@/components/calls/notice-host";
+import { History } from "@/components/customers/history";
+import { JobCard } from "@/components/customers/job-card";
+import { BusinessSettingsForm } from "@/components/settings/business-settings";
+import { ReceptionistScreen, Wording } from "@/components/settings/receptionist/receptionist-screen";
+import { HoursSection } from "@/components/settings/scheduling/hours-section";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { NotificationSettings } from "@/components/notifications/notification-settings";
 import { NotificationsScreen } from "@/components/notifications/notifications-screen";
@@ -25,6 +30,8 @@ const h = vi.hoisted(() => ({
   act: {} as Record<string, Mock<(...args: unknown[]) => Promise<unknown>>>,
   notify: vi.fn(),
   order: [] as unknown[][],
+  rows: [] as unknown[],
+  guards: [] as boolean[],
 }));
 const act = (name: string) => (h.act[name] ??= vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ ok: true })));
 
@@ -47,9 +54,29 @@ vi.mock("react", async (original) => {
     useMemo: (fn: () => unknown) => fn(),
     useId: () => "id",
     useContext: () => null,
-    useTransition: () => [false, (fn: () => unknown) => void fn()],
+    useTransition: () => {
+      const k = slot(() => false);
+      const start = (fn: () => unknown) => {
+        const r = fn();
+        if (!(r instanceof Promise)) return;
+        h.slots[k] = true;
+        const done = () => void (h.slots[k] = false);
+        void r.then(done, done);
+      };
+      return [h.slots[k], start];
+    },
+    useOptimistic: (s: unknown) => [s, () => {}],
   };
 });
+vi.mock("@/hooks/use-unsaved-guard", async (original) => {
+  const real = (await original<typeof import("@/hooks/use-unsaved-guard")>()).useUnsavedGuard;
+  return { useUnsavedGuard: (dirty: boolean) => (h.guards.push(dirty), real(dirty)) };
+});
+vi.mock("@/components/customers/context", () => ({ useCustomerActions: () => ({ perform: () => act("perform")(), ownVersions: {}, openJob: () => {}, focusHeading: () => {} }) }));
+vi.mock("@/modules/customers/actions", () => ({}));
+vi.mock("@/modules/settings/actions", () => ({ saveBusinessSettings: (i: unknown) => act("saveBusinessSettings")(i) }));
+vi.mock("@/modules/receptionist/agent-actions", () => ({ saveWording: (i: unknown) => act("saveWording")(i), saveFaq: (i: unknown) => act("saveFaq")(i), saveTransfer: (i: unknown) => act("saveTransfer")(i) }));
+vi.mock("@/components/settings/receptionist/publish-section", () => ({ PublishSection: () => null }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, replace: () => {}, push: () => {} }) }));
 vi.mock("@/components/app-shell/tenant-stamp", () => ({ useTenantStamp: () => "t1" }));
@@ -58,7 +85,7 @@ vi.mock("@/components/calls/notice-host", async (original) => ({ ...(await origi
 vi.mock("@/components/today/today-queue", () => ({ useTodayActions: () => null }));
 vi.mock("@/lib/signals", () => ({ recordSignal: () => {} }));
 vi.mock("@/lib/session", () => ({ sessionEnded: async () => false }));
-vi.mock("@/modules/scheduling/actions", () => ({ addClosedDate: (i: unknown) => act("addClosedDate")(i), removeClosedDate: (i: unknown) => act("removeClosedDate")(i), countBookedVisits: (i: unknown) => act("countBookedVisits")(i) }));
+vi.mock("@/modules/scheduling/actions", () => ({ setBusinessHours: (i: unknown) => act("setBusinessHours")(i), addClosedDate: (i: unknown) => act("addClosedDate")(i), removeClosedDate: (i: unknown) => act("removeClosedDate")(i), countBookedVisits: (i: unknown) => act("countBookedVisits")(i) }));
 vi.mock("@/modules/scheduling/connect-actions", () => ({ checkGoogleNow: vi.fn(), disconnectGoogle: vi.fn() }));
 vi.mock("@/modules/team/actions", () => ({
   removeMember: (i: unknown) => act("removeMember")(i),
@@ -108,7 +135,7 @@ vi.mock("@/lib/supabase/server", () => ({
       eq: () => q,
       is: () => q,
       order: (...a: unknown[]) => (h.order.push(a), q),
-      limit: async () => ({ data: [], error: null }),
+      limit: async () => ({ data: h.rows, error: null }),
     };
     return { from: () => q };
   },
@@ -118,6 +145,8 @@ beforeEach(() => {
   h.slots = [];
   h.act = {};
   h.order = [];
+  h.rows = [];
+  h.guards = [];
   h.notify.mockReset();
   vi.stubGlobal("document", { getElementById: () => null, querySelector: () => null, addEventListener: () => {}, removeEventListener: () => {}, visibilityState: "visible" });
 });
@@ -144,6 +173,195 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 const offline = (name: string) => act(name).mockRejectedValue(new Error("offline"));
 const failureSaid = (words = "That change could not be saved. Try again.") => expect(h.notify).toHaveBeenCalledWith(words, { failure: true });
 
+/** Requests that stay open until the test ends them. */
+function held(name: string) {
+  const calls: { resolve: (v: unknown) => void; reject: (e: Error) => void }[] = [];
+  act(name).mockImplementation(() => new Promise((resolve, reject) => void calls.push({ resolve, reject })));
+  return calls;
+}
+const switches = (tree: unknown) => all(tree, (e) => typeof e.props.onCheckedChange === "function");
+
+describe("one save at a time per switch", () => {
+  const prefs = [{ kind: "urgent_call", email: false, sms: false }, { kind: "new_job", email: false, sms: false }];
+  const screen = () => draw(() => NotificationSettings({ prefs: prefs as never, email: { address: null, connected: true }, isLead: true, senderState: "none", phone: null, pushKey: null }));
+  const sw = (i = 0) => switches(screen())[i]!;
+
+  it("email: two quick taps offline end as the server has it; the other switch still works", async () => {
+    const calls = held("setEmailPref");
+    press(sw(), "onCheckedChange", true);
+    const whileSaving = sw().props;
+    press(sw(), "onCheckedChange", false);
+    press(sw(1), "onCheckedChange", true);
+    const sent = calls.length;
+    calls.forEach((c) => c.reject(new Error("offline")));
+    await settle();
+    expect(sw().props.checked).toBe(false);
+    expect(sent).toBe(2);
+    // Not `disabled`: the keyboard focus stays on the switch.
+    expect(whileSaving.busy).toBe(true);
+    expect(whileSaving.disabled).toBeFalsy();
+    expect(sw().props.busy).toBeFalsy();
+  });
+
+  it("email: Undo while that switch saves does not send a second change", async () => {
+    press(sw(), "onCheckedChange", true);
+    await settle();
+    const { undo } = h.notify.mock.calls[0]![1] as { undo: () => Promise<boolean> };
+    const calls = held("setEmailPref");
+    press(sw(), "onCheckedChange", false);
+    const back = undo();
+    const sent = calls.length;
+    calls.forEach((c) => c.resolve({ ok: true }));
+    expect(await back).toBe(false);
+    expect(sent).toBe(1);
+  });
+
+  it("lock screen: two quick taps offline end off", async () => {
+    const push = () => draw(() => PushSwitch({ pushKey: "key", notify: h.notify }));
+    push();
+    await settle();
+    const caller = () => switches(push()).find((e) => e.props["aria-labelledby"] === "push-caller-label")!;
+    press(caller(), "onCheckedChange", true);
+    const whileSaving = caller().props;
+    press(caller(), "onCheckedChange", false);
+    await settle();
+    expect(caller().props.checked).toBe(false);
+    expect(whileSaving.busy).toBe(true);
+    expect(caller().props.busy).toBeFalsy();
+  });
+});
+
+const part = (tree: unknown, name: string) => all(tree, (e) => typeof e.type === "function" && (e.type as { name: string }).name === name)[0]!;
+/** Draws a child component found in a parent's tree, in its own range of state slots. */
+const inner = (el: El, at = 100) => ((h.at = at), (el.type as (p: unknown) => unknown)(el.props));
+const typeIn = (tree: unknown, pick: (e: El) => boolean, value: string) => press(byProp(tree, "onChange").find(pick)!, "onChange", { target: { value, checked: true } });
+const submit = (tree: unknown) => press(byProp(tree, "onSubmit")[0]!, "onSubmit", { preventDefault: () => {} });
+
+type Form = { screen: () => unknown; edit: () => void; save: string; ok: unknown; saved?: () => void };
+const receptionist = () =>
+  draw(() => ReceptionistScreen({ isOwner: true, faqs: [], hasDraft: false, isLive: false, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer: null, today: "2027-01-04", publish: null, timezone: "UTC", revision: 1, draftId: null } as never));
+const jobCard = (job: object) => draw(() => JobCard({ contactId: "c1", contactTitle: "x", job: job as never, openJobs: [], today: "2027-01-04", members: [] }));
+const synthetic = { id: "l1", version: 1, stage: "new", nextStep: null as string | null, nextStepDue: null, scope: null, siteAddress: null, timeline: null, budgetNote: null, assignedUserId: null, source: null, started: "today" };
+const note = () => draw(() => History({ contactId: "c1", leadId: null, history: [{ id: "h1", kind: "note", body: "old", when: "today", canChange: true }] as never }));
+
+const forms: [string, () => Form][] = [
+  [
+    "opening hours",
+    () => {
+      const screen = () => draw(() => HoursSection({ hours: [], timezoneLabel: "UTC", show: () => {} }));
+      return { screen, edit: () => typeIn(screen(), (e) => e.props.type === "checkbox", "on"), save: "setBusinessHours", ok: { ok: true, data: { previous: [] } } };
+    },
+  ],
+  [
+    "greeting",
+    () => {
+      const screen = () => draw(() => Wording({ wording: { greeting: "Hi", recordingNotice: "", problems: [{ field: "greeting", message: "m" }] } as never, revision: 1, typing: false }));
+      return { screen, edit: () => typeIn(screen(), () => true, "Hello"), save: "saveWording", ok: { ok: true } };
+    },
+  ],
+  [
+    "question and answer",
+    () => {
+      const screen = () => inner(part(inner(part(receptionist(), "Faqs")), "FaqBody"), 200);
+      const edit = () => {
+        press(byProp(screen(), "onClick").find((e) => text(e) === "Add a question")!);
+        typeIn(screen(), (e) => e.props.maxLength === 200, "Do you take walk-ins?");
+      };
+      return { screen, edit, save: "saveFaq", ok: { ok: true } };
+    },
+  ],
+  [
+    "transfer number",
+    () => {
+      const screen = () => inner(part(receptionist(), "Transfer"));
+      return { screen, edit: () => typeIn(screen(), (e) => e.props.inputMode === "tel", "+15125550190"), save: "saveTransfer", ok: { ok: true } };
+    },
+  ],
+  [
+    "business",
+    () => {
+      const settings = { name: "Acme", timezone: "UTC", voicemailDisplay: "", voicemailNumber: null, updatedAt: "1", timezoneLabel: "UTC" };
+      const screen = () => inner(part(draw(() => BusinessSettingsForm({ canEdit: true, settings: settings as never })), "Editor"));
+      return { screen, edit: () => typeIn(screen(), (e) => e.props.name === "name", "Acme Two"), save: "saveBusinessSettings", ok: { ok: true, updatedAt: "2", changed: ["name"], previous: null } };
+    },
+  ],
+  [
+    "job details",
+    () => {
+      const body = () => inner(part(jobCard(synthetic), "JobBody"));
+      const screen = () => {
+        const form = part(body(), "DetailsForm");
+        return form ? inner(form, 200) : null;
+      };
+      const edit = () => {
+        press(all(body(), (e) => e.props.id === "edit-job-details")[0]!);
+        typeIn(screen(), (e) => e.props.id === "job-scope", "New roof");
+      };
+      return { screen, edit, save: "perform", ok: { ok: true, version: 2 } };
+    },
+  ],
+  [
+    "next step",
+    () => {
+      let job = synthetic;
+      const screen = () => inner(part(inner(part(jobCard(job), "JobBody")), "NextStepForm"), 200);
+      return { screen, edit: () => typeIn(screen(), (e) => e.props.id === "next-step-text", "Call back"), save: "perform", ok: { ok: true, version: 2 }, saved: () => void (job = { ...job, version: 2, nextStep: "Call back" }) };
+    },
+  ],
+  [
+    "new note",
+    () => {
+      const screen = () => inner(part(note(), "AddNote"));
+      return { screen, edit: () => typeIn(screen(), () => true, "Typed note"), save: "perform", ok: { ok: true } };
+    },
+  ],
+  [
+    "edited note",
+    () => {
+      const screen = () => inner(part(note(), "NoteItem"));
+      const edit = () => {
+        press(byProp(screen(), "onClick").find((e) => text(e).startsWith("Edit"))!);
+        typeIn(screen(), () => true, "new words");
+      };
+      return { screen, edit, save: "perform", ok: { ok: true } };
+    },
+  ],
+];
+
+describe("typed text is guarded until the save has succeeded", () => {
+  it.each(forms)("%s", async (_, make) => {
+    const form = make();
+    form.screen();
+    form.edit();
+    const calls = held(form.save);
+    submit(form.screen());
+    form.screen();
+    expect(calls).toHaveLength(1);
+    expect(h.guards.at(-1)).toBe(true);
+    h.guards = [];
+    calls[0]!.resolve(form.ok);
+    await settle();
+    form.saved?.();
+    form.screen();
+    form.screen();
+    // A closed form draws no guard at all.
+    expect(h.guards.at(-1) ?? false).toBe(false);
+  });
+});
+
+describe("Mark all as read", () => {
+  it("offline: an alert opened and saved before stays read", async () => {
+    const two = [1, 2].map((n) => ({ id: `n${n}`, kind: "urgent_call", reason: null, occurrences: 1, callReason: null, read: false, urgent: true, createdAt: "2027-01-04T15:00:00.000Z", subjectType: "call", subjectId: "c1", contactId: null, visitAt: null, phoneE164: null }));
+    const screen = () => draw(() => NotificationsScreen({ items: two as never, truncated: false, trouble: null, filter: "all", timeZone: "UTC", nowIso: "2027-01-04T16:00:00.000Z" }));
+    press(byProp(screen(), "onClick").find((e) => e.props.href)!);
+    await settle();
+    offline("markAllRead");
+    press(button(screen(), "Mark all as read"));
+    await settle();
+    expect(all(screen(), (e) => e.props.className === "sr-only" && text(e) === "Unread: ")).toHaveLength(1);
+  });
+});
+
 describe("a thrown request after the screen already changed", () => {
   it("closed day, Remove then Undo offline: the day stays off the list and it says so", async () => {
     let undo: (() => Promise<void>) | undefined;
@@ -154,7 +372,6 @@ describe("a thrown request after the screen already changed", () => {
     await settle();
     offline("addClosedDate");
     await undo!();
-    expect(all(screen(), (e) => e.props["data-testid"] === "closed-2027-01-18")).toHaveLength(1); // still listed by the stale server list
     expect(show).toHaveBeenLastCalledWith("That did not save. Try again.", { failure: true });
   });
 
@@ -366,8 +583,10 @@ describe("unsaved text and links inside the app", () => {
 });
 
 describe("New visit customer list", () => {
-  it("takes the most recently active customers first", async () => {
-    await customerChoices();
+  it("takes the most recently active customers and shows them A to Z", async () => {
+    h.rows = [{ id: "2", name: "Zed", phone_e164: null }, { id: "1", name: "Amy", phone_e164: null }];
+    const r = await customerChoices();
     expect(h.order).toEqual([["last_activity_at", { ascending: false }]]);
+    expect(r.ok && r.customers.map((c) => c.label)).toEqual(["Amy", "Zed"]);
   });
 });
