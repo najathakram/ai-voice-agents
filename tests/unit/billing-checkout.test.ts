@@ -161,6 +161,7 @@ describe("createCheckoutSession: the happy path is pinned", () => {
       ],
       clientReferenceId: TENANT,
       metadata: { tenant_id: TENANT, plan_code: "test_plan" },
+      subscriptionMetadata: { checkout_setup_price: "price_setup1" },
       successUrl: input.successUrl,
       cancelUrl: input.cancelUrl,
       allowPromotionCodes: false,
@@ -203,6 +204,8 @@ describe("createCheckoutSession: Q99 trial (plan.trial_days)", () => {
     ],
     clientReferenceId: TENANT,
     metadata: { tenant_id: TENANT, plan_code: "test_plan" },
+    // Q129/Q130: with and without a trial, the subscription carries the setup Price that was agreed.
+    subscriptionMetadata: { checkout_setup_price: "price_setup1" },
     successUrl: input.successUrl,
     cancelUrl: input.cancelUrl,
     allowPromotionCodes: false,
