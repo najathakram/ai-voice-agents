@@ -181,6 +181,10 @@ describe("compileAgent", () => {
 
   it.each([
     "This call is not recorded.",
+    "This call cannot be recorded.",
+    "Calls can't be recorded here.",
+    "This call can\u2019t be recorded.",
+    "No recording is made of this call.",
     "We never record calls.",
     "This line isn\u2019t being recorded.",
     "We don't record this call.",

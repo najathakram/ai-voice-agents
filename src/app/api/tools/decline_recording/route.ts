@@ -10,7 +10,7 @@ const SAVE_TIMEOUT_MS = 3_000;
 /** Q88: the caller said no to the recording. The database makes it final and drops the transcript, summary and audio. */
 async function run(ctx: ToolCtx): Promise<ToolOutcome> {
   const { error } = await ctx.db
-    .rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: ctx.tenantId, p_conversation_id: ctx.conversationId })
+    .rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: ctx.tenantId, p_conversation_id: ctx.conversationId, p_source: "tool" })
     .abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
   if (error) return { status: "error", say: line("error", ctx.lang) };
   return { status: "ok", say: line("recording_declined", ctx.lang) };

@@ -20,6 +20,16 @@ describe("refusesRecording", () => {
     "I don't want you to keep the recording",
     "delete the recording",
     "please no recording",
+    "I don't want this call to be recorded",
+    "Stop the recording",
+    "Turn off the recording",
+    "I'm not okay with being recorded",
+    "I refuse to be recorded",
+    "Don't keep it",
+    "No, please don't keep it",
+    // Kept from the first version of the pattern: a bare object that still ends the clause.
+    "Please don't record this.",
+    "don't record anything",
   ])("a refusal: %s", (said) => expect(refusesRecording(said)).toBe(true));
 
   it.each([
@@ -34,6 +44,14 @@ describe("refusesRecording", () => {
     "I need a new DVR, it stopped recording",
     "do not record my name wrong",
     "No",
+    "I don't like talking to a recording",
+    "I don't want to hear a recording",
+    "I don't want to lose the recording",
+    "The cameras outside don't record.",
+    "The new ones don't record",
+    "How do I get my camera to stop recording?",
+    "my system says do not record",
+    "turn off the recording on my camera",
     FIXED_LINES.recording_notice.en,
   ])("not a refusal: %s", (said) => expect(refusesRecording(said)).toBe(false));
 });

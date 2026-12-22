@@ -162,7 +162,7 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
     try {
       const response = await doFetch(`${baseUrl}${path}${query ? `?${query}` : ""}`, {
         ...(write ? { method: write.method, body: JSON.stringify(write.body) } : {}),
-        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write ? { "Content-Type": "application/json" } : {}) },
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write?.body === undefined ? {} : { "Content-Type": "application/json" }) },
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });

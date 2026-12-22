@@ -294,6 +294,40 @@ describe("Q88 refusal to be recorded", () => {
     expect(await callOf(conv)).toMatchObject({ consent_state: "unknown", status: "completed" });
   });
 
+  it("two refusals at once: one marker, one audit row, both answered", async () => {
+    const conv = conversationId();
+    const [one, two] = await Promise.all([tool(decline, alpha, conv), tool(decline, alpha, conv, { request_key: "second" })]);
+    expect([one.status, two.status]).toEqual(["ok", "ok"]);
+    const { data: intents } = await db.from("conversation_intents").select("id").eq("provider_conversation_id", conv).eq("kind", "recording_refused");
+    expect(intents).toHaveLength(1);
+    const { data: audit } = await db.from("audit_log").select("metadata").eq("action", "call.recording_refused").eq("resource_id", intents![0]!.id as string);
+    expect(audit).toEqual([{ metadata: { source: "tool" } }]);
+  });
+
+  it("a refusal after the audio was copied: the file is removed and the provider delete runs", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv);
+    const call = await callOf(conv);
+    const folder = `${alpha.tenant.tenantId}/${call!.id}`;
+    const key = `${folder}/audio.wav`;
+    expect((await db.storage.from("recordings").upload(key, new Blob(["RIFFsynthetic"]), { contentType: "audio/wav" })).error).toBeNull();
+    const stored = await db.rpc("call_recording_stored_service", { p_tenant_id: alpha.tenant.tenantId, p_call_id: call!.id as string, p_key: key });
+    expect(stored.data).toBe("stored");
+
+    await tool(decline, alpha, conv);
+    expect(await callOf(conv)).toMatchObject({ recording_state: "withheld", audio_object_key: null });
+    const phonic = new FakePhonic().add(fakeConversation({ id: conv, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    const deps = createCopyDeps(db, phonicAudioSource(phonic));
+    for (let i = 0; i < 500; i += 1) {
+      const r = await runRecordingCopyBatch(db, deps, { leaseSeconds: 330 });
+      const { data: job } = await db.from("webhook_inbox").select("state").eq("dedupe_key", `recording.forget:${conv}`).single();
+      if (job?.state === "processed" || r.claimed === 0) break;
+    }
+    expect((await db.storage.from("recordings").list(folder)).data).toEqual([]);
+    expect(phonic.getCount(conv)).toBe(0);
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === conv)).toHaveLength(1);
+  });
+
   it("another business cannot set it", async () => {
     const conv = conversationId();
     await tool(decline, bravo, conv);

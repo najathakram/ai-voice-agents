@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { PhonicClient } from "@/integrations/phonic/client";
+import { createBillingNotifier } from "@/modules/billing/notifier";
 
 /** The bucket limit (migration 20261209000100) and our hard cap on decompressed audio. */
 export const MAX_AUDIO_BYTES = 104_857_600;
@@ -15,6 +16,8 @@ export const AUDIO_FILE_NAME = "audio.wav";
 export const DEADLINE_MARGIN_SECONDS = 15;
 /** A looping run ends after this many retried copies in a row. */
 const MAX_RETRY_STREAK = 3;
+/** Q88: a provider delete still failing at this attempt is for a person to do. */
+const STUCK_DELETE_ATTEMPTS = 10;
 
 export type RecordingFailReason = "too_large" | "provider_deleted" | "provider_error" | "expired" | "no_audio";
 
@@ -50,6 +53,8 @@ export interface CopyCall {
 export interface CopyDeps {
   /** Q88: deletes the conversation at the provider. Resolves when it is gone there; throws otherwise. */
   forget(conversationId: string): Promise<void>;
+  /** Q88: tells staff that the provider keeps refusing that delete. */
+  deleteStuck(tenantId: string, conversationId: string): Promise<void>;
   loadCall(tenantId: string, callId: string): Promise<CopyCall | null>;
   audio: AudioSource;
   fetchAudio(url: string, signal: AbortSignal): Promise<Response>;
@@ -150,7 +155,11 @@ export async function copyRecording(
     }
     const call = await deps.loadCall(tenantId, callId);
     if (!call) return { kind: "skipped" };
-    if (call.consentState === "refused") return { kind: "skipped" };
+    if (call.consentState === "refused") {
+      // An earlier attempt may have uploaded and then failed before the no arrived.
+      await deps.store.remove(audioKey(tenantId, callId));
+      return { kind: "discarded" };
+    }
     if (call.recordingState !== "pending" && call.recordingState !== "failed") return { kind: "skipped" };
 
     const found = await deps.audio.getConversationAudio(call.providerConversationId, { audioContainer: "wav", signal });
@@ -242,6 +251,15 @@ export function createCopyDeps(db: SupabaseClient, audio: AudioSource & Pick<Cop
   return {
     audio,
     forget: (conversationId) => audio.forget(conversationId),
+    async deleteStuck(tenantId, conversationId) {
+      // Its own key (":delete", 200 characters at most), so the alert for a save that failed does not swallow it.
+      await createBillingNotifier(db).notify({
+        kind: "recording_refusal_not_saved",
+        tenantId,
+        subjectId: null,
+        dedupeKey: `${`recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 193)}:delete`,
+      });
+    },
     store: supabaseCopyStore(db),
     fetchAudio: (url, signal) => fetch(url, { signal, redirect: "follow", cache: "no-store" }),
     async loadCall(tenantId, callId) {
@@ -362,6 +380,14 @@ async function copyClaimed(
     }
 
     if (outcome.kind === "retry") {
+      if (parsed.data.forget && row.attempts >= STUCK_DELETE_ATTEMPTS) {
+        // The job keeps retrying; the dedupe key sends the alert once.
+        try {
+          await deps.deleteStuck(parsed.data.tenant_id, parsed.data.conversation_id);
+        } catch {
+          console.error("recording_delete_alert_failed", parsed.data.tenant_id, parsed.data.conversation_id);
+        }
+      }
       if (row.attempts >= row.max_attempts) {
         // Last attempt: the row goes dead, so say so on the call instead of leaving it pending for the sweep.
         try {

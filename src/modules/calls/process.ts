@@ -128,7 +128,7 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
   // Q88, after-call check: a refusal the tool did not save (it failed, or was never called) is saved before anything is
   // stored. A failure here retries the row with nothing written.
   if (ev.declineToolCalled || ev.turns.some((t) => t.speaker === "caller" && refusesRecording(t.text))) {
-    const { error: refuseError } = await db.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: tenantId, p_conversation_id: ev.providerConversationId });
+    const { error: refuseError } = await db.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: tenantId, p_conversation_id: ev.providerConversationId, p_source: ev.declineToolCalled ? "tool" : "words" });
     if (refuseError) throw new Error("recording_refuse_failed");
   }
 

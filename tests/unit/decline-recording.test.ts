@@ -1,7 +1,7 @@
 /** Q88: a refusal that fails to save is never silent. The real route and wrapper over a fake database. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
-import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { SERVICE_RPC, TOOL_BUDGET_MS } from "@/modules/receptionist/types";
 
 const TENANT = "11111111-2222-4333-8444-555555555555";
 const AGENT = "3f6c1e52-8a0b-4d7e-9c11-0a1b2c3d4e5f";
@@ -18,6 +18,7 @@ async function rpc(name: string, args: Args) {
     failing[name]! -= 1;
     return { data: null, error: { code: "XX000" } };
   }
+  if (name === SERVICE_RPC.toolCallBegin) await hold;
   if (name === SERVICE_RPC.toolCallBegin) return { data: [{ id: "r1", existing_result: null, is_new: true }], error: null };
   return { data: null, error: null };
 }
@@ -29,6 +30,16 @@ vi.mock("@/server/supabase-admin", () => ({
       return Object.assign(answer, { abortSignal: () => answer });
     },
   }),
+}));
+/** What the route asked Next to keep running after the response, while a test captures it; otherwise it runs inline, as outside a request. */
+let afters: Array<() => Promise<unknown>> | null = null;
+let hold: Promise<void> | null = null;
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: (fn: () => Promise<unknown>) => {
+    if (!afters) throw new Error("outside a request");
+    afters.push(fn);
+  },
 }));
 vi.mock("@/server/tool-auth", () => ({ authenticateTool: async () => ({ tenantId: TENANT, agentId: AGENT }) }));
 
@@ -65,10 +76,32 @@ describe("decline_recording", () => {
 
     expect(await decline()).toMatchObject({ status: "ok", say: FIXED_LINES.recording_declined.en });
     expect(saves().map((c) => c.args)).toEqual([
-      { p_tenant_id: TENANT, p_conversation_id: "conv-1" },
-      { p_tenant_id: TENANT, p_conversation_id: "conv-1" },
+      { p_tenant_id: TENANT, p_conversation_id: "conv-1", p_source: "tool" },
+      { p_tenant_id: TENANT, p_conversation_id: "conv-1", p_source: "tool" },
     ]);
     expect(alerts()).toHaveLength(1);
+  });
+
+  it("a slow start past the time budget: the work is kept alive and the refusal is still saved", async () => {
+    vi.useFakeTimers();
+    const kept: Array<() => Promise<unknown>> = [];
+    afters = kept;
+    let release = () => {};
+    hold = new Promise<void>((resolve) => (release = resolve));
+    try {
+      const answered = decline();
+      await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
+      expect((await answered).status).not.toBe("ok");
+      expect(saves()).toEqual([]);
+      expect(kept.length).toBeGreaterThan(0);
+      release();
+      await Promise.all(kept.map((fn) => fn()));
+      expect(saves()).toHaveLength(1);
+    } finally {
+      hold = null;
+      afters = null;
+      vi.useRealTimers();
+    }
   });
 
   it("a save that works raises none", async () => {

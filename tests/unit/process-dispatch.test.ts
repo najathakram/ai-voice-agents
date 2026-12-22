@@ -283,13 +283,21 @@ describe("Q88: the after-call check for a refused recording", () => {
   const toolListed = (tool_calls: unknown) => ended((items) => void (items[0]!.tool_calls = tool_calls));
 
   it.each([
-    ["the caller's words", said("please don't record me")],
-    ["a listed decline tool call", toolListed([{ tool: { name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }])],
-  ])("%s: the refusal is saved before the snapshot", async (_label, row) => {
+    ["the caller's words", said("please don't record me"), "words"],
+    ["a listed decline tool call", toolListed([{ tool: { name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }]), "tool"],
+  ])("%s: the refusal is saved before the snapshot", async (_label, row, source) => {
     const f = phonicDb(row);
     await processInboxBatch({ batch: 1 }, f.db);
     expect(f.order()).toEqual(["recording_refuse_service", "apply_call_snapshot"]);
-    expect(f.of("recording_refuse_service")[0]!.args).toEqual({ p_tenant_id: "tn", p_conversation_id: "conv_q88synthetic" });
+    expect(f.of("recording_refuse_service")[0]!.args).toEqual({ p_tenant_id: "tn", p_conversation_id: "conv_q88synthetic", p_source: source });
+  });
+
+  it("a replay saves again", async () => {
+    const row = said("please don't record me");
+    const f = phonicDb(row);
+    await processInboxBatch({ batch: 1 }, f.db);
+    await processInboxBatch({ batch: 1 }, f.db);
+    expect(f.order().filter((n) => n === "recording_refuse_service")).toHaveLength(2);
   });
 
   it("a refusal that cannot be saved stores nothing and the row is retried", async () => {
@@ -300,6 +308,7 @@ describe("Q88: the after-call check for a refused recording", () => {
 
   it.each([
     ["an ordinary call", said("I don't mind being recorded")],
+    ["the assistant's own words", ended((items) => void (items[0]!.post_call_transcript = "Please don't record me."))],
     ["an odd tool_calls value", toolListed("odd")],
     ["an odd entry in tool_calls", toolListed([null, 7, { tool: null }, { tool: { name: "lead_0a1b2c3d4e5f" } }])],
   ])("%s: stored as usual, no refusal", async (_label, row) => {

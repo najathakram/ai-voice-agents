@@ -21,6 +21,8 @@ export interface CallListItem {
   urgency: CallUrgency;
   summary: string | null;
   hasFullSnapshot: boolean;
+  /** Q88: the caller refused recording, so there is no transcript or summary to wait for. */
+  refused?: boolean;
   /** The linked customer's name, when the call is linked and the name is known. List only. */
   customerName?: string | null;
 }
@@ -53,7 +55,7 @@ export function decodeCursor(raw: string | null | undefined): Cursor | null {
   }
 }
 
-const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, urgency, follow_up_status, summary, has_full_snapshot, contact_id";
+const LIST_COLUMNS = "id, caller_e164, caller_withheld, started_at, sort_at, duration_seconds, status, disposition, urgency, follow_up_status, summary, has_full_snapshot, contact_id, consent_state";
 
 interface ListRow {
   id: string;
@@ -69,6 +71,7 @@ interface ListRow {
   summary: string | null;
   has_full_snapshot: boolean;
   contact_id: string | null;
+  consent_state: string;
 }
 
 function toListItem(r: ListRow): CallListItem {
@@ -85,6 +88,7 @@ function toListItem(r: ListRow): CallListItem {
     urgency: r.urgency as CallUrgency,
     summary: r.summary,
     hasFullSnapshot: r.has_full_snapshot,
+    refused: r.consent_state === "refused",
   };
 }
 

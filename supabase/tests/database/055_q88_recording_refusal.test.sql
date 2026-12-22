@@ -11,10 +11,10 @@ insert into public.agents (id, tenant_id, provider_agent_id, provider_project_id
   ('88000000-0000-4000-8000-0000000000a1', '88888888-8888-4888-8888-888888888888', 'agent_q88_synthetic', 'proj_q88_synthetic', 'q88-receptionist');
 
 -- ------------------------------------------------------------ grants and hardening
-select is(has_function_privilege('anon', 'public.recording_refuse_service(uuid, text)', 'execute')
-       or has_function_privilege('authenticated', 'public.recording_refuse_service(uuid, text)', 'execute'), false,
+select is(has_function_privilege('anon', 'public.recording_refuse_service(uuid, text, text)', 'execute')
+       or has_function_privilege('authenticated', 'public.recording_refuse_service(uuid, text, text)', 'execute'), false,
   'no signed-in or anonymous caller can set a refusal');
-select is(has_function_privilege('service_role', 'public.recording_refuse_service(uuid, text)', 'execute'), true, 'the server can');
+select is(has_function_privilege('service_role', 'public.recording_refuse_service(uuid, text, text)', 'execute'), true, 'the server can');
 select is((select count(*)::int from pg_proc p where p.proname in
     ('recording_refuse_service', 'calls_keep_refusal', 'refused_call_has_no_transcript', 'forget_refused_call')
     and p.prosecdef and p.proconfig @> array['search_path=""']), 4, 'all four are definer functions with an empty search path');
