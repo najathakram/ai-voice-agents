@@ -1,12 +1,12 @@
 import { TenantStamp } from "@/components/app-shell/tenant-stamp";
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScreenRefresh } from "@/components/refresh/screen-refresh";
 import { formatClock } from "@/lib/format";
 import { buildDetail, buildRows } from "@/components/customers/build";
 import { CustomerDetail } from "@/components/customers/customer-detail";
 import { CustomersScreen } from "@/components/customers/customers-screen";
+import { FollowMerge } from "@/components/customers/follow-merge";
 import { customersHref, parseFilter, type CustomerFilter } from "@/components/customers/href";
 import { zoneWords } from "@/modules/calls/outcome-filter";
 import { tenantToday } from "@/modules/customers/present";
@@ -30,7 +30,7 @@ async function Detail({ contactId, jobId, filter, q }: { contactId: string; jobI
   if (!detail) {
     return <p className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">This customer could not be found.</p>;
   }
-  if (detail.contact.mergedIntoId) redirect(customersHref({ filter, q, c: detail.contact.mergedIntoId }));
+  if (detail.contact.mergedIntoId) return <FollowMerge href={customersHref({ filter, q, c: detail.contact.mergedIntoId })} />;
 
   const named: string[] = [];
   for (const e of detail.history) {
