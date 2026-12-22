@@ -74,8 +74,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-038 testing: a test that writes a field by hand hides that production never writes it
 - Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
 - Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
-- Lesson: for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert.
+- Lesson: for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert. An alert or message is tested through the real steps in the order the worker runs them, counting what each person gets: a passing status has already fired, and calling the notify function by hand does not show it.
 - Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail.
+- Again (PR 152): turning alerts on by default exposed a second, false email for a booked visit, raised by a status a later step overwrites. Guard: the email counts per real flow in tests/integration/voice-booking.test.ts.
 
 ## L-042 testing: data a spec changes belongs to the Playwright worker, not to the project name
 - Symptom: with `--repeat-each=10` on mobile, 14 of 100 runs of tests/e2e/shell-bugs1.spec.ts failed (duplicate phone number 23505 in the name-search test, the pane showing "Not sorted yet" instead of the older call's reason, an unexpected `?pane=` in the URL). In CI the same shapes appear as rare one-off reds.
@@ -137,12 +138,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
 - Guard: tests/integration/scheduling-contact-locks.test.ts (confirm against hold and merge); the two sync writers are task Q33.
 
-## L-075 domain: a time shown as when something happened must be written by the thing that happened
-- Symptom: PR 51 review: /admin showed "Paused, since Nov 13" for a sender the breaker paused that day; the page showed `text_senders.updated_at`.
-- Root cause: `private.text_breaker_check` sets state and reason but not updated_at, and no trigger maintains it; the column meant "last configured", not "paused at".
-- Lesson: before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
-- Guard: pgTAP 032 asserts the exact four-key set of platform_paused_senders (no time); the reviewer repro ran the real breaker.
-
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
@@ -156,12 +151,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: identity comes from the carrier (caller id) and a spoken value only fills a field or stands in when the carrier gave none; check an on/off gate before any read or write; write the thing a promise depends on before the promise can be spoken.
 - Again (voice tools hunt, 2026-12-18): the callback tool passed the spoken number to the contact match and filed the job on that other customer; the lead and book_visit routes already followed this rule. When a rule is fixed in one tool, grep every sibling tool for the same pattern in the same change.
 - Guard: tests/integration/voice-booking.test.ts cases 2, 20, 21 and 22; tests/unit/tool-handler.test.ts "enabled gate"; tests/unit/voice-tools-hunt.test.ts and the callback case in tests/integration/tools.test.ts.
-
-## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
-- Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
-- Root cause: rows were collected by following links (call, job, conversation id, phone number) without asking whose row was at the other end; merge followed by unmerge leaves such mixed links. Each fix closed the case that was found, not the class.
-- Lesson: before writing or fixing a delete, list every foreign key into each deleted table from pg_constraint, plus every match on something other than the owner id, and give each a verdict: taken by owner, link cleared, parent kept blank, or cascade. Test merge, act, unmerge, delete in both directions.
-- Guard: supabase/tests/database/036_p55_contact_delete_records.test.sql; tests/integration/customers-delete.test.ts; the per-key list in the PR 96 description.
 
 ## L-092 tooling: on Windows, unlink every junction before deleting the tree that holds it
 - Symptom: 2026-12-18 removing merged worktrees (git worktree remove --force, then robocopy /MIR) emptied the shared node_modules in another worktree that their node_modules junctions pointed to.
@@ -196,8 +185,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
 - Symptom: the voice tools said "already booked" for a visit only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price with no quantity. Setup showed "payment is in" because a subscription was `active`, though no invoice was paid yet.
 - Root cause: each path fell to a default (one fixed line, the generic error, the newest rule) or to a proxy (subscription status) instead of reading the record that decides what is true.
-- Lesson: for every caller-facing answer list the states of the thing it describes (confirmed, held, pending, finished, still running, input missing); each gets its own wording or a question; a pending or in-progress state never gets the error line; a missing input never lets a sort order choose among options that differ in money; "paid" is read only from the payment row.
+- Lesson: for every caller-facing answer list the states of the thing it describes (confirmed, held, pending, finished, still running, input missing); each gets its own wording or a question; a pending or in-progress state never gets the error line; a missing input never lets a sort order choose among options that differ in money; "paid" is read only from the payment row. A database `not_found` after the action has already proven the role means the thing is gone; never word it as a permission refusal.
 - Guard: tests/unit/tool-handler.test.ts (pending line), tests/unit/pricing-evaluate.test.ts (size bands), case 15b in tests/integration/voice-booking.test.ts, tests/unit/billing-queries.test.ts "[Q99] active or ending with no paid payment row".
+- Again (PR 163): a `not_found` shown as a permission refusal told an owner that only an owner could do it.
 
 ## L-098 integrations: list a provider flow's status values before wiring its event
 - Symptom: a Stripe trial Checkout completes with `payment_status: no_payment_required`, not `paid`; a handler that accepted only `paid` silently ignored every trial.
@@ -234,3 +224,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: blocking our routes does not change what an agent already running at the provider says.
 - Lesson: a stop rule has to gate every output, including what a live provider agent says; list the outputs that do not pass through our code and change each one.
 - Guard: tests/unit/service-stop.test.ts.
+
+## L-104 testing: a safety check is judged by danger sentences, and a rule that quiets it can hide the danger
+- Symptom: PR 152 failed review on plain emergencies the word list missed, and a later rule added to quiet a false alarm hid sentences where someone was hurt.
+- Root cause: the words and their exceptions were tried against the sentences they were written for, not against injured-person sentences written by someone else.
+- Lesson: judge a safety word list against plain danger and ordinary sentences written by someone other than its author, and assert which reason came back; test every quieting rule with sentences where someone is hurt, and when the two cannot be told apart keep the false alarm.
+- Guard: tests/unit/safety-words.test.ts.
+
+## L-105 domain: a new default that must spare existing rows differs from its backfill
+- Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
+- Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
+- Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
+- Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).
