@@ -13,7 +13,8 @@ import { compileForTenant, publishDeps } from "./publish-server";
 import { approveRelease, compileForAgent, createRelease, publishRelease } from "./releases";
 import { createServiceClient } from "@/server/supabase-admin";
 import { isDeepStrictEqual } from "node:util";
-import { FaqSchema, KnowledgeContentSchema, RPC } from "./types";
+import { wordingProblems } from "./notice";
+import { FaqSchema, type KnowledgeContent, KnowledgeContentSchema, KnowledgeFactsSchema, RPC } from "./types";
 
 
 /** The signed-in member's own client and business (never one the caller names). Owner-only actions pass ["owner"]. */
@@ -27,11 +28,11 @@ async function member(roles: readonly ("owner" | "manager")[], pageTenantId: str
   }
 }
 
-/** Reads the working copy, changes the question list, saves it as the draft (never live until an owner publishes). */
-async function writeFaqs(
+/** Reads the working copy, changes it, saves it as the draft (never live until an owner publishes). */
+async function writeDraft(
   pageTenantId: string | null,
   revision: number | null,
-  change: (faqs: z.infer<typeof FaqSchema>[]) => z.infer<typeof FaqSchema>[] | null,
+  change: (content: KnowledgeContent) => KnowledgeContent | null,
 ): Promise<AgentResult> {
   if (revision !== null && !Number.isInteger(revision)) return { ok: false, code: "invalid" };
   const m = await member(["owner", "manager"], pageTenantId);
@@ -47,12 +48,12 @@ async function writeFaqs(
     // The screen saw no draft but one exists now (or the other way round): someone else saved in between.
     if ((draft ? (draft.revision as number) : null) !== revision) return { ok: false, code: "stale" };
     const base = (draft ?? data.find((r) => r.status === "published"))?.content;
-    const content = base ? KnowledgeContentSchema.safeParse(base) : { success: true as const, data: emptyContent(m.name) };
-    if (!content.success) return { ok: false, code: content.error.issues.some((i) => i.path[0] === "recordingNotice") ? "recording_notice" : "failed" };
-    const faqs = change(content.data.faqs);
-    if (!faqs) return { ok: false, code: "not_found" };
-    const next = KnowledgeContentSchema.safeParse({ ...content.data, faqs });
-    if (!next.success) return { ok: false, code: "invalid" };
+    const content = base ? KnowledgeFactsSchema.safeParse(base) : { success: true as const, data: emptyContent(m.name) };
+    if (!content.success) return { ok: false, code: "failed" };
+    const changed = change(content.data);
+    if (!changed) return { ok: false, code: "not_found" };
+    const next = KnowledgeContentSchema.safeParse(changed);
+    if (!next.success) return { ok: false, code: wordingProblems(changed)[0]?.code ?? "invalid" };
     const r = await m.supabase.rpc("knowledge_draft_save", { p_tenant_id: m.tenantId, p_content: next.data, p_expected_revision: revision });
     if (r.error) return { ok: false, code: codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");
@@ -68,11 +69,20 @@ export async function saveFaq(input: { tenantId: string; id: string; question: s
   if (!faq.success) return { ok: false, code: "invalid" };
   // Phonic fills "{{name}}" in a prompt as a template variable, so it is refused here, early (and again at publish).
   if (faq.data.question.includes("{{") || faq.data.answer.includes("{{")) return { ok: false, code: "braces" };
-  return writeFaqs(sentTenantId(input), input.revision, (all) => (all.some((f) => f.id === faq.data.id) ? all.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...all, faq.data]));
+  return writeDraft(sentTenantId(input), input.revision, (c) => ({ ...c, faqs: c.faqs.some((f) => f.id === faq.data.id) ? c.faqs.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...c.faqs, faq.data] }));
 }
 
 export async function removeFaq(input: { tenantId: string; id: string; revision: number | null }): Promise<AgentResult> {
-  return writeFaqs(sentTenantId(input), input.revision, (all) => (all.some((f) => f.id === input.id) ? all.filter((f) => f.id !== input.id) : null));
+  return writeDraft(sentTenantId(input), input.revision, (c) => (c.faqs.some((f) => f.id === input.id) ? { ...c, faqs: c.faqs.filter((f) => f.id !== input.id) } : null));
+}
+
+/** Q131: new words for a refused greeting or notice, saved as a draft. An empty notice means the standard one. Owner or manager. */
+export async function saveWording(input: { tenantId: string; greeting: string; recordingNotice: string; revision: number | null }): Promise<AgentResult> {
+  if (typeof input?.greeting !== "string" || typeof input.recordingNotice !== "string") return { ok: false, code: "invalid" };
+  const greeting = input.greeting.trim();
+  const recordingNotice = input.recordingNotice.trim() || null;
+  if (greeting.includes("{{") || recordingNotice?.includes("{{")) return { ok: false, code: "braces" };
+  return writeDraft(sentTenantId(input), input.revision, (c) => ({ ...c, greeting, recordingNotice }));
 }
 
 /** Makes the draft the live knowledge. Owner only (the database checks again). `revision` and `draftId` are the draft the screen showed: a draft saved again or replaced since is "changed". */
@@ -85,8 +95,8 @@ export async function publishKnowledge(tenantId: string, revision: number | null
     if (draftId !== null) {
       const draft = await m.supabase.from("knowledge_versions").select("content").eq("tenant_id", m.tenantId).eq("id", draftId).maybeSingle();
       if (draft.error) return { ok: false, code: "failed" };
-      const notice = (draft.data?.content as { recordingNotice?: unknown } | undefined)?.recordingNotice;
-      if (notice != null && !KnowledgeContentSchema.shape.recordingNotice.safeParse(notice).success) return { ok: false, code: "recording_notice" };
+      const [problem] = wordingProblems(draft.data?.content);
+      if (problem) return { ok: false, code: problem.code };
     }
     const r = await m.supabase.rpc("knowledge_publish", { p_tenant_id: m.tenantId, p_expected_revision: revision, p_expected_draft_id: draftId });
     if (r.error) return { ok: false, code: r.error.code === "55006" ? "changed" : codeFromDbError(r.error) };

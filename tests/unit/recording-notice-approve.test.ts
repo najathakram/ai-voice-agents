@@ -1,19 +1,22 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { agentMessage } from "@/modules/receptionist/agent-screen";
 import { RECORDING_NOTICE_REFUSED } from "@/modules/receptionist/notice";
 
 // Q131: the database stores any notice, so the server refuses it at save and at approve. Synthetic only.
 
-const rpc = vi.fn(async () => ({ error: null }));
+const rpc = vi.fn(async (name: string, args?: Record<string, unknown>) => ({ error: null, name, args }));
+let greeting = "Thanks for calling.";
 let notice: string | null = "Recording is off.";
 const content = () => ({
-  companyName: "Example Plumbing", greeting: "Thanks for calling.", recordingNotice: notice, about: "", services: [], serviceArea: { summary: "", zips: [] },
-  faqs: [], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [],
+  companyName: "Example Plumbing", greeting, recordingNotice: notice, about: "", services: [], serviceArea: { summary: "", zips: [] },
+  faqs: [{ id: "free", question: "Free estimates?", answer: "Yes." }], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [],
 });
 const client = {
   rpc,
   from() {
-    const row = () => ({ status: "draft", revision: 1, content: content() });
+    const row = () => ({ id: DRAFT, status: "draft", revision: 1, content: content() });
     const q = {
       select: () => q, eq: () => q, in: () => q,
       maybeSingle: async () => ({ data: row(), error: null }),
@@ -23,6 +26,7 @@ const client = {
   },
 };
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client }));
 vi.mock("@/modules/tenancy/context", () => ({
@@ -30,7 +34,9 @@ vi.mock("@/modules/tenancy/context", () => ({
   requireRole: async () => ({ userId: "u", active: { tenantId: "t", tenant: { name: "Example Plumbing", timezone: "America/Chicago" } } }),
 }));
 
-const { publishKnowledge, saveFaq } = await import("@/modules/receptionist/agent-actions");
+const { publishKnowledge, saveFaq, saveWording } = await import("@/modules/receptionist/agent-actions");
+const { loadKnowledge } = await import("@/modules/receptionist/agent-queries");
+const { ReceptionistScreen } = await import("@/components/settings/receptionist/receptionist-screen");
 const DRAFT = "00000000-0000-4000-8000-000000000003";
 
 describe("Q131: the server's check of a stored notice", () => {
@@ -43,5 +49,52 @@ describe("Q131: the server's check of a stored notice", () => {
 
   it("approves the default and an accepted notice", async () => {
     for (notice of [null, "This call may be recorded."]) expect(await publishKnowledge("t", 1, DRAFT)).toEqual({ ok: true });
+  });
+});
+
+/** The screen as the page builds it from what was read. */
+async function screen(): Promise<string> {
+  const k = await loadKnowledge("t");
+  return renderToStaticMarkup(
+    createElement(ReceptionistScreen, {
+      isOwner: true, faqs: k?.content?.faqs ?? [], revision: k?.revision ?? null, draftId: k?.draftId ?? null, hasDraft: k?.hasDraft ?? false, isLive: k?.isLive ?? false,
+      knowledgeReadable: k !== null && k.content !== null, wording: k?.wording ?? null, prices: [], transfer: null, publish: null, timezone: "America/Chicago", today: "2026-12-22",
+    }),
+  );
+}
+
+describe("Q131: a stored greeting or notice that is now refused", () => {
+  it("leaves the screen usable, with the message and the text to change", async () => {
+    greeting = "This call is not recorded.";
+    notice = "Recording is off.";
+    const html = await screen();
+    expect(html).toContain("Leave recording out of your greeting.");
+    expect(html).toContain('value="This call is not recorded."');
+    expect(html).toContain("Your recording notice must say plainly");
+    expect(html).toContain(">Recording is off.</textarea>");
+    expect(html).toContain("Free estimates?");
+    expect(html).not.toContain("These could not be loaded");
+  });
+
+  it("is fixed by saving new words as a draft", async () => {
+    greeting = "This call is not recorded.";
+    notice = null;
+    rpc.mockClear();
+    expect(await saveWording({ tenantId: "t", greeting, recordingNotice: "", revision: 1 })).toEqual({ ok: false, code: "greeting_recording" });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await saveWording({ tenantId: "t", greeting: "Thanks for calling.", recordingNotice: "", revision: 1 })).toEqual({ ok: true });
+    expect(rpc.mock.calls[0]).toMatchObject(["knowledge_draft_save", { p_content: { greeting: "Thanks for calling.", recordingNotice: null }, p_expected_revision: 1 }]);
+  });
+
+  it("is refused at approve", async () => {
+    greeting = "This call is not recorded.";
+    notice = null;
+    expect(await publishKnowledge("t", 1, DRAFT)).toEqual({ ok: false, code: "greeting_recording" });
+  });
+
+  it("shows nothing extra when the stored words pass", async () => {
+    greeting = "Thanks for calling.";
+    notice = null;
+    expect(await screen()).not.toContain('data-testid="wording-section"');
   });
 });

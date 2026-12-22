@@ -34,3 +34,26 @@ export function saysCallIsRecorded(notice: string): boolean {
 /** The second sentence is FIXED_LINES.recording_notice.en (a test holds them equal; fixed-lines.ts needs node:crypto). */
 export const RECORDING_NOTICE_REFUSED =
   "Your recording notice must say plainly that the call is recorded, and nothing else except how to say no. Write this instead: \"This call is recorded. If you don't want us to keep the recording, just say so.\"";
+
+export const GREETING_REFUSED = "Leave recording out of your greeting. We tell callers about it right after.";
+
+export interface WordingProblem {
+  field: "greeting" | "recordingNotice";
+  code: "greeting_recording" | "recording_notice";
+  message: string;
+}
+
+/** The business's own words that may not be spoken. The greeting comes right before the notice, so it leaves recording to the notice; its own name may say it. */
+export function wordingProblems(content: unknown): WordingProblem[] {
+  const c = (content ?? {}) as { companyName?: unknown; greeting?: unknown; recordingNotice?: unknown };
+  const out: WordingProblem[] = [];
+  if (typeof c.greeting === "string") {
+    const name = typeof c.companyName === "string" ? c.companyName.toLowerCase() : "";
+    const own = name ? c.greeting.toLowerCase().split(name).join(" ") : c.greeting;
+    if (/\b(recorded|recording)\b/i.test(own)) out.push({ field: "greeting", code: "greeting_recording", message: GREETING_REFUSED });
+  }
+  if (typeof c.recordingNotice === "string" && !saysCallIsRecorded(c.recordingNotice)) {
+    out.push({ field: "recordingNotice", code: "recording_notice", message: RECORDING_NOTICE_REFUSED });
+  }
+  return out;
+}

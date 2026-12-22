@@ -91,7 +91,7 @@ begin
   values (t, 1, 'published', $j${
     "companyName": "Demo Roofing Co.",
     "greeting": "Thanks for calling Demo Roofing. This is the virtual receptionist. How can I help?",
-    "recordingNotice": "This call may be recorded to help us serve you.",
+    "recordingNotice": null,
     "about": "Family-run roofing company. Repairs, inspections, replacements and storm damage for homes and small businesses.",
     "services": [
       {"id": "roof-inspection", "name": "Roof inspection", "description": "A 60-minute on-site look at shingles, flashing and gutters, with a written summary.", "offered": true},

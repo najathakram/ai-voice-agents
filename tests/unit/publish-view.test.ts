@@ -59,5 +59,9 @@ describe("loadPublishView", () => {
     expect(await compileForTenant(TENANT, tenant)).toMatchObject({ error: "recording_notice" });
     expect((await loadPublishView(TENANT, tenant))?.problem).toContain("This call is recorded.");
     content.recordingNotice = null;
+    content.greeting = "This call is not recorded.";
+    expect(await compileForTenant(TENANT, tenant)).toMatchObject({ error: "greeting_recording" });
+    expect((await loadPublishView(TENANT, tenant))?.problem).toContain("Leave recording out of your greeting.");
+    content.greeting = "Thanks for calling.";
   });
 });

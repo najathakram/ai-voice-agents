@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { emptyContent } from "@/modules/receptionist/agent-screen";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
 
 // Q131: a business's own notice must say that the call is recorded. Synthetic sentences only.
-const accepts = (notice: string) => KnowledgeContentSchema.shape.recordingNotice.safeParse(notice).success;
+const parse = (patch: object) => KnowledgeContentSchema.safeParse({ ...emptyContent("Smith Records"), ...patch });
+const accepts = (notice: string) => parse({ recordingNotice: notice }).success;
 
 const REFUSED = [
   "This call is not recorded.",
@@ -81,7 +84,42 @@ describe("Q131: a business's own recording notice", () => {
   });
 
   it("the refusal tells the owner the standard sentence to use", () => {
-    const r = KnowledgeContentSchema.shape.recordingNotice.safeParse("Recording is off.");
+    const r = parse({ recordingNotice: "Recording is off." });
     expect(r.error?.issues[0]?.message).toContain(FIXED_LINES.recording_notice.en);
+  });
+});
+
+// The greeting is spoken right before the notice, so it says nothing about recording. [greeting, business name, accepted]
+const GREETINGS: [string, string, boolean][] = [
+  ["This call is not recorded.", "Acme", false],
+  ["This call is recorded.", "Acme", false],
+  ["Thanks for calling. RECORDING is off.", "Acme", false],
+  ["Hi, we are not recording, how can I help?", "Acme", false],
+  ["Acme here. Nothing is being Recorded!", "Acme", false],
+  ["Thanks for calling Acme Recording Studio. No recording today.", "Acme Recording Studio", false],
+  ["Thanks for calling Acme.", "Acme", true],
+  ["Thanks for calling Smith Records.", "Smith Records", true],
+  ["Thanks for calling Northside Recording Studio.", "Northside Recording Studio", true],
+  ["You have reached the county recorder. How can I help?", "County Recorder", true],
+];
+
+describe("Q131: the greeting", () => {
+  it.each(GREETINGS)("%s (%s) accepted: %s", (greeting, companyName, ok) => {
+    const r = parse({ companyName, greeting });
+    expect(r.success).toBe(ok);
+    if (!ok) expect(r.error?.issues[0]).toMatchObject({ path: ["greeting"], message: "Leave recording out of your greeting. We tell callers about it right after." });
+  });
+});
+
+describe("Q131: what we ship passes", () => {
+  it("the demo seed's facts pass, and the demo plays the standard notice", () => {
+    const seed = readFileSync("supabase/demo/seed-demo.sql", "utf8");
+    const content = JSON.parse(seed.split("$j$")[1]!);
+    expect(KnowledgeContentSchema.safeParse(content).success).toBe(true);
+    expect(content.recordingNotice).toBeNull();
+  });
+
+  it("a new business's first greeting passes, whatever its name", () => {
+    for (const name of ["Acme", "Smith Records", "Northside Recording Studio"]) expect(KnowledgeContentSchema.safeParse(emptyContent(name)).success).toBe(true);
   });
 });
