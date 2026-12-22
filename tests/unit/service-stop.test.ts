@@ -521,6 +521,47 @@ describe("the job step under a publish, a failing provider and a slow run", () =
   });
 });
 
+describe("the failed switch alert email (Q126)", () => {
+  const mail = async (dedupeKey: string) => {
+    const mails: string[] = [];
+    await runPlatformAlertEmails({
+      store: {
+        listUndelivered: async () => [{ id: "a", kind: "service_switch_failed", tenantId: OUT, dedupeKey, createdAt: at(0) }],
+        markDelivered: async () => undefined,
+      },
+      email: { configured: () => true, send: async (m: { text: string }) => (mails.push(m.text), { kind: "sent", id: "m" }) } as never,
+      to: "staff@synthetic.test",
+    });
+    return mails[0]!;
+  };
+
+  it.each(["failWrites", "ignoreWrites"] as const)("a switch that was needed and failed (%s) says the agent may still answer as before", async (how) => {
+    const w = hold();
+    w.live.state[how] = true;
+    await w.run();
+    expect(await mail(w.notifier.sent.at(-1)!.dedupeKey)).toContain("could not be switched to the holding line, so it may still answer as before");
+  });
+
+  it("a recheck that fails on an agent already switched does not claim that, and has its own key so a later real failure is still sent", async () => {
+    const w = hold();
+    await w.run();
+    const read = w.live.phonic.getAgent;
+    w.live.phonic.getAgent = async () => ({ ok: false, reason: "unavailable" });
+    expect(await w.run()).toMatchObject({ switched: 0, failed: 1 });
+    const unchecked = w.notifier.sent.at(-1)!.dedupeKey;
+    const text = await mail(unchecked);
+    expect(text).toContain("could not be checked");
+    expect(text).toContain("If it was already switched, callers still hear the holding line");
+    expect(text).toContain("retried every 15 minutes");
+    expect(text).not.toContain("could not be switched to the holding line");
+    w.live.phonic.getAgent = read;
+    w.live.state.failWrites = true;
+    Object.assign(w.live.agent, { system_prompt: "PUBLISHED" });
+    await w.run();
+    expect(w.notifier.sent.at(-1)!.dedupeKey).not.toBe(unchecked);
+  });
+});
+
 describe("the restore alert email", () => {
   it.each([
     ["transfer_changed", "owner publishes"],

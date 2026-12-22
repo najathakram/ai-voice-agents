@@ -120,7 +120,7 @@ describe("the alert", () => {
     expect(notifier.sent).toEqual([]);
   });
   it("does not count an alert that failed to record", async () => {
-    const notifier = createRecordingNotifier("failed");
+    const notifier = createRecordingNotifier("not_stored");
     const summary = await runLapsedServiceAlerts({ store: store([2], { [T(2)]: { calls: 1, texts: 0 } }), notifier, graceDays: GRACE_DAYS, now: NOW });
     expect(summary).toEqual({ lapsed: 1, active: 1, alerted: 0, capped: false });
   });

@@ -31,7 +31,7 @@ function restoreStep(reason: string): string {
   if (reason === "transfer_changed" || reason === "transfer_not_allowed") return "The transfer number is not the one last published: the owner publishes the receptionist from the app.";
   if (reason === "invalid_config") return "The stored receptionist no longer matches the current tools: the owner publishes it from the app.";
   if (reason === "tool_missing" || reason === "not_connected") return "Press Repair connection first on the business under /admin; if it still fails, the owner publishes from the app.";
-  if (reason === "tool_conflict") return "A tool at Phonic points to another address. First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press Repair connection.";
+  if (reason === "tool_conflict") return "A tool at Phonic with one of our names is of another type or points to another address. First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press Repair connection.";
   return "It is retried every 15 minutes; check the Phonic key on /admin/keys and the agent in the Phonic dashboard.";
 }
 
@@ -42,6 +42,10 @@ function serviceLines(kind: string, dedupeKey: string): string[] {
   }
   if (kind === "service_switch_failed") {
     if (!dedupeKey.startsWith("service_switch_failed:restore:")) {
+      // The agent was not seen off the holding line: it may have been switched by an earlier run.
+      if (dedupeKey.endsWith(":unchecked")) {
+        return [`What to do: the live agent could not be checked. If it was already switched, callers still hear the holding line; if not, it may still answer as before (its tools and texts are refused). This is retried every 15 minutes. Follow ${RUNBOOK}.`];
+      }
       return [`What to do: the live agent could not be switched to the holding line, so it may still answer as before (its tools and texts are refused). Follow ${RUNBOOK}.`];
     }
     const reason = dedupeKey.split(":")[4] ?? "unexpected";

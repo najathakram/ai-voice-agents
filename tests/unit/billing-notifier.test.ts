@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { countUndeliveredAlerts, createBillingNotifier, type BillingNotification } from "@/modules/billing/notifier";
+import { countUndeliveredAlerts, createBillingAlert, createBillingNotifier, type BillingNotification } from "@/modules/billing/notifier";
 
 const T = "11111111-1111-4111-8111-111111111111";
 const note = (over: Partial<BillingNotification> = {}): BillingNotification => ({
@@ -52,9 +52,9 @@ describe("an alert that did not go out is written down (review major 4)", () => 
     expect(await createBillingNotifier(boom.client).notify(note())).toBe("sent");
   });
 
-  it("a record that cannot be written (the RPC answers an error, supabase-js does not throw) is a failure the job can count", async () => {
+  it("a record that cannot be written (the RPC answers an error, supabase-js does not throw) is not_stored", async () => {
     const f = fakeClient({ notify: { data: { error: "invalid" }, error: null }, record: { data: null, error: { code: "42501" } } });
-    expect(await createBillingNotifier(f.client).notify(note())).toBe("failed");
+    expect(await createBillingNotifier(f.client).notify(note())).toBe("not_stored");
   });
 
   it("S4 does not accept the kind yet (invalid): not_connected, and the alert is recorded with its dedupe key and result", async () => {
@@ -90,9 +90,19 @@ describe("an alert that did not go out is written down (review major 4)", () => 
     expect(Object.keys(f.calls[1]!.args).sort()).toEqual(["p_dedupe_key", "p_kind", "p_result", "p_tenant_id"]);
   });
 
-  it("a record that throws never throws out of the notifier: the answer is failed", async () => {
+  it("a record that throws never throws out of the notifier: the answer is not_stored", async () => {
     const f = fakeClient({ notify: { data: { error: "invalid" }, error: null }, record: "throw" });
-    await expect(createBillingNotifier(f.client).notify(note())).resolves.toBe("failed");
+    await expect(createBillingNotifier(f.client).notify(note())).resolves.toBe("not_stored");
+  });
+
+  it("createBillingAlert raises only when the alert was not stored; a failed send that is written down is logged, not raised (Q115)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const raise = (f: ReturnType<typeof fakeClient>) => createBillingAlert(createBillingNotifier(f.client))("payment_failed", { tenant_id: T, invoice_id: "in_1" });
+    const down = { data: null, error: { code: "XX000" } };
+    await expect(raise(fakeClient({ notify: down }))).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalledWith("billing_alert_failed", "payment_failed");
+    await expect(raise(fakeClient({ notify: down, record: { data: null, error: { code: "42501" } } }))).rejects.toThrow("billing_alert_failed");
+    log.mockRestore();
   });
 });
 
@@ -118,9 +128,9 @@ describe("a kind the owner and the platform admin are both told (billing_lapsed)
     expect(f.calls[2]!.args).toEqual({ p_kind: "billing_lapsed", p_tenant_id: T, p_dedupe_key: shared.dedupeKey, p_result: "failed" });
   });
 
-  it("an admin row that cannot be written is a failure the job counts, even though the owner was told; the next run asks again", async () => {
+  it("an admin row that cannot be written is not_stored, even though the owner was told; the next run asks again", async () => {
     const f = fakeClient({ record: { data: null, error: { code: "42501" } } });
-    expect(await createBillingNotifier(f.client).notify(shared)).toBe("failed");
+    expect(await createBillingNotifier(f.client).notify(shared)).toBe("not_stored");
   });
 
   it("an owner-only kind writes no admin row, and an admin-only kind writes only its own row", async () => {
