@@ -43,6 +43,10 @@ describe("refusesRecording", () => {
     "I don't want your recording of me",
     "I don't like your recording me",
     "I don't want you recording calls",
+    // Q147d: the object is the call itself.
+    "I'm not comfortable with this being recorded.",
+    "I'm not comfortable with this call being recorded.",
+    "No, I'm not okay with the call being recorded.",
   ])("a refusal: %s", (said) => expect(refusesRecording(said)).toBe(true));
 
   it.each([
@@ -73,5 +77,15 @@ describe("refusesRecording", () => {
     "I don't want your recording, I want a person",
     "I don't want my recording studio to flood",
     FIXED_LINES.recording_notice.en,
+    // Q147d: something else did the recording, or is being recorded, or it is not a no.
+    "I'm not comfortable with my yard being recorded.",
+    "I'm not comfortable with that being recorded.",
+    "I'm not comfortable with this being recorded by the doorbell.",
+    "I'm not happy with this being recorded as a no show.",
+    "I'm not happy with my call being recorded as missed.",
+    "I'm not uncomfortable with this being recorded.",
+    "I'm okay with this call being recorded.",
+    "No.",
+    "No thanks.",
   ])("not a refusal: %s", (said) => expect(refusesRecording(said)).toBe(false));
 });

@@ -223,6 +223,25 @@ describe("safetyReason", () => {
     ["my brother fixing the fence collapsed", "caller_emergency"],
   ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
 
+  // Q147e: one person who is not moving.
+  it.each([
+    ["he fell off the roof and he isn't moving", "caller_emergency"],
+    ["My husband fell off the roof. He isn't moving.", "caller_emergency"],
+    ["no, he isn't moving", "caller_emergency"],
+    ["my dad fell and he's not moving", "caller_emergency"],
+  ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
+
+  it.each([
+    "the garage door isn't moving",
+    "the fan is not moving",
+    "they're not moving",
+    "he's not moving until March",
+    "she isn't moving out",
+    "my husband isn't moving the furniture",
+    "he isn't moving to Austin",
+    "the shingles fell off the roof",
+  ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
+
   it("a very long turn stays fast: the negation is looked for just before the match only", () => {
     const started = performance.now();
     expect(safetyReason(caller("don't smell gas ".repeat(10_000)))).toBeNull();

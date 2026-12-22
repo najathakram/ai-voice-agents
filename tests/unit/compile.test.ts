@@ -111,6 +111,36 @@ describe("compileAgent", () => {
     expect(agent.tools).toContain("transfer_to_team");
   });
 
+  // Q147a: a caller in danger is never connected, questioned or kept on the line, whatever the business chose.
+  const toTransfer: KnowledgeContent = { ...FULL, emergency: { ...FULL.emergency, escalateTo: "transfer" } };
+  const setups = {
+    "transfer live": { knowledge: toTransfer, transfer: { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] } },
+    "transfer chosen, no usable number": { knowledge: toTransfer },
+    callback: { knowledge: FULL },
+  } satisfies Record<string, Partial<CompileInput>>;
+
+  it.each(Object.entries(setups))("Q147 danger (%s): no connecting, hang up and call 911, never held on the line", (_name, over) => {
+    const prompt = compileAgent(input(over)).agent.system_prompt;
+    expect(prompt).toContain("do not connect the caller, even if they ask for a person");
+    expect(prompt).toContain("tell the caller to hang up and call 911 now");
+    expect(prompt).not.toContain("Never end the call while");
+  });
+
+  it("Q147 urgent with no danger, transfer chosen but no usable number: the callback tool, no transfer and no question", () => {
+    const prompt = compileAgent(input(setups["transfer chosen, no usable number"])).agent.system_prompt;
+    expect(prompt).toContain("Then use the callback tool so someone calls the caller back right away.");
+    expect(prompt).not.toContain("transfer_to_team");
+  });
+
+  it("Q147b: the business's own emergency words are only for when nobody is in danger", () => {
+    const line = compileAgent(input()).agent.system_prompt.split("\n").find((l) => l.includes(FULL.emergency.script));
+    expect(line).toMatch(/^Only when nobody is in danger/);
+  });
+
+  it("Q147c: a bare no right after the opening is asked about once", () => {
+    expect(compileAgent(input()).agent.system_prompt).toContain("Is it okay if we keep the recording?");
+  });
+
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {
     const { agent } = compileAgent(input());
     expect(agent.system_prompt).not.toContain("never translate the English facts yourself");

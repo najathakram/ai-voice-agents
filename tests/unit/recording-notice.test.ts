@@ -117,6 +117,10 @@ describe("Q131: what we ship passes", () => {
     const content = JSON.parse(seed.split("$j$")[1]!);
     expect(KnowledgeContentSchema.safeParse(content).success).toBe(true);
     expect(content.recordingNotice).toBeNull();
+    // Q147b: nothing that keeps a caller under a wet ceiling.
+    expect(content.emergency.script).not.toMatch(/valuables/);
+    // Q147f: the demo never shows words we no longer say.
+    expect(seed).not.toContain("This is the virtual receptionist");
   });
 
   it("a new business's first greeting passes, whatever its name", () => {
