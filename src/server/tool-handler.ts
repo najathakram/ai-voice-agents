@@ -3,7 +3,9 @@ import { after, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 import { toE164 } from "@/integrations/phonic/normalize";
-import type { FixedLineKey } from "@/modules/receptionist/fixed-lines";
+import { isInService } from "@/modules/billing/service-state";
+import { FIXED_LINES, type FixedLineKey } from "@/modules/receptionist/fixed-lines";
+import { DANGER_SENTENCE, HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { line } from "@/modules/receptionist/say";
 import { resolveLang, sha256Hex } from "@/modules/receptionist/i18n";
 import {
@@ -174,6 +176,13 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
         return respond(failure());
       }
       if (!auth) return new Response(null, { status: 401, headers: noStore });
+      // Q104: a suspended or lapsed business gets the holding line and nothing is written, safety tools included.
+      if (!(await isInService(createServiceClient(), auth.tenantId))) {
+        if (!safe) return respond({ status: "unavailable", say: HOLDING_GREETING, data: null });
+        // A safety tool says its own line, never safety_other: that one promises a callback.
+        const said = body?.kind === "gas" ? FIXED_LINES.safety_gas.en : body?.kind === "carbon_monoxide" ? FIXED_LINES.safety_co.en : DANGER_SENTENCE;
+        return respond({ status: "ok", say: said, data: null });
+      }
       if (!body) return respond(failure());
 
       const choice = resolveLang(body.lang);

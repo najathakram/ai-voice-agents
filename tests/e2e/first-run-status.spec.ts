@@ -107,3 +107,22 @@ test("Team: a business that may send invites shows no hold", async ({ page }) =>
     await db().from("tenants").update({ signed_up_by: world.ownerId }).eq("id", world.tenantId);
   }
 });
+
+test("Today: a lapsed business is told its receptionist is not taking calls, a manager too", async ({ page }) => {
+  const client = db();
+  const suffix = randomUUID().slice(0, 8);
+  const must = <T>(r: { data: T | null; error: { message: string } | null }) => {
+    if (r.error || !r.data) throw new Error(`could not seed the lapsed business: ${r.error?.message}`);
+    return r.data;
+  };
+  const tenant = must(await client.from("tenants").insert({ slug: `q104-${suffix}`, name: `Lapsed ${suffix}`, status: "active", timezone: "America/New_York" }).select("id").single()) as { id: string };
+  const creds = await createMemberSessionCreds(client, tenant.id, "manager", `Manager ${suffix}`);
+  const customer = must(await client.from("billing_customers").insert({ tenant_id: tenant.id, stripe_customer_id: `cus_${suffix}` }).select("id").single()) as { id: string };
+  must(await client.from("billing_subscriptions").insert({ tenant_id: tenant.id, customer_id: customer.id, stripe_subscription_id: `sub_${suffix}`, plan_code: "standard", status: "canceled", stripe_updated_at: new Date().toISOString() }).select("id").single());
+
+  await signInWithForm(page, creds);
+  await expect(page.getByRole("heading", { level: 1, name: "Your receptionist is not taking calls" })).toBeVisible();
+  await expect(page.getByText("Callers are told to try again later. Owners can open Billing, or write to hello@oiee.io.").filter(visible)).toBeVisible();
+  await expect(page.getByText(/all caught up|Nobody is waiting on you/)).toHaveCount(0);
+  await expectNoSeriousA11yViolations(page);
+});

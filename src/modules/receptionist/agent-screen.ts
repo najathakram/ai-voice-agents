@@ -21,6 +21,7 @@ export type AgentCode =
   | "not_connected"
   | "no_knowledge"
   | "publish_busy"
+  | "not_in_service"
   | "publish_failed"
   | "rollback_failed"
   | "fixed_lines_changed"
@@ -48,6 +49,7 @@ const MESSAGES: Record<AgentCode, string> = {
   not_connected: "Your receptionist is not connected to the phone service yet. The platform admin does that.",
   no_knowledge: "Approve your questions and answers first. Only approved facts go to callers.",
   publish_busy: "Someone else is updating the receptionist right now. Try again in a minute.",
+  not_in_service: "Your service is not active, so your receptionist was not updated. Check Billing, or write to hello@oiee.io.",
   publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",
   rollback_failed: "The roll back did not finish. Callers may hear either version. Roll back again to finish it, or publish to send your latest version.",
   cannot_restore: "This version cannot be restored. Publish the current one instead. Nothing was sent.",
@@ -80,6 +82,7 @@ export function codeFromPublishReason(reason: string): AgentCode {
   if (reason === "tool_missing") return "tool_missing";
   if (reason === "not_connected") return "not_connected";
   if (reason === "publish_in_progress") return "publish_busy";
+  if (reason === "not_in_service") return "not_in_service";
   return "publish_failed";
 }
 
