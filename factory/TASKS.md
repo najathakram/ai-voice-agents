@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-247 tasks: 6 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 200 done.
+248 tasks: 7 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 200 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -17,6 +17,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | IN_PROGRESS | nothing | 1h | 2026-12-28 | CI 2026-12-18; PR 161 fixes the mobile half (phones drew a streamed page twice); the scheduling-concurrency flake is still open; PR 161 merged 965ab3d (phones no longer draw a streamed page twice); three phone tests then passed only on retry (a click before... |
 | 5 | Q129 | First payment is held when the setup Price changed after checkout: the handler looks for the plan's current setup Price, so a buyer correctly billed the old Price is held as setup_line_missing and is never announced as paid | Recognise the setup line that was agreed at Checkout | IN_PROGRESS | Q119 | 2h | 2026-12-24 | High: needed before any setup price change and before trials are switched on. Source: review of PR 166; added 2026-12-22; the date is a planning guess |
 | 6 | Q130 | The hourly sweep adds a setup item to an unpaid trial subscription made by hand in Stripe when the business has a setup amount from an earlier Checkout, without looking at payment history | Add the setup item only for the subscription that came out of our own Checkout | IN_PROGRESS | Q119 | 1h | 2026-12-24 | Same PR as Q129. Source: review of PR 166. Before customer 1 if a trial is ever set up by hand; added 2026-12-22; the date is a planning guess |
+| 7 | Q132 | First payment: compare the setup amount inside the database, and repair a sweep that died before its alerts | A wrong setup amount is held in the same transaction that records the payment; a payment recorded by a sweep that died still raises new_business_paid; a replay compares with the amount recorded for that payment. One migration, pgTAP, tests that fail first. Before production | IN_PROGRESS | Q129 | 3h | 2026-12-24 | Priority 1. Opus review of PR 173 (PASS at 2efc98a7782db7c9056cfbb9d18bcf3a01407ac1); src/modules/billing/events.ts, src/modules/billing/reconcile.ts, billing_record_first_payment. Notes: today no money can leave without an admin's approval; before Stripe T... |
 
 ## Waiting on the owner (21)
 
@@ -48,7 +49,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
-| 1 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | includes the lawyer's confirmation of the recording notice and refusal lines (Q88) |
+| 1 | E01 | Customer acceptance and authorization gate | The owner tries the product, accepts it and gives the go-ahead. Includes the human look at the UI that A05 left open. | NOT_STARTED | D01 | owner's time | owner | includes the lawyer's confirmation of the recording notice and refusal lines (Q88); before production, read the hosted plan's trial_days (expected 0) |
 | 2 | Q19 | Provider behavior we could not confirm from code (Google and Phonic test accounts) | With test accounts, record: (1) what Google answers for a patch on a deleted event (a plain 403 would keep the Q09 stall); (2) whether Google merges back-to-back busy times; (3) whether Phonic sends an empty string or null for redacted text, and whether post_call_transcript and summary are redacted too. One row per mismatch. | NOT_STARTED | H01 | 1h | 2026-12-31 | 2026-12-12 PR 26 and PR 27 Opus reviews |
 | 3 | Q54 | MAJOR: callers never get the booking confirmation text (owner decision D1) | A text_consent tool and prompt line, English first; waits for P51 because it adds a tool | NOT_STARTED | P51 | 4h | 2026-12-24 | Round 1 backend hunter 2026-12-14. By reading: nothing records text consent during a call. Wording consent-v1 exists; the Spanish needs a native reader; moved 2026-12-17: not started, queued behind Q99 |
 | 4 | P59 | Demo polish from the staging walk | Price and question forms open in view with focus; the price hint shows once and equal bounds show one amount; week tiles show the customer name; a call alert says its real reason; measure and cut the 5 second booking; docs/demo-walk.md names the buttons that are live | NOT_STARTED | P50 | 3h | 2026-12-29 | Staging walk in Chrome 2026-12-14; PR 103 merged ad2c75d 2026-12-15 (part one: FAIL 42d2246, FAIL 2cd26e9, PASS 8445d22); price form is in PR 107; the booking time on staging is still to be measured; price form and appointments parts merged through PR 111 (... |
