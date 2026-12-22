@@ -34,6 +34,8 @@ import { BillingPermanentError } from "@/modules/billing/events";
 import { InboundPermanentError } from "@/modules/texts/inbound";
 import { processInboxBatch } from "@/modules/calls/process";
 import { endedPayload } from "../support/phonic-fixtures";
+import { fakeConversation } from "../support/fake-phonic";
+import { buildReconciledPayload } from "@/integrations/phonic/reconciled";
 
 interface Row {
   id: number;
@@ -256,5 +258,66 @@ describe("processInboxBatch lease and settle failures", () => {
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+describe("processInboxBatch safety-word check (X6)", () => {
+  /** A db that records every call; `from` serves the agent row, and the urgent-intent lookup answers `lookup`. */
+  function phonicDb(row: Row, lookup: { data: unknown; error: unknown }) {
+    const seen: string[] = [];
+    const failed: Record<string, unknown>[] = [];
+    const turns: unknown[] = [];
+    const chain = (answer: unknown): unknown =>
+      new Proxy(() => undefined, {
+        get: (_t, p) => (p === "maybeSingle" ? async () => answer : p === "limit" ? async () => answer : () => chain(answer)),
+      });
+    const db = {
+      from: (table: string) => {
+        if (table !== "conversation_intents") return chain({ data: { id: "agent-1", tenant_id: "tenant-1", provider_project_id: "proj-1" }, error: null });
+        seen.push("safety_lookup");
+        return chain(lookup);
+      },
+      rpc: async (name: string, args: Record<string, unknown>) => {
+        seen.push(name);
+        if (name === "inbox_claim") return { data: args.p_lane === "event" ? [row] : [], error: null };
+        if (name === "apply_call_snapshot") {
+          turns.push(...(args.p_turns as unknown[]));
+          return { data: "call-1", error: null };
+        }
+        if (name === "inbox_fail") {
+          failed.push(args);
+          return { data: "failed", error: null };
+        }
+        if (name === "inbox_complete") return { data: true, error: null };
+        return { data: null, error: null };
+      },
+    };
+    return { db: db as never, seen, failed, turns };
+  }
+
+  const danger = "hi i think i smell gas in my basement";
+
+  it("a failing lookup retries the row, after the call and transcript are already saved", async () => {
+    const payload = endedPayload({ conversationId: "conv_synthetic-0001", agentId: "prov-agent", projectId: "proj-1" });
+    payload.data.conversation.items[1]!.live_transcript = danger;
+    delete (payload.data.conversation.items[1] as { post_call_transcript?: string }).post_call_transcript;
+    const { db, seen, failed, turns } = phonicDb(stripeRow({ provider: "phonic", payload }), { data: null, error: { code: "57014" } });
+    const result = await processInboxBatch({}, db);
+    expect(result).toMatchObject({ claimed: 1, processed: 0, retried: 1, dead: 0 });
+    expect(failed).toEqual([expect.objectContaining({ p_error: "safety_lookup_failed", p_permanent: false, p_tenant_id: "tenant-1" })]);
+    expect(turns).toContainEqual(expect.objectContaining({ speaker: "caller", text: danger }));
+    expect(seen.indexOf("apply_call_snapshot")).toBeLessThan(seen.indexOf("safety_lookup"));
+    expect(seen).not.toContain("inbox_complete");
+  });
+
+  it("a reconciled row runs the check once", async () => {
+    const conversation = fakeConversation({ id: "conv_synthetic-0002", agentId: "prov-agent", projectId: "proj-1", startedAt: new Date(), endedAgoMs: 60_000, postCall: false });
+    conversation.items[1]!.live_transcript = danger;
+    const row = stripeRow({ provider: "phonic", event_type: "conversation.reconciled", payload: buildReconciledPayload(conversation) });
+    const { db, seen, failed } = phonicDb(row, { data: [], error: null });
+    await processInboxBatch({}, db);
+    expect(failed).toEqual([]);
+    expect(seen.filter((n) => n === "safety_lookup")).toHaveLength(1);
+    expect(seen.filter((n) => n === "urgent_intent_service")).toHaveLength(1);
   });
 });

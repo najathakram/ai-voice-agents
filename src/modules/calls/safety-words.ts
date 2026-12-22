@@ -10,15 +10,17 @@ type UrgentReason = "gas_smell" | "carbon_monoxide" | "caller_emergency";
 // just before it. A past event ("flooding last winter") can still match: an owner trade-off, a false alarm costs one look.
 // The reason is one of the closed set private.notify_urgent_call accepts.
 export const SAFETY_WORDS: ReadonlyArray<{ reason: UrgentReason; re: RegExp; unless?: RegExp }> = [
-  { reason: "gas_smell", re: /\b(smell(s|ed|ing)?\s+(of\s+|like\s+)?((some|the|a|any|a\s+lot\s+of)\s+)?(natural\s+)?(gas|propane)|smell\s+something\s+like\s+gas|(gas|propane)\s+(smell|leak(s|ing)?|is\s+leaking|odou?r)|strong\s+odou?r\s+of\s+gas)\b/i },
-  { reason: "gas_smell", re: /\brotten\s+eggs?\b/i, unless: /\bwater\b/i },
-  { reason: "carbon_monoxide", re: /\b(carbon\s+monoxide|co2?)\s+(alarm|detector)s?\s+((is|keeps|just)\s+){0,2}(going\s+off|went\s+off|beeping|sounding|won['’]?t\s+stop)\b/i },
+  { reason: "gas_smell", re: /\b(smell(s|ed|ing)?\s+((really\s+)?bad\s+|strongly\s+)?(of\s+|like\s+)?((some|the|a|any|a\s+lot\s+of|a\s+little(\s+bit\s+of)?|a\s+strong)\s+)?(natural\s+)?(gas|propane)|smell\s+something\s+like\s+gas|(gas|propane)\s+((line|pipe|tank)\s+)?(smell|leak(s|ing)?|is\s+leaking|odou?r|has\s+a\s+leak)|leak\s+(in|from|on)\s+((the|a|my|our)\s+)?(natural\s+)?(gas|propane)|hit\s+(a|the)\s+gas\s+line|strong\s+odou?r\s+of\s+gas)\b/i },
+  { reason: "gas_smell", re: /\brotten\s+eggs?\b/i, unless: /\bwater\b(?!\s*heater)/i },
+  // "c o" and "seo" are how a transcript can spell CO.
+  { reason: "carbon_monoxide", re: /\b(carbon\s+monoxide|co2|c\.?\s?o\.?|seo)\s+(alarm|detector)s?\s+(((is|was|has|been|keeps|just|started)\s+){0,2}going\s+off|((is|keeps|just)\s+){0,2}(went\s+off|beeping|sounding|won['’]?t\s+stop))\b/i },
   { reason: "carbon_monoxide", re: /\bcarbon\s+monoxide\s+(leak|poisoning)\b/i },
-  { reason: "caller_emergency", re: /\b(on\s+fire|caught\s+fire|house\s+fire|electrical\s+fire|smoke\s+(is\s+)?coming|smoke\s+in\s+(my|the|our)|burst\s+pipes?|pipes?\s+(just\s+|has\s+|have\s+)?burst|sparking|sparks\s+(coming|flying))\b/i },
+  { reason: "caller_emergency", re: /\b((?<!\b(nobody|nothing|no\s+one)(\s+is|['’]s)\s+)on\s+fire|caught\s+fire|house\s+fire|electrical\s+fire|smoke\s+(is\s+)?coming|smoke\s+in\s+(my|the|our)|burst\s+pipes?|pipes?\s+(just\s+|has\s+|have\s+)?burst|sparking|sparks\s+(coming|flying))\b/i },
   { reason: "caller_emergency", re: /\bfire\s+(in|at)\s+(my|the|our)\s+(?!fireplace|fire\s*pit|wood\s*stove)/i },
-  { reason: "caller_emergency", re: /\bthere(\s+is|['’]s)\s+(a\s+)?fire\b(?!\s*(place|pit|hydrant|extinguisher|damage|door|escape|station|department|alarm\b(?!\s+(is\s+)?(going|sounding|ringing))))/i },
-  { reason: "caller_emergency", re: /\b(someone|somebody|he|she|they|wife|husband|mother|father|mom|dad|son|daughter|kid|child|baby|tenant|worker|neighbor)\s+(has\s+|just\s+)?passed\s+out\b(?!\s+(flyers?|cards?|leaflets?))/i },
-  { reason: "caller_emergency", re: /\b(can['’]?t\s+breathe|not\s+breathing)\b/i },
+  { reason: "caller_emergency", re: /\b(there(\s+is|['’]?s)|(we|i)\s+have)\s+(a\s+)?((small|big|kitchen)\s+)?fire\b(?!\s*(place|pit|hydrant|extinguisher|damage|door|escape|station|department|alarm\b(?!\s+(is\s+)?(going|sounding|ringing))))/i },
+  { reason: "caller_emergency", re: /\b(full\s+of\s+smoke|filling\s+with\s+smoke|(smoke|fire)\s+(alarm|detector)s?\s+((is|keeps)\s+)?going\s+off|smell(s|ed|ing)?\s+(smoke|something\s+burning)|there\s+(was|has\s+been)\s+an\s+explosion)\b/i },
+  { reason: "caller_emergency", re: /\b(someone|somebody|he|she|they|wife|husband|mother|father|mom|dad|son|daughter|kid|child|baby|tenant|worker|neighbor)\s+(has\s+|just\s+)?passed\s+out\b(?!\s+(business\s+)?(flyers?|cards?|leaflets?))/i },
+  { reason: "caller_emergency", re: /\b((can['’]?t|cannot|can\s+not)\s+breathe|(not|isn['’]?t|stopped|trouble)\s+breathing|collapsed|unconscious)\b/i },
   { reason: "caller_emergency", re: /\bflood(ed|ing)\b(?!\s+(last|back|in\s+(the\s+)?(spring|summer|fall|winter)))/i },
   { reason: "caller_emergency", re: /\bno\s+heat\b.*\b(freezing|below\s+zero)\b|\b(freezing|below\s+zero)\b.*\bno\s+heat\b/i },
 ];
@@ -32,7 +34,8 @@ export function safetyReason(turns: NormalizedCallEvent["turns"]): UrgentReason 
     for (const w of SAFETY_WORDS) {
       if (w.unless?.test(turn.text)) continue;
       for (const m of turn.text.matchAll(new RegExp(w.re.source, "gi"))) {
-        if (!NEG.test(turn.text.slice(0, m.index))) return w.reason;
+        // Only the words just before: testing the whole prefix for every match is quadratic on a long turn.
+        if (!NEG.test(turn.text.slice(Math.max(0, m.index - 80), m.index))) return w.reason;
       }
     }
   }

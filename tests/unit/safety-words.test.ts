@@ -97,6 +97,75 @@ describe("safetyReason", () => {
     "flooding last spring, quote a sump pump",
   ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
 
+  // Plain emergencies the reviewer found missed (PR 152): the reason is checked too, a gas call must read as gas.
+  it.each([
+    ["I smell a little gas", "gas_smell"],
+    ["I smell a little bit of gas", "gas_smell"],
+    ["I smell a strong gas odor", "gas_smell"],
+    ["it smells strongly of gas", "gas_smell"],
+    ["it smells really bad like gas", "gas_smell"],
+    ["there's a leak in the gas line", "gas_smell"],
+    ["I have a leak from my propane tank", "gas_smell"],
+    ["there is a leak on the gas pipe", "gas_smell"],
+    ["the gas line is leaking", "gas_smell"],
+    ["my gas pipe is leaking", "gas_smell"],
+    ["propane tank has a leak", "gas_smell"],
+    ["I smell a gas line leak", "gas_smell"],
+    ["we hit a gas line", "gas_smell"],
+    ["I hit the gas line with a shovel", "gas_smell"],
+    ["smells like rotten eggs near the water heater", "gas_smell"],
+    ["seo alarm is going off", "carbon_monoxide"],
+    ["c o alarm is going off", "carbon_monoxide"],
+    ["c.o. alarm is going off", "carbon_monoxide"],
+    ["the carbon monoxide alarm has been going off", "carbon_monoxide"],
+    ["the carbon monoxide alarm started going off", "carbon_monoxide"],
+    ["carbon monoxide alarm was going off", "carbon_monoxide"],
+    ["theres a fire", "caller_emergency"],
+    ["we have a fire", "caller_emergency"],
+    ["I have a fire in the garage", "caller_emergency"],
+    ["there's a small fire", "caller_emergency"],
+    ["there's a big fire", "caller_emergency"],
+    ["there's a kitchen fire", "caller_emergency"],
+    ["the house is full of smoke", "caller_emergency"],
+    ["the house is filling with smoke", "caller_emergency"],
+    ["the smoke alarm is going off", "caller_emergency"],
+    ["my smoke detector keeps going off", "caller_emergency"],
+    ["the fire alarm is going off", "caller_emergency"],
+    ["my mom collapsed", "caller_emergency"],
+    ["i cannot breathe", "caller_emergency"],
+    ["she can not breathe", "caller_emergency"],
+    ["he isnt breathing", "caller_emergency"],
+    ["he isn't breathing", "caller_emergency"],
+    ["he stopped breathing", "caller_emergency"],
+    ["having trouble breathing", "caller_emergency"],
+    ["she is unconscious", "caller_emergency"],
+    ["I smell smoke", "caller_emergency"],
+    ["I smell something burning", "caller_emergency"],
+    ["there was an explosion", "caller_emergency"],
+    ["there has been an explosion", "caller_emergency"],
+  ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
+
+  it.each([
+    "I need a quote for a gas furnace",
+    "smoke detector install",
+    "fireplace sale",
+    "water heater leak last year",
+    "nobody is on fire",
+    "he passed out business cards",
+    "the hot water has a rotten egg smell",
+    "we have a fire extinguisher that needs service",
+    "I have a fireplace to clean",
+    "I don't smell smoke",
+    "there is no leak in the gas line",
+    "the smoke alarm is not going off",
+  ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
+
+  it("a very long turn stays fast: the negation is looked for just before the match only", () => {
+    const started = performance.now();
+    expect(safetyReason(caller("don't smell gas ".repeat(10_000)))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
   it("never matches what the assistant said", () => {
     expect(safetyReason([{ seq: 0, speaker: "assistant", startedAt: null, durationMs: null, text: "If you smell gas, leave the house and call 911." }])).toBeNull();
   });
