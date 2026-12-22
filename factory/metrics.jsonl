@@ -65,3 +65,4 @@
 {"type":"run","date":"2026-12-22","task":"Q125","what":"PR 163: follow-ups from the PR 151 review","agents":1,"tokens":6968851,"minutes":84,"reviewRounds":1,"result":"merged","note":"reviewed by the lead","sha":"6cef91a"}
 {"type":"run","date":"2026-12-22","task":"REC-1221c","what":"PR 164 records","agents":1,"tokens":2102654,"minutes":18,"reviewRounds":1,"result":"merged","sha":"6cef91a"}
 {"type":"run","date":"2026-12-22","task":"Q126","what":"PR 165: follow-ups after the stop rule, review, fix, merge","agents":2,"tokens":21018692,"reviewRounds":2,"result":"merged","note":"Q94 part 4, Q115 and Q126 together; minutes not measured","sha":"109b33e"}
+{"type":"run","date":"2026-12-22","task":"REC-1222a","what":"PR 167 records","agents":1,"tokens":5562169,"minutes":51,"reviewRounds":1,"result":"merged","sha":"0aa4c6c"}
