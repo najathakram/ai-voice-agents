@@ -30,7 +30,7 @@ export function refusesRecording(callerText: string): boolean {
 export type RefusalSource = "tool" | "words";
 
 /** Q88: what in a call event says the caller refused the recording: the listed tool call, else their words. */
-export function refusalSource(ev: { declineToolCalled: boolean; turns: ReadonlyArray<{ speaker: string; text: string }> }): RefusalSource | null {
+export function refusalSource(ev: { declineToolCalled: boolean; turns: ReadonlyArray<{ speaker: string; text: string }>; unread: ReadonlyArray<{ speaker: string; text: string }> }): RefusalSource | null {
   if (ev.declineToolCalled) return "tool";
-  return ev.turns.some((t) => t.speaker === "caller" && refusesRecording(t.text)) ? "words" : null;
+  return [...ev.turns, ...ev.unread].some((t) => t.speaker === "caller" && refusesRecording(t.text)) ? "words" : null;
 }
