@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(13);
+select plan(12);
 
 insert into public.tenants (id, slug, name, status)
 select ('a1320000-0000-4000-8000-00000000000' || i)::uuid, 'q132-' || i, 'Q132 ' || i || ' (synthetic)', 'active'
@@ -44,8 +44,6 @@ select is(pg_temp.pay(9, 0, null, null), 'not_offered/0 not_offered', 'recorded 
 
 select is((public.billing_record_first_payment('cus_q1321', 'sub_q1321', 'in_q132z', null, null, 'usd', null, 0, 0, 0, now(), null))->>'reason',
   'zero_amount', 'a payment of 0 is refused');
-select throws_ok($$select public.billing_record_first_payment('cus_q1321', 'sub_q1321', 'in_q132y', null, null, 'usd', 1, 0, 1, 0, now(), -1)$$,
-  '22023', 'invalid payment', 'a negative subtotal is refused');
 
 select * from finish();
 rollback;

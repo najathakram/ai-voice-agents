@@ -1205,7 +1205,7 @@ describe("Q130 the trial's setup item is made only for a subscription our Checko
   const handMade = sub({ id: "sub_hand", status: "trialing", trialEnd, metadata: {} });
   const summary = (id: string, status: string, payment: null | { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null }) => ({
     id, stripe_subscription_id: id, status, created_at: "2026-12-01T00:00:00.000Z", current_period_start: new Date(NOW).toISOString(),
-    payment: payment && { id: "pay-old", invoice_id: "in_old", currency: "usd", ...payment },
+    payment: payment && { id: "pay-old", invoice_id: "in_old", currency: "usd", created_at: new Date(NOW).toISOString(), setup_line_cents: 45_600, hold_reason: null, ...payment },
   });
 
   it.each([
@@ -1649,7 +1649,7 @@ describe("alert keys name their episode", () => {
       it("a refusal for one subscription does not hide the customer's other subscription or the refund step", async () => {
         const mk = (n: number, status = "active", payment: null | { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null } = null) => ({
           id: `4444444${n}-4444-4444-8444-444444444444`, stripe_subscription_id: `sub_${n}`, status, created_at: "2026-12-01T00:00:00.000Z",
-          payment: payment && { id: `pay-${n}`, invoice_id: `in_${n}`, currency: "usd", ...payment },
+          payment: payment && { id: `pay-${n}`, invoice_id: `in_${n}`, currency: "usd", created_at: new Date(NOW).toISOString(), setup_line_cents: 45_600, hold_reason: null, ...payment },
         });
         const invoices: Record<string, StripeInvoice> = {
           sub_1: invoice({ id: "in_1", subscriptionId: "sub_1", payments: [{ paymentIntentId: "pi_1", chargeId: "ch_1", status: "paid" }] }),
@@ -1790,14 +1790,19 @@ describe("alert keys name their episode", () => {
 });
 
 describe("Q132 the sweep raises the alerts of a recorded first payment again", () => {
-  const run = async (refundState: string | null, row: { state: string; holdReason: string | null } | null) => {
-    const h = harness({
-      setupFee: row ? { id: "d4-1", paymentId: "pay-1", ...row } : null,
-      stripe: { subscriptions: { list: async () => [], retrieve: async () => sub() } },
-    });
+  type Own = { state: string; holdReason: string | null } | null;
+  /** `own`: this payment's setup fee row. `other`: the business's row belongs to an earlier payment (or, null, there is none). */
+  const run = async (own: Own, over: { line?: number | null; ageDays?: number; currency?: string; other?: Own } = {}) => {
+    const row = own ? { id: "d4-1", paymentId: "pay-1", ...own } : over.other ? { id: "d4-0", paymentId: "pay-0", ...over.other } : null;
+    const h = harness({ setupFee: row, stripe: { subscriptions: { list: async () => [], retrieve: async () => sub() } } });
     const summary = {
       id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status: "active", created_at: "2026-12-01T00:00:00.000Z", current_period_start: null,
-      payment: { id: "pay-1", invoice_id: "in_1", currency: "usd", charge_id: null, payment_intent_id: null, refund_state: refundState },
+      payment: {
+        id: "pay-1", invoice_id: "in_1", currency: over.currency ?? "usd", charge_id: null, payment_intent_id: null,
+        created_at: new Date(NOW - (over.ageDays ?? 0) * 86_400_000 - 60_000).toISOString(),
+        setup_line_cents: over.line === undefined ? 45_600 : over.line,
+        refund_state: own?.state ?? null, hold_reason: own?.holdReason ?? null,
+      },
     };
     const result = await runBillingReconcile({
       store: { listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }], putState: async () => undefined, listSubscriptionSummaries: async () => [summary], deadStripeRows: async () => [], heartbeatOf: async () => new Date(NOW).toISOString() },
@@ -1810,15 +1815,38 @@ describe("Q132 the sweep raises the alerts of a recorded first payment again", (
   };
 
   it.each([
-    ["eligible", { state: "eligible", holdReason: null }, ["new_business_paid"]],
-    ["not_offered", { state: "not_offered", holdReason: null }, ["new_business_paid"]],
-    ["held", { state: "held", holdReason: "setup_mismatch" }, ["setup_fee_held", "new_business_paid"]],
-    ["held", { state: "held", holdReason: "setup_line_missing" }, ["setup_fee_held", "setup_line_missing"]],
-  ])("a %s row: %j", async (state, row, kinds) => {
-    expect(await run(state, row)).toEqual(kinds);
+    ["eligible", null, 45_600, ["new_business_paid"]],
+    ["not_offered", null, null, ["new_business_paid"]],
+    ["held", "setup_mismatch", 60_000, ["setup_fee_held", "new_business_paid"]],
+    ["held", "setup_line_missing", null, ["setup_fee_held", "setup_line_missing"]],
+    ["held", "setup_line_missing", 0, ["setup_fee_held", "setup_line_missing"]],
+  ])("a %s row (%s), setup line %s", async (state, holdReason, line, kinds) => {
+    expect(await run({ state, holdReason }, { line })).toEqual(kinds);
   });
 
-  it.each(["proposed", "approved", "declined", "succeeded"])("a %s row is a person's or the job's by now: the sweep stays quiet, so a resolved hold raises no go-live alert", async (state) => {
-    expect(await run(state, { state, holdReason: null })).toEqual([]);
+  it.each(["proposed", "approved", "canceled", "succeeded"])("a %s row is a person's or the job's by now: the sweep stays quiet", async (state) => {
+    expect(await run({ state, holdReason: null })).toEqual([]);
+  });
+
+  it.each([
+    ["closed without refund, then checked again: held manual", { state: "held", holdReason: "manual" }, null],
+    ["released with an amount, declined, then checked again: eligible", { state: "eligible", holdReason: null }, null],
+    ["the same with a setup line of 0", { state: "eligible", holdReason: null }, 0],
+  ])("a payment with no setup line raises no go-live alert after %s", async (_name, own, line) => {
+    expect(await run(own, { line })).toEqual([]);
+  });
+
+  it("only payments recorded in the last 7 days are looked at", async () => {
+    const own = { state: "eligible", holdReason: null };
+    expect(await run(own, { ageDays: 6 })).toEqual(["new_business_paid"]);
+    expect(await run(own, { ageDays: 7 })).toEqual([]);
+  });
+
+  it("a payment with no row because the currencies differed gets its currency alert again", async () => {
+    expect(await run(null, { currency: "eur" })).toEqual(["currency_mismatch", "new_business_paid"]);
+  });
+
+  it("a returning business's payment does not take the hold of the earlier payment's row for its own", async () => {
+    expect(await run(null, { line: null, other: { state: "held", holdReason: "setup_mismatch" } })).toEqual(["new_business_paid"]);
   });
 });

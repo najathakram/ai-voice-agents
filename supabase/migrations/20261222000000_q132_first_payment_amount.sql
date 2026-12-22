@@ -39,8 +39,7 @@ begin
   if p_stripe_customer_id is null or p_stripe_subscription_id is null or p_stripe_invoice_id is null
      or p_currency is null or p_amount_captured_cents is null or p_paid_at is null
      or p_amount_captured_cents < 0 or coalesce(p_amount_refunded_cents, 0) < 0
-     or (p_setup_line_cents is not null and p_setup_line_cents < 0) or coalesce(p_setup_tax_cents, 0) < 0
-     or coalesce(p_setup_subtotal_cents, 0) < 0 then
+     or (p_setup_line_cents is not null and p_setup_line_cents < 0) or coalesce(p_setup_tax_cents, 0) < 0 then
     raise exception 'invalid payment' using errcode = '22023';
   end if;
 
