@@ -37,8 +37,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
 
 ## L-019 domain: never overwrite what you know about an outside system; append it
-- Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost a calendar event (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
-- Lesson: facts about an external resource (which event, on which calendar, through which connection) go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path. Before writing to a provider object found by name, check it is the same kind of object as ours, not only that it points at our address.
+- Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost which event was on which calendar through which connection (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
+- Lesson: facts about an external resource go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path. Before writing to a provider object found by name, check it is the same kind of object as ours, not only that it points at our address.
 - Guard: S2-fix-brief-3 invariants and property tests (random timeouts, 5xx, disconnects, owner actions; every event that may exist is findable). Pending: round 3 build and its review.
 - Again (PR 165): a tool the provider held under one of our names with another type was not recognised as someone else's. Guard: tests/unit/connect-agent.test.ts and tests/unit/publish-release.test.ts.
 
@@ -77,8 +77,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-038 testing: a test that writes a field by hand hides that production never writes it
 - Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
 - Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
-- Lesson: for every column a rule reads, at least one test must produce that column through the real write path (the RPC or worker production calls), never by direct insert. An alert or message is tested through the real steps in the order the worker runs them, counting what each person gets: a passing status has already fired, and calling the notify function by hand does not show it.
-- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail.
+- Lesson: for every column a rule reads, at least one test must produce that column through the real write path, never by direct insert. An alert or message is tested through the real steps in the order the worker runs them, counting what each person gets: a passing status has already fired, and calling the notify function by hand does not show it.
+- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail. The real write path means the RPC or worker production calls.
 - Again (PR 152): turning alerts on by default exposed a second, false email for a booked visit, raised by a status a later step overwrites. Guard: the email counts per real flow in tests/integration/voice-booking.test.ts.
 
 ## L-042 testing: data a spec changes belongs to the Playwright worker, not to the project name
@@ -122,8 +122,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-062 security: a role rule held only by the screen or the action is not enforced
 - Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
 - Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
-- Lesson: every role rule an action states (the LEAD and ANY sets) is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
-- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session).
+- Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
+- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
 
 ## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
 - Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
@@ -181,8 +181,8 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-096 security: a switch that only guards a page or a route is not a gate
 - Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
 - Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
-- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths (invited, owner, replay) before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
-- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts.
+- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
+- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts. The unaffected paths were invited, owner and replay.
 - Again (PR 158): a refusal can be saved before the call row exists. Guard: supabase/tests/database, pgTAP 056.
 
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
@@ -208,8 +208,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-100 domain: a cancel path's cleanup lists every state the object can reach
 - Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
 - Root cause: the cleanup covered only the pending state of the object.
-- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each.
+- Lesson: for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
 - Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice".
+- Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-101 domain: an amount owed is read from the terms recorded when the offer was made
 - Symptom: a handler charged the setup fee from the current plan row, which could differ from what the buyer was shown at Checkout.
@@ -229,8 +230,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-103 domain: a stop rule gates every output, and a live provider agent is one of them
 - Symptom: a rule that stops service was first written for our own routes, while a live agent at the voice provider would have gone on saying what it said before (PR 157).
 - Root cause: blocking our routes does not change what an agent already running at the provider says.
-- Lesson: a stop rule has to gate every output, including what a live provider agent says; list the outputs that do not pass through our code and change each one.
+- Lesson: a stop rule has to gate every output, including what a live provider agent says; list the outputs that do not pass through our code and change each one. Judge what a call was from a fact recorded on it, not from service being off now.
 - Guard: tests/unit/service-stop.test.ts.
+- Again (PR 177): a late event was judged by whether service was off when it arrived, which does not say what the call was. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-104 testing: a safety check is judged by danger sentences, and a rule that quiets it can hide the danger
 - Symptom: PR 152 failed review on plain emergencies the word list missed, and a later rule added to quiet a false alarm hid sentences where someone was hurt.
