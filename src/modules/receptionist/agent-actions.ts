@@ -48,7 +48,7 @@ async function writeFaqs(
     if ((draft ? (draft.revision as number) : null) !== revision) return { ok: false, code: "stale" };
     const base = (draft ?? data.find((r) => r.status === "published"))?.content;
     const content = base ? KnowledgeContentSchema.safeParse(base) : { success: true as const, data: emptyContent(m.name) };
-    if (!content.success) return { ok: false, code: "failed" };
+    if (!content.success) return { ok: false, code: content.error.issues.some((i) => i.path[0] === "recordingNotice") ? "recording_notice" : "failed" };
     const faqs = change(content.data.faqs);
     if (!faqs) return { ok: false, code: "not_found" };
     const next = KnowledgeContentSchema.safeParse({ ...content.data, faqs });
@@ -81,6 +81,13 @@ export async function publishKnowledge(tenantId: string, revision: number | null
   const m = await member(["owner"], tenantId);
   if (typeof m === "string") return { ok: false, code: m };
   try {
+    // Q131: the database stores any notice, so the draft being approved is checked here. A draft changed after this read is "changed" below.
+    if (draftId !== null) {
+      const draft = await m.supabase.from("knowledge_versions").select("content").eq("tenant_id", m.tenantId).eq("id", draftId).maybeSingle();
+      if (draft.error) return { ok: false, code: "failed" };
+      const notice = (draft.data?.content as { recordingNotice?: unknown } | undefined)?.recordingNotice;
+      if (notice != null && !KnowledgeContentSchema.shape.recordingNotice.safeParse(notice).success) return { ok: false, code: "recording_notice" };
+    }
     const r = await m.supabase.rpc("knowledge_publish", { p_tenant_id: m.tenantId, p_expected_revision: revision, p_expected_draft_id: draftId });
     if (r.error) return { ok: false, code: r.error.code === "55006" ? "changed" : codeFromDbError(r.error) };
     revalidatePath("/settings/receptionist");

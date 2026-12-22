@@ -2,6 +2,7 @@
  * P49: pure rules for the Receptionist settings screen (FAQ facts, price rules, transfer number). No I/O.
  * The database functions stay the authority (validation, roles); these only shape input and say errors in plain words.
  */
+import { RECORDING_NOTICE_REFUSED } from "./notice";
 import { normalizePhone } from "@/lib/format";
 import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import type { PublishView } from "./publish-server";
@@ -30,7 +31,8 @@ export type AgentCode =
   | "tool_conflict"
   | "tool_missing"
   | "braces"
-  | "price_changed";
+  | "price_changed"
+  | "recording_notice";
 
 /** A refusal may name the field and say, in one sentence, what to fix there. */
 export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode; field?: string; message?: string };
@@ -41,6 +43,7 @@ const MESSAGES: Record<AgentCode, string> = {
   invalid: "Check the highlighted details and try again.",
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
   changed: "This changed after the page loaded. Check the new version, then try again.",
+  recording_notice: RECORDING_NOTICE_REFUSED,
   price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
   no_draft: "There is nothing to approve. Save a change first.",
   not_found: "That item is gone. Reload the page.",

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isInService } from "@/modules/billing/service-state";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
+import { RECORDING_NOTICE_REFUSED } from "./notice";
 import { currentFixedLinesSha256, type CompileInput } from "./compile";
 import { compileForAgent, type PublishDeps, type StoredRelease } from "./releases";
 import { providerToolName } from "./tool-names";
@@ -26,6 +27,8 @@ export interface PublishView {
   /** Published facts differ from what is live (or nothing is live yet and there are published facts). */
   hasChanges: boolean;
   hasKnowledge: boolean;
+  /** Q131: why the approved facts cannot be sent, in words for the owner. */
+  problem?: string;
   canRollBack: boolean;
   /**
    * Live transfer: `live` is the label callers are put through to now, `next` the label a publish would put live, `changed`
@@ -42,7 +45,7 @@ interface AgentRow {
 
 export type Ctx =
   | { error?: undefined; agentId: string; agent: AgentRow; knowledgeVersionId: string; compile: CompileInput; destination: { label: string; phone: string } | null }
-  | { error: "no_knowledge"; agent: AgentRow }
+  | { error: "no_knowledge" | "recording_notice"; agent: AgentRow }
   | { error: "not_connected" | "failed"; agent?: undefined };
 
 /** This business's one active transfer destination (service role, this business only) and every number of ours it must not be: any business's public or forwarding number. Throws when the database cannot be read. */
@@ -72,6 +75,7 @@ export async function compileForTenant(tenantId: string, tenant: { name: string;
     publishingReleaseId: (agentQ.data.publishing_release_id as string | null) ?? null,
   };
   const content = knowledge.data ? KnowledgeContentSchema.safeParse(knowledge.data.content) : null;
+  if (content && !content.success && content.error.issues.every((i) => i.path[0] === "recordingNotice")) return { error: "recording_notice", agent };
   if (!knowledge.data || !content?.success) return { error: "no_knowledge", agent };
   const baseUrl = (await getConfig()).APP_BASE_URL;
   if (!baseUrl) return { error: "failed" };
@@ -103,7 +107,9 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const supabase = await createClient();
     const [ctx, key] = await Promise.all([compileForTenant(tenantId, tenant), getConfig().then((c) => Boolean(c.PHONIC_API_KEY))]);
     if (ctx.error === "failed") return null;
-    const hasKnowledge = !ctx.error;
+    // A refused notice is not missing knowledge: the screen says what is wrong instead.
+    const problem = ctx.error === "recording_notice" ? RECORDING_NOTICE_REFUSED : undefined;
+    const hasKnowledge = !ctx.error || problem !== undefined;
     if (!ctx.agent) return { missing: "agent", unfinished: null, live: null, hasChanges: false, hasKnowledge, canRollBack: false, transfer: null };
     const connected = await hasToolCredential(tenantId, ctx.agent.id);
     const missing = !connected ? "agent" : !key ? "key" : null;
@@ -153,6 +159,7 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
       hasChanges,
       hasKnowledge,
       transfer,
+      ...(problem ? { problem } : {}),
       // After an unfinished publish, Roll back sends the release that is still published again.
       canRollBack: unfinished === "publish" ? live !== undefined : rels.data.some((r) => r.status === "superseded"),
     };

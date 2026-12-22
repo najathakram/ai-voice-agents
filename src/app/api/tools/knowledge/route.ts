@@ -49,7 +49,8 @@ async function facts(ctx: ToolCtx, topic: Exclude<(typeof KNOWLEDGE_TOPICS)[numb
   if (error) return { status: "error", say: line("error", ctx.lang) };
   const version = (rows as { version: number; content: unknown; published_at: string }[] | null)?.[0];
   if (!version) return none;
-  if (!KnowledgeContentSchema.safeParse(version.content).success) return none;
+  // Q131: the notice is not a fact, so a stored one the check now refuses must not silence the facts.
+  if (!KnowledgeContentSchema.omit({ recordingNotice: true }).safeParse(version.content).success) return none;
   // The stored text, not the parsed copy: the database hashed it exactly as stored (no trimming).
   const content = version.content as KnowledgeContent;
 
