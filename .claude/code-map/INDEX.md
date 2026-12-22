@@ -27,6 +27,6 @@
 | DB | supabase/migrations/ | 0100-0700 core (scheduling, measurement .md); 20261212xx receptionist, texts, ops, billing, db_followups; 20261216 self_signup (team.md) |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP), fixtures/contracts (official provider examples, core.md) |
 | Scripts | scripts/ | check-env-exposure, db-reset-local, seed-local-users, write-local-env, preflight, audit-gate, check-migrations-immutable, test-tamper-check; supabase/demo/seed-demo.sql |
-| CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: per Playwright project; guards: audit, migrations, tamper |
+| CI | .github/workflows/ci.yml | parts: checks, integration, browser (project x 2 shards); gates verify, e2e (project); guards |
 
 Detail for the rows above (query params, RPC names, exports): `core.md`.
