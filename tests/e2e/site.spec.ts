@@ -35,6 +35,15 @@ test("the home page promises alerts, five setup steps and a plain price heading"
   await expect(page.getByRole("heading", { name: "What oiee costs" })).toBeVisible();
 });
 
+// P70: booking and transfer are not yet tried on real calls, so the home page must not say they work.
+test("the home page does not promise booking or transfer yet", async ({ page }) => {
+  await page.goto("/");
+  const body = page.locator("body");
+  await expect(body).toContainText("Not yet. Booking visits into your Google Calendar is being tested now. Until it’s ready, oiee takes the details and your team calls back.", { useInnerText: false });
+  await expect(body).toContainText("It takes the details, saves a callback for your team, and alerts you about urgent calls.");
+  await expect(body).not.toContainText(/books the visit|Booked|transfers urgent calls/, { useInnerText: false });
+});
+
 test("terms stay marked draft until the lawyer check; privacy is final", async ({ page }) => {
   await page.goto("/terms");
   await expect(page.getByRole("note")).toContainText("DRAFT");
