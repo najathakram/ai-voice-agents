@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Circle, CircleCheck } from "lucide-react";
 import type { GoLiveStep } from "@/modules/platform/model";
 
-/** What is left before a business that is setting up can go live. Each open step links to where it is done. */
+/** What is left before a business that is setting up can go live. An open step links to where it is done on this page, when it is done here. */
 export function GoLiveList({ steps }: { steps: GoLiveStep[] }) {
   const allDone = steps.every((s) => s.done);
   return (
@@ -18,7 +18,7 @@ export function GoLiveList({ steps }: { steps: GoLiveStep[] }) {
               <Icon aria-hidden="true" className={s.done ? "mt-0.5 size-5 shrink-0 text-success" : "mt-0.5 size-5 shrink-0 text-muted-foreground"} />
               <div className="min-w-0">
                 <span className="font-medium">
-                  {s.done ? (
+                  {s.done || !s.href ? (
                     s.label
                   ) : (
                     <Link href={s.href} className="underline underline-offset-4">
