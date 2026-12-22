@@ -13,7 +13,7 @@ import { PauseBanner } from "@/components/today/pause-banner";
 import { ContinueSetup } from "@/components/today/continue-setup";
 import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
 import { readServiceState } from "@/modules/billing/service-state";
-import { type CallbackRequest, groupByCaller, mostUrgentReason, otherCallback, urgentFirst } from "@/modules/calls/group";
+import { type CallbackRequest, groupByCaller, mostUrgentReason, shownCallback, urgentFirst } from "@/modules/calls/group";
 import { feedbackForCalls } from "@/modules/calls/feedback-queries";
 import { getCall, getToday } from "@/modules/calls/queries";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
@@ -94,14 +94,14 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
     const open = g.filter((c) => c.reason !== null);
     const reason = mostUrgentReason(open.map((c) => c.reason));
     const urgent = open.find((c) => c.reason === reason) ?? newest;
-    const asked = otherCallback(callbackOf(g), newest.callerE164);
+    const asked = shownCallback(callbackOf(g), newest.callerE164);
     const dial = asked?.number ?? (newest.callerWithheld ? null : newest.callerE164);
     return {
       id: newest.id,
       ids: g.map((c) => c.id),
       open: open.map((c) => ({ id: c.id, followUpStatus: c.followUpStatus })),
       telHref: dial ? `tel:${dial}` : null,
-      callBack: asked && { number: formatPhone(asked.number), bestTime: asked.bestTime, withheld: newest.callerWithheld },
+      callBack: asked && { number: asked.number ? formatPhone(asked.number) : null, bestTime: asked.bestTime, withheld: newest.callerWithheld },
       name: newest.customerName ?? null,
       number: formatPhone(newest.callerE164, newest.callerWithheld),
       time: formatDateTime(newest.startedAt ?? newest.sortAt, tz),

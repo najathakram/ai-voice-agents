@@ -77,7 +77,9 @@ export interface CallbackRequest {
   bestTime: string | null;
 }
 
-/** The request to show, or null: the screens change only when the caller asked to be rung on a number other than the one they called from. */
-export function otherCallback(request: CallbackRequest | null | undefined, callerE164: string | null): { number: string; bestTime: string | null } | null {
-  return request?.number && request.number !== callerE164 ? { number: request.number, bestTime: request.bestTime } : null;
+/** What the screens add for a request: its number only when it is not the one they called from, and the best time. Null when neither. */
+export function shownCallback(request: CallbackRequest | null | undefined, callerE164: string | null): CallbackRequest | null {
+  if (!request) return null;
+  const number = request.number === callerE164 ? null : request.number;
+  return number || request.bestTime ? { number, bestTime: request.bestTime } : null;
 }

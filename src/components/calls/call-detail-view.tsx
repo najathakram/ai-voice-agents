@@ -13,7 +13,7 @@ import { RecordingPlayer } from "@/components/calls/recording-player";
 import { recordingPanel } from "@/modules/calls/recording";
 import { cn } from "@/lib/utils";
 import { feedbackNeedLine } from "@/modules/calls/feedback";
-import { otherCallback, paneReason } from "@/modules/calls/group";
+import { paneReason, shownCallback } from "@/modules/calls/group";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
 
 function Recording({ call }: { call: CallDetail }) {
@@ -55,7 +55,7 @@ export function CallDetailView({
   // The pane shows the newest call but gives the caller's most urgent reason, the same one the card shows (T1).
   const why = paneReason(reason, others);
   const number = formatPhone(call.callerE164, call.callerWithheld);
-  const asked = otherCallback(call.callback, call.callerE164);
+  const asked = shownCallback(call.callback, call.callerE164);
   // Same as Calls and Today: the customer's name leads, the number comes second; with no name the number leads.
   const name = call.customer?.name?.trim() || null;
 
@@ -114,7 +114,7 @@ export function CallDetailView({
           callerE164={call.callerE164}
           withheld={call.callerWithheld}
           label={number}
-          callBack={asked && { e164: asked.number, display: formatPhone(asked.number), bestTime: asked.bestTime }}
+          callBack={asked && { other: asked.number ? { e164: asked.number, display: formatPhone(asked.number) } : null, bestTime: asked.bestTime }}
         />
         <CallFeedback callId={call.id} mine={feedback.mine} />
       </div>

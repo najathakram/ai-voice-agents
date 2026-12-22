@@ -30,8 +30,8 @@ export function CallActions({
   callerE164: string | null;
   withheld: boolean;
   label: string;
-  /** Set only when the caller asked to be rung on another number than the one they called from. */
-  callBack?: { e164: string; display: string; bestTime: string | null } | null;
+  /** The caller's call-back request: another number to ring (null when it is their own) and the best time they gave. */
+  callBack?: { other: { e164: string; display: string } | null; bestTime: string | null } | null;
 }) {
   const tenantId = useTenantStamp();
   const today = useTodayActions();
@@ -70,27 +70,31 @@ export function CallActions({
   }
 
   const callerNumber = withheld ? null : callerE164;
-  const dial = callBack?.e164 ?? callerNumber;
+  const dial = callBack?.other?.e164 ?? callerNumber;
 
   return (
     <div className="flex flex-col gap-3">
       {signedOut && <SignedOutNotice />}
       {callBack && (
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 text-sm">
-          <dt className="text-muted-foreground">Call back on</dt>
-          <dd className="tabular text-base font-semibold">{callBack.display}</dd>
-          {callerNumber && (
+          {callBack.other && (
             <>
-              <dt className="text-muted-foreground">Called from</dt>
-              <dd>
-                <a
-                  href={`tel:${callerNumber}`}
-                  onClick={() => setCalled(true)}
-                  className="tabular inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  {label}
-                </a>
-              </dd>
+              <dt className="text-muted-foreground">Call back on</dt>
+              <dd className="tabular text-base font-semibold">{callBack.other.display}</dd>
+              {callerNumber && (
+                <>
+                  <dt className="text-muted-foreground">Called from</dt>
+                  <dd>
+                    <a
+                      href={`tel:${callerNumber}`}
+                      onClick={() => setCalled(true)}
+                      className="tabular inline-flex min-h-11 items-center text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {label}
+                    </a>
+                  </dd>
+                </>
+              )}
             </>
           )}
           {callBack.bestTime && (

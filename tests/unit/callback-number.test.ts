@@ -148,6 +148,38 @@ describe("the caller asked to be rung on another number", () => {
   });
 });
 
+describe("a best time with no other number", () => {
+  it.each([
+    ["no number on the request", null],
+    ["the number they called from", CALLER],
+  ])("is shown on the card, the pane and the call page (%s)", async (_label, number) => {
+    tables.conversation_intents = [intent(1, { callback_e164: number })];
+    const { item, pane } = await today();
+    expect(item.telHref).toBe(`tel:${CALLER}`);
+    const out = await callView(1);
+    for (const html of [card(item), pane, out]) {
+      expect(html).toContain("Best time");
+      expect(html).toContain("after 4");
+      expect(html).not.toContain("Call back on");
+      expect(html).not.toContain("Called from");
+    }
+    expect(card(item)).toContain('aria-label="Call (555) 010-0100"');
+    expect(dialled(out)).toBe(`tel:${CALLER}`);
+    expect(out.split(`tel:${CALLER}`)).toHaveLength(2);
+  });
+
+  it("shows for a withheld caller id too, with nothing to dial", async () => {
+    tables.calls = [call(1, { caller_e164: null, caller_withheld: true })];
+    tables.conversation_intents = [intent(1, { callback_e164: null })];
+    const { item } = await today();
+    expect(item.telHref).toBeNull();
+    expect(card(item)).toContain("after 4");
+    const out = await callView(1);
+    expect(out).toContain("after 4");
+    expect(out).toContain("no number to call back");
+  });
+});
+
 describe("nothing changes", () => {
   const unchanged = async () => {
     const { item, pane } = await today();
@@ -160,10 +192,11 @@ describe("nothing changes", () => {
     expect(dialled(out)).toBe(`tel:${CALLER}`);
   };
 
-  it("when the number asked for is the one they called from", async () => {
-    tables.conversation_intents = [intent(1, { callback_e164: CALLER })];
-    await unchanged();
-    expect((await callView(1)).split(`tel:${CALLER}`)).toHaveLength(2);
+  it("when the request has no other number and no best time", async () => {
+    for (const number of [null, CALLER]) {
+      tables.conversation_intents = [intent(1, { callback_e164: number, best_time: null })];
+      await unchanged();
+    }
   });
 
   it("when there is no call-back request, or only another business's", async () => {

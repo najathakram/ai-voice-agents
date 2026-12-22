@@ -19,8 +19,8 @@ export interface QueueItem {
   open: { id: string; followUpStatus: FollowUpStatus }[];
   /** `tel:` link for the number to ring: the one the caller asked for, else the caller's. Null when there is neither. */
   telHref: string | null;
-  /** Set only when the caller asked to be rung on another number than the one they called from. */
-  callBack?: { number: string; bestTime: string | null; withheld: boolean } | null;
+  /** The caller's call-back request: another number to ring (null when it is their own) and the best time they gave. */
+  callBack?: { number: string | null; bestTime: string | null; withheld: boolean } | null;
   /** The linked customer's name, or null: the number then heads the card. */
   name: string | null;
   number: string;
@@ -89,7 +89,7 @@ export function QueueCard({
               {item.time}
             </span>
           </div>
-          {item.callBack && (
+          {item.callBack?.number && (
             <p className="min-w-0 text-sm">
               <span className="text-muted-foreground">Call back on </span>
               <span className="tabular font-semibold">{item.callBack.number}</span>
@@ -97,7 +97,7 @@ export function QueueCard({
           )}
           {item.name && (
             <p className="tabular -mt-1 truncate text-sm text-muted-foreground">
-              {item.callBack && !item.callBack.withheld && "Called from "}
+              {item.callBack?.number && !item.callBack.withheld && "Called from "}
               {item.number}
             </p>
           )}
