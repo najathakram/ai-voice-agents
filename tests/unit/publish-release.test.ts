@@ -273,6 +273,20 @@ describe("publishRelease", () => {
     expect(ops(w).some((o) => o.startsWith("create:"))).toBe(false);
   });
 
+  it("a same-named tool of another type is a conflict before any write: never PATCHed into ours (Q94)", async () => {
+    const cases: [ReturnType<typeof storedConfig>, string, string | null][] = [
+      [liveConfig(N1), pn(TRANSFER_TOOL_NAME), N1], // a webhook tool under the transfer tool's name
+      [storedConfig(), pn("pricing"), null], // another type under one of our names, even at our own address
+    ];
+    for (const [config, name, transferTo] of cases) {
+      const ours = config.tools.find((t) => t.name === name)!;
+      const w = world({ config, transferTo, existing: { [name]: { ...ours, type: "custom_websocket", endpoint_url: `${BASE}/api/tools/pricing` } } });
+      expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "tool_conflict" });
+      expect(ops(w).filter((o) => o === "agent" || o.startsWith("update:") || o.startsWith("create:"))).toEqual([]);
+      expect(fns(w)).not.toContain(SERVICE_RPC.agentReleasePublishBegin);
+    }
+  });
+
   it("tools are read in the project NAME the agent reports; a conflict answer on a tool write is a tool conflict, audited as push_conflict", async () => {
     const stale = { ...(sameFieldsAsOurs(world(), pn("lead")) as Record<string, unknown>), description: "An older description." };
     const w = world({ existing: { [pn("lead")]: stale }, failAt: `tool:${pn("lead")}`, failReason: "conflict" });

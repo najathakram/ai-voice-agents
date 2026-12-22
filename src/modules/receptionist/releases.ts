@@ -186,13 +186,22 @@ const TOOL_FIELDS = ["description", "type", "execution_mode", "endpoint_method",
 const TRANSFER_TYPE = "built_in_transfer_to_phone_number";
 const PARAM_FIELDS = ["type", "description", "is_required", "location", "enum_values"] as const;
 
-export const originOf = (url: unknown): string | null => {
+const originOf = (url: unknown): string | null => {
   try {
     return typeof url === "string" ? new URL(url).origin : null;
   } catch {
     return null;
   }
 };
+
+/** A tool Phonic holds under one of our names that is not ours to change: another type, or a webhook tool at another origin. */
+export function foreignTool(existing: Record<string, unknown>, ours: Record<string, unknown>): boolean {
+  // A read without a type is unknown, not foreign: refusing it would stop every publish, repair and restore.
+  if (existing.type !== undefined && existing.type !== ours.type) return true;
+  if (ours.type === TRANSFER_TYPE) return false; // no endpoint to compare
+  const origin = originOf(ours.endpoint_url);
+  return origin === null || originOf(existing.endpoint_url) !== origin;
+}
 
 /** Phonic's copy of a tool and ours say the same thing (parameters matched by name: Phonic does not keep their order). */
 function sameTool(existing: Record<string, unknown>, ours: Record<string, unknown>): boolean {
@@ -211,8 +220,8 @@ function sameTool(existing: Record<string, unknown>, ours: Record<string, unknow
 
 /**
  * Publishes (or rolls back to) a stored release: approved, or superseded for a roll back. In order: look at the agent
- * (its project) and every tool first, writing nothing; refuse if a same-named tool points at another origin (another
- * environment shares this Phonic organisation); save the durable "update started" marker; then tools, then the agent, then
+ * (its project) and every tool first, writing nothing; refuse if a same-named tool is of another type or points at another
+ * origin (another environment shares this Phonic organisation); save the durable "update started" marker; then tools, then the agent, then
  * read the agent back and compare; only then does the database say published and clear the marker. One publisher per agent
  * at a time (a lease); the marker and the mark need the live lease. A failed push leaves the marker set, so the screen says
  * the update did not finish; a retry after a crash pushes the same bytes and converges.
@@ -268,16 +277,14 @@ export async function publishRelease(
     const writes: { tool: Record<string, unknown>; id: string | null }[] = [];
     for (const tool of tools) {
       const got = await deps.phonic.getTool(tool.name as string, project);
-      const builtIn = tool.type === TRANSFER_TYPE;
       // The transfer tool is the one tool a publish creates: it has no endpoint and no secret, so connect never writes it.
-      if (!got.ok && got.reason === "not_found" && builtIn) {
+      if (!got.ok && got.reason === "not_found" && tool.type === TRANSFER_TYPE) {
         writes.push({ tool, id: null });
         continue;
       }
       if (!got.ok && got.reason === "not_found") return fail("tool_missing");
       if (!got.ok) return fail("push_failed", `push_${got.reason}`);
-      const ours = originOf(tool.endpoint_url);
-      if (!builtIn && (ours === null || originOf(got.data.fields.endpoint_url) !== ours)) return fail("tool_conflict");
+      if (foreignTool(got.data.fields, tool)) return fail("tool_conflict");
       if (!sameTool(got.data.fields, tool)) writes.push({ tool, id: got.data.id });
     }
 

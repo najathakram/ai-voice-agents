@@ -90,8 +90,11 @@ export interface BillingNotification {
   dedupeKey: string;
 }
 
-/** sent: handed over. not_connected: nowhere to send it yet (try again later). failed: tried and it did not work. */
-export type NotifyResult = "sent" | "not_connected" | "failed";
+/**
+ * sent: handed over. not_connected: nowhere to send it yet (try again later). failed: tried, did not work, and is written
+ * down. not_stored: a row that had to be written was not, so this alert exists nowhere for that reader: raise it.
+ */
+export type NotifyResult = "sent" | "not_connected" | "failed" | "not_stored";
 
 export interface BillingNotifier {
   notify(notification: BillingNotification): Promise<NotifyResult>;
@@ -139,7 +142,7 @@ async function send(client: SupabaseClient, n: BillingNotification): Promise<Not
  * billing kinds, this table is the only place a stopped job or a refund waiting for a person is written down. The row holds
  * the kind, the business id (or none), the dedupe key and what the send answered, never caller data or an amount. Asking
  * twice for the same dedupe key keeps one row. Returns false when the record could not be written (supabase-js answers an
- * error object, it does not throw): the notifier then answers "failed", so the job counts an error rather than staying silent.
+ * error object, it does not throw): the notifier then answers "not_stored", so the job counts an error rather than staying silent.
  */
 async function recordUndelivered(
   client: SupabaseClient,
@@ -181,10 +184,10 @@ export function createBillingNotifier(client: SupabaseClient = createServiceClie
         : true;
       if (result === "sent") {
         await markDelivered(client, n);
-        return adminRow ? result : "failed";
+        return adminRow ? result : "not_stored";
       }
       // Neither delivered nor written down is a failure the caller must see, whatever the send itself said.
-      return (await recordUndelivered(client, n, result)) && adminRow ? result : "failed";
+      return (await recordUndelivered(client, n, result)) && adminRow ? result : "not_stored";
     },
   };
 }
@@ -257,15 +260,15 @@ export function notificationForAlert(kind: BillingAlertKind, ids: Record<string,
 }
 
 /**
- * A function for S5-B's setBillingAlert: it hands each alert to the notifier. A "failed" answer (not delivered, or not even
- * written down) is raised, so the webhook or sweep that asked retries; the retry is safe because the dedupe key is built from
- * exactly (kind, ids) and the receiver keeps one row per key (Q100). The log line names the kind only.
+ * A function for S5-B's setBillingAlert: it hands each alert to the notifier. A "not_stored" answer is raised, so the webhook
+ * or sweep that asked retries; the retry is safe because the dedupe key is built from exactly (kind, ids) and the receiver
+ * keeps one row per key (Q100). A "failed" send is written down, so it is only logged: the billing job hands an owner alert
+ * over again (OWNER_RETRY_KINDS; every owner kind raised here is one). The log line names the kind only.
  */
 export function createBillingAlert(notifier: BillingNotifier): BillingAlert {
   return async (kind, ids) => {
-    if ((await notifier.notify(notificationForAlert(kind, ids))) === "failed") {
-      console.error("billing_alert_failed", kind);
-      throw new Error("billing_alert_failed");
-    }
+    const result = await notifier.notify(notificationForAlert(kind, ids));
+    if (result === "failed" || result === "not_stored") console.error("billing_alert_failed", kind);
+    if (result === "not_stored") throw new Error("billing_alert_failed");
   };
 }
