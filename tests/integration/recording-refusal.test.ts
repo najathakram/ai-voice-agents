@@ -310,7 +310,7 @@ describe("Q88 refusal to be recorded", () => {
     const call = await callOf(conv);
     const folder = `${alpha.tenant.tenantId}/${call!.id}`;
     const key = `${folder}/audio.wav`;
-    expect((await db.storage.from("recordings").upload(key, new Blob(["RIFFsynthetic"]), { contentType: "audio/wav" })).error).toBeNull();
+    expect((await db.storage.from("recordings").upload(key, new Blob(["RIFFsynthetic"], { type: "audio/wav" }), { contentType: "audio/wav" })).error).toBeNull();
     const stored = await db.rpc("call_recording_stored_service", { p_tenant_id: alpha.tenant.tenantId, p_call_id: call!.id as string, p_key: key });
     expect(stored.data).toBe("stored");
 
