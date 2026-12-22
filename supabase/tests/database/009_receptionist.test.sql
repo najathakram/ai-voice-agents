@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(131);
+select plan(130);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-000000000a01', 'owner-a@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -85,10 +85,10 @@ select is((select count(*)::int from pg_proc p
            where p.pronamespace = 'public'::regnamespace
              and p.proname in ('knowledge_draft_save', 'knowledge_draft_discard', 'knowledge_publish', 'knowledge_restore',
                                'knowledge_translation_review', 'pricing_rule_save', 'pricing_rule_approve', 'pricing_rule_retire',
-                               'transfer_destination_save', 'transfer_destination_set_active', 'phone_number_save', 'agent_release_approve')
+                               'transfer_destination_save', 'transfer_destination_set_active', 'agent_release_approve')
              and p.prosecdef and p.proconfig @> array['search_path=""']
-             and has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')), 12,
-  'the twelve member functions are SECURITY DEFINER with an empty search_path, for members and not anon');
+             and has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('anon', p.oid, 'execute')), 11,
+  'the eleven member functions are SECURITY DEFINER with an empty search_path, for members and not anon');
 
 -- ------------------------------------------------------------ tool credentials
 select isnt(public.tool_credential_rotate_service('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-0000000009a1', repeat('a', 64), null),
@@ -301,20 +301,18 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"a0000000-0000-4000-8000-000000000a02","role":"authenticated"}';
 select throws_ok($$select public.transfer_destination_save('11111111-1111-4111-8111-111111111111', 'Front desk', '+15550170001')$$,
   '42501', 'not_allowed', 'a manager cannot add a transfer destination');
-select isnt(public.phone_number_save('11111111-1111-4111-8111-111111111111', '+15550170010', 'Synthetic carrier', null),
-  null, 'a manager saves a phone number');
-select is((select forwarding_did from public.phone_numbers where public_number = '+15550170010'), null, 'a member save never sets forwarding_did');
-select throws_ok($$select public.phone_number_save('11111111-1111-4111-8111-111111111111', '+15550170010', '+15550170011', 'x', null)$$,
-  '42883', null, 'the member function has no forwarding number argument');
+select throws_ok($$select public.phone_number_save('11111111-1111-4111-8111-111111111111', '+15550170010', 'Synthetic carrier', null)$$,
+  '42883', null, 'a manager cannot save a public number any more (Q80): platform staff set it');
 select is(has_function_privilege('authenticated', 'public.phone_number_set_forwarding_service(uuid, text, text)', 'execute'), false, 'members cannot set a forwarding number');
 reset role;
+select isnt(public.phone_number_save_service('11111111-1111-4111-8111-111111111111', '+15550170010', 'Synthetic carrier', null, null), null, 'the service role saves a public number');
 select is(public.phone_number_set_forwarding_service('11111111-1111-4111-8111-111111111111', '+15550170010', '+15550170011') is not null, true, 'the service role sets it');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b0000000-0000-4000-8000-000000000b01","role":"authenticated"}';
 select throws_ok($$select public.phone_number_save('22222222-2222-4222-8222-222222222222', '+15550170010', 'x', null)$$,
-  '22023', 'number_unavailable', 'another tenant cannot save a public number a tenant already holds, and the answer names no tenant');
+  '42883', null, 'another tenant cannot claim a public number a tenant already holds');
 select throws_ok($$select public.phone_number_save('22222222-2222-4222-8222-222222222222', '+15550170011', 'x', null)$$,
-  '22023', 'number_unavailable', 'nor can it claim our forwarding number as its public number');
+  '42883', null, 'nor can it claim our forwarding number as its public number');
 reset role;
 select throws_ok($$select public.phone_number_set_forwarding_service('11111111-1111-4111-8111-111111111111', '+15550170010', '+15550170010')$$,
   '22023', 'number_unavailable', 'a forwarding number cannot equal a saved public number');

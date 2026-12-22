@@ -53,6 +53,21 @@ describe("setupView", () => {
     expect(s.links).toEqual([{ label: "Update your card", href: "/billing" }]);
   });
 
+  it.each(["active", "ending"] as const)("[Q99] %s with no first payment recorded and trials on (a trial just ended) never shows the paid text", (billingState) => {
+    const s = pay(setupView({ billingState, role: "owner", plan: { ...plan, trialDays: 7 }, firstPaymentRecorded: false }));
+    expect(s.body).not.toContain("Thank you");
+    expect(s.body).toContain("nothing has been charged yet");
+    expect(s.links).toEqual([{ label: "Cancel or manage", href: "/billing" }]);
+  });
+
+  it.each(["active", "ending"] as const)("[Q99] %s with no payment row yet and trial_days 0 keeps the paid text, never the trial text", (billingState) => {
+    for (const p of [plan, { ...plan, trialDays: 0 }]) {
+      const s = pay(setupView({ billingState, role: "owner", plan: p, firstPaymentRecorded: false }));
+      expect(s.body).toContain("Thank you, we have your payment.");
+      expect(s.body).not.toContain("trial");
+    }
+  });
+
   it("manager and staff get no Billing link in the trial and failed-charge texts (Billing is owner only)", () => {
     for (const role of ["manager", "staff"] as const) {
       for (const billingState of ["trial", "grace"] as const) {

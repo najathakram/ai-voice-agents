@@ -13,6 +13,7 @@ const RECONCILE_INTERVAL_MS = BILLING_RECONCILE_INTERVAL_MINUTES * 60_000;
 import type { OverageStore } from "@/modules/billing/overage";
 import type { RefundStore } from "@/modules/billing/refund";
 import type { UsageStore } from "@/modules/billing/usage";
+import type { LapsedServiceStore } from "@/modules/billing/lapsed-service";
 
 const NOW = new Date("2026-12-20T12:00:00Z");
 const plan = () =>
@@ -44,6 +45,7 @@ const emptyRefund: RefundStore = {
 };
 
 const emptyLapse: LapseStore = { listGraceOver: async () => [] };
+const emptyLapsedService: LapsedServiceStore = { listLapsed: async () => ({ businesses: [], capped: false }), activitySince: async () => ({ calls: 0, texts: 0 }) };
 
 function heartbeat(reconcileAt: Date | null) {
   const writes: Array<{ scope: string; at: Date; result: string }> = [];
@@ -64,6 +66,7 @@ function deps(over: Partial<BillingJobDeps> = {}) {
     overage: emptyOverage,
     refund: emptyRefund,
     lapse: emptyLapse,
+    lapsedService: emptyLapsedService,
     alertStore: { listUndelivered: async () => [], markDelivered: async () => undefined },
     emailPlatformAlerts: async () => ({ sent: 0, failed: 0, configured: false }),
     countUndelivered: async () => 0,
@@ -135,7 +138,21 @@ describe("the billing job", () => {
     expect(r.overage).toEqual({ error: true });
     expect(r.refunds).toEqual({ error: true });
     expect(r.lapses).toEqual({ error: true });
-    expect(r.errors).toBe(4);
+    expect(r.lapsedService).toEqual({ error: true });
+    expect(r.errors).toBe(5);
+  });
+
+  it("a lapsed business that still takes calls raises the staff alert in the job; a failed read is one error and the other steps still run", async () => {
+    const rec = createRecordingNotifier();
+    const lapsedService: LapsedServiceStore = { listLapsed: async () => ({ businesses: [{ tenantId: "11111111-1111-4111-8111-111111111111" }], capped: false }), activitySince: async () => ({ calls: 1, texts: 0 }) };
+    const ok = await runBillingJob(deps({ notifier: rec, lapsedService }).d);
+    expect(ok.lapsedService).toEqual({ lapsed: 1, active: 1, alerted: 1, capped: false });
+    expect(rec.sent.map((n) => n.kind)).toEqual(["service_after_lapse"]);
+    const broken = await runBillingJob(deps({ lapsedService: { ...lapsedService, listLapsed: async () => { throw new Error("read"); } } }).d);
+    expect(broken.lapsedService).toEqual({ error: true });
+    expect(broken.errors).toBe(1);
+    const capped = await runBillingJob(deps({ lapsedService: { ...lapsedService, listLapsed: async () => ({ businesses: [], capped: true }) } }).d);
+    expect(capped.errors).toBe(1);
   });
 
   it("a notification that comes back failed (not delivered and not written down) counts as an error in the job", async () => {
@@ -366,11 +383,11 @@ describe("the alert function for the webhook and reconcile code", () => {
     const n = notificationForAlert("stripe_inbox_dead", { inbox_id: "42" });
     expect(n).toMatchObject({ kind: "billing_attention", tenantId: null, subjectId: null });
   });
-  it("hands the notification over and never throws, even when the notifier fails", async () => {
+  it("hands the notification over, and raises when the notifier fails so the caller retries (Q100)", async () => {
     const rec = createRecordingNotifier();
     await createBillingAlert(rec)("refund_failed", { tenant_id: T, d4_id: "22222222-2222-4222-8222-222222222222" });
     expect(rec.sent).toHaveLength(1);
     expect(rec.sent[0]).toMatchObject({ kind: "refund_failed", subjectId: "22222222-2222-4222-8222-222222222222" });
-    await expect(createBillingAlert(createRecordingNotifier("failed"))("billing_job_stale", { job: "billing-job" })).resolves.toBeUndefined();
+    await expect(createBillingAlert(createRecordingNotifier("failed"))("billing_job_stale", { job: "billing-job" })).rejects.toThrow("billing_alert_failed");
   });
 });

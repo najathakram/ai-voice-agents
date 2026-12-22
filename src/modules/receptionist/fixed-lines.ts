@@ -74,8 +74,8 @@ export const FIXED_LINES = {
   },
   slot_gone: { en: "Sorry, that time is no longer open.", es: "Lo siento, ese horario ya no está libre." },
   already_booked: {
-    en: "You already have a visit booked on this call. If you need to change it, I can ask someone to call you back.",
-    es: "Ya tiene una visita reservada en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
+    en: "There's already a visit request on this call. If you need to change it, I can ask someone to call you back.",
+    es: "Ya hay una solicitud de visita en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
   },
 } as const satisfies Record<string, Pair>;
 

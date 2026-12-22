@@ -7,11 +7,17 @@ import { STAGE_LABEL, type CustomerListItem } from "@/modules/customers/types";
 
 /**
  * The calls CSV (UC20, UC21). Pure: rows in, text out. Three rules live here and nowhere else:
- *  1. papaparse `unparse` with `escapeFormulae: true`, so a cell that starts with = + - @ tab or return cannot run
+ *  1. papaparse `unparse` with the `FORMULA_START` pattern below, so a cell that starts with = + - @ tab or return cannot run
  *     as a formula in a spreadsheet (it gets a leading quote). Nothing is written by hand.
  *  2. Phones and times are formatted before they get here, on the server, so no cell of ours starts with a plus.
  *  3. Only what a spreadsheet needs to sort and count calls: no transcript, no recording, no summary text.
  */
+
+/**
+ * Papaparse's own `escapeFormulae: true` pattern is /^[=+\-@\t\r].*$/ (5.7.1): `.` stops at a line break and there is
+ * no m flag, so "=cmd" + newline + text slips through. Same characters, tested at the start only.
+ */
+const FORMULA_START = /^[=+\-@\t\r]/;
 
 /** Phones the screen shows as (555) 010-0100 stay that way. Others are written as "(+44) 20 7946 0958", never a leading plus. */
 export function csvPhone(e164: string | null, withheld: boolean): string {
@@ -64,7 +70,7 @@ export function callsToCsv(items: readonly CallListItem[], timeZone: string): st
     FOLLOW_UP_LABEL[c.followUpStatus],
     c.durationSeconds ?? "",
   ]);
-  return Papa.unparse({ fields: callsCsvHeader(timeZone), data }, { escapeFormulae: true, newline: "\r\n" });
+  return Papa.unparse({ fields: callsCsvHeader(timeZone), data }, { escapeFormulae: FORMULA_START, newline: "\r\n" });
 }
 
 /** "calls-2026-12-11.csv": the day in the business's zone. */
@@ -88,7 +94,7 @@ export function customersToCsv(items: readonly CustomerListItem[], timeZone: str
     c.current?.nextStepDue ?? "",
   ]);
   const fields = ["Name", "Phone", "Email", "Address", `Last activity (${timeZone})`, "Job stage", "Next step", "Next step due"];
-  return Papa.unparse({ fields, data }, { escapeFormulae: true, newline: "\r\n" });
+  return Papa.unparse({ fields, data }, { escapeFormulae: FORMULA_START, newline: "\r\n" });
 }
 
 export function customersCsvFileName(now: number, timeZone: string): string {

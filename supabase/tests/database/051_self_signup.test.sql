@@ -1,12 +1,13 @@
 -- Self sign-up, database half (migration 20261216220000_self_signup.sql): public.signup_create_business(),
 -- tenants.signed_up_by, private.tenant_may_spend() and its refusal inside member_text_phone_start and
 -- invitation_send_target_service. Synthetic data only. One transaction; rolled back (L-044: run after applying the migration).
+-- Migration 20261218110000_signup_gate.sql: a business is made only for a caller with a fresh row in public.signup_allowed (written by public.signup_allow_service, which /welcome calls only while SITE_SIGNUP_OPEN is on).
 -- The business is always made through the real RPC (L-038). Isolation counts are global under RLS roles (L-008).
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(83);
+select plan(97);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test', 'authenticated', 'authenticated',
@@ -52,7 +53,16 @@ insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirme
   ('5e1f0000-0000-4000-8000-000000000017', 'accepted-inv@synthetic.test', 'authenticated', 'authenticated',
     '{"business_name":"Accepted Invite Co"}', now()),
   ('5e1f0000-0000-4000-8000-000000000018', 'revoked-inv@synthetic.test', 'authenticated', 'authenticated',
-    '{"business_name":"Revoked Invite Co"}', now());
+    '{"business_name":"Revoked Invite Co"}', now()),
+  ('5e1f0000-0000-4000-8000-000000000019', 'no-ticket@synthetic.test', 'authenticated', 'authenticated',
+    '{"business_name":"No Ticket Co"}', now()),
+  ('5e1f0000-0000-4000-8000-00000000001a', 'stale-ticket@synthetic.test', 'authenticated', 'authenticated',
+    '{"business_name":"Stale Ticket Co"}', now());
+-- Sign-up is open for everyone in this file except: the invitee (05: an invitation needs no ticket), no-ticket (19) and
+-- stale-ticket (1a, whose row is two hours old). Rows are written as the database owner; clients have no grant on the table.
+insert into public.signup_allowed (user_id)
+  select id from auth.users where id::text like '5e1f0000-%' and id not in ('5e1f0000-0000-4000-8000-000000000005', '5e1f0000-0000-4000-8000-000000000019', '5e1f0000-0000-4000-8000-00000000001a');
+insert into public.signup_allowed (user_id, allowed_at) values ('5e1f0000-0000-4000-8000-00000000001a', now() - interval '2 hours');
 insert into public.tenants (id, slug, name, status) values
   ('5e1f1111-1111-4111-8111-111111111111', 'signup-alpha', 'Signup Alpha (synthetic)', 'active'),
   ('5e1f2222-2222-4222-8222-222222222222', 'signup-bravo', 'Signup Bravo (synthetic)', 'active'),
@@ -124,6 +134,10 @@ select is((select c.confdeltype::text from pg_constraint c
   'n', 'signed_up_by references auth.users, on delete set null');
 select is(has_function_privilege('anon', 'public.signup_create_business()', 'execute'), false, 'anon cannot run signup_create_business');
 select is(has_function_privilege('authenticated', 'public.signup_create_business()', 'execute'), true, 'a signed-in user can run signup_create_business');
+select is(has_function_privilege('anon', 'public.signup_allow_service(uuid)', 'execute'), false, 'anon cannot run signup_allow_service');
+select is(has_function_privilege('authenticated', 'public.signup_allow_service(uuid)', 'execute'), false, 'a signed-in user cannot write their own sign-up ticket');
+select is(has_function_privilege('service_role', 'public.signup_allow_service(uuid)', 'execute'), true, 'the service role can run signup_allow_service');
+select is(has_table_privilege('authenticated', 'public.signup_allowed', 'select,insert,update,delete'), false, 'a signed-in user has no grant on the ticket table');
 select is(has_function_privilege('authenticated', 'private.tenant_may_spend(uuid)', 'execute'), false, 'a signed-in user cannot run tenant_may_spend');
 select is(has_function_privilege('anon', 'private.tenant_may_spend(uuid)', 'execute'), false, 'anon cannot run tenant_may_spend');
 select is(has_function_privilege('service_role', 'public.tenant_may_spend_service(uuid)', 'execute'), true, 'the service role can run tenant_may_spend_service');
@@ -167,6 +181,7 @@ select is((select count(*)::int from public.billing_alerts where tenant_id = pg_
   'no staff alert row is made at sign-up');
 
 -- ------------------------------------------------------------ the second call (a second tab) returns the same business
+delete from public.signup_allowed where user_id = '5e1f0000-0000-4000-8000-000000000001';
 select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test');
 set local role authenticated;
 insert into answers select 'n2', public.signup_create_business();
@@ -234,8 +249,32 @@ insert into answers select 'r7', public.signup_create_business();
 reset role;
 select is((select v::text from answers where k = 'r7'), '{"error": "not_found"}', 'a 201 character business_name is refused');
 
+select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000019', 'no-ticket@synthetic.test');
+set local role authenticated;
+insert into answers select 'r8', public.signup_create_business();
+reset role;
+select is((select v::text from answers where k = 'r8'), '{"error": "not_found"}', 'sign-up closed: a confirmed person with no ticket is refused');
+
+select pg_temp.as_user('5e1f0000-0000-4000-8000-00000000001a', 'stale-ticket@synthetic.test');
+set local role authenticated;
+insert into answers select 'r9', public.signup_create_business();
+reset role;
+select is((select v::text from answers where k = 'r9'), '{"error": "not_found"}', 'a ticket older than an hour is refused');
+
 select is(pg_temp.n_audit('tenant.self_created'), (select audits from before_counts), 'no refusal wrote an audit row');
 select is(pg_temp.n_self_total(), (select selfs from before_counts), 'no refusal made a business');
+
+-- ------------------------------------------------------------ the server writes a ticket and the same caller is let in
+set local role service_role;
+select public.signup_allow_service('5e1f0000-0000-4000-8000-00000000001a');
+select public.signup_allow_service('5e1f0000-0000-4000-8000-00000000001a');
+reset role;
+select is((select count(*)::int from public.signup_allowed where user_id = '5e1f0000-0000-4000-8000-00000000001a'), 1, 'a ticket written twice is one row');
+select pg_temp.as_user('5e1f0000-0000-4000-8000-00000000001a', 'stale-ticket@synthetic.test');
+set local role authenticated;
+insert into answers select 'r10', public.signup_create_business();
+reset role;
+select is((select v->>'created' from answers where k = 'r10'), 'true', 'after the server refreshes the ticket the same caller gets a business');
 
 -- ------------------------------------------------------------ allowed variations
 select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000006', 'staff-a@synthetic.test');
@@ -405,9 +444,9 @@ insert into public.billing_customers (id, tenant_id, stripe_customer_id) values
 insert into public.billing_subscriptions (id, tenant_id, customer_id, stripe_subscription_id, plan_code, status, stripe_updated_at) values
   ('5e1f0b00-0000-4000-8000-000000000002', pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '5e1f0b00-0000-4000-8000-000000000001',
    'sub_signup1', 'standard', 'active', now());
-insert into public.billing_payments (id, tenant_id, subscription_id, stripe_invoice_id, currency, amount_captured_cents, paid_at) values
+insert into public.billing_payments (id, tenant_id, subscription_id, stripe_invoice_id, charge_id, currency, amount_captured_cents, paid_at) values
   ('5e1f0b00-0000-4000-8000-000000000003', pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '5e1f0b00-0000-4000-8000-000000000002',
-   'in_signup1', 'usd', 89800, now());
+   'in_signup1', 'ch_signup1', 'usd', 89800, now());
 select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test');
 set local role authenticated;
 insert into answers select 'g1', public.member_text_phone_start(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '+15550142001');
@@ -423,6 +462,24 @@ insert into answers select 'g2', public.invitation_send_target_service(
 reset role;
 select is((select v->>'ok' from answers where k = 'g2'), 'true', 'after the first payment the invitation send is claimed');
 select is(pg_temp.inv_sends(pg_temp.inv_id(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), 'helper@synthetic.test')), 1, 'one send is recorded');
+
+-- ------------------------------------------------------------ the spend gate: a first payment refunded in full (Q98)
+-- Owner ruling 2026-12-18: refunded in full means never paid; a partial refund keeps it paid. The refunded figure is written
+-- through the real refund event (L-038), not by a direct update.
+set local role service_role;
+select is((public.billing_record_refund_event('cus_signup1', 'ch_signup1', 're_signup1', 'succeeded', 1000))->>'applied', 'true', 'the refund event records a partial refund');
+select is(public.tenant_may_spend_service(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), true, 'a partly refunded first payment still counts as paid');
+select is((public.billing_record_refund_event('cus_signup1', 'ch_signup1', 're_signup2', 'succeeded', 89800))->>'applied', 'true', 'the refund event records the full refund');
+select is(public.tenant_may_spend_service(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), false, 'a first payment refunded in full counts as never paid');
+reset role;
+select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test');
+set local role authenticated;
+insert into answers select 'g1r', public.member_text_phone_start(pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001'), '+15550142009');
+reset role;
+select is((select v::text from answers where k = 'g1r'), '{"error": "payment_required"}', 'and the phone check is refused again, as before any payment');
+select is((select count(*)::int from public.billing_payments where tenant_id = pg_temp.tenant_of('5e1f0000-0000-4000-8000-000000000001')), 1,
+  'the payment row is kept (refund bookkeeping still reads it)');
+update public.billing_payments set amount_refunded_cents = 0 where id = '5e1f0b00-0000-4000-8000-000000000003';
 
 -- ------------------------------------------------------------ the spend gate: admin-created businesses are unchanged
 select pg_temp.as_user('5e1f0000-0000-4000-8000-000000000003', 'owner-a@synthetic.test');

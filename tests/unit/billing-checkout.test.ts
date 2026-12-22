@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { StripeApiError, type StripePrice, type StripeSubscription } from "@/integrations/stripe/billing";
 import { isUsableStripeKey, toCheckoutSessionParams, toRefundCreateParams } from "@/integrations/stripe/client";
 import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   createCheckoutSession,
+  createCheckoutStore,
   createPortalSession,
   type BillingCheckoutStore,
   type CheckoutDeps,
@@ -188,6 +190,67 @@ describe("createCheckoutSession: the happy path is pinned", () => {
     const [call] = fake.callsOf("customers.create");
     expect(call!.args[1]).toEqual({ idempotencyKey: `customer:${TENANT}` });
     expect(state.linked).toEqual([{ tenantId: TENANT, id: "cus_new1" }]);
+  });
+});
+
+describe("createCheckoutSession: Q99 trial (plan.trial_days)", () => {
+  const sent = (fake: ReturnType<typeof deps>["fake"]) => fake.callsOf("checkoutSessions.create")[0]!.args[0] as Record<string, unknown>;
+  const todays = {
+    customerId: "cus_new1",
+    lineItems: [
+      { priceId: "price_monthly1", quantity: 1 },
+      { priceId: "price_setup1", quantity: 1 },
+    ],
+    clientReferenceId: TENANT,
+    metadata: { tenant_id: TENANT, plan_code: "test_plan" },
+    successUrl: input.successUrl,
+    cancelUrl: input.cancelUrl,
+    allowPromotionCodes: false,
+  };
+
+  it("trial_days 0 (the default) sends exactly today's params, no trial key at all", async () => {
+    const { fake, d } = deps({ plan: planRow({ trial_days: 0 }) });
+    await createCheckoutSession(input, d);
+    expect(sent(fake)).toEqual(todays);
+    expect("trialPeriodDays" in sent(fake)).toBe(false);
+    expect(planRow().trialDays).toBe(0);
+  });
+
+  it("trial_days above 0 sends the monthly line only with trialPeriodDays, still checks the setup Price and records the setup terms", async () => {
+    const { fake, state, d } = deps({ plan: planRow({ trial_days: 7 }) });
+    await createCheckoutSession(input, d);
+    expect(sent(fake)).toEqual({ ...todays, lineItems: [{ priceId: "price_monthly1", quantity: 1 }], trialPeriodDays: 7 });
+    expect(fake.callsOf("prices.retrieve").map((c) => c.args[0])).toEqual(["price_monthly1", "price_setup1"]);
+    expect(state.recordedTerms).toEqual([{ tenantId: TENANT, setupCents: 45_600 }]);
+  });
+
+  it("the Stripe params carry subscription_data.trial_period_days only when a trial is asked for", () => {
+    const base = { customerId: "cus_x1", lineItems: [{ priceId: "price_monthly1", quantity: 1 }], clientReferenceId: TENANT, metadata: {}, successUrl: "https://a.test/s", cancelUrl: "https://a.test/c", allowPromotionCodes: false as const };
+    expect(toCheckoutSessionParams({ ...base, trialPeriodDays: 7 }).subscription_data).toEqual({ trial_period_days: 7 });
+    expect("subscription_data" in toCheckoutSessionParams(base)).toBe(false);
+  });
+
+  it("a plan with no setup fee still trials, with the monthly line and terms 0", async () => {
+    const { fake, state, d } = deps({ plan: planRow({ trial_days: 7, setup_cents: 0, setup_price_id: null }) });
+    await createCheckoutSession(input, d);
+    expect(sent(fake)).toMatchObject({ lineItems: [{ priceId: "price_monthly1", quantity: 1 }], trialPeriodDays: 7 });
+    expect(state.recordedTerms).toEqual([{ tenantId: TENANT, setupCents: 0 }]);
+  });
+
+  it("no trial for a business that ever had a subscription row (canceled or lapsed), or any payment", async () => {
+    for (const state of [{ statuses: ["canceled"] }, { statuses: ["incomplete_expired"] }, { statuses: [], returning: true }]) {
+      const { fake, d } = deps({ plan: planRow({ trial_days: 7 }), state });
+      await createCheckoutSession(input, d);
+      expect("trialPeriodDays" in sent(fake), JSON.stringify(state)).toBe(false);
+    }
+    const lapsed = deps({ plan: planRow({ trial_days: 7 }), state: { statuses: ["canceled"] } });
+    await createCheckoutSession(input, lapsed.d);
+    expect(sent(lapsed.fake)).toMatchObject({ lineItems: [{ priceId: "price_monthly1", quantity: 1 }, { priceId: "price_setup1", quantity: 1 }] });
+  });
+
+  it("a trial_days above 30 or below 0 is not a plan", () => {
+    expect(() => planRow({ trial_days: 31 })).toThrow();
+    expect(() => planRow({ trial_days: -1 })).toThrow();
   });
 });
 
@@ -472,5 +535,29 @@ describe("strict fake and request mapping", () => {
       reason: "requested_by_customer",
       metadata: { refund_row_id: "r1" },
     });
+  });
+});
+
+describe("[Q98] hasPaymentHistory: any payment row counts, so the setup fee is charged once per business", () => {
+  const storeWith = (rows: Array<{ amount_captured_cents: number; amount_refunded_cents: number }>) => {
+    const answer = Promise.resolve({ data: rows, error: null });
+    // Both shapes answer, so the check is about the rows' figures and not about how they were asked for.
+    const query = { select: () => query, eq: () => Object.assign(answer, { limit: () => answer }) };
+    return createCheckoutStore({ from: () => query } as unknown as SupabaseClient);
+  };
+  const row = (captured: number, refunded: number) => ({ amount_captured_cents: captured, amount_refunded_cents: refunded });
+
+  it("no payment row: a new customer (the setup fee is charged)", async () => {
+    expect(await storeWith([]).hasPaymentHistory("t")).toBe(false);
+  });
+
+  it("a first payment refunded in full still counts as payment history for the setup fee (charged once per business)", async () => {
+    expect(await storeWith([row(57_900, 57_900)]).hasPaymentHistory("t")).toBe(true);
+  });
+
+  it("a partial refund, or no refund: a returning customer", async () => {
+    expect(await storeWith([row(57_900, 45_600)]).hasPaymentHistory("t")).toBe(true);
+    expect(await storeWith([row(57_900, 0)]).hasPaymentHistory("t")).toBe(true);
+    expect(await storeWith([row(57_900, 57_900), row(12_300, 0)]).hasPaymentHistory("t")).toBe(true);
   });
 });

@@ -162,7 +162,7 @@ Copy below is a draft in the brand voice. All visible text needs the owner's app
 
 ### Privacy and safety
 
-- Recording: the caller is told and can say no. If they say no, the call is not recorded.
+- Recording: the caller is told and can say no. If they say no, we do not keep the recording or the transcript.
 - Who can see your calls: only your team. Each business's data is walled off from every other.
 - How long we keep things: agreed with you at set-up. (The owner must give the standard period.)
 - Leaving: you can take your call list with you, and we delete the rest.
