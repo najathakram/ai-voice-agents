@@ -34,6 +34,7 @@ const actions = await import("@/modules/team/actions");
 const { setInviteMailerForTests } = await import("@/modules/team/mailer");
 const { loadRoster } = await import("@/modules/team/queries");
 const { requireRoleNoPageCheck } = await import("@/modules/tenancy/context");
+const { loadSetupCalendar } = await import("@/modules/setup/load");
 
 const db = serviceClient();
 type Member = { client: SupabaseClient; userId: string };
@@ -177,9 +178,25 @@ describe("invite and send", () => {
     expect(await loadRoster(b.tenantId, "America/New_York")).toBeNull();
     const rpc = await owner.client.rpc("invitation_revoke", { p_tenant_id: b.tenantId, p_invitation_id: id });
     expect(rpc.data).toEqual({ error: "not_found" });
-    expect(await actions.cancelInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "forbidden" });
-    expect(await actions.resendInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "forbidden" });
+    expect(await actions.cancelInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "invite_closed" });
+    expect(await actions.resendInvitation({ tenantId: a.tenantId, invitationId: id })).toEqual({ ok: false, code: "invite_closed" });
     expect(await openInvites(b.tenantId, email)).toHaveLength(1);
+  });
+});
+
+describe("setup step 3 (Q125)", () => {
+  it("a manager sees an active person's calendar, not one of a person made inactive", async () => {
+    const row = await db.from("staff").insert({ tenant_id: a.tenantId, name: "Cal Synthetic" }).select("id").single();
+    expect(row.error).toBeNull();
+    const staffId = row.data!.id as string;
+    const conn = await db
+      .from("calendar_connections")
+      .insert({ tenant_id: a.tenantId, staff_id: staffId, provider_calendar_id: unique("cal"), status: "connected" });
+    expect(conn.error).toBeNull();
+    as(manager);
+    expect((await loadSetupCalendar(a.tenantId, manager.userId)).anyConnected).toBe(true);
+    expect((await db.from("staff").update({ active: false }).eq("id", staffId)).error).toBeNull();
+    expect((await loadSetupCalendar(a.tenantId, manager.userId)).anyConnected).toBe(false);
   });
 });
 
