@@ -378,15 +378,99 @@ describe("compileAgent", () => {
   });
 });
 
+// Q154: a more natural receptionist. Own words are allowed; figures, conditions, safety lines and booking status are not loosened.
+describe("compileAgent: how the receptionist talks (Q154)", () => {
+  const prompt = () => compileAgent(input()).agent.system_prompt;
+  const tool = (name: string) => allToolDefinitions("https://app.example.test").find((t) => t.name === name)!;
+
+  it("one short talk block, and it gives way to the safety line", () => {
+    const talk = prompt().split("\n").find((l) => l.startsWith("How you talk:")) ?? "";
+    expect(talk.split(/\s+/).length).toBeGreaterThan(20);
+    expect(talk.split(/\s+/).length).toBeLessThanOrEqual(120);
+    expect(talk).toMatch(/anyone in danger, skip all this: say the safety line before anything else\.$/);
+    expect(prompt().match(/one question/g)).toHaveLength(1);
+  });
+
+  it("own words never change a figure, a day or a condition", () => {
+    expect(prompt()).toContain("keep every name, number, day, time and condition, and add no fact, time or promise.");
+    expect(prompt()).toContain("call the pricing tool and say its answer exactly");
+    expect(prompt()).toContain("Never say, guess or agree to a number the pricing tool did not give you.");
+    expect(prompt()).toContain("never make up why nobody is free");
+    expect(SKILL_BOOKING_V2).toContain("Say the book_visit answer exactly. Until it says booked, never say booked, held, confirmed or all set.");
+  });
+
+  it("asks once whether the calling number is the best one before a callback", () => {
+    expect(prompt()).toContain("Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, ask if the number they are calling from is the best one; pass another only if they give one.\n");
+  });
+
+  it("no tool description orders word for word what may now be said in own words", () => {
+    expect(tool("knowledge").description).toBe("Look up an approved company fact.");
+    expect(tool("lead").description).toContain("Call again when you learn more. Once it is saved, just carry on; do not announce it. ");
+    expect(tool("check_availability").description).toBe("Find open visit times. When you called only to read the today value, say nothing from the answer, unless it asks what kind of visit. Never offer a time this tool did not give you.");
+  });
+
+  // Speech before a tool: none ahead of a safety or recording line or a silent save. Uninterruptible: every tool that does something.
+  it.each([
+    ["knowledge", true, false],
+    ["pricing", true, false],
+    ["check_availability", true, false],
+    ["callback", true, true],
+    ["book_visit", true, true],
+    ["lead", false, true],
+    ["emergency", false, true],
+    ["decline_recording", false, true],
+  ] as const)("%s: speaks first %s, uninterruptible %s", (name, speaks, uninterruptible) => {
+    expect(tool(name)).toMatchObject({ require_speech_before_tool_call: speaks, uninterruptible });
+  });
+
+  it("the safety lines are untouched", () => {
+    expect(FIXED_LINES.safety_gas.en).toBe("If you smell gas, leave the building now and call 911 from outside.");
+    expect(FIXED_LINES.safety_co.en).toBe("If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.");
+    expect(FIXED_LINES.safety_other.en).toBe("If anyone is in danger, call 911 now. I will ask someone to call you back right away.");
+  });
+
+  // The words are billed and read on every call: the demo business's prompt may not grow past these.
+  const demo = KnowledgeContentSchema.parse({
+    companyName: "Demo Roofing",
+    greeting: "Thanks for calling Demo Roofing. How can I help?",
+    recordingNotice: null,
+    about: "A family roofing company.",
+    services: [{ id: "repair", name: "Roof repair", description: "Leaks and storm damage.", offered: true }],
+    serviceArea: { summary: "Within 30 miles of town.", zips: [] },
+    faqs: [],
+    policies: [],
+    emergency: { script: "If water is coming through a ceiling, stay out from under it.", escalateTo: "transfer" },
+    neverSay: [],
+  });
+  const live = { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] };
+  it.each([
+    ["booking on", true, demo, 6775, 1248],
+    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5818, 1068],
+    ["live transfer", false, demo, 5990, 1096],
+  ])("prompt length, %s", (_name, booking, knowledge, characters, words) => {
+    const saved = { ...BOOKING_REVIEW };
+    if (booking) Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", sha256: sha256Hex(bookingCanonical()) });
+    try {
+      const text = compileAgent(input({ tenant: { name: "Demo Roofing", timezone: "America/New_York" }, knowledge, transfer: live })).agent.system_prompt;
+      expect(text.length).toBeLessThanOrEqual(characters);
+      expect(text.split(/\s+/).filter(Boolean).length).toBeLessThanOrEqual(words);
+    } finally {
+      Object.assign(BOOKING_REVIEW, saved);
+    }
+  });
+});
+
 // Q45: the booking skill and the two booking tools ship only after the owner's approval is recorded (L-051: one gate).
 describe("compileAgent: booking gate (Q45)", () => {
   const savedBooking = { ...BOOKING_REVIEW };
   const savedBooked = FIXED_LINES.booked.en;
+  const savedNear = FIXED_LINES.slot_near?.en;
   const approve = () => Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", approvedAt: "2026-12-15T00:00:00Z", sha256: sha256Hex(bookingCanonical()) });
   const drafted = (JSON.parse(readFileSync("docs/agent/tools.v1.draft.json", "utf8")) as { tools: unknown[] }).tools;
   afterEach(() => {
     Object.assign(BOOKING_REVIEW, savedBooking);
     (FIXED_LINES.booked as { en: string }).en = savedBooked;
+    if (savedNear) (FIXED_LINES.slot_near as { en: string }).en = savedNear;
   });
 
   it("not approved (the shipped state): no booking tool and the old booking skill", () => {
@@ -424,6 +508,12 @@ describe("compileAgent: booking gate (Q45)", () => {
     const out = compileAgent(input());
     expect(out.tools.map((t) => t.name)).not.toContain("book_visit");
     expect(out.agent.system_prompt).toContain("online booking is not available yet");
+  });
+
+  it("Q154: the offered-day line is part of the approved text: one character more and the gate is off", () => {
+    approve();
+    (FIXED_LINES.slot_near as { en: string }).en = `${savedNear}.`;
+    expect(bookingApproved()).toBe(false);
   });
 
   it("the booking tools pass the same shape rules: no header, lang, no reserved names, boolean only on caller_confirmed", () => {

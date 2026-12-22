@@ -171,7 +171,7 @@ describe("the offer (3, 4, 5)", () => {
       expect(s).not.toBe(first[1]);
     }
     expect(body.status).toBe("ok");
-    expect(body.say.startsWith("I can offer ")).toBe(true);
+    expect(body.say.startsWith("I have ")).toBe(true);
   }, T);
 
   it("3b: the same check again on the same call, after a slot was taken and a minute has passed: the taken time is not offered again (never replayed)", async () => {

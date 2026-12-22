@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DAY_NAMES, FIXED_LINES, MONEY, PROMPT_SAFETY, PROMPT_SWITCH, TIME_SUFFIX, UNIT_PHRASE, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
-import { fillLine, hoursSentence, line, listText, moneyText, priceSentence, slotSay, spanishAllowed, timeText } from "@/modules/receptionist/say";
+import { fillLine, hoursSentence, line, listText, moneyText, offerText, priceSentence, slotSay, spanishAllowed, timeText } from "@/modules/receptionist/say";
 import { LANGS, PRICE_UNITS } from "@/modules/receptionist/types";
 
 describe("moneyText", () => {
@@ -18,40 +18,40 @@ describe("moneyText", () => {
 describe("priceSentence", () => {
   it("es range 150000 to 450000 cents per visit", () => {
     const s = priceSentence("es", 150000, 450000, "visit", null);
-    expect(s).toBe("El precio aprobado es de 1500 a 4500 dólares por visita.");
+    expect(s).toBe("Cuesta de 1500 a 4500 dólares por visita.");
     expect(s).not.toMatch(/[.,]\d{3}/); // no 1.500 or 1,500
   });
   it("en range", () => {
-    expect(priceSentence("en", 150000, 450000, "visit", null)).toBe("The approved price is 1500 to 4500 dollars per visit.");
+    expect(priceSentence("en", 150000, 450000, "visit", null)).toBe("It's 1500 to 4500 dollars a visit.");
   });
   it("19999 cents is 199 dollars and 99 cents, not 200", () => {
-    expect(priceSentence("en", 19999, 19999, "job", null)).toBe("The approved price is 199 dollars and 99 cents per job.");
-    expect(priceSentence("es", 19999, 19999, "job", null)).toBe("El precio aprobado es 199 dólares con 99 centavos por trabajo.");
+    expect(priceSentence("en", 19999, 19999, "job", null)).toBe("It's 199 dollars and 99 cents for the job.");
+    expect(priceSentence("es", 19999, 19999, "job", null)).toBe("Cuesta 199 dólares con 99 centavos por trabajo.");
   });
   it("min equal to max says one figure", () => {
-    expect(priceSentence("en", 25000, 25000, "hour", null)).toBe("The approved price is 250 dollars per hour.");
+    expect(priceSentence("en", 25000, 25000, "hour", null)).toBe("It's 250 dollars an hour.");
   });
   it("a range with cents keeps both amounts complete", () => {
     expect(priceSentence("en", 19999, 29999, "job", null)).toBe(
-      "The approved price is 199 dollars and 99 cents to 299 dollars and 99 cents per job.",
+      "It's 199 dollars and 99 cents to 299 dollars and 99 cents for the job.",
     );
-    expect(priceSentence("en", 10000, 29999, "job", null)).toBe("The approved price is 100 to 299 dollars and 99 cents per job.");
+    expect(priceSentence("en", 10000, 29999, "job", null)).toBe("It's 100 to 299 dollars and 99 cents for the job.");
   });
   it("adds the assumptions sentence", () => {
     expect(priceSentence("en", 400, 600, "sq_ft", "a standard slab.")).toBe(
-      "The approved price is 4 to 6 dollars per square foot. Please note: a standard slab.",
+      "It's 4 to 6 dollars a square foot. A standard slab.",
     );
     expect(priceSentence("es", 400, 600, "sq_ft", "una losa estándar")).toBe(
-      "El precio aprobado es de 4 a 6 dólares por pie cuadrado. Tenga en cuenta: una losa estándar.",
+      "Cuesta de 4 a 6 dólares por pie cuadrado. Una losa estándar.",
     );
   });
   it("Q147h: an owner's whole sentences read as sentences", () => {
     expect(priceSentence("en", 10000, 20000, "job", "Depends on the cause and roof pitch. Final price after the visit.")).toBe(
-      "The approved price is 100 to 200 dollars per job. Please note: Depends on the cause and roof pitch. Final price after the visit.",
+      "It's 100 to 200 dollars for the job. Depends on the cause and roof pitch. Final price after the visit.",
     );
   });
   it("blank assumptions add nothing", () => {
-    expect(priceSentence("en", 400, 600, "job", "  ")).toBe("The approved price is 4 to 6 dollars per job.");
+    expect(priceSentence("en", 400, 600, "job", "  ")).toBe("It's 4 to 6 dollars for the job.");
   });
 });
 
@@ -60,16 +60,18 @@ describe("hours wording", () => {
     expect(timeText("09:30:00", "en")).toBe("9:30 am");
     expect(timeText("14:00", "en")).toBe("2 pm");
     expect(timeText("00:15", "en")).toBe("12:15 am");
-    expect(timeText("12:00", "en")).toBe("12 pm");
+    expect(timeText("12:00", "en")).toBe("noon");
+    expect(timeText("12:30", "en")).toBe("12:30 pm");
+    expect(timeText("12:00", "es")).toBe("12 del mediodía");
     expect(timeText("09:30:00", "es")).toBe("9:30 de la mañana");
     expect(timeText("14:00", "es")).toBe("2 de la tarde");
     expect(timeText("20:00", "es")).toBe("8 de la noche");
     expect(timeText("18:59", "es")).toBe("6:59 de la tarde");
   });
   it("open and closed days in both languages", () => {
-    expect(hoursSentence("en", 1, { opens: "08:00:00", closes: "17:30:00" })).toBe("We are open Monday from 8 am to 5:30 pm.");
+    expect(hoursSentence("en", 1, { opens: "08:00:00", closes: "17:30:00" })).toBe("We're open Monday from 8 am to 5:30 pm.");
     expect(hoursSentence("es", 1, { opens: "08:00:00", closes: "17:30:00" })).toBe("Abrimos el lunes de 8 de la mañana a 5:30 de la tarde.");
-    expect(hoursSentence("en", 0, null)).toBe("We are closed on Sunday.");
+    expect(hoursSentence("en", 0, null)).toBe("We're closed Sunday.");
     expect(hoursSentence("es", 6, null)).toBe("Cerramos el sábado.");
   });
 });
@@ -176,6 +178,36 @@ describe("listText and fillLine (Q45)", () => {
   });
   it("fills a line's holes", () => {
     expect(fillLine("booked", "en", { slot: "Wednesday, December 16 at 9 am" })).toBe("You're booked for Wednesday, December 16 at 9 am.");
-    expect(fillLine("slots_offer", "en", { list: listText(["a", "b"], "en") })).toBe("I can offer a or b. Which works best for you?");
+    expect(fillLine("slots_offer", "en", { list: listText(["a", "b"], "en") })).toBe("I have a or b. Which works best for you?");
+  });
+});
+
+describe("offerText: the offered times (Q154)", () => {
+  const tz = "America/Chicago";
+  const today = "2026-12-22, Tuesday"; // the shape offerSlots returns
+  const at = (local: string) => new Date(`${local}:00-06:00`).toISOString();
+  it.each([
+    ["one day", ["2026-12-26T14:00", "2026-12-26T14:30", "2026-12-26T15:00"], "Saturday the 26th at 2, 2:30 or 3 pm"],
+    ["two days", ["2026-12-26T14:00", "2026-12-26T14:30", "2026-12-28T09:00"], "Saturday the 26th at 2 or 2:30 pm, or Monday the 28th at 9 am"],
+    ["three days", ["2026-12-26T15:00", "2026-12-28T15:00", "2026-12-29T15:00"], "Saturday the 26th at 3 pm, Monday the 28th at 3 pm, or Tuesday the 29th at 3 pm"],
+    ["next month and year", ["2026-12-31T15:00", "2027-01-02T09:00"], "Thursday the 31st at 3 pm, or Saturday, January 2 at 9 am"],
+    ["same month, next year", ["2027-12-01T08:00"], "Wednesday, December 1 at 8 am"],
+    ["over noon", ["2026-12-23T11:30", "2026-12-23T12:00", "2026-12-23T12:30"], "Wednesday the 23rd at 11:30 am, noon or 12:30 pm"],
+    ["am to pm", ["2026-12-22T11:30", "2026-12-22T13:00"], "Tuesday the 22nd at 11:30 am or 1 pm"],
+    ["late evening stays on its own local day", ["2026-12-26T19:00"], "Saturday the 26th at 7 pm"],
+    // 7 pm on 31 December here is already January in UTC.
+    ["7 pm on the last day of a month is the local day, not the UTC one", ["2026-12-31T19:00"], "Thursday the 31st at 7 pm"],
+  ])("%s", (_name, starts, text) => expect(offerText(starts.map(at), tz, today, "en")).toBe(text));
+
+  it("Spanish only after the review, with the day said once; before it the English phrase", () => {
+    const starts = ["2026-12-26T14:00", "2026-12-26T14:30", "2026-12-28T09:00"].map(at);
+    const saved = { ...SPANISH_REVIEW };
+    try {
+      expect(offerText(starts, tz, today, "es")).toBe("Saturday the 26th at 2 or 2:30 pm, or Monday the 28th at 9 am");
+      Object.assign(SPANISH_REVIEW, { reviewedBy: "Test Person", reviewedAt: "2026-12-12T00:00:00Z", sha256: sha256Hex(spanishCanonical()) });
+      expect(offerText(starts, tz, today, "es")).toBe("el sábado 26 a las 2 o bien 2:30 de la tarde, o bien el lunes 28 a las 9 de la mañana");
+    } finally {
+      Object.assign(SPANISH_REVIEW, saved);
+    }
   });
 });
