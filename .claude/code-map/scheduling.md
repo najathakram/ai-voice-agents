@@ -5,7 +5,7 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 
 ## src/modules/scheduling/
 - types.ts: `APPOINTMENT_STATUSES`, `BLOCKING_STATUSES`, `SCHEDULE_ERRORS`, rows (`StaffRow` `AppointmentRow` `ConnectionRow` `SchedulingSetup`...), `CalendarState`, `CalendarProblem` (no_calendar edited_in_google removed_in_google duplicate refused stale off), `CalendarLeftover`
-- status.ts: `STATUS_LABEL`, `statusLabel`, `isOpenItem`, `isActive`, `calendarStateFor(cols)` (none|syncing|synced|needs_person), `pendingWords(kind)` (owner-exact pending sentences)
+- status.ts: `STATUS_LABEL`, `statusLabel`, `isOpenItem`, `isActive`, `calendarStateFor(cols)` (none|syncing|synced|needs_person)
 - hours.ts / slots.ts: unchanged (`HoursSchema`; pure slot maths `computeSlots*`, `nextFreeSlots*`, `explainConflict`)
 - provider.ts: `CalendarProvider` port (`insertEvent` `patchEvent` `getEvent` `deleteEvent` `listEvents` `freeBusy`), `ProviderOutcome<T>` (`not_found` may carry `cancelled`), `EventStamp` `ListedEvent` `ListQuery` `ListPage`, `withCallBudget`, `sameInstant`
 - resolver.ts: `googleResolver(service, config, options)` (`options.budgetMs` replaces the 8 s `CALL_BUDGET_MS`; voice reads use 2 s) -> CalendarResolver (reporting wrapper forwards `listEvents`)

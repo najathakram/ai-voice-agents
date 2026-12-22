@@ -2,18 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSetupCalendar, loadSetupData, loadSetupProgress, type SetupReaders } from "@/modules/setup/load";
 
 /** A fake member client: each table answers with its own rows (or error), and every filter is recorded. */
-const fake = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, failing: null as string | null, filters: [] as [string, string, unknown][] }));
+const fake = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, failing: null as string | null, filters: [] as [string, string, unknown][], selects: [] as [string, string][] }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from(table: string) {
       const where: [string, unknown][] = [];
       const answer = (one: boolean) => {
         if (fake.failing === table) return { data: null, error: { message: "boom" } };
-        const rows = (fake.rows[table] ?? []).filter((r) => where.every(([col, v]) => !(col in (r as object)) || [v].flat().includes((r as Record<string, unknown>)[col])));
+        const rows = (fake.rows[table] ?? []).filter((r) => where.every(([col, v]) => !(col.split(".")[0]! in (r as object)) || [v].flat().includes(col.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], r))));
         return { data: one ? (rows[0] ?? null) : rows, error: null };
       };
       const q = {
-        select: () => q,
+        select: (cols: string) => (fake.selects.push([table, cols]), q),
         order: () => q,
         limit: () => q,
         eq: (col: string, v: unknown) => (where.push([col, v]), fake.filters.push([table, col, v]), q),
@@ -102,6 +102,16 @@ describe("loadSetupCalendar: any connected calendar of the business", () => {
     expect(cal.anyConnected).toBe(true);
     expect(cal.connection).toBeNull();
     expect(fake.filters).toContainEqual(["calendar_connections", "tenant_id", "t-1"]);
+  });
+
+  it("the connection of a person made inactive does not count", async () => {
+    fake.selects = [];
+    fake.rows = { calendar_connections: [{ ...other, staff: { active: false } }] };
+    expect((await loadSetupCalendar("t-1", "u-1")).anyConnected).toBe(false);
+    // Without !inner the database would filter only the embedded person and still return the connection.
+    expect(fake.selects).toContainEqual(["calendar_connections", "id, staff!inner(active)"]);
+    fake.rows = { calendar_connections: [{ ...other, staff: { active: true } }] };
+    expect((await loadSetupCalendar("t-1", "u-1")).anyConnected).toBe(true);
   });
 
   it("an errored connection is not a connected one, and a failed read throws", async () => {

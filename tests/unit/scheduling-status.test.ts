@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { eventSentence } from "@/modules/customers/present";
-import { calendarStateFor, isActive, isOpenItem, pendingWords, statusLabel } from "@/modules/scheduling/status";
+import { calendarStateFor, isActive, isOpenItem, statusLabel } from "@/modules/scheduling/status";
 import { APPOINTMENT_STATUSES, BLOCKING_STATUSES } from "@/modules/scheduling/types";
 
 describe("visit status words", () => {
@@ -31,13 +31,10 @@ describe("visit status words", () => {
 describe("P26: what the calendar columns of a visit say", () => {
   const row = { calendarConnectionId: "c1", syncVersion: 5, syncedVersion: 5 as number | null, syncProblem: null as string | null };
 
-  it("an unsynced generation maps to pending, not moved: syncing, with the pending words and never the word Booked", () => {
+  it("an unsynced generation maps to pending, not moved: syncing and never the word Booked", () => {
     expect(calendarStateFor({ ...row, syncedVersion: 4 })).toBe("syncing");
     expect(calendarStateFor({ ...row, syncedVersion: null })).toBe("syncing");
     expect(statusLabel("confirmed", calendarStateFor({ ...row, syncedVersion: 4 }) === "syncing")).toBe("Not confirmed yet");
-    expect(pendingWords("confirm")).toBe("Your request is in; we'll text you when it's confirmed.");
-    expect(pendingWords("move")).toBe("Your new time is reserved; we'll text you when it's confirmed.");
-    expect(`${pendingWords("confirm")} ${pendingWords("move")}`).not.toMatch(/[\u2013\u2014]/); // plain words, no en or em dashes
   });
 
   it("synced, none and needs_person follow the same rules as the database function", () => {

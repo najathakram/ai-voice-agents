@@ -63,11 +63,3 @@ export function calendarStateFor(c: CalendarColumns): CalendarState {
   if (c.syncProblem === "off" || c.syncProblem === "no_calendar") return "none";
   return c.syncedVersion !== c.syncVersion ? "syncing" : "synced";
 }
-
-/**
- * What a caller is told while the calendar has not caught up. "Booked" and "moved" are said only after the calendar write
- * is recorded (owner answer 4, 2026-12-11); until then these honest words are used. Plain words, no dashes.
- */
-export function pendingWords(kind: "confirm" | "move"): string {
-  return kind === "confirm" ? "Your request is in; we'll text you when it's confirmed." : "Your new time is reserved; we'll text you when it's confirmed.";
-}
