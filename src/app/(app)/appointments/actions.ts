@@ -43,7 +43,7 @@ export async function freeTimes(input: {
       staffId: parsed.data.staffId,
       from,
       to,
-      applyLeadTime: true,
+      applyLeadTime: false, // the type's notice is for the receptionist: staff may book today
       ...(parsed.data.visitId ? { ignoreAppointmentId: parsed.data.visitId } : {}),
     });
     return { ok: true, slots: report.slots[parsed.data.staffId] ?? [], externalUnavailable: report.externalUnavailable };
