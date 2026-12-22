@@ -260,7 +260,7 @@ export function createCopyDeps(db: SupabaseClient, audio: AudioSource & Pick<Cop
         dedupeKey: `${`recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 193)}:delete`,
       });
     },
-    store: supabaseCopyStore(db),
+    store: { ...supabaseCopyStore(db), remove: async () => {} },
     fetchAudio: (url, signal) => fetch(url, { signal, redirect: "follow", cache: "no-store" }),
     async loadCall(tenantId, callId) {
       const { data, error } = await db
