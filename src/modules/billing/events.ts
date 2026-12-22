@@ -803,8 +803,9 @@ export async function syncRefunds(
 /**
  * Marks and holds what the disputed charge paid for, then tells a person whatever the database found (Q141): a renewal
  * charge has no payment row, a dispute can arrive before the first payment is saved, and a charge we cannot place still
- * has Stripe's answer deadline. An early dispute leaves `billing_payments.disputed` false; no refund goes out on it
- * because stepSubmit (refund.ts) re-reads the charge first.
+ * has Stripe's answer deadline. An early dispute leaves `billing_payments.disputed` false; stepSubmit (refund.ts) re-reads
+ * the charge and holds when Stripe reports it disputed. For an inquiry (`warning_needs_response`) Stripe's docs do not say
+ * that it does, and an inquiry can still be refunded, so a person looks at the payment before approving (docs/09).
  */
 async function holdForDispute(ctx: EventContext, chargeId: string, disputeId: string): Promise<HandlerResult> {
   const charge = await fetched(() => ctx.stripe.charges.retrieve(chargeId));
