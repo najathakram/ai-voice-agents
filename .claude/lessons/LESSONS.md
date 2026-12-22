@@ -213,8 +213,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-101 domain: an amount owed is read from the terms recorded when the offer was made
 - Symptom: a handler charged the setup fee from the current plan row, which could differ from what the buyer was shown at Checkout.
 - Root cause: the handler and the offer read the amount from two different sources.
-- Lesson: read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source.
+- Lesson: read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source. Immediately before any deferred charge, compare what is about to be billed with the recorded terms and charge nothing on a difference.
 - Guard: tests/unit/billing-events.test.ts "owed by the recorded Checkout terms".
+- Again (PR 166): a charge made later than the offer was priced by a reference in a mutable config row, so it could differ from what the buyer saw. Guard: tests/unit/billing-events.test.ts "Q119: the setup Price changed after Checkout".
 
 ## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
 - Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).

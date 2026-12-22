@@ -37,7 +37,7 @@
 - L-098 · integrations · before wiring a provider event for a new flow, list the status values that flow can carry and prove the handler with each, including the one that looks like "nothing happened".
 - L-099 · tooling · change SQL with the Edit tool or a replacer function (`replace(a, () => b)`); after any scripted edit of a file with dollar-quoting, diff it.
 - L-100 · domain · for every object a cancel path cleans, list the states it can reach (pending, attached to draft, attached to open, paid) and give each a verdict, then test each.
-- L-101 · domain · read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source.
+- L-101 · domain · read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source. Immediately before any deferred charge, compare what is about to be billed with the recorded terms and charge nothing on a difference.
 - L-102 · domain · derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen.
 - L-103 · domain · a stop rule has to gate every output, including what a live provider agent says; list the outputs that do not pass through our code and change each one.
 - L-104 · testing · judge a safety word list against plain danger and ordinary sentences written by someone other than its author, and assert which reason came back; test every quieting rule with sentences where someone is hurt, and when the two cannot be told apart keep the false alarm.
