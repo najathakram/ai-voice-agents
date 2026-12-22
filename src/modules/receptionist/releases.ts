@@ -107,10 +107,13 @@ export interface PublishDeps {
   transferDestination(tenantId: string): Promise<string | null>;
   /** Whether the agent has a non-revoked tool credential: the connect step minted it and wrote it into this agent's tools. Publishing never handles the secret. */
   hasToolCredential(tenantId: string, agentId: string): Promise<boolean>;
+  /** Q104: false for a suspended or lapsed business (billing/service-state.ts); a state that cannot be read is true. */
+  inService(tenantId: string): Promise<boolean>;
 }
 
 export type PublishReason =
   | "not_found"
+  | "not_in_service"
   | "not_publishable"
   | "fixed_lines_changed"
   | "invalid_config"
@@ -245,6 +248,8 @@ export async function publishRelease(
     // Another publisher may have finished while this one waited for the lease: look again (L-017).
     const rel = await deps.load(tenantId, releaseId);
     if (!rel || !sendable(rel.status)) return { ok: false, reason: "not_publishable" };
+    // Under the lease, so a publish never overwrites the holding line the service hold just put there (Q104).
+    if (!(await deps.inService(tenantId))) return { ok: false, reason: "not_in_service" };
     const { agent, tools } = checked.value;
 
     // Reads only: the agent, then every tool. A publish updates the connection's tools by id and creates none (but the transfer tool): a missing

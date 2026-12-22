@@ -2,6 +2,7 @@ import "server-only";
 import { isDeepStrictEqual } from "node:util";
 import { createPhonicClient } from "@/integrations/phonic/client";
 import { createClient } from "@/lib/supabase/server";
+import { isInService } from "@/modules/billing/service-state";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { CompileInput } from "./compile";
@@ -215,5 +216,6 @@ export async function publishDeps(): Promise<PublishDeps | null> {
       return d && validateTransferDestination(d.phone, d.ours, []).ok ? d.phone : null;
     },
     hasToolCredential,
+    inService: (tenantId) => isInService(createServiceClient(), tenantId),
   };
 }

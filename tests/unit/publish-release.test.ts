@@ -65,6 +65,8 @@ type Opts = {
   beginError?: boolean;
   /** The business's active transfer number now (what the deps read); null: none or not usable. */
   transferTo?: string | null;
+  /** Q104: false for a suspended or lapsed business. */
+  inService?: boolean;
 };
 const PROJECT_NAME = "main";
 function world(opts: Opts = {}) {
@@ -151,6 +153,7 @@ function world(opts: Opts = {}) {
       creds.push({ t, a });
       return opts.credential ?? true;
     },
+    inService: async () => opts.inService ?? true,
   };
   return { deps, calls, rpcs, rel, creds };
 }
@@ -164,6 +167,13 @@ const toolNames = (w: { rel: StoredRelease }) => (w.rel.config as { tools: { nam
 const sameFieldsAsOurs = (w: { rel: StoredRelease }, name: string) => (w.rel.config as { tools: Record<string, unknown>[] }).tools.find((t) => t.name === name)!;
 
 describe("publishRelease", () => {
+  it("a suspended or lapsed business is refused before anything is read from or written to Phonic (Q104)", async () => {
+    const w = world({ inService: false });
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "not_in_service" });
+    expect(ops(w)).toEqual([]);
+    expect(fns(w)).toContain(SERVICE_RPC.jobLeaseRelease);
+  });
+
   it("reads first, saves the marker, then updates nothing that already matches, pushes the agent from the stored config, reads it back, then marks published", async () => {
     const w = world();
     const out = await publishRelease(w.deps, TENANT, REL, ACTOR);

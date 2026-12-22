@@ -8,6 +8,7 @@ import { getActivePlan } from "@/modules/billing/plan";
 import { createPlatformAlertEmailer, createPlatformAlertStore } from "@/modules/billing/platform-alerts";
 import { createRefundStore } from "@/modules/billing/refund";
 import { createUsageStore } from "@/modules/billing/usage";
+import { serviceHoldStep } from "@/modules/receptionist/service-hold-server";
 import { hasBearer } from "@/server/bearer";
 import { getConfig } from "@/server/config";
 import { serverEnv } from "@/server/env";
@@ -18,6 +19,9 @@ import { createServiceClient } from "@/server/supabase-admin";
  * its heartbeat and checks the reconcile job's. POST for our own schedulers (Bearer JOB_RUNNER_SECRET); GET for Vercel Cron
  * (Bearer CRON_SECRET). Emails platform admin alerts still undelivered to PLATFORM_ALERT_EMAIL and hands owner alerts that did not go out over again. Returns counts only (including undelivered_alerts). Without Stripe keys it still books usage and closes periods; it moves no money.
  */
+/** The service hold can make several provider calls (Q104). */
+export const maxDuration = 300;
+
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -31,6 +35,7 @@ async function run(request: NextRequest, secret: string | undefined) {
     refund: createRefundStore(service),
     lapse: createLapseStore(service),
     lapsedService: createLapsedServiceStore(service),
+    serviceHold: serviceHoldStep(service),
     alertStore: createPlatformAlertStore(service),
     heartbeat: createHeartbeatStore(service),
     emailPlatformAlerts: createPlatformAlertEmailer(service, env),

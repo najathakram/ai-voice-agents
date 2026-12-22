@@ -22,8 +22,34 @@ export const PLATFORM_ALERT_EMAIL_LIMIT = 20;
 
 const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).includes("platform_admin")).map(adminRowKind);
 
-const SERVICE_AFTER_LAPSE_LINE =
-  "What to do: this business is suspended or lapsed and still got a call or a text in the last day. Nothing was stopped. Follow docs/09-operations.md, section 'A lapsed or suspended business still takes calls'.";
+const RUNBOOK = "docs/09-operations.md, section 'A lapsed or suspended business'";
+/** Q104: days before staff may release the number of a business that is out of service. By hand only. */
+export const NUMBER_RELEASE_DAYS = 14;
+
+/** The "what to do" lines of the service alerts; none for other kinds. */
+function serviceLines(kind: string, dedupeKey: string): string[] {
+  if (kind === "service_after_lapse") {
+    return [`What to do: this business is suspended or lapsed and calls still arrive (callers hear the holding line). Ask them to turn call forwarding off. Follow ${RUNBOOK}.`];
+  }
+  if (kind === "service_switch_failed") {
+    return [
+      dedupeKey.startsWith("service_switch_failed:restore:")
+        ? `What to do: this business is back in service but its receptionist could not be restored, so callers may still hear the holding line. Follow ${RUNBOOK}.`
+        : `What to do: the live agent could not be switched to the holding line, so it may still answer as before (its tools and texts are refused). Follow ${RUNBOOK}.`,
+    ];
+  }
+  if (kind !== "service_held") return [];
+  // The key ends with the time the hold began.
+  const since = Date.parse(dedupeKey.split(":").slice(2).join(":"));
+  const release = Number.isFinite(since) ? new Date(since + NUMBER_RELEASE_DAYS * 86_400_000).toISOString().slice(0, 10) : `${NUMBER_RELEASE_DAYS} days after this alert`;
+  return [
+    "This business is out of service: callers hear the holding line only, nothing about the call is kept but a count, and no texts go out.",
+    "Step 1: check the business and its subscription; tell the owner.",
+    "Step 2: have the owner turn call forwarding off at their carrier and confirm it with a test call.",
+    `Step 3: not before ${release}, and only once forwarding is confirmed off, release the phone number by hand. It is never released automatically.`,
+    `Details: ${RUNBOOK}.`,
+  ];
+}
 
 export interface PlatformAlertRow {
   id: string;
@@ -81,7 +107,7 @@ export async function runPlatformAlertEmails(deps: {
       `Business: ${row.tenantId ?? "none (platform-wide)"}`,
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
-      ...(kind === "service_after_lapse" ? [SERVICE_AFTER_LAPSE_LINE] : []),
+      ...serviceLines(kind, row.dedupeKey),
     ];
     const result = await deps.email.send({
       to: deps.to,

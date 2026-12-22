@@ -3,7 +3,9 @@ import { after, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { z } from "zod";
 import { toE164 } from "@/integrations/phonic/normalize";
+import { isInService } from "@/modules/billing/service-state";
 import type { FixedLineKey } from "@/modules/receptionist/fixed-lines";
+import { OUT_OF_SERVICE_GREETING } from "@/modules/receptionist/holding-lines";
 import { line } from "@/modules/receptionist/say";
 import { resolveLang, sha256Hex } from "@/modules/receptionist/i18n";
 import {
@@ -174,6 +176,10 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
         return respond(failure());
       }
       if (!auth) return new Response(null, { status: 401, headers: noStore });
+      // Q104: a suspended or lapsed business gets the holding line and nothing is written, safety tools included.
+      if (!(await isInService(createServiceClient(), auth.tenantId))) {
+        return respond({ status: safe ? "ok" : "unavailable", say: OUT_OF_SERVICE_GREETING, data: null });
+      }
       if (!body) return respond(failure());
 
       const choice = resolveLang(body.lang);
