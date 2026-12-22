@@ -54,8 +54,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 
 ## L-025 domain: a form only trusts a version it loaded or wrote
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
-- Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
-- Guard: tests/e2e/customers-bugs1.spec.ts (Bob saves, Alice changes stage or presses Done, Alice saves: conflict shown); tests/unit/customers-loaded-version.test.ts; recording-player one renewal per link.
+- Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry is bounded the same way: once per input. Before adding a button that saves, check which other half-typed form the save redraws.
+- Guard: tests/e2e/customers-bugs1.spec.ts (Bob saves, Alice changes stage or presses Done, Alice saves: conflict shown); tests/unit/customers-loaded-version.test.ts; recording-player one renewal per link. The self-limiting retries are link renewal and save retry.
+- Again (PR 183): a new save button redraws the screen, so another form there that is half typed has to be considered first. Guard: none (process).
 
 ## L-026 testing: specs that run in parallel own their data
 - Symptom: 8 browser tests failed only on the merged tree: two specs reset and edited the same seeded customers, and a list test lost its row to newer rows from other specs.
