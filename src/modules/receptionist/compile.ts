@@ -146,7 +146,7 @@ const toolDef =
 export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
   const def = toolDef(baseUrl.replace(/\/+$/, ""));
   return [
-    def("check_availability", "Find open visit times. Say the answer exactly. Never offer a time this tool did not give you.", [
+    def("check_availability", "Find open visit times. Say the answer exactly, but not the times if you called only to read the today value. Never offer a time this tool did not give you.", [
       str("visit_type", "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said."),
       str("date_from", "The first day the caller can do, as YYYY-MM-DD. Leave empty for the soonest times."),
       str("time_from", "The earliest time of day the caller can do, as HH:MM in 24 hour time. Use 12:00 for the afternoon. Leave empty for any time."),

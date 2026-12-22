@@ -7,7 +7,7 @@
   "tools": [
     {
       "name": "check_availability",
-      "description": "Find open visit times. Say the answer exactly. Never offer a time this tool did not give you.",
+      "description": "Find open visit times. Say the answer exactly, but not the times if you called only to read the today value. Never offer a time this tool did not give you.",
       "type": "custom_webhook",
       "execution_mode": "sync",
       "endpoint_method": "POST",
