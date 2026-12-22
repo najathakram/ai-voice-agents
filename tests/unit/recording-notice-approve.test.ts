@@ -36,7 +36,7 @@ vi.mock("@/modules/tenancy/context", () => ({
 
 const { publishKnowledge, saveFaq, saveWording } = await import("@/modules/receptionist/agent-actions");
 const { loadKnowledge } = await import("@/modules/receptionist/agent-queries");
-const { ReceptionistScreen } = await import("@/components/settings/receptionist/receptionist-screen");
+const { ReceptionistScreen, Wording } = await import("@/components/settings/receptionist/receptionist-screen");
 const DRAFT = "00000000-0000-4000-8000-000000000003";
 
 describe("Q131: the server's check of a stored notice", () => {
@@ -58,7 +58,7 @@ async function screen(): Promise<string> {
   return renderToStaticMarkup(
     createElement(ReceptionistScreen, {
       isOwner: true, faqs: k?.content?.faqs ?? [], revision: k?.revision ?? null, draftId: k?.draftId ?? null, hasDraft: k?.hasDraft ?? false, isLive: k?.isLive ?? false,
-      knowledgeReadable: k !== null && k.content !== null, wording: k?.wording ?? null, prices: [], transfer: null, publish: null, timezone: "America/Chicago", today: "2026-12-22",
+      knowledgeReadable: k !== null && k.content !== null, wording: k?.wording ?? null, opening: k?.opening ?? null, prices: [], transfer: null, publish: null, timezone: "America/Chicago", today: "2026-12-22",
     }),
   );
 }
@@ -74,6 +74,15 @@ describe("Q131: a stored greeting or notice that is now refused", () => {
     expect(html).toContain(">Recording is off.</textarea>");
     expect(html).toContain("Free estimates?");
     expect(html).not.toContain("These could not be loaded");
+  });
+
+  it("Q143: holds Save draft while a question is half typed, and says why", async () => {
+    greeting = "This call is not recorded.";
+    const k = await loadKnowledge("t");
+    const html = (typing: boolean) => renderToStaticMarkup(createElement(Wording, { wording: k!.wording, revision: 1, typing }));
+    expect(html(true)).toContain("Save or cancel the question you are typing first.");
+    expect(html(true)).toMatch(/disabled=""[^>]*>Save draft/);
+    expect(html(false)).not.toContain("Save or cancel");
   });
 
   it("is fixed by saving new words as a draft", async () => {

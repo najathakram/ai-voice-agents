@@ -91,6 +91,21 @@ export function codeFromPublishReason(reason: string): AgentCode {
   return "publish_failed";
 }
 
+/** Q143: the opening the settings screen shows: the approved words, or a draft that changes them. */
+export interface Opening {
+  text: string;
+  state: "draft" | "approved";
+  greeting: string;
+  /** The business wrote its own notice (else the standard one is spoken). */
+  ownNotice: boolean;
+}
+
+/** "Live" only when the published release callers are answered from carries exactly these words. */
+export function openingLabel(o: Pick<Opening, "text" | "state">, liveOpening: string | undefined): string {
+  if (o.state === "draft") return "Opening (draft, not approved yet):";
+  return o.text === liveOpening ? "Opening (live):" : "Opening (approved):";
+}
+
 /** A new business has no knowledge yet: the first save starts from the business name. */
 export function emptyContent(companyName: string): KnowledgeContent {
   return {

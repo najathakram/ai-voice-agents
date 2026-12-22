@@ -90,7 +90,7 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
       version: 1,
       status: "published",
       published_at: new Date().toISOString(),
-      content: { companyName: "Publish", greeting: "Thanks for calling.", recordingNotice: null, about: "", services: [], serviceArea: { summary: "", zips: [] }, faqs: [{ id: "free", question: "Free estimates?", answer: "Yes." }], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [] },
+      content: { companyName: "Publish", greeting: "Thanks for calling.", recordingNotice: "This call may be recorded.", about: "", services: [], serviceArea: { summary: "", zips: [] }, faqs: [{ id: "free", question: "Free estimates?", answer: "Yes." }], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [] },
     })
     .select("id")
     .single();
@@ -114,6 +114,9 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   await expect(section.getByTestId("publish-state")).toHaveText("Live: version 1");
   await expect(section).toContainText("You have approved changes that callers do not hear yet.");
   await expect(section).toContainText("Live transfer is off: you have not set a transfer number.");
+  // Q143: the words callers will hear. The seeded release carries none, so they are "approved", never "live".
+  const opening = "Thanks for calling. This call may be recorded.";
+  await expect(section.getByTestId("opening")).toHaveText(`Opening (approved): “${opening}”`);
   await expectNoSeriousA11yViolations(page);
 
   // Keyboard: the button opens the confirm step, which says what callers will hear; Escape closes it and focus comes back.
@@ -122,6 +125,7 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Publish to callers?" });
   await expect(dialog).toContainText("replacing version 1");
+  await expect(dialog).toContainText(`The call opens with: “${opening}”`);
   await expect(dialog).toContainText("Live transfer stays off.");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -145,8 +149,20 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   await open(page, "manager");
   const managerSection = publishSection(page);
   await expect(managerSection.getByTestId("publish-state")).toHaveText("Live: version 1");
-  await expect(managerSection.getByRole("button")).toHaveCount(0);
   await expect(managerSection).toContainText("Only an owner can publish or roll back.");
+  // Q143: a manager cannot publish but can save a draft, so the one button here is the standard notice.
+  await expect(managerSection.getByRole("button")).toHaveText(["Use the standard notice"]);
+  const standard = managerSection.getByRole("button", { name: "Use the standard notice" });
+  await page.getByRole("button", { name: "Add a question" }).click();
+  await page.getByLabel("Question", { exact: true }).fill("Half typed?");
+  await expect(standard).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await standard.click();
+  await expect(managerSection.getByRole("status")).toHaveText("Saved as a draft with the standard notice. Approve it, then publish.");
+  await expect(managerSection.getByTestId("opening")).toContainText("Opening (draft, not approved yet):");
+  await expect(managerSection.getByTestId("opening")).toContainText("This call is recorded.");
+  await expect(managerSection.getByRole("button")).toHaveCount(0);
+  await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
 });
 
 test("an update that did not finish says so, makes no claim about what is live, and keeps Publish available", async ({ page }) => {

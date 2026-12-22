@@ -314,6 +314,11 @@ export function currentFixedLinesSha256(): string {
   return sha256Hex(JSON.stringify(fixedLinesSnapshot()));
 }
 
+/** What the call opens with: the greeting, then the notice. Q88: the notice is on for all; null means the default line. */
+export function openingOf(k: { greeting: string; recordingNotice: string | null }): string {
+  return `${k.greeting} ${k.recordingNotice ?? FIXED_LINES.recording_notice.en}`;
+}
+
 export function compileAgent(input: CompileInput): CompileResult {
   const k = input.knowledge;
   const booking = bookingApproved();
@@ -322,8 +327,7 @@ export function compileAgent(input: CompileInput): CompileResult {
   const live = k.emergency.escalateTo === "transfer" ? (transfer?.tool ?? null) : null;
   const tools: CompiledTool[] = [...toolDefinitions(input.tools.baseUrl, booking), ...(live ? [live] : [])];
   const gate = spanishGate(k, input.translations, input.publishedAt, input.spanishEvalPassed);
-  // Q88: the notice is on for all; null means the default line.
-  const welcome = `${k.greeting} ${k.recordingNotice ?? FIXED_LINES.recording_notice.en}`;
+  const welcome = openingOf(k);
   const agent: AgentBody = {
     generate_welcome_message: false,
     welcome_message: welcome,
