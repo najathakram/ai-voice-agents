@@ -94,19 +94,21 @@ Instructions for the lead at hosting time. Nothing here is read by tests, and `s
 
 ### Pause routing tick (B3)
 - Route: `POST <APP_BASE_URL>/api/jobs/routing` with `Authorization: Bearer <JOB_RUNNER_SECRET>` (the same secret `process-inbox` uses; `GET` with `CRON_SECRET` also works). It answers counts only. Every minute: it takes each business's turn (a 30 second lease, so two ticks or a "Try again" never work on one business at once), reads the voice provider, changes it only where it differs from what the pause rows say (checked again just before the change), reads again and records what it saw. Suspended businesses are read and recorded only; the job never changes their provider, so suspension does not undo a pause that is already in place. Until S3/S8 build the provider lever the adapter answers "not connected", nothing is changed anywhere, and the screens say "Pause saved, not active yet".
+- Vault job secrets: the migrations schedule every job route except this one, and those jobs read two Vault secrets, `oiee_job_base_url` (the deployed origin, https, no path) and `oiee_job_runner_secret` (the same value as `JOB_RUNNER_SECRET`). The two `vault.create_secret` lines below store them (ADR-005 "Wiring").
 - Trigger (Supabase `pg_cron` + `pg_net`, the mechanism the owner approved for P26; no new service). Run once in the hosted project's SQL editor, with the real values in place of the placeholders (the secret lives in Vault, never in this file or in Git):
   ```sql
   create extension if not exists pg_cron;
   create extension if not exists pg_net;
-  select vault.create_secret('<JOB_RUNNER_SECRET>', 'job_runner_secret');   -- once
+  select vault.create_secret('<APP_BASE_URL>', 'oiee_job_base_url');           -- once
+  select vault.create_secret('<JOB_RUNNER_SECRET>', 'oiee_job_runner_secret'); -- once
   select cron.schedule(
     'routing-tick', '* * * * *',
     $$ select net.http_post(
          url := '<APP_BASE_URL>/api/jobs/routing',
-         headers := jsonb_build_object('Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'job_runner_secret')),
+         headers := jsonb_build_object('Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'oiee_job_runner_secret')),
          timeout_milliseconds := 50000) $$);
   ```
-  To stop it: `select cron.unschedule('routing-tick');`. If the P26 trigger already created the Vault secret, reuse its name.
+  To stop it: `select cron.unschedule('routing-tick');`. If the two Vault secrets are already stored, skip those two lines.
 - Check after enabling: `select status, return_message from cron.job_run_details order by start_time desc limit 5;` shows `succeeded`, and `select adapter_status, observed_at from receptionist_routing;` shows `not_connected` rows for active businesses with a recent `updated_at`.
 - Never turn on a real provider adapter without owner approval: the first live apply changes how real callers are answered (CLAUDE.md). The S3 agent publish must never send `inbound_rollout` or the forward number; the routing adapter is the only writer of those fields.
 
