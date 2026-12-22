@@ -144,7 +144,7 @@ export async function runOwnerAlertRetry(deps: { store: PlatformAlertStore; noti
   for (const row of rows) {
     if (Date.parse(row.createdAt) < since) {
       const told = await deps.notifier.notify({ kind: "billing_attention", tenantId: row.tenantId, subjectId: null, dedupeKey: `owner_not_told:${row.dedupeKey}` });
-      if (told === "failed") continue;
+      if (told === "not_stored") continue;
       await deps.store.markDelivered(row.dedupeKey);
       summary.expired += 1;
       continue;
@@ -207,14 +207,14 @@ function failed(x: unknown): boolean {
   return typeof x === "object" && x !== null && "error" in x && (x as { error?: unknown }).error === true;
 }
 
-/** Counts the notifications that came back "failed" (not delivered and not written down), so the job reports them as errors. */
+/** Counts the notifications that came back "failed" (not delivered) or "not_stored", so the job reports them as errors. */
 function countFailures(notifier: BillingNotifier): { notifier: BillingNotifier; failures: () => number } {
   let failed = 0;
   return {
     notifier: {
       async notify(n) {
         const result = await notifier.notify(n);
-        if (result === "failed") failed += 1;
+        if (result === "failed" || result === "not_stored") failed += 1;
         return result;
       },
     },
