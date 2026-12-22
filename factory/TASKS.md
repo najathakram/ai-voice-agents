@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-240 tasks: 9 in progress; 21 waiting on the owner; 21 queued; 0 waiting for the merge; 189 done.
+241 tasks: 9 in progress; 21 waiting on the owner; 21 queued; 0 waiting for the merge; 190 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -17,9 +17,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | Q99 | Owner ask: take the card at sign-up, 7-day trial and onboarding, first charge on day 7 (architect panel Full: money, signin) | Panel ruling and owner box, then a build if the owner picks it | IN_PROGRESS | nothing | 2h | owner | Owner 2026-12-17; panel ruling O2 amended; owner box chose A (card after email confirm, $898 on day 7); decision local-assets/architect-panel/2026-12-17-q99-trial; Owner 2026-12-18: renewal after a refused sign-up invoice counts as first payment; PR 132 mer... |
 | 5 | P64 | Hosted sign-up opening (C2): PR-1 neutral auth answers and sign-up flag, PR-2 Turnstile captcha, hosted config | Open sign-up on staging, then production after run A, soak, Terms and E01 | IN_PROGRESS | nothing | 8h | 2026-12-24 | Panel Full 2026-12-18 O1 amended (local decision); PR-1 builder started; owner boxes 1-6 open; PR 138 (PR-1) merged 3bbd6c5 2026-12-18 with owner-approved text; PR-2 Turnstile building; owner: open only after captcha live and lawyer-checked Terms; PR 140 (P... |
 | 6 | Q104 | MAJOR: a canceled, lapsed or suspended business keeps getting answered calls and caller texts with no staff alert | Staff alert and runbook now; stop rule after owner ruling | IN_PROGRESS | nothing | 3h | 2026-12-23 | Launch audit bug hunt 2026-12-18 (local report); owner to rule on stopping service; PR 147 merged bec1d03: staff alert service_after_lapse only; stopping service is owner decision; Owner 2026-12-21: holding line only, nothing stored but a count, number rele... |
-| 7 | P67 | Safety-word check flags urgent calls the AI missed; protective alerts on by default for new businesses | Unflagged-emergency paths 1 to 0 | IN_PROGRESS | nothing | 0.5d | 2026-12-23 | Launch plan 2026-12-18 (local); word list and defaults need owner approval; Word list and default emails ruled 2026-12-21; PR 152 open. |
-| 8 | P69 | Honest first-run status on Today, setup, Publish and invites | False status screens 4 to 0 | IN_PROGRESS | nothing | 1d | 2026-12-23 | Launch plan 2026-12-18 (local); wording needs owner approval; Wording ruled 2026-12-21; PR 151 open, first review FAIL, fixes under way. |
-| 9 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | IN_PROGRESS | nothing | 1h | 2026-12-28 | CI 2026-12-18 |
+| 7 | P67 | Safety-word check flags urgent calls the AI missed; protective alerts on by default for new businesses | Unflagged-emergency paths 1 to 0 | IN_PROGRESS | nothing | 0.5d | 2026-12-23 | Launch plan 2026-12-18 (local); word list and defaults need owner approval; Word list and default emails ruled 2026-12-21; PR 152 open; PR 152 first review FAIL (second, false email for a booked visit; plain emergencies missed), fixes under way. |
+| 8 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | IN_PROGRESS | nothing | 1h | 2026-12-28 | CI 2026-12-18; PR 161 fixes the mobile half (phones drew a streamed page twice); the scheduling-concurrency flake is still open. |
+| 9 | Q125 | Follow-ups from the PR 151 review: Resend on an expired invite gives an owner a false reason; an inactive person's calendar marks setup step 3 done; remove an unused line that promises callers a text | Fix the three follow-ups from the review | IN_PROGRESS | nothing | 1h | 2026-12-23 | PR 151 review 2026-12-21 |
 
 ## Waiting on the owner (21)
 
@@ -73,7 +73,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q123 | Public demo phone number with the docs/28 cost guards | A number anyone can call to try oiee, with the cost limits in docs/28 | NOT_STARTED | P72 | 1d | 2027-02-15 | the date is a planning guess (added 2026-12-21) |
 | 21 | Q124 | Ask Phonic to delete its own copy of calls answered with the holding line (we store only a count, Phonic keeps the call) | Ask Phonic how to delete its copy of holding-line calls and set that up | NOT_STARTED | Q104 | 2h | 2027-01-05 | the date is a planning guess (added 2026-12-21) |
 
-## Done (189)
+## Done (190)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -264,5 +264,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 185 | Q110 | MINOR: quantity-tiered prices with no quantity quote the newest tier | Ask for quantity or quote the approved base rule | DONE | nothing | 1h | 2026-12-18 | Launch audit bug hunt 2026-12-18 (local report); PR 148 merged c94c121 |
 | 186 | Q111 | MINOR: a failed fail-mark on an inbox row is counted as harmless | Surface it | DONE | nothing | 1h | 2026-12-18 | Launch audit bug hunt 2026-12-18 (local report); PR 146 merged 37b98c0 2026-12-18 (failed inbox_fail counted as errors and logged) |
 | 187 | Q112 | MINOR: CSV formula guard may miss a multi-line cell | Verify against the parser, fix if real | DONE | nothing | 1h | 2026-12-18 | Launch audit bug hunt 2026-12-18 (local report) (medium confidence); PR 146 merged 37b98c0 2026-12-18 (miss confirmed in papaparse 5.7.1; own start-of-cell pattern) |
-| 188 | Q114 | Trial-only billing holes before trial_days > 0: void open trial-end invoice on cancel (double setup fee), reconcile ensureSetupItem for trialing (lost session event), 3 h grace after trial end | Trial-only billing holes before trial_days > 0 | DONE | Q99 | 1h | 2026-12-18 | PR 149 review 2026-12-18; PR 155 merged a2eca1b (void open/uncollectible trial-end invoice of this subscription; reconcile ensureSetupItem from Checkout terms; 3 h grace and lead); test-clock run must still confirm open/draft outcomes |
-| 189 | Q116 | Notification claim order: urgent texts before emails | Notification claim order | DONE | nothing | 1h | 2026-12-18 | PR 145 review 2026-12-18; PR 154 merged 6dbf2e1 (claim order sms first; migration 20261218150000) |
+| 188 | P69 | Honest first-run status on Today, setup, Publish and invites | False status screens 4 to 0 | DONE | nothing | 1d | 2026-12-23 | Launch plan 2026-12-18 (local); wording needs owner approval; Wording ruled 2026-12-21; PR 151 open, first review FAIL, fixes under way; PR 151 merged 1d953af 2026-12-21, second review PASS. |
+| 189 | Q114 | Trial-only billing holes before trial_days > 0: void open trial-end invoice on cancel (double setup fee), reconcile ensureSetupItem for trialing (lost session event), 3 h grace after trial end | Trial-only billing holes before trial_days > 0 | DONE | Q99 | 1h | 2026-12-18 | PR 149 review 2026-12-18; PR 155 merged a2eca1b (void open/uncollectible trial-end invoice of this subscription; reconcile ensureSetupItem from Checkout terms; 3 h grace and lead); test-clock run must still confirm open/draft outcomes |
+| 190 | Q116 | Notification claim order: urgent texts before emails | Notification claim order | DONE | nothing | 1h | 2026-12-18 | PR 145 review 2026-12-18; PR 154 merged 6dbf2e1 (claim order sms first; migration 20261218150000) |
