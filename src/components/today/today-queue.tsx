@@ -359,9 +359,9 @@ export function TodayQueue(props: TodayQueueProps) {
     });
   }
 
-  function notify(message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void }) {
+  function notify(message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void; failure?: boolean }) {
     undoRef.current = opts?.undo ? { run: opts.undo, focusAfter: opts.focusAfter } : null;
-    showToast(message, Boolean(opts?.undo));
+    showToast(message, Boolean(opts?.undo), opts?.failure ? "failure" : "success");
   }
 
   function dismissToast() {
