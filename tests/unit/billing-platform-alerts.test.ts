@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EmailMessage, EmailProvider, EmailResult } from "@/integrations/email/provider";
+import { notificationForAlert } from "@/modules/billing/notifier";
 import { PLATFORM_ALERT_EMAIL_LIMIT, runPlatformAlertEmails, type PlatformAlertRow, type PlatformAlertStore } from "@/modules/billing/platform-alerts";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -80,6 +81,16 @@ describe("platform billing alert emails", () => {
     expect(mail.subject).toBe("oiee billing alert: billing_attention");
     expect(mail.text).toBe(`Billing alert: billing_attention\nBusiness: ${TENANT}\nDetail: alert:duplicate_payment:1\nRecorded: 2026-12-20T10:00:00+00:00`);
     expect(mail.html).toContain(TENANT);
+  });
+
+  it("a dispute mail says what to do, since there is a deadline", async () => {
+    const { dedupeKey } = notificationForAlert("dispute_opened", { tenant_id: TENANT, charge_id: "ch_1", dispute_id: "dp_1" });
+    const s = fakeStore([row(1, { dedupeKey })]);
+    const m = fakeEmail(SENT);
+    await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO });
+    expect(m.sent[0]!.text).toContain(
+      "\nWhat to do: a customer disputed a payment. Open it in Stripe under Disputes (an inquiry shows under Transactions) and answer before the date shown there.",
+    );
   });
 
   it("asks only for kinds the platform admin is an audience for, never the owner-only ones", async () => {

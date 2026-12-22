@@ -72,6 +72,7 @@ export interface StripeSubscription {
   customerId: string;
   status: string;
   pauseCollection: boolean;
+  /** Ends when the current period does: Stripe's flag, or a cancel_at not later than that (Q140). */
   cancelAtPeriodEnd: boolean;
   /** Unix seconds. */
   canceledAt: number | null;

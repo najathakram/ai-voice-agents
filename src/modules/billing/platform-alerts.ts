@@ -75,6 +75,10 @@ const RECORDING_REFUSAL_LINE =
 const STUCK_DELETE_LINE =
   "What to do: a recording delete has not gone through. Follow docs/09-operations.md, section 'A refused recording was not saved', the ':delete' paragraph.";
 
+/** Q141: a dispute has an answer deadline, so the mail says where to answer it. */
+const DISPUTE_LINE =
+  "What to do: a customer disputed a payment. Open it in Stripe under Disputes (an inquiry shows under Transactions) and answer before the date shown there.";
+
 export interface PlatformAlertRow {
   id: string;
   kind: string;
@@ -135,6 +139,7 @@ export async function runPlatformAlertEmails(deps: {
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
       ...serviceLines(kind, row.dedupeKey),
+      ...(row.dedupeKey.startsWith("alert:dispute_opened:") ? [DISPUTE_LINE] : []),
       ...(kind === "recording_refusal_not_saved" ? [stuckDelete ? STUCK_DELETE_LINE : RECORDING_REFUSAL_LINE] : []),
     ];
     const result = await deps.email.send({
