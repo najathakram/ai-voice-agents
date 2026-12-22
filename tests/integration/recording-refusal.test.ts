@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildReconciledPayload, RECONCILED_EVENT_TYPE } from "@/integrations/phonic/reconciled";
 import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
+import { supabaseReconcileStore } from "@/modules/calls/reconcile";
 import { createCopyDeps, phonicAudioSource, runRecordingCopyBatch } from "@/modules/calls/recording-copy";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
@@ -49,16 +50,19 @@ interface Org {
   tenant: SyntheticTenant;
   toolSecret: string;
   userId: string;
+  owner: Awaited<ReturnType<typeof createMemberSession>>["client"];
 }
 
 let alpha: Org;
 let bravo: Org;
 /** Its own business, because a test lapses it. */
 let lapsing: Org;
+/** Its own business, because its owner deletes customers. */
+let forgetful: Org;
 
 async function makeOrg(label: string): Promise<Org> {
   const tenant = await createTenant(db, label);
-  const { userId } = await createMemberSession(db, tenant.tenantId, "owner");
+  const { userId, client: owner } = await createMemberSession(db, tenant.tenantId, "owner");
   const toolSecret = randomBytes(24).toString("base64url");
   const { error } = await db.rpc(SERVICE_RPC.toolCredentialRotate, {
     p_tenant_id: tenant.tenantId,
@@ -67,15 +71,15 @@ async function makeOrg(label: string): Promise<Org> {
     p_actor: userId,
   });
   if (error) throw error;
-  return { tenant, toolSecret, userId };
+  return { tenant, toolSecret, userId, owner };
 }
 
-async function tool(handler: (r: Request) => Promise<Response>, org: Org, conv: string, params: Record<string, unknown> = {}) {
+async function tool(handler: (r: Request) => Promise<Response>, org: Org, conv: string, params: Record<string, unknown> = {}, from = "+15550100001") {
   const res = await handler(
     new Request("http://localhost/api/tools/x", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${org.tenant.agentId}.${org.toolSecret}` },
-      body: JSON.stringify({ lang: "en", ...params, call_info: { conversation_id: conv, from_phone_number: "+15550100001" } }),
+      body: JSON.stringify({ lang: "en", ...params, call_info: { conversation_id: conv, from_phone_number: from } }),
     }),
   );
   return (await res.json()) as { status: string; say: string };
@@ -146,10 +150,11 @@ beforeAll(async () => {
   alpha = await makeOrg("q88-alpha");
   bravo = await makeOrg("q88-bravo");
   lapsing = await makeOrg("q88-lapsing");
+  forgetful = await makeOrg("q135-forgetful");
 });
 
 afterAll(async () => {
-  for (const org of [alpha, bravo, lapsing]) {
+  for (const org of [alpha, bravo, lapsing, forgetful]) {
     if (!org) continue;
     await db.from("billing_alerts").delete().eq("tenant_id", org.tenant.tenantId);
     await deleteTenant(db, org.tenant.tenantId);
@@ -463,5 +468,86 @@ describe("Q88 refusal to be recorded", () => {
     const { error } = await client.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: alpha.tenant.tenantId, p_conversation_id: conv });
     expect(error).not.toBeNull();
     await db.auth.admin.deleteUser(userId);
+  });
+});
+
+describe("Q135: the customer is deleted before the refused call is processed", () => {
+  const NO = "Please don't record me.";
+
+  /** A job taken during the call gives it a customer, whom the owner then deletes (with any refusal the tool saved). */
+  async function deletedMidway(conv: string) {
+    const phone = `+1555013${String(1000 + (randomBytes(2).readUInt16BE(0) % 9000))}`;
+    expect((await tool(lead, forgetful, conv, { caller_name: "Synthetic Del", scope: "SYNTHETIC gutters" }, phone)).status).toBe("ok");
+    const { data: job } = await db.from("leads").select("contact_id").eq("source_conversation_id", conv).single();
+    const gone = await forgetful.owner.rpc("contact_delete_records", { p_tenant_id: forgetful.tenant.tenantId, p_contact_id: job!.contact_id as string });
+    expect(gone.error).toBeNull();
+    expect(gone.data).not.toBeNull();
+    const { data: kept } = await db.from("conversation_intents").select("id").eq("provider_conversation_id", conv);
+    expect(kept).toEqual([]);
+  }
+  const jobsOf = async (conv: string) => (await db.from("webhook_inbox").select("dedupe_key, state, payload").eq("lane", "job").like("dedupe_key", `recording.%:${conv}`)).data ?? [];
+
+  /** Runs the recording job until this delete is settled, without waiting out its delay. */
+  async function deleteAtPhonic(conv: string) {
+    const key = `recording.unkept:${conv}`;
+    await db.from("webhook_inbox").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("dedupe_key", key);
+    const phonic = new FakePhonic().add(fakeConversation({ id: conv, agentId: forgetful.tenant.providerAgentId, projectId: forgetful.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    const deps = createCopyDeps(db, phonicAudioSource(phonic));
+    for (let i = 0; i < 500; i += 1) {
+      const r = await runRecordingCopyBatch(db, deps, { leaseSeconds: 330 });
+      const { data: job } = await db.from("webhook_inbox").select("state").eq("dedupe_key", key).single();
+      if (job?.state === "processed" || r.claimed === 0) break;
+    }
+    return phonic.calls.filter((c) => c.op === "delete" && c.id === conv).length;
+  }
+
+  it.each([
+    ["in words", says(NO), "words"],
+    ["through the tool", declineListed, "tool"],
+  ])("refused %s: the event is finished and the call is deleted at the provider, once", async (label, edit, how) => {
+    const conv = conversationId();
+    if (label === "through the tool") expect((await tool(decline, forgetful, conv)).status).toBe("ok");
+    await deletedMidway(conv);
+    await ended(forgetful, conv, edit);
+
+    const { data: event } = await db.from("webhook_inbox").select("state").eq("dedupe_key", `conversation.ended:${conv}`).single();
+    expect(event).toEqual({ state: "processed" });
+    expect(await callOf(conv)).toBeNull();
+    expect(await jobsOf(conv)).toMatchObject([{ dedupe_key: `recording.unkept:${conv}`, payload: { tenant_id: forgetful.tenant.tenantId, refused: how } }]);
+    expect(await everywhere(forgetful, conv)).not.toContain("zebra-umbrella");
+    expect(await deleteAtPhonic(conv)).toBe(1);
+  });
+
+  it("deleted with no refusal: nothing is asked of the provider", async () => {
+    const conv = conversationId();
+    await deletedMidway(conv);
+    await ended(forgetful, conv);
+    expect(await jobsOf(conv)).toEqual([]);
+    expect(await callOf(conv)).toBeNull();
+  });
+
+  it("never delivered: reconciliation's reading of the no asks for the delete, only for the business that deleted it", async () => {
+    const conv = conversationId();
+    await deletedMidway(conv);
+    const store = supabaseReconcileStore(db);
+    const read = { refused: "words" as const, settled: true };
+    expect(await store.hasFullCall(conv, alpha.tenant.providerAgentId, undefined, read)).toBe(true);
+    expect(await jobsOf(conv)).toEqual([]);
+    expect(await store.hasFullCall(conv, forgetful.tenant.providerAgentId, undefined, read)).toBe(true);
+    expect(await deleteAtPhonic(conv)).toBe(1);
+  });
+
+  it("an event with a refusal that runs out of tries reaches staff", async () => {
+    const conv = conversationId();
+    broken.once = "apply_call_snapshot";
+    await ended(forgetful, conv, says(NO), createServiceClient());
+    const key = `conversation.ended:${conv}`;
+    await db.from("webhook_inbox").update({ attempts: 7, next_attempt_at: new Date(0).toISOString() }).eq("dedupe_key", key);
+    broken.once = "apply_call_snapshot";
+    await drain(createServiceClient());
+    const { data: row } = await db.from("webhook_inbox").select("state").eq("dedupe_key", key).single();
+    expect(row).toEqual({ state: "dead" });
+    const { data: alerts } = await db.from("billing_alerts").select("kind, dedupe_key").eq("tenant_id", forgetful.tenant.tenantId);
+    expect(alerts).toContainEqual({ kind: "recording_refusal_not_saved", dedupe_key: `recording_refusal_not_saved:${forgetful.tenant.tenantId}:${conv}` });
   });
 });
