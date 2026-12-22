@@ -184,7 +184,7 @@ describe("Phonic reconciliation (integration)", () => {
     expect(rows[0]).toMatchObject({ state: "dead", attempts: 8, payload: { scrubbed: true } });
   });
 
-  it("a list item without post_call_transcript lands as partial and the repair pass fetches once", async () => {
+  it("a list item without post_call_transcript lands as partial; the one repair look keeps the live words and queues one copy", async () => {
     const id = conversationId();
     // 61 minutes ago: newer than every call earlier tests left behind, so the repair pass sees it first.
     const phonic = new FakePhonic().add(conversation(id, { startedMinutesAgo: 61, endedMinutesAgo: 40, postCall: false }));
@@ -201,5 +201,30 @@ describe("Phonic reconciliation (integration)", () => {
     await reconcile(phonic);
     expect(phonic.getCount(id)).toBe(1); // once each: the repair row exists, so no second look
     expect(await inbox(`reconcile.repair:${id}`)).toHaveLength(1);
+
+    await drain();
+    const call = await callFor(id);
+    expect(call).toMatchObject({ has_full_snapshot: true });
+    const { data: turns } = await db.from("transcript_turns").select("text").eq("call_id", call!.id).order("seq");
+    expect(turns?.map((t) => t.text)).toEqual(["Thanks for calling.", "hi i need a callback"]);
+    expect(await inbox(`recording.copy:${id}`)).toHaveLength(1);
+  });
+
+  it("the repair look of a call whose caller refused the recording queues no copy and stores no words", async () => {
+    const id = conversationId();
+    const refused = conversation(id, { startedMinutesAgo: 61, endedMinutesAgo: 40, postCall: false });
+    refused.items[1]!.live_transcript = "please don't record me";
+    const phonic = new FakePhonic().add(refused);
+    await seedCursor(new Date(Date.now() - 66 * 60_000));
+    await reconcile(phonic);
+    await drain();
+    await reconcile(phonic);
+    await drain();
+
+    const call = await callFor(id);
+    expect(call).toMatchObject({ has_full_snapshot: true, consent_state: "refused" });
+    const { count } = await db.from("transcript_turns").select("seq", { count: "exact", head: true }).eq("call_id", call!.id);
+    expect(count).toBe(0);
+    expect(await inbox(`recording.copy:${id}`)).toHaveLength(0);
   });
 });

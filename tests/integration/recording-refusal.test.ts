@@ -94,6 +94,8 @@ async function drain(processor = db) {
 type Items = Record<string, unknown>[];
 /** The caller's turn in both the webhook fixture and the reconciled one. */
 const says = (words: string) => (items: Items) => void (items[1]!.post_call_transcript = `${words} ${SAID}`);
+/** The caller's turn under a speaker name we do not read. */
+const otherSpeaker = (words: string) => (items: Items) => void Object.assign(items[1]!, { role: "caller", post_call_transcript: `${words} ${SAID}` });
 const declineListed = (items: Items) => void (items[0]!.tool_calls = [{ tool: { id: "t1", name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }]);
 
 /** The receptionist's own greeting unless `greeting` says otherwise: only HOLDING_GREETING is a holding-line call. */
@@ -322,6 +324,7 @@ describe("Q88 refusal to be recorded", () => {
   it.each([
     ["the caller's words", says("Please don't record me.")],
     ["the listed tool call", declineListed],
+    ["a line with another speaker name", (items: Items) => otherSpeaker("Please don't record me.")(items)],
   ])("a reconciled conversation, %s: the refusal is kept", async (_label, edit) => {
     const conv = conversationId();
     const conversation = fakeConversation({ id: conv, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) });
@@ -335,6 +338,32 @@ describe("Q88 refusal to be recorded", () => {
     expect(error).toBeNull();
     await drain();
     await expectDropped(alpha, conv);
+  });
+
+  it("a no to recording on a line with another speaker name: the refusal is kept and nothing said is stored", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv, otherSpeaker("Please don't record me."));
+    await expectDropped(alpha, conv);
+  });
+
+  it("a danger word on such a line marks the call urgent, and two such calls on a day raise one staff alert", async () => {
+    const key = `phonic_lines_unread:${new Date().toISOString().slice(0, 10)}`;
+    const [first, second] = [conversationId(), conversationId()];
+    await ended(alpha, first, otherSpeaker("I smell gas in my basement."));
+    await ended(alpha, second, otherSpeaker("Hello there."));
+    const call = await callOf(first);
+    expect(call).toMatchObject({ urgency: "urgent", consent_state: "unknown" });
+    expect(JSON.stringify(await turnsOf(call!.id))).not.toContain("zebra-umbrella");
+    const { data } = await db.from("billing_alerts").select("tenant_id, kind").eq("dedupe_key", key);
+    expect(data).toEqual([{ tenant_id: null, kind: "billing_attention" }]);
+  });
+
+  it("odd numbers and times on a line or on the call keep the call and the words", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv, (items) => void Object.assign(items[1]!, { item_idx: -1, started_at: 12345, duration_ms: -5 }));
+    const call = await callOf(conv);
+    expect(call).toMatchObject({ status: "completed" });
+    expect((await turnsOf(call!.id)).map((t) => t.text).join(" ")).toContain("zebra-umbrella");
   });
 
   it("a webhook with a malformed tool_calls value is still stored", async () => {

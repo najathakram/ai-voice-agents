@@ -14,6 +14,11 @@ const state: { rpc: Rpc; auth: () => Promise<{ tenantId: string; agentId: string
 
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({ rpc: (n: string, a: Record<string, unknown>) => state.rpc(n, a) }) }));
 vi.mock("@/server/tool-auth", () => ({ authenticateTool: () => state.auth() }));
+vi.mock("next/server", async (original) => {
+  const real = await original<typeof import("next/server")>();
+  return { ...real, after: vi.fn(real.after) };
+});
+const { after } = await import("next/server");
 
 const { toolRoute } = await import("@/server/tool-handler");
 
@@ -47,6 +52,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.mocked(after).mockReset();
 });
 
 describe("toolRoute: time budget", () => {
@@ -88,6 +94,27 @@ describe("toolRoute: time budget", () => {
     await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
     const body = await readBody(await pending);
     expect(body).toMatchObject({ status: "ok", say: SAFE });
+  });
+});
+
+describe("toolRoute: work that outlives the answer", () => {
+  it("a slow key check still leaves the work registered, run once and finished once", async () => {
+    vi.useFakeTimers();
+    const calls = fakeDb({ id: "r1", existing_result: null });
+    let signIn!: () => void;
+    state.auth = () => new Promise((resolve) => (signIn = () => resolve({ tenantId: TENANT, agentId: AGENT })));
+    const registered: Array<() => unknown> = [];
+    vi.mocked(after).mockImplementation((task) => void registered.push(task as () => unknown));
+    const run = vi.fn(async () => ({ status: "ok" as const, say: "saved" }));
+    const pending = toolRoute({ tool: "callback", schema: Params, run })(request());
+    await vi.advanceTimersByTimeAsync(TOOL_BUDGET_MS + 10);
+    expect((await readBody(await pending)).status).toBe("pending");
+    expect(registered).toHaveLength(1); // registered before the key check answered
+
+    signIn();
+    for (let i = 0; i < registered.length; i += 1) await registered[i]!(); // as after() does, including ones added on the way
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c.name === SERVICE_RPC.toolCallFinish)).toHaveLength(1);
   });
 });
 
