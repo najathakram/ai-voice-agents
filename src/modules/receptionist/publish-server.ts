@@ -7,7 +7,7 @@ import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { agentMessage } from "./agent-screen";
 import { wordingProblems, type WordingProblem } from "./notice";
-import { currentFixedLinesSha256, type CompileInput } from "./compile";
+import { currentFixedLinesSha256, openingOf, type CompileInput } from "./compile";
 import { compileForAgent, type PublishDeps, type StoredRelease } from "./releases";
 import { providerToolName } from "./tool-names";
 import { TRANSFER_TOOL_NAME, validateTransferDestination } from "./transfer";
@@ -28,6 +28,10 @@ export interface PublishView {
   /** Published facts differ from what is live (or nothing is live yet and there are published facts). */
   hasChanges: boolean;
   hasKnowledge: boolean;
+  /** Q143: the opening the next publish sends (from the approved facts). */
+  nextOpening?: string;
+  /** Q143: the opening of the published release, only while callers really hear it (no unfinished update, no holding line). */
+  liveOpening?: string;
   /** Q131: why the approved facts cannot be sent, in words for the owner. */
   problem?: string;
   canRollBack: boolean;
@@ -42,6 +46,8 @@ interface AgentRow {
   id: string;
   publishedVersion: number | null;
   publishingReleaseId: string | null;
+  /** Q104: the holding line is answering. */
+  held: boolean;
 }
 
 export type Ctx =
@@ -65,7 +71,7 @@ async function loadDestination(tenantId: string): Promise<{ label: string; phone
 export async function compileForTenant(tenantId: string, tenant: { name: string; timezone: string }): Promise<Ctx> {
   const supabase = await createClient();
   const [agentQ, knowledge] = await Promise.all([
-    supabase.from("agents").select("id, published_version, publishing_release_id").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle(),
+    supabase.from("agents").select("id, published_version, publishing_release_id, service_hold_since").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle(),
     supabase.from("knowledge_versions").select("id, content, published_at").eq("tenant_id", tenantId).eq("status", "published").maybeSingle(),
   ]);
   if (agentQ.error || knowledge.error) return { error: "failed" };
@@ -74,6 +80,7 @@ export async function compileForTenant(tenantId: string, tenant: { name: string;
     id: agentQ.data.id as string,
     publishedVersion: (agentQ.data.published_version as number | null) ?? null,
     publishingReleaseId: (agentQ.data.publishing_release_id as string | null) ?? null,
+    held: Boolean(agentQ.data.service_hold_since),
   };
   const content = knowledge.data ? KnowledgeFactsSchema.safeParse(knowledge.data.content) : null;
   if (!knowledge.data || !content?.success) return { error: "no_knowledge", agent };
@@ -128,6 +135,8 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const unfinished = marked === null ? null : rels.data.some((r) => r.id === marked && r.status === "superseded") ? "rollback" : "publish";
     const live = rels.data.find((r) => r.status === "published");
     const liveConfig = live?.config as { agent?: unknown; tools?: unknown } | undefined;
+    const welcome = (liveConfig?.agent as { welcome_message?: unknown } | undefined)?.welcome_message;
+    const liveOpening = !missing && !unfinished && !ctx.agent.held && typeof welcome === "string" ? welcome : undefined;
     let hasChanges = unfinished !== null;
     let transfer: PublishView["transfer"] = null;
     if (!ctx.error && !unfinished) {
@@ -162,6 +171,8 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
       hasKnowledge,
       transfer,
       ...(problem ? { problem } : {}),
+      ...(ctx.error ? {} : { nextOpening: openingOf(ctx.compile.knowledge) }),
+      ...(liveOpening ? { liveOpening } : {}),
       // After an unfinished publish, Roll back sends the release that is still published again.
       canRollBack: unfinished === "publish" ? live !== undefined : rels.data.some((r) => r.status === "superseded"),
     };

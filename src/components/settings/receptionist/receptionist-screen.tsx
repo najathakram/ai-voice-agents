@@ -15,7 +15,7 @@ import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
 import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer, saveWording } from "@/modules/receptionist/agent-actions";
 import { formatCents } from "@/modules/billing/money";
-import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
+import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult, type Opening } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, StoredWording, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
 import type { PublishView } from "@/modules/receptionist/publish-server";
@@ -33,6 +33,7 @@ export interface ReceptionistScreenProps {
   knowledgeReadable: boolean;
   /** Q131: set only when the stored greeting or notice is refused. */
   wording: StoredWording | null;
+  opening: Opening | null;
   prices: PriceRow[] | null;
   transfer: TransferView | null | undefined;
   today: string;
@@ -110,6 +111,7 @@ function useEditing<T extends object>(onChange?: () => void) {
   const ask = (go: () => void) => (dirty ? setAsking(() => go) : go());
   return {
     editing,
+    dirty,
     setEditing,
     asking,
     begin,
@@ -157,6 +159,7 @@ function Status({ status, id, statusRef }: { status: StatusLine; id: string; sta
 }
 
 export function ReceptionistScreen(p: ReceptionistScreenProps) {
+  const [typing, setTyping] = useState(false);
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -167,10 +170,10 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
         </p>
       </div>
       <Wording wording={p.wording} revision={p.revision} />
-      <Faqs {...p} />
+      <Faqs {...p} onTyping={setTyping} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} />
-      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} />
+      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} opening={p.opening} revision={p.revision} typing={typing} />
       <section aria-labelledby="hours-heading" className={card}>
         <h2 id="hours-heading" className="text-lg font-semibold">Business hours</h2>
         <p className="text-sm text-muted-foreground">Your receptionist answers with your opening hours and books visits inside them.</p>
@@ -230,7 +233,7 @@ function Wording({ wording, revision }: { wording: StoredWording | null; revisio
   );
 }
 
-function Faqs(p: ReceptionistScreenProps) {
+function Faqs(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void }) {
   const ids = useId();
   const { busy, status, run } = useRun();
 
@@ -252,10 +255,14 @@ function Faqs(p: ReceptionistScreenProps) {
   );
 }
 
-function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
-  const { ids, busy, status, run } = p;
+function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void; ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
+  const { ids, busy, status, run, onTyping } = p;
   const tenantId = useTenantStamp();
-  const { editing, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  const { editing, dirty, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  useEffect(() => {
+    onTyping(dirty);
+    return () => onTyping(false);
+  }, [dirty, onTyping]);
   const canPublish = p.isOwner && p.hasDraft;
   return (
     <>

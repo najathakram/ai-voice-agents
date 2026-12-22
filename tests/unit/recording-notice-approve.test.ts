@@ -58,7 +58,7 @@ async function screen(): Promise<string> {
   return renderToStaticMarkup(
     createElement(ReceptionistScreen, {
       isOwner: true, faqs: k?.content?.faqs ?? [], revision: k?.revision ?? null, draftId: k?.draftId ?? null, hasDraft: k?.hasDraft ?? false, isLive: k?.isLive ?? false,
-      knowledgeReadable: k !== null && k.content !== null, wording: k?.wording ?? null, prices: [], transfer: null, publish: null, timezone: "America/Chicago", today: "2026-12-22",
+      knowledgeReadable: k !== null && k.content !== null, wording: k?.wording ?? null, opening: k?.opening ?? null, prices: [], transfer: null, publish: null, timezone: "America/Chicago", today: "2026-12-22",
     }),
   );
 }

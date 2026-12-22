@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { restoreFocusTo } from "@/components/customers/focus";
 import { formatDateTime } from "@/lib/format";
-import { publishReceptionist, rollBackReceptionist } from "@/modules/receptionist/agent-actions";
-import { agentMessage, transferNote } from "@/modules/receptionist/agent-screen";
+import { publishReceptionist, rollBackReceptionist, saveWording } from "@/modules/receptionist/agent-actions";
+import { agentMessage, transferNote, openingLabel, type Opening } from "@/modules/receptionist/agent-screen";
 import type { PublishView } from "@/modules/receptionist/publish-server";
 
 const card = "flex flex-col gap-4 rounded-lg border bg-card p-4";
@@ -25,7 +25,23 @@ const UNFINISHED = {
 } as const;
 
 /** What callers hear, kept in step with the receptionist: live version, unpublished changes, Publish and Roll back (owners). */
-export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; view: PublishView | null; timezone: string }) {
+export function PublishSection({
+  isOwner,
+  view,
+  timezone,
+  opening,
+  revision,
+  typing = false,
+}: {
+  isOwner: boolean;
+  view: PublishView | null;
+  timezone: string;
+  /** Q143: the words the call opens with; owners and managers (whoever sees this screen) may both save a draft. */
+  opening: Opening | null;
+  revision: number | null;
+  /** A question is half typed: a new draft would drop it. */
+  typing?: boolean;
+}) {
   const ids = useId();
   const router = useRouter();
   const tenantId = useTenantStamp();
@@ -35,6 +51,44 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
 
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  const statusLine = (
+    <p ref={statusRef} tabIndex={-1} role="status" className={`min-h-5 text-sm outline-none ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
+      {status?.text ?? ""}
+    </p>
+  );
+  async function useStandardNotice(greeting: string) {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const r = await saveWording({ tenantId, greeting, recordingNotice: "", revision });
+      setStatus(r.ok ? { text: "Saved as a draft with the standard notice. Approve it, then publish.", error: false } : { text: agentMessage(r.code), error: true });
+      // The button goes away with the old notice; focus stays on what happened.
+      if (r.ok) statusRef.current?.focus();
+      if (r.ok || (r.code !== "stale" && r.code !== "stale_tenant")) router.refresh();
+    } catch {
+      setStatus({ text: agentMessage("failed"), error: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+  const words = opening ? (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm [overflow-wrap:anywhere]" data-testid="opening">
+        <span className="font-medium">{openingLabel(opening, view?.liveOpening)}</span> “{opening.text}”
+      </p>
+      {opening.ownNotice ? (
+        <div>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined} onClick={() => useStandardNotice(opening.greeting)}>
+            Use the standard notice
+          </Button>
+        </div>
+      ) : null}
+      {opening.ownNotice && typing ? (
+        <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p>
+      ) : null}
+    </div>
+  ) : null;
   const heading = (
     <h2 id="publish-heading" className="text-lg font-semibold">
       What callers hear
@@ -52,6 +106,7 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
     return (
       <section aria-labelledby="publish-heading" className={card} data-testid="publish-section">
         {heading}
+        {words}
         {view.unfinished ? (
           <p className="text-sm" data-testid="publish-summary">
             {UNFINISHED[view.unfinished]}
@@ -62,6 +117,7 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
             ? <>Your receptionist can be published once your oiee number is connected. We connect it after you go live. <Link href="/setup" className="underline underline-offset-4">See setup</Link>.</>
             : "The phone service key has not been added yet. The platform admin adds it. Nothing is needed from you."}
         </p>
+        {opening ? statusLine : null}
       </section>
     );
   }
@@ -111,6 +167,7 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
           {view.unfinished ? "Update not finished" : view.live ? `Live: version ${view.live.version}` : "Nothing live yet"}
         </Badge>
       </div>
+      {words}
       <p className="text-sm" data-testid="publish-summary">
         {view.unfinished
           ? UNFINISHED[view.unfinished]
@@ -136,19 +193,17 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
       <p id={`${ids}-why`} className="text-sm text-muted-foreground">
         {why}
       </p>
-      <p role="status" className={`min-h-5 text-sm ${status?.error ? "text-destructive" : "text-muted-foreground"}`}>
-        {status?.text ?? ""}
-      </p>
+      {statusLine}
       <Dialog open={ask !== null} onOpenChange={(o) => !busy && !o && setAsk(null)}>
         <DialogContent onCloseAutoFocus={(e) => restoreFocusTo(lastAsk.current === "rollback" ? ROLLBACK_ID : PUBLISH_ID)(e)} data-testid="publish-dialog">
           <DialogHeader>
             <DialogTitle>{ask === "rollback" ? `${rollLabel}?` : "Publish to callers?"}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="[overflow-wrap:anywhere]">
               {ask === "rollback"
                 ? resend
                   ? "Callers will hear the version that was last published again, with its questions and answers. The update that did not finish is not sent. Your newer changes stay unsent until you publish."
                   : "Callers will hear the previous version again, with its questions and answers. Changes you published since then stop reaching callers until you publish again."
-                : `Callers will hear your greeting, approved questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}.${view.transfer ? (view.transfer.next ? ` Live transfer goes to ${view.transfer.next}.` : " Live transfer stays off.") : ""}`}
+                : `Callers will hear your approved questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}.${view.transfer ? (view.transfer.next ? ` Live transfer goes to ${view.transfer.next}.` : " Live transfer stays off.") : ""}${view.nextOpening ? ` The call opens with: “${view.nextOpening}”` : ""}`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-2">
