@@ -132,8 +132,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-066 testing: a test for a fix is run against the old code before it counts
 - Symptom: PR 27 was green with a new test for the stuck-calendar fix, but the test also passed without the fix.
 - Root cause: the test deleted the event straight from the fake's map instead of through the fake's own delete, so the fake gave the easy answer and the new path never ran.
-- Lesson: before a regression test counts, see it fail on the old code (revert the fix, or run both versions side by side); put a fake into a state only through its own methods, never by editing its data.
+- Lesson: before a regression test counts, see it fail on the old code (revert the fix); put a fake into a state only through its own methods, never by editing its data. A guard's precondition is set, read back and required each round, never left to chance; read which assertion failed before calling it a timing flake.
 - Guard: none (process); reviewers repeat the old-code run for every fix test.
+- Again (PR 170): a lock-order guard needed random ids to fall in one order and failed its own set-up check about 1 run in 1,024. Guard: tests/integration/scheduling-concurrency.test.ts requires the order in every round.
 
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
