@@ -161,9 +161,9 @@ describe("the billing job", () => {
     expect(r.errors).toBe(3);
   });
 
-  it("a notification that comes back failed (not delivered and not written down) counts as an error in the job", async () => {
+  it.each(["failed", "not_stored"] as const)("a notification that comes back %s counts as an error in the job", async (answer) => {
     const { d } = deps({
-      notifier: createRecordingNotifier("failed"),
+      notifier: createRecordingNotifier(answer),
       lapse: { listGraceOver: async () => [{ subscriptionId: "33333333-3333-4333-8333-333333333333", tenantId: "11111111-1111-4111-8111-111111111111", pastDueSince: "2026-12-01T00:00:00.000Z" }] },
     });
     const r = await runBillingJob(d);
@@ -394,6 +394,6 @@ describe("the alert function for the webhook and reconcile code", () => {
     await createBillingAlert(rec)("refund_failed", { tenant_id: T, d4_id: "22222222-2222-4222-8222-222222222222" });
     expect(rec.sent).toHaveLength(1);
     expect(rec.sent[0]).toMatchObject({ kind: "refund_failed", subjectId: "22222222-2222-4222-8222-222222222222" });
-    await expect(createBillingAlert(createRecordingNotifier("failed"))("billing_job_stale", { job: "billing-job" })).rejects.toThrow("billing_alert_failed");
+    await expect(createBillingAlert(createRecordingNotifier("not_stored"))("billing_job_stale", { job: "billing-job" })).rejects.toThrow("billing_alert_failed");
   });
 });
