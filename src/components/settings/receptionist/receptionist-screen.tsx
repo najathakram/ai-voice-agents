@@ -264,6 +264,12 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
     onTyping(dirty);
     return () => onTyping(false);
   }, [dirty, onTyping]);
+  // The form opens under the whole list: taking the focus also scrolls it into view.
+  const questionRef = useRef<HTMLInputElement>(null);
+  const formKey = editing ? (editing.id ?? "new") : null;
+  useEffect(() => {
+    if (formKey !== null) questionRef.current?.focus();
+  }, [formKey]);
   const canPublish = p.isOwner && p.hasDraft;
   return (
     <>
@@ -302,7 +308,7 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-q`}>Question</Label>
-            <Input id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
+            <Input ref={questionRef} id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-a`}>Answer</Label>
