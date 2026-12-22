@@ -196,7 +196,8 @@ const originOf = (url: unknown): string | null => {
 
 /** A tool Phonic holds under one of our names that is not ours to change: another type, or a webhook tool at another origin. */
 export function foreignTool(existing: Record<string, unknown>, ours: Record<string, unknown>): boolean {
-  if (existing.type !== ours.type) return true;
+  // A read without a type is unknown, not foreign: refusing it would stop every publish, repair and restore.
+  if (existing.type !== undefined && existing.type !== ours.type) return true;
   if (ours.type === TRANSFER_TYPE) return false; // no endpoint to compare
   const origin = originOf(ours.endpoint_url);
   return origin === null || originOf(existing.endpoint_url) !== origin;

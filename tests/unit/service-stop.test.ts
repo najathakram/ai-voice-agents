@@ -535,9 +535,9 @@ describe("the failed switch alert email (Q126)", () => {
     return mails[0]!;
   };
 
-  it("a switch that was needed and failed says the agent may still answer as before", async () => {
+  it.each(["failWrites", "ignoreWrites"] as const)("a switch that was needed and failed (%s) says the agent may still answer as before", async (how) => {
     const w = hold();
-    w.live.state.failWrites = true;
+    w.live.state[how] = true;
     await w.run();
     expect(await mail(w.notifier.sent.at(-1)!.dedupeKey)).toContain("could not be switched to the holding line, so it may still answer as before");
   });

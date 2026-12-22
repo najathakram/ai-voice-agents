@@ -4,8 +4,8 @@
  *
  * Order, inside one per-business lease: validate, check the platform has a Phonic key, read the business's agent row, check the
  * number is free, then Phonic: find an agent a crashed attempt left under our slug (else create one) with the holding greeting
- * and no tools; revoke the old tool credential; create or update ALL of this business's tools (names carry the agent id) with
- * the header `Authorization: Bearer <agent id>.<secret>`; then ONE service-only database function, which needs the live lease,
+ * and no tools; read every tool (one that is not ours stops here); revoke the old tool credential; create or update ALL of this
+ * business's tools (names carry the agent id) with the header `Authorization: Bearer <agent id>.<secret>`; then ONE service-only database function, which needs the live lease,
  * activates the row, links the number and stores the secret's HASH. The secret is minted here, goes to Phonic once in the tools'
  * headers and is never stored, logged, returned or audited. Until the last step there is no live credential: the screen says
  * the connection did not finish and publishing is refused. An active agent is never replaced: only its number moves, or its
@@ -177,6 +177,16 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: s
     }
     if (!projectId) return fail("unreadable");
 
+    // Every tool is read before the old credential is revoked or any tool is written: one that is not ours stops here (Q94).
+    const tools: { tool: ReturnType<typeof providerTool>; id: string | null }[] = [];
+    for (const def of allToolDefinitions(deps.toolsBaseUrl)) {
+      const tool = providerTool(def, agentId);
+      const got = await deps.phonic.getTool(tool.name, deps.project);
+      if (got.ok && foreignTool(got.data.fields, tool)) return fail("tool_conflict");
+      if (!got.ok && got.reason !== "not_found") return fail(phonicReason(got.reason));
+      tools.push({ tool, id: got.ok ? got.data.id : null });
+    }
+
     const secret = deps.newSecret();
     if (row) {
       // The old secret stops working before the new one is written anywhere; until the last step nothing is live.
@@ -186,20 +196,16 @@ export async function connectAgent(deps: ConnectDeps, tenantId: string, typed: s
       numberOnly = false; // the old credential is revoked: a failure from here on leaves the connection unfinished
     }
     const headers = { Authorization: `Bearer ${agentId}.${secret}` };
-    for (const def of allToolDefinitions(deps.toolsBaseUrl)) {
-      const tool = { ...providerTool(def, agentId), endpoint_headers: headers };
-      const got = await deps.phonic.getTool(tool.name, deps.project);
-      if (got.ok) {
-        if (foreignTool(got.data.fields, tool)) return fail("tool_conflict");
-        const patch: Record<string, unknown> = { ...tool };
-        delete patch.type; // a tool's type cannot be changed
-        const updated = await write(() => deps.phonic.updateTool(got.data.id, patch));
-        if (!updated.ok) return fail(phonicReason(updated.reason));
-      } else if (got.reason === "not_found") {
+    for (const { tool: plain, id } of tools) {
+      const tool = { ...plain, endpoint_headers: headers };
+      if (id === null) {
         const created = await write(() => deps.phonic.createTool(deps.project, tool));
         if (!created.ok) return fail(created.reason === "conflict" ? "tool_conflict" : phonicReason(created.reason));
       } else {
-        return fail(phonicReason(got.reason));
+        const patch: Record<string, unknown> = { ...tool };
+        delete patch.type; // a tool's type cannot be changed
+        const updated = await write(() => deps.phonic.updateTool(id, patch));
+        if (!updated.ok) return fail(phonicReason(updated.reason));
       }
     }
     return await save(deps, tenantId, agentId, projectId, providerAgentId, number, secretHash(secret), token, fail);

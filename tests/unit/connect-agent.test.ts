@@ -159,7 +159,7 @@ describe("connectAgent", () => {
     const w = world();
     const out = await connectAgent(w.deps, TENANT, NUMBER);
     expect(out).toEqual({ ok: true, value: { state: "connected", agentId: NEW_ID } });
-    expect(ops(w)).toEqual(["getAgent", "createAgent", "getAgent", ...TOOLS.flatMap(() => ["getTool", "createTool"])]);
+    expect(ops(w)).toEqual(["getAgent", "createAgent", "getAgent", ...TOOLS.map(() => "getTool"), ...TOOLS.map(() => "createTool")]);
     expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend, SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]); // no row yet: nothing to revoke
     expect(argOf<{ nameOrId: string; project: string }>(w, "getAgent")).toEqual({ nameOrId: agentSlug(TENANT), project: "main" });
     expect(agentSlug(TENANT)).toBe(`oiee-${TENANT}`);
@@ -252,16 +252,26 @@ describe("connectAgent", () => {
     expect(await connectAgent(world({ createTool: { ok: false, reason: "conflict" } }).deps, TENANT, NUMBER)).toMatchObject({ ok: false, reason: "tool_conflict" });
   });
 
-  it("a same-named tool of another type, even at our address, is a conflict and is not updated, on connect and on repair (Q94)", async () => {
-    const name = providerToolName(TOOLS[0]!, ROW_ID);
-    const url = allToolDefinitions(BASE)[0]!.endpoint_url;
-    const existingTools = { [name]: { name, type: "built_in_transfer_to_phone_number", endpoint_url: url } };
-    for (const [typed, options] of [[NUMBER, {}], [null, { repair: true }]] as const) {
-      const w = world({ row: typed === null ? ACTIVE : { ...ACTIVE, status: "draft" }, existingTools });
-      expect(await connectAgent(w.deps, TENANT, typed, options)).toMatchObject({ ok: false, reason: "tool_conflict" });
+  it.each([
+    ["of another type at our own address", { type: "custom_websocket", endpoint_url: `${BASE}/api/tools/book_visit` }],
+    ["at another address", { type: "custom_webhook", endpoint_url: "https://elsewhere.example.test/api/tools/book_visit" }],
+  ])("a LAST tool %s refuses repair and connect before the revoke and before any tool write (Q94)", async (_what, held) => {
+    expect(TOOLS.at(-1)).toBe("book_visit");
+    const existingTools: Record<string, Record<string, unknown>> = Object.fromEntries(
+      TOOLS.map((n) => [providerToolName(n, ROW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }]),
+    );
+    existingTools[providerToolName("book_visit", ROW_ID)] = held;
+    const repair = world({ row: ACTIVE, existingTools });
+    const repaired = await connectAgent(repair.deps, TENANT, null, { repair: true });
+    const draft = world({ row: { ...ACTIVE, status: "draft" }, existingTools });
+    const connected = await connectAgent(draft.deps, TENANT, NUMBER);
+    for (const w of [repair, draft]) {
+      expect(fns(w)).not.toContain(SERVICE_RPC.agentConnectRevoke);
       expect(ops(w)).not.toContain("updateTool");
       expect(ops(w)).not.toContain("createTool");
     }
+    expect(repaired).toEqual({ ok: false, reason: "tool_conflict", changed: true, numberOnly: true });
+    expect(connected).toEqual({ ok: false, reason: "tool_conflict", changed: true });
   });
 
   it("a slug whose agent another business holds is never touched: no write anywhere", async () => {
@@ -417,7 +427,7 @@ describe("connectAgent", () => {
   it("a failed first connect and its retry use the same agent id, so the retry reuses the tools it left", async () => {
     const first = world({ createTool: { ok: false, reason: "unavailable" } });
     expect(await connectAgent(first.deps, TENANT, NUMBER)).toMatchObject({ ok: false });
-    const second = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }])) });
+    const second = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { endpoint_url: `${BASE}/api/tools/${n}` }])) });
     const out = await connectAgent(second.deps, TENANT, NUMBER);
     expect(out).toMatchObject({ ok: true, value: { agentId: NEW_ID } });
     expect(second.calls.filter((c) => c.op === "createTool")).toHaveLength(0);
