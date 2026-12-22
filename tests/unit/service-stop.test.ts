@@ -7,7 +7,8 @@ import { runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
 import { currentFixedLinesSha256 } from "@/modules/receptionist/compile";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
-import { compileForAgent } from "@/modules/receptionist/releases";
+import { compileForAgent, publishRelease } from "@/modules/receptionist/releases";
+import { providerToolName } from "@/modules/receptionist/tool-names";
 import { KnowledgeContentSchema, SERVICE_RPC } from "@/modules/receptionist/types";
 import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
 import { FakeSms, makeCallerJob, makeOwnerJob, NOON } from "../support/fake-sms";
@@ -22,6 +23,8 @@ const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const OUT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const DANGER = "If anyone is in danger, get to a safe place and call 911.";
+/** The fixed lines hash before the recording notice (Q88): releases already published carry it. */
+const BEFORE_Q88 = "fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4";
 const GREETING = `Thanks for calling. ${DANGER} We cannot take your call right now. Please try again later. Goodbye.`;
 
 type Row = Record<string, unknown>;
@@ -154,7 +157,10 @@ describe("the holding line words", () => {
     expect(HOLDING_PROMPT).toContain(`For any other emergency, say only this: ${DANGER} `);
     expect(HOLDING_PROMPT).toContain(`say once: ${DANGER} We cannot take your call right now. Please try again later. Goodbye. `);
     expect(HOLDING_PROMPT).not.toContain("I will ask someone");
-    expect(currentFixedLinesSha256()).toBe("fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4");
+    // The holding line takes nothing from the caller, so it plays no recording notice.
+    expect(`${HOLDING_GREETING} ${HOLDING_PROMPT}`).not.toContain(FIXED_LINES.recording_notice.en);
+    expect(HOLDING_PROMPT).not.toContain("decline_recording");
+    expect(currentFixedLinesSha256()).toBe("9e667018a73e99c98b3294386b7585a84dbf11b7e9d3203556f83b20c281eb5a");
   });
 });
 
@@ -384,8 +390,10 @@ describe("switching the live agent", () => {
   });
 });
 
+const DECLINE = () => providerToolName("decline_recording", auth.agentId);
+
 /** A held business that paid again: its published release, made before the fixed lines last changed, and Phonic as it is now. */
-function published(options: { missingTool?: boolean } = {}) {
+function published(options: { missingTool?: boolean; beforeNotice?: boolean } = {}) {
   const compiled = compileForAgent(
     {
       tenant: { name: "Example Plumbing", timezone: "America/Chicago" },
@@ -399,6 +407,12 @@ function published(options: { missingTool?: boolean } = {}) {
     auth.agentId,
   );
   const config = { agent: compiled.agent, tools: compiled.tools } as unknown as { agent: Record<string, unknown>; tools: ({ name: string } & Record<string, unknown>)[] };
+  if (options.beforeNotice) {
+    // As published before Q88: no notice in the greeting, no decline tool.
+    config.tools = config.tools.filter((t) => t.name !== DECLINE());
+    config.agent.tools = (config.agent.tools as string[]).filter((n) => n !== DECLINE());
+    config.agent.welcome_message = "Thanks for calling Example Plumbing.";
+  }
   const agent: Record<string, unknown> = { welcome_message: HOLDING_GREETING, system_prompt: HOLDING_PROMPT, tools: [] };
   const phonic = {
     getAgent: async () => ({ ok: true, data: { ...agent, id: "p", projectId: "x", project: "main", generateWelcomeMessage: false } }),
@@ -411,7 +425,7 @@ function published(options: { missingTool?: boolean } = {}) {
   database.tables.agents = [{ id: auth.agentId, tenant_id: OUT, provider: "phonic", provider_agent_id: "p", status: "active", service_hold_since: at(-3) }];
   database.tables.agent_releases = [{ id: "rel-1", tenant_id: OUT, agent_id: auth.agentId, status: "published" }];
   const release = {
-    id: "rel-1", tenantId: OUT, agentId: auth.agentId, status: "published", config, fixedLinesSha256: "0".repeat(64), providerAgentId: "p",
+    id: "rel-1", tenantId: OUT, agentId: auth.agentId, status: "published", config, fixedLinesSha256: options.beforeNotice ? BEFORE_Q88 : "0".repeat(64), providerAgentId: "p",
   };
   const deps = {
     service: asClient(database) as never, phonic, load: async () => release, toolsBaseUrl: "https://app.example.test",
@@ -433,6 +447,24 @@ describe("restoring through the billing job's own wiring and the real publishRel
     expect(summary).toMatchObject({ restored: 1, failed: 0 });
     expect(w.agent.system_prompt).toBe(w.config.agent.system_prompt);
     expect(w.database.tables.agents![0]!.service_hold_since).toBeNull();
+  });
+
+  it("a restore brings back the recording notice and its tool", async () => {
+    const w = published();
+    await step(w);
+    expect(w.agent.welcome_message).toContain(FIXED_LINES.recording_notice.en);
+    expect(w.agent.tools).toContain(DECLINE());
+  });
+
+  it("a release from before the recording notice comes back without it; the owner cannot roll back to it", async () => {
+    const w = published({ beforeNotice: true });
+    expect(await publishRelease(w.deps as never, OUT, "rel-1", null, true)).toEqual({ ok: false, reason: "fixed_lines_changed" });
+    expect(w.agent.welcome_message).toBe(HOLDING_GREETING);
+    const { summary } = await step(w);
+    expect(summary).toMatchObject({ restored: 1, failed: 0 });
+    expect(w.agent.welcome_message).toBe("Thanks for calling Example Plumbing.");
+    expect(w.agent.tools).not.toContain(DECLINE());
+    expect(w.agent.tools).not.toEqual([]);
   });
 
   it("a restore that needs a person says why in the alert, and keeps the mark", async () => {
