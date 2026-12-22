@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-247 tasks: 9 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 197 done.
+247 tasks: 8 in progress; 21 waiting on the owner; 20 queued; 0 waiting for the merge; 198 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (9)
+## In progress (8)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -17,9 +17,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | P64 | Hosted sign-up opening (C2): PR-1 neutral auth answers and sign-up flag, PR-2 Turnstile captcha, hosted config | Open sign-up on staging, then production after run A, soak, Terms and E01 | IN_PROGRESS | nothing | 8h | 2026-12-24 | Panel Full 2026-12-18 O1 amended (local decision); PR-1 builder started; owner boxes 1-6 open; PR 138 (PR-1) merged 3bbd6c5 2026-12-18 with owner-approved text; PR-2 Turnstile building; owner: open only after captcha live and lawyer-checked Terms; PR 140 (P... |
 | 5 | Q117 | Safety-word check: concurrent different-reason race can raise two urgent alerts (atomic SQL insert-if-none) | Safety-word check | IN_PROGRESS | nothing | 1h | 2026-12-28 | PR 148 review 2026-12-18; builder started 2026-12-22, branch fix/q117-one-urgent-alert; PR 168 open |
 | 6 | Q118 | Flaky e2e: settings-receptionist.spec.ts mobile duplicate-match (Q63, Q96 F17, line ~409) passes on retry; also scheduling-concurrency (vii) timing flake seen on PR 152 CI | Flaky e2e | IN_PROGRESS | nothing | 1h | 2026-12-28 | CI 2026-12-18; PR 161 fixes the mobile half (phones drew a streamed page twice); the scheduling-concurrency flake is still open; PR 161 merged 965ab3d (phones no longer draw a streamed page twice); three phone tests then passed only on retry (a click before... |
-| 7 | Q127 | Team screen: changing or removing someone already removed blames the owner's role; a removed member stays active in Scheduling, so their calendar still counts for setup step 3 | Say the person is gone, and stop counting a removed member's calendar | IN_PROGRESS | nothing | 2h | 2026-12-24 | builder report on PR 163, 2026-12-22; being built on fix/q127-team-removed-person, PR 171 open and in CI; date moved 2026-12-22: not merged yet; PR 171 approved by the lead, merges right after PR 166 |
-| 8 | Q129 | First payment is held when the setup Price changed after checkout: the handler looks for the plan's current setup Price, so a buyer correctly billed the old Price is held as setup_line_missing and is never announced as paid | Recognise the setup line that was agreed at Checkout | IN_PROGRESS | Q119 | 2h | 2026-12-24 | High: needed before any setup price change and before trials are switched on. Source: review of PR 166; added 2026-12-22; the date is a planning guess |
-| 9 | Q130 | The hourly sweep adds a setup item to an unpaid trial subscription made by hand in Stripe when the business has a setup amount from an earlier Checkout, without looking at payment history | Add the setup item only for the subscription that came out of our own Checkout | IN_PROGRESS | Q119 | 1h | 2026-12-24 | Same PR as Q129. Source: review of PR 166. Before customer 1 if a trial is ever set up by hand; added 2026-12-22; the date is a planning guess |
+| 7 | Q129 | First payment is held when the setup Price changed after checkout: the handler looks for the plan's current setup Price, so a buyer correctly billed the old Price is held as setup_line_missing and is never announced as paid | Recognise the setup line that was agreed at Checkout | IN_PROGRESS | Q119 | 2h | 2026-12-24 | High: needed before any setup price change and before trials are switched on. Source: review of PR 166; added 2026-12-22; the date is a planning guess |
+| 8 | Q130 | The hourly sweep adds a setup item to an unpaid trial subscription made by hand in Stripe when the business has a setup amount from an earlier Checkout, without looking at payment history | Add the setup item only for the subscription that came out of our own Checkout | IN_PROGRESS | Q119 | 1h | 2026-12-24 | Same PR as Q129. Source: review of PR 166. Before customer 1 if a trial is ever set up by hand; added 2026-12-22; the date is a planning guess |
 
 ## Waiting on the owner (21)
 
@@ -72,7 +71,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | Q128 | Phone pages while they load: early taps on a first visit on a slow phone do nothing for a median 0.9 to 1.8 s; the customer page scrolls by itself on a full load; calls/outcome-chips.tsx scrolls on mount in the same way | Look again on real phones after the first live business | NOT_STARTED | P72 | 2h | 2027-01-31 | added 2026-12-22; the date is a planning guess; the scroll behind the lost taps fixed in PR 169 was reproduced on a production build, and six flaky customer-screen tests are inferred to share that cause |
 | 20 | Q131 | Custom recording notice check: some notices that say calls are not recorded are still accepted, and one ordinary notice that offers the choice is refused | Refuse every notice that says calls are not recorded and accept the ordinary one that offers the choice | NOT_STARTED | nothing | 2h | 2027-01-15 | Source: review of PR 158. Needed before any business writes its own notice; customer 1 uses the standard one. Added 2026-12-22; the date is a planning guess |
 
-## Done (197)
+## Done (198)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -273,3 +272,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 195 | Q119 | Trial: setup Price change mid-trial with a lost checkout event charges the new price; compare prices.retrieve to checkout_setup_cents before creating the item | Trial setup price drift | DONE | Q99 | 1h | 2026-12-28 | PR 155 review 2026-12-18; builder started 2026-12-22, branch fix/q119-setup-price-drift; PR 166 passed its Opus review, last push running; PR 166 merged a0a2b5d, one Opus review, passed |
 | 196 | Q125 | Follow-ups from the PR 151 review: Resend on an expired invite gives an owner a false reason; an inactive person's calendar marks setup step 3 done; remove an unused line that promises callers a text | Fix the three follow-ups from the review | DONE | nothing | 1h | 2026-12-23 | PR 151 review 2026-12-21; PR 163 merged d16cf55. |
 | 197 | Q126 | Follow-ups from the PR 157 review: test the tenant filter on the Today any-calls read; a stopped business with no stored calls must not say No calls yet; the switch-failed email must not say an agent already on the holding line may still answer as before | Fix the three follow-ups from the review | DONE | nothing | 1h | 2026-12-23 | PR 157 review 2026-12-21; PR 165 open; first review failed on one point (connect and repair cancelled the tool secret before the name check), fix under way; PR 165 merged f762d3a after one failed review and a lead check. |
+| 198 | Q127 | Team screen: changing or removing someone already removed blames the owner's role; a removed member stays active in Scheduling, so their calendar still counts for setup step 3 | Say the person is gone, and stop counting a removed member's calendar | DONE | nothing | 2h | 2026-12-24 | builder report on PR 163, 2026-12-22; being built on fix/q127-team-removed-person, PR 171 open and in CI; date moved 2026-12-22: not merged yet; PR 171 approved by the lead, merges right after PR 166; PR 171 merged 552c161, source read by the lead, 0 flaky ... |
