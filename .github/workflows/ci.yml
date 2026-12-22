@@ -86,12 +86,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - *pnpm
+      - *node
+      - *install
       - name: Dependency audit (production, high and above)
         run: pnpm audit:gate
       - name: Applied migrations are never edited
@@ -152,6 +149,7 @@ jobs:
 
   # `if: always()` so these are never skipped: GitHub counts a skipped required check as passed. A part that failed,
   # was cancelled, timed out or was skipped is not `success`, so the check goes red.
+  # After a failure use "Re-run failed jobs", never one shard alone: GitHub does not document what these jobs then see.
   verify:
     needs: [checks, integration]
     if: always()
