@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cancelInvitation, resendInvitation } from "@/modules/team/actions";
+import { cancelInvitation, changeMemberRole, removeMember, resendInvitation, restoreMember } from "@/modules/team/actions";
 import { teamMessage } from "@/modules/team/model";
 import { AuthorizationError } from "@/modules/tenancy/context";
 
@@ -41,6 +41,28 @@ describe.each([
     fake.requireRole.mockRejectedValue(new AuthorizationError("forbidden" as never));
     expect(await action(input)).toEqual({ ok: false, code: "forbidden" });
     expect(fake.send).not.toHaveBeenCalled();
+    expect(fake.rpc).not.toHaveBeenCalled();
+  });
+});
+
+/** Q127: after `requireRole` proved the owner, the database's `not_found` is not "you are not an owner". */
+const GONE = "This person is no longer on the team, or your own access changed. The list now shows the latest.";
+const person = { tenantId: "t-1", userId: "22222222-2222-4222-8222-222222222222" };
+
+describe.each([
+  ["change the role of", () => changeMemberRole({ ...person, role: "manager", expectedRole: "staff" })],
+  ["remove", () => removeMember(person)],
+  ["undo the removal of", () => restoreMember({ ...person, role: "staff" })],
+])("%s a person", (_, action) => {
+  it("an owner is told the person is gone or their own access changed", async () => {
+    const r = await action();
+    expect(r).toEqual({ ok: false, code: "member_gone" });
+    expect(r.ok ? "" : teamMessage(r.code)).toBe(GONE);
+  });
+
+  it("someone who is not an owner is still told that, and nothing is touched", async () => {
+    fake.requireRole.mockRejectedValue(new AuthorizationError("forbidden" as never));
+    expect(await action()).toEqual({ ok: false, code: "forbidden" });
     expect(fake.rpc).not.toHaveBeenCalled();
   });
 });
