@@ -15,7 +15,7 @@ import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
 import { endedPayload, signedHeaders } from "../support/phonic-fixtures";
-import { createTenant, deleteTenant, type SyntheticTenant } from "../support/local-db";
+import { createMemberSession, createTenant, deleteTenant, type SyntheticTenant } from "../support/local-db";
 import { ownerSql } from "../support/owner-sql";
 import { db, defineWorld, type Env } from "../support/scheduling-world";
 
@@ -26,6 +26,8 @@ vi.mock("@/modules/scheduling/voice-deps", () => ({
 
 const { POST: check } = await import("@/app/api/tools/check_availability/route");
 const { POST: book } = await import("@/app/api/tools/book_visit/route");
+const { POST: callbackTool } = await import("@/app/api/tools/callback/route");
+const { POST: leadTool } = await import("@/app/api/tools/lead/route");
 
 const w = defineWorld("voice-booking");
 const CALLER = "+15550100061";
@@ -468,6 +470,77 @@ describe("after the call (19) and the logs (18)", () => {
     for (const secret of secrets.values()) expect(all).not.toContain(secret);
     for (const needle of [CALLER, CALLER.slice(2), NAME, "Patricia Example", ADDRESS]) expect(all).not.toContain(needle);
   });
+});
+
+describe("after the call: one owner email per alert (X6, protective emails on)", () => {
+  const extraUsers: string[] = [];
+  let owners: string[] = [];
+  let otherOwner = "";
+
+  beforeAll(async () => {
+    const second = await createMemberSession(db, w.tenantId, "owner");
+    otherOwner = (await createMemberSession(db, other.tenantId, "owner")).userId;
+    owners = [w.owner.userId, second.userId];
+    extraUsers.push(second.userId, otherOwner);
+  });
+  afterAll(async () => {
+    for (const id of extraUsers) await db.auth.admin.deleteUser(id);
+  });
+
+  const emailIds = async (userId: string) =>
+    (await db.from("notification_deliveries").select("notification_id").eq("user_id", userId).eq("channel", "email")).data!.map((d) => d.notification_id as string);
+  /** The alert kinds this person has been emailed since `before`. */
+  async function emailedSince(userId: string, before: string[]) {
+    const fresh = (await emailIds(userId)).filter((id) => !before.includes(id));
+    if (fresh.length === 0) return [];
+    const notes = await db.from("notifications").select("event_id").in("id", fresh);
+    const events = await db.from("notification_events").select("id, kind").in("id", notes.data!.map((n) => n.event_id));
+    return notes.data!.map((n) => events.data!.find((e) => e.id === n.event_id)!.kind as string).sort();
+  }
+  const snapshot = async () => ({ first: await emailIds(owners[0]!), second: await emailIds(owners[1]!), other: await emailIds(otherOwner) });
+
+  /** The real post-call path: webhook, inbox, then every link function in the worker's order. */
+  async function endCall(c: string, tenant: SyntheticTenant = w.tenant) {
+    const raw = JSON.stringify(endedPayload({ conversationId: c, agentId: tenant.providerAgentId, projectId: tenant.providerProjectId, from: CALLER }));
+    expect((await ingestPhonicWebhook(raw, signedHeaders(raw, process.env.PHONIC_WEBHOOK_SECRET!))).status).toBe(200);
+    for (let i = 0; i < 10; i += 1) if ((await processInboxBatch({ batch: 50 }, db)).claimed === 0) break;
+    const call = await db.from("calls").select("id").eq("tenant_id", tenant.tenantId).eq("provider_conversation_id", c).single();
+    expect(call.error).toBeNull();
+  }
+  async function bookedOn(c: string) {
+    const { day } = await scene(false);
+    const { starts } = await offered(c, day);
+    expect((await post(book, c, bookParams(starts[0]!))).body?.status).toBe("ok");
+    await settled(c);
+  }
+  const askCallback = async (c: string) => expect((await post(callbackTool, c, { reason: "a question about the estimate" })).body?.status).toBe("ok");
+  const takeJob = async (c: string, tenant: SyntheticTenant = w.tenant) =>
+    expect((await post(leadTool, c, { caller_name: NAME, scope: "synthetic job" }, { tenant })).body?.status).toBe("ok");
+
+  it.each([
+    ["a booked call", [bookedOn], ["visit_booked"]],
+    ["a callback only", [askCallback], ["call_needs_you"]],
+    ["a job only", [takeJob], ["call_needs_you"]],
+    ["a booking and a callback", [bookedOn, askCallback], ["call_needs_you", "visit_booked"]],
+  ] as const)("%s: each owner is emailed exactly %s", async (_label, steps, kinds) => {
+    const c = conv();
+    const before = await snapshot();
+    for (const step of steps) await step(c);
+    await endCall(c);
+    expect(await emailedSince(owners[0]!, before.first)).toEqual(kinds);
+    expect(await emailedSince(owners[1]!, before.second)).toEqual(kinds);
+    expect(await emailedSince(otherOwner, before.other)).toEqual([]);
+  }, T);
+
+  it("another business's booked visit under the same conversation id does not hide this business's job", async () => {
+    const c = conv();
+    await bookedOn(c);
+    const before = await snapshot();
+    await takeJob(c, other);
+    await endCall(c, other);
+    expect(await emailedSince(otherOwner, before.other)).toEqual(["call_needs_you"]);
+    expect(await emailedSince(owners[0]!, before.first)).toEqual([]);
+  }, T);
 });
 
 // Local helper: a hold through the engine for a member (a visit taken by a person), as the calendar screen does.

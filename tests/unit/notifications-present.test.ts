@@ -314,3 +314,11 @@ describe("why a call alert was raised", () => {
     expect(renderEmail("new_job", { ...ctx, callReason: "failed" }).subject).toBe("A new job came in from a call");
   });
 });
+
+describe("urgent_call settings sentence", () => {
+  it("says the safety-word check can mark a call urgent and can miss things", () => {
+    expect(KIND_INFO.urgent_call.sentence).toBe(
+      "A caller reports a gas smell, a carbon monoxide alarm or an emergency, or is waiting on a booking. We also mark a call urgent if the caller said words like gas leak or fire and your receptionist missed it. This check can miss things, so look through your calls too.",
+    );
+  });
+});
