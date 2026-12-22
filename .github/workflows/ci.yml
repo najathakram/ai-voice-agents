@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       CI: "true"
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
@@ -50,8 +50,6 @@ jobs:
         run: pnpm test:rls
       - name: Integration (local Supabase)
         run: pnpm test:integration
-      - name: Q118 temporary - 200 runs of (xi), then break its lock order on purpose
-        run: bash scripts/q118-tmp/run.sh
 
   guards:
     name: guards (audit, migrations, test tamper)
