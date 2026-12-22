@@ -222,14 +222,19 @@ export async function publishRelease(
   tenantId: string,
   releaseId: string,
   actorId: string | null = null,
-  /** The owner's roll back after an unfinished publish: the release that is still published is sent again. */
-  resend = false,
+  /**
+   * true: the owner's roll back after an unfinished publish, the release that is still published is sent again.
+   * "restore" (Q104, the service hold only): the published release goes back to a business that is in service again, whatever
+   * fixed lines it was made with, since it is what callers heard before; any other release is refused.
+   */
+  resend: boolean | "restore" = false,
 ): Promise<ReleaseResult<{ version: number }>> {
   const first = await deps.load(tenantId, releaseId);
   if (!first) return { ok: false, reason: "not_found" };
-  const sendable = (status: string) => status === "approved" || status === "superseded" || (resend && status === "published");
+  const restore = resend === "restore";
+  const sendable = (status: string) => (restore ? status === "published" : status === "approved" || status === "superseded" || (resend && status === "published"));
   if (!sendable(first.status)) return { ok: false, reason: "not_publishable" };
-  const guard = rollbackGuard(first, { fixedLinesSha256: currentFixedLinesSha256() });
+  const guard = rollbackGuard(first, { fixedLinesSha256: restore ? first.fixedLinesSha256 : currentFixedLinesSha256() });
   if (!guard.ok) return guard;
   const checked = checkStoredConfig(first.config, deps.toolsBaseUrl, first.agentId, await deps.transferDestination(tenantId));
   if (!checked.ok) return checked;

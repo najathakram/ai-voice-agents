@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isInService } from "@/modules/billing/service-state";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
-import type { CompileInput } from "./compile";
+import { currentFixedLinesSha256, type CompileInput } from "./compile";
 import { compileForAgent, type PublishDeps, type StoredRelease } from "./releases";
 import { providerToolName } from "./tool-names";
 import { TRANSFER_TOOL_NAME, validateTransferDestination } from "./transfer";
@@ -109,7 +109,7 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     const missing = !connected ? "agent" : !key ? "key" : null;
     const rels = await supabase
       .from("agent_releases")
-      .select("id, status, config, updated_at")
+      .select("id, status, config, updated_at, fixed_lines_sha256")
       .eq("tenant_id", tenantId)
       .eq("agent_id", ctx.agent.id)
       .in("status", ["published", "superseded"])
@@ -124,7 +124,9 @@ export async function loadPublishView(tenantId: string, tenant: { name: string; 
     let transfer: PublishView["transfer"] = null;
     if (!ctx.error && !unfinished) {
       const c = compileForAgent(ctx.compile, ctx.agent.id);
-      hasChanges = !liveConfig || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
+      // Old fixed lines count as a change (Q104: a restore may send such a release), so the owner can publish the current ones.
+      hasChanges =
+        !liveConfig || live?.fixed_lines_sha256 !== currentFixedLinesSha256() || !isDeepStrictEqual({ agent: c.agent, tools: c.tools }, { agent: liveConfig.agent, tools: liveConfig.tools });
       // The number a transfer tool in a list of tools dials, by this agent's provider name.
       const phoneIn = (tools: unknown): string | null => {
         const t = Array.isArray(tools) ? (tools.find((x) => x?.name === providerToolName(TRANSFER_TOOL_NAME, ctx.agentId)) as { phone_number?: unknown } | undefined) : undefined;

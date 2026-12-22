@@ -7,6 +7,8 @@ import { runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
 import { currentFixedLinesSha256 } from "@/modules/receptionist/compile";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
+import { compileForAgent } from "@/modules/receptionist/releases";
+import { KnowledgeContentSchema, SERVICE_RPC } from "@/modules/receptionist/types";
 import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
 import { FakeSms, makeCallerJob, makeOwnerJob, NOON } from "../support/fake-sms";
 
@@ -39,6 +41,7 @@ function world(tables: Record<string, Row[]> = {}) {
         in: (c: string, v: unknown[]) => ((rows = rows.filter((r) => v.includes(r[c]))), q),
         order: () => q,
         limit: () => q,
+        not: (c: string, _op: string, v: unknown) => ((rows = rows.filter((r) => (r[c] ?? null) !== v)), q),
         maybeSingle: async () => answer(rows[0] ?? null),
         then: (ok: (v: unknown) => void) => ok(answer(rows)),
       };
@@ -51,6 +54,13 @@ function world(tables: Record<string, Row[]> = {}) {
         if (!held.some((r) => r.provider_conversation_id === args.p_conversation_id)) held.push({ tenant_id: args.p_tenant_id, provider_conversation_id: args.p_conversation_id });
         return { data: true, error: null };
       }
+      if (name === "agent_service_hold_service") {
+        const agent = tables.agents!.find((r) => r.id === args.p_agent_id)!;
+        agent.service_hold_since = args.p_held ? (agent.service_hold_since ?? NOW.toISOString()) : null;
+        return { data: agent.service_hold_since, error: null };
+      }
+      if (name === SERVICE_RPC.jobLeaseAcquire) return { data: "token", error: null };
+      if (name === SERVICE_RPC.agentReleaseMarkPublished) return { data: 2, error: null };
       return { data: name === "inbox_enqueue" ? "inserted" : null, error: null };
     },
   };
@@ -80,6 +90,10 @@ vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => db }));
 vi.mock("@/server/tool-auth", () => ({ authenticateTool: async () => auth }));
 vi.mock("@/server/config", () => ({ getConfig: async () => ({ PHONIC_WEBHOOK_SECRET: SECRET }) }));
 vi.mock("@/modules/billing/plan", () => ({ getActivePlan: async () => ({ graceDays: 7 }) }));
+/** What the billing job's wiring (service-hold-server.ts) is handed; only the restore tests set it. */
+let restoreWorld: ReturnType<typeof published> | null = null;
+vi.mock("@/modules/receptionist/publish-server", () => ({ publishDeps: async () => restoreWorld!.deps }));
+vi.mock("@/integrations/phonic/client", async (original) => ({ ...(await original<object>()), createPhonicClient: () => restoreWorld!.deps.phonic }));
 
 const { readServiceState, isInService } = await import("@/modules/billing/service-state");
 const { toolRoute } = await import("@/server/tool-handler");
@@ -87,6 +101,7 @@ const { ingestPhonicWebhook } = await import("@/modules/calls/ingest");
 const { sendText } = await import("@/modules/texts/send");
 const { createServiceHoldStore, runServiceHold } = await import("@/modules/receptionist/service-hold");
 const { supabaseReconcileStore } = await import("@/modules/calls/reconcile");
+const { serviceHoldStep } = await import("@/modules/receptionist/service-hold-server");
 const { POST: emergency } = await import("@/app/api/tools/emergency/route");
 
 beforeEach(() => {
@@ -103,6 +118,10 @@ const STATES: [string, World, string][] = [
   ["onboarding, made by hand, not paid yet (customer 1)", business("onboarding"), "in_service"],
   ["never subscribed", business("active"), "in_service"],
   ["paid again after an old cancel", business("active", [sub(OUT, "canceled", { created_at: at(-90) }), sub(OUT, "active")]), "in_service"],
+  ["canceled, then a checkout never finished (incomplete)", business("active", [sub(OUT, "canceled", { created_at: at(-90) }), sub(OUT, "incomplete")]), "lapsed"],
+  ["canceled, then an expired checkout", business("active", [sub(OUT, "canceled", { created_at: at(-90) }), sub(OUT, "incomplete_expired")]), "lapsed"],
+  ["only an unfinished checkout", business("onboarding", [sub(OUT, "incomplete")]), "in_service"],
+  ["active, with a newer unfinished checkout", business("active", [sub(OUT, "active", { created_at: at(-90) }), sub(OUT, "incomplete")]), "in_service"],
   ["past grace", business("active", [sub(OUT, "past_due", { past_due_since: at(-8) })]), "lapsed"],
   ["unpaid", business("active", [sub(OUT, "unpaid")]), "lapsed"],
   ["canceled and over", lapsed(), "lapsed"],
@@ -247,7 +266,7 @@ describe("reconciliation", () => {
 function phonicAgent(over: Partial<{ welcome_message: string; system_prompt: string; tools: string[] }> = {}) {
   const agent = { welcome_message: "Thanks for calling Acme.", system_prompt: "PUBLISHED", tools: ["lead"], ...over };
   const writes: Record<string, unknown>[] = [];
-  const state = { failWrites: false };
+  const state = { failWrites: false, ignoreWrites: false, onWrite: () => undefined as void };
   const phonic = {
     async getAgent() {
       return { ok: true, data: { ...agent, id: "p", projectId: "x", project: "main", generateWelcomeMessage: false } };
@@ -255,43 +274,54 @@ function phonicAgent(over: Partial<{ welcome_message: string; system_prompt: str
     async updateAgent(_id: string, body: Record<string, unknown>) {
       if (state.failWrites) return { ok: false, reason: "unavailable" };
       writes.push(body);
-      Object.assign(agent, body);
+      state.onWrite();
+      if (!state.ignoreWrites) Object.assign(agent, body);
       return { ok: true, data: null };
     },
   } as unknown as PhonicWriter;
   return { agent, writes, state, phonic };
 }
 
-function hold(options: { published?: string | null } = {}) {
+function hold(options: { published?: string | null; agents?: number } = {}) {
   const live = phonicAgent();
   const tenants: Record<string, "lapsed" | "in_service" | "unknown"> = { [OUT]: "lapsed", [OTHER]: "in_service" };
   const marks = new Map<string, string>();
-  const agent = { tenantId: OUT, agentId: "agent-1", providerAgentId: "p" };
+  const agents = Array.from({ length: options.agents ?? 1 }, (_, i) => ({ tenantId: OUT, agentId: `agent-${i + 1}`, providerAgentId: "p" }));
+  /** What publishedReleaseId answers, call by call; the last answer stays. */
+  const releases: (string | null)[] = [options.published === undefined ? "rel-1" : options.published];
+  const clock = { now: NOW };
+  const lease = { taken: false, calls: [] as string[] };
   const notifier = createRecordingNotifier();
   const sent: string[] = [];
-  const republishResult = { ok: true };
+  const republishResult = { ok: true, reason: "push_failed", onSend: () => undefined as void };
   const run = () =>
     runServiceHold({
       store: {
         outOfServiceTenants: async () => Object.keys(tenants).filter((t) => tenants[t] !== "in_service"),
-        activeAgents: async (ids) => (ids.includes(OUT) ? [agent] : []),
-        heldAgents: async () => (marks.has(agent.agentId) ? [agent] : []),
+        activeAgents: async (ids) => (ids.includes(OUT) ? agents : []),
+        heldAgents: async () => agents.filter((a) => marks.has(a.agentId)),
         state: async (t) => tenants[t]!,
         mark: async (_t, id, on) => (on ? (marks.get(id) ?? marks.set(id, NOW.toISOString()).get(id)!) : (marks.delete(id), null)),
-        publishedReleaseId: async () => (options.published === undefined ? "rel-1" : options.published),
+        publishedReleaseId: async () => (releases.length > 1 ? releases.shift()! : releases[0]!),
       },
       phonic: live.phonic,
-      lease: { rpc: async () => ({ data: "token", error: null }) },
+      lease: {
+        rpc: async (name, args) => {
+          lease.calls.push(`${name}:${String(args.p_name)}`);
+          return { data: name === SERVICE_RPC.jobLeaseAcquire && lease.taken ? null : "token", error: null };
+        },
+      },
       republish: async (t, r) => {
-        if (!republishResult.ok) return { ok: false, reason: "push_failed" };
+        republishResult.onSend();
+        if (!republishResult.ok) return { ok: false, reason: republishResult.reason };
         sent.push(`${t}:${r}`);
         Object.assign(live.agent, { welcome_message: "Thanks for calling Acme.", system_prompt: "PUBLISHED", tools: ["lead"] });
         return { ok: true, value: null };
       },
       notifier,
-      now: () => NOW,
+      now: () => clock.now,
     });
-  return { run, live, tenants, marks, notifier, sent, republishResult };
+  return { run, live, tenants, marks, notifier, sent, republishResult, releases, clock, lease };
 }
 const kinds = (w: ReturnType<typeof hold>) => w.notifier.sent.map((n) => n.kind);
 
@@ -350,6 +380,142 @@ describe("switching the live agent", () => {
     w.tenants[OUT] = "unknown";
     expect(await w.run()).toMatchObject({ restored: 0, unknown: 2 });
     expect(w.sent).toEqual([]);
+  });
+});
+
+/** A held business that paid again: its published release, made before the fixed lines last changed, and Phonic as it is now. */
+function published(options: { missingTool?: boolean } = {}) {
+  const compiled = compileForAgent(
+    {
+      tenant: { name: "Example Plumbing", timezone: "America/Chicago" },
+      knowledge: KnowledgeContentSchema.parse({
+        companyName: "Example Plumbing", greeting: "Thanks for calling Example Plumbing.", recordingNotice: null, about: "", services: [],
+        serviceArea: { summary: "", zips: [] }, faqs: [{ id: "free", question: "Free estimates?", answer: "Yes." }], policies: [],
+        emergency: { script: "", escalateTo: "callback" }, neverSay: [],
+      }),
+      publishedAt: "2026-12-05T12:00:00Z", translations: [], tools: { baseUrl: "https://app.example.test" }, spanishEvalPassed: false,
+    },
+    auth.agentId,
+  );
+  const config = { agent: compiled.agent, tools: compiled.tools } as unknown as { agent: Record<string, unknown>; tools: ({ name: string } & Record<string, unknown>)[] };
+  const agent: Record<string, unknown> = { welcome_message: HOLDING_GREETING, system_prompt: HOLDING_PROMPT, tools: [] };
+  const phonic = {
+    getAgent: async () => ({ ok: true, data: { ...agent, id: "p", projectId: "x", project: "main", generateWelcomeMessage: false } }),
+    updateAgent: async (_id: string, body: Record<string, unknown>) => (Object.assign(agent, body), { ok: true, data: null }),
+    getTool: async (name: string) =>
+      options.missingTool ? { ok: false, reason: "not_found" } : { ok: true, data: { id: name, fields: config.tools.find((t) => t.name === name)! } },
+    updateTool: async () => ({ ok: true, data: null }),
+  } as unknown as PhonicWriter;
+  const database = business("active", [sub(OUT, "active")]);
+  database.tables.agents = [{ id: auth.agentId, tenant_id: OUT, provider: "phonic", provider_agent_id: "p", status: "active", service_hold_since: at(-3) }];
+  database.tables.agent_releases = [{ id: "rel-1", tenant_id: OUT, agent_id: auth.agentId, status: "published" }];
+  const release = {
+    id: "rel-1", tenantId: OUT, agentId: auth.agentId, status: "published", config, fixedLinesSha256: "0".repeat(64), providerAgentId: "p",
+  };
+  const deps = {
+    service: asClient(database) as never, phonic, load: async () => release, toolsBaseUrl: "https://app.example.test",
+    transferDestination: async () => null, hasToolCredential: async () => true, inService: async () => true,
+  };
+  return { deps, database, agent, config };
+}
+
+describe("restoring through the billing job's own wiring and the real publishRelease", () => {
+  const step = async (w: ReturnType<typeof published>) => {
+    restoreWorld = w;
+    const notifier = createRecordingNotifier();
+    return { summary: await serviceHoldStep(asClient(w.database))(notifier, NOW), notifier };
+  };
+
+  it("a release made before the fixed lines changed is still sent back to a business that paid again", async () => {
+    const w = published();
+    const { summary } = await step(w);
+    expect(summary).toMatchObject({ restored: 1, failed: 0 });
+    expect(w.agent.system_prompt).toBe(w.config.agent.system_prompt);
+    expect(w.database.tables.agents![0]!.service_hold_since).toBeNull();
+  });
+
+  it("a restore that needs a person says why in the alert, and keeps the mark", async () => {
+    const w = published({ missingTool: true });
+    const { summary, notifier } = await step(w);
+    expect(summary).toMatchObject({ restored: 0, failed: 1 });
+    expect(notifier.sent.at(-1)!.dedupeKey).toBe(`service_switch_failed:restore:${OUT}:${new Date().toISOString().slice(0, 10)}:tool_missing`);
+    expect(w.database.tables.agents![0]!.service_hold_since).not.toBeNull();
+  });
+});
+
+describe("the job step under a publish, a failing provider and a slow run", () => {
+  it("an owner's first publish between the read and the lease is not overwritten", async () => {
+    const w = hold({ published: null });
+    await w.run();
+    w.tenants[OUT] = "in_service";
+    w.releases.push("rel-owner");
+    Object.assign(w.live.agent, { welcome_message: "Thanks for calling Acme.", system_prompt: "OWNER PUBLISHED", tools: ["lead"] });
+    expect(await w.run()).toMatchObject({ restored: 0, deferred: 1, failed: 0 });
+    expect(w.live.agent.system_prompt).toBe("OWNER PUBLISHED");
+    expect(w.marks.size).toBe(1);
+  });
+
+  it.each(["publish_in_progress", "not_publishable"])("a restore refused as %s waits for the next run: mark kept, no alert", async (reason) => {
+    const w = hold();
+    await w.run();
+    w.tenants[OUT] = "in_service";
+    Object.assign(w.republishResult, { ok: false, reason });
+    expect(await w.run()).toMatchObject({ restored: 0, deferred: 1, failed: 0 });
+    expect(w.marks.size).toBe(1);
+    expect(kinds(w)).not.toContain("service_switch_failed");
+  });
+
+  it("while a publish holds the lease nothing is written; the lease is the publish one and is released", async () => {
+    const w = hold();
+    w.lease.taken = true;
+    expect(await w.run()).toMatchObject({ switched: 0, deferred: 1, failed: 0 });
+    expect(w.live.writes).toEqual([]);
+    expect(w.marks.size).toBe(0);
+    w.lease.taken = false;
+    expect(await w.run()).toMatchObject({ switched: 1 });
+    expect(w.lease.calls.slice(-2)).toEqual([`${SERVICE_RPC.jobLeaseAcquire}:agent-publish:agent-1`, `${SERVICE_RPC.jobLeaseRelease}:agent-publish:agent-1`]);
+  });
+
+  it("a write Phonic accepts but does not keep is a failed switch, found by reading the agent back", async () => {
+    const w = hold();
+    w.live.state.ignoreWrites = true;
+    expect(await w.run()).toMatchObject({ switched: 0, failed: 1 });
+    expect(kinds(w)).toContain("service_switch_failed");
+  });
+
+  it("stops starting agents when the time budget is spent, switching and restoring", async () => {
+    const w = hold({ agents: 2 });
+    const later = () => void (w.clock.now = new Date(w.clock.now.getTime() + 200_000));
+    w.live.state.onWrite = later;
+    expect(await w.run()).toMatchObject({ switched: 1, deferred: 1 });
+    expect(w.marks.size).toBe(1);
+    w.live.state.onWrite = () => undefined;
+    await w.run();
+    w.tenants[OUT] = "in_service";
+    w.republishResult.onSend = later;
+    expect(await w.run()).toMatchObject({ restored: 1, deferred: 1 });
+    expect(w.marks.size).toBe(1);
+  });
+});
+
+describe("the restore alert email", () => {
+  it.each([
+    ["transfer_changed", "owner publishes"],
+    ["invalid_config", "owner publishes"],
+    ["tool_missing", "Repair connection first"],
+    ["push_failed", "check the Phonic key"],
+  ])("says what to do for %s", async (reason, words) => {
+    const mails: string[] = [];
+    await runPlatformAlertEmails({
+      store: {
+        listUndelivered: async () => [{ id: "a", kind: "service_switch_failed", tenantId: OUT, dedupeKey: `service_switch_failed:restore:${OUT}:2026-12-21:${reason}`, createdAt: at(0) }],
+        markDelivered: async () => undefined,
+      },
+      email: { configured: () => true, send: async (m: { text: string }) => (mails.push(m.text), { kind: "sent", id: "m" }) } as never,
+      to: "staff@synthetic.test",
+    });
+    expect(mails[0]).toContain(`Reason: ${reason}`);
+    expect(mails[0]).toContain(words);
   });
 });
 

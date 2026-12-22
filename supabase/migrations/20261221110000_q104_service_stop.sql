@@ -17,7 +17,7 @@ revoke all on public.service_held_calls from public, anon, authenticated;
 -- No policies: members and anonymous users cannot read or write. Writes go through the function below.
 
 -- True when this call is counted as out of service (the caller of the function stores nothing else). False when the call was
--- already taken while the business was in service: it stays an ordinary call.
+-- already taken while the business was in service (stored, queued, or a tool of it ran): it stays an ordinary call.
 create or replace function public.service_held_call_record_service(p_tenant_id uuid, p_conversation_id text)
 returns boolean
 language plpgsql
@@ -28,7 +28,9 @@ begin
   if p_tenant_id is null or p_conversation_id is null or char_length(p_conversation_id) not between 1 and 200 then
     raise exception 'invalid_call' using errcode = '22023';
   end if;
+  -- A tool that already ran in this call may have promised something: the call is then stored as an ordinary one.
   if exists (select 1 from public.calls c where c.provider = 'phonic' and c.provider_conversation_id = p_conversation_id)
+     or exists (select 1 from public.tool_calls t where t.tenant_id = p_tenant_id and t.provider_conversation_id = p_conversation_id)
      or exists (select 1 from public.webhook_inbox w where w.provider = 'phonic'
                 and w.dedupe_key in ('conversation.ended:' || p_conversation_id, 'reconcile.ended:' || p_conversation_id)) then
     return false;

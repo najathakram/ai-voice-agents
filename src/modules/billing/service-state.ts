@@ -20,13 +20,20 @@ export const SUBSCRIPTION_FACTS = "status, pause_collection, cancel_at_period_en
 export type OutOfService = "suspended" | "lapsed";
 export type ServiceState = "in_service" | OutOfService | "unknown";
 
+/**
+ * The subscription rows that say something about service. A checkout that was started and never paid (incomplete, or expired)
+ * does not: it must not hide an older canceled subscription and give the service back.
+ */
+const current = <T extends SubscriptionFacts>(rows: readonly T[]) =>
+  currentSubscription(rows.filter((r) => r.status !== "incomplete" && r.status !== "incomplete_expired"));
+
 export function outOfService(
   tenantStatus: string | null | undefined,
   subscriptions: readonly SubscriptionFacts[],
   options: { graceDays: number; now: Date },
 ): OutOfService | null {
   if (tenantStatus === "suspended") return "suspended";
-  const sub = currentSubscription(subscriptions);
+  const sub = current(subscriptions);
   const state = deriveBillingState(
     sub && { status: sub.status, pauseCollection: sub.pause_collection, cancelAtPeriodEnd: sub.cancel_at_period_end, pastDueSince: sub.past_due_since },
     options,
@@ -48,7 +55,7 @@ export async function readServiceState(client: SupabaseClient, tenantId: string,
     if (subs.error) throw new Error("subscriptions");
     const rows = (subs.data ?? []) as SubscriptionFacts[];
     // The grace days matter for past_due only, so the plan is read only then.
-    const graceDays = currentSubscription(rows)?.status === "past_due" ? (await getActivePlan(client)).graceDays : 0;
+    const graceDays = current(rows)?.status === "past_due" ? (await getActivePlan(client)).graceDays : 0;
     return outOfService(status, rows, { graceDays, now }) ?? "in_service";
   } catch {
     console.error("service_state_read_failed");

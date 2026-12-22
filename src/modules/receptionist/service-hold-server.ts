@@ -15,7 +15,7 @@ export function serviceHoldStep(db: SupabaseClient): (notifier: BillingNotifier,
       lease: db,
       async republish(tenantId, releaseId) {
         const deps = await publishDeps();
-        return deps ? publishRelease(deps, tenantId, releaseId, null, true) : { ok: false, reason: "not_configured" };
+        return deps ? publishRelease(deps, tenantId, releaseId, null, "restore") : { ok: false, reason: "not_configured" };
       },
       notifier,
       now: () => new Date(),

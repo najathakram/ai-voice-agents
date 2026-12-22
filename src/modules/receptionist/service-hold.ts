@@ -97,12 +97,13 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
   const summary: ServiceHoldSummary = { switched: 0, restored: 0, failed: 0, unknown: 0, deferred: 0 };
   const startedAt = deps.now().getTime();
   const overBudget = () => deps.now().getTime() - startedAt > BUDGET_MS;
-  const alert = (tenantId: string, what: "hold" | "restore") =>
+  /** A restore's key ends with a fixed reason code, which the staff email turns into what to do. */
+  const alert = (tenantId: string, what: "hold" | "restore", reason?: string) =>
     deps.notifier.notify({
       kind: "service_switch_failed",
       tenantId,
       subjectId: null,
-      dedupeKey: `service_switch_failed:${what}:${tenantId}:${deps.now().toISOString().slice(0, 10)}`,
+      dedupeKey: `service_switch_failed:${what}:${tenantId}:${deps.now().toISOString().slice(0, 10)}${reason ? `:${reason}` : ""}`,
     });
 
   // Restores first: a paying business never waits behind the others, nor on the out of service list being readable.
@@ -111,6 +112,7 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
       summary.deferred += 1;
       continue;
     }
+    let reason = "unexpected";
     try {
       const state = await deps.store.state(agent.tenantId);
       if (state === "unknown") summary.unknown += 1;
@@ -118,20 +120,32 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
       const releaseId = await deps.store.publishedReleaseId(agent.tenantId, agent.agentId);
       if (releaseId) {
         const sent = await deps.republish(agent.tenantId, releaseId);
-        if (!sent.ok && sent.reason === "publish_in_progress") {
+        // Another publish holds the agent, or replaced this release meanwhile (publishRelease looks again under the lease).
+        if (!sent.ok && (sent.reason === "publish_in_progress" || sent.reason === "not_publishable")) {
           summary.deferred += 1;
           continue;
         }
-        if (!sent.ok) throw new Error("restore_failed");
-      } else if (!(await leased(deps, agent.agentId, async () => void (await hold(deps, agent.providerAgentId))))) {
-        summary.deferred += 1;
-        continue;
+        if (!sent.ok) {
+          reason = sent.reason;
+          throw new Error("restore_refused");
+        }
+      } else {
+        let published = false;
+        const ran = await leased(deps, agent.agentId, async () => {
+          // Read again under the lease: the owner's first publish may have just gone out.
+          published = (await deps.store.publishedReleaseId(agent.tenantId, agent.agentId)) !== null;
+          if (!published) await hold(deps, agent.providerAgentId);
+        });
+        if (!ran || published) {
+          summary.deferred += 1;
+          continue;
+        }
       }
       await deps.store.mark(agent.tenantId, agent.agentId, false);
       summary.restored += 1;
     } catch {
       summary.failed += 1;
-      await alert(agent.tenantId, "restore");
+      await alert(agent.tenantId, "restore", reason);
     }
   }
 

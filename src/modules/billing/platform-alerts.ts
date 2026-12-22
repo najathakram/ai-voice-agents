@@ -26,16 +26,29 @@ const RUNBOOK = "docs/09-operations.md, section 'A lapsed or suspended business'
 /** Q104: days before staff may release the number of a business that is out of service. By hand only. */
 export const NUMBER_RELEASE_DAYS = 14;
 
+/** What staff do about a restore that did not work, by the reason code publishRelease gave. */
+function restoreStep(reason: string): string {
+  if (reason === "transfer_changed" || reason === "transfer_not_allowed") return "The transfer number is not the one last published: the owner publishes the receptionist from the app.";
+  if (reason === "invalid_config") return "The stored receptionist no longer matches the current tools: the owner publishes it from the app.";
+  if (reason === "tool_missing" || reason === "not_connected") return "Press Repair connection first on the business under /admin; if it still fails, the owner publishes from the app.";
+  if (reason === "tool_conflict") return "A tool at Phonic points to another address: check no other environment shares this Phonic organisation, then press Repair connection.";
+  return "It is retried every 15 minutes; check the Phonic key on /admin/keys and the agent in the Phonic dashboard.";
+}
+
 /** The "what to do" lines of the service alerts; none for other kinds. */
 function serviceLines(kind: string, dedupeKey: string): string[] {
   if (kind === "service_after_lapse") {
     return [`What to do: this business is suspended or lapsed and calls still arrive (callers hear the holding line). Ask them to turn call forwarding off. Follow ${RUNBOOK}.`];
   }
   if (kind === "service_switch_failed") {
+    if (!dedupeKey.startsWith("service_switch_failed:restore:")) {
+      return [`What to do: the live agent could not be switched to the holding line, so it may still answer as before (its tools and texts are refused). Follow ${RUNBOOK}.`];
+    }
+    const reason = dedupeKey.split(":")[4] ?? "unexpected";
     return [
-      dedupeKey.startsWith("service_switch_failed:restore:")
-        ? `What to do: this business is back in service but its receptionist could not be restored, so callers may still hear the holding line. Follow ${RUNBOOK}.`
-        : `What to do: the live agent could not be switched to the holding line, so it may still answer as before (its tools and texts are refused). Follow ${RUNBOOK}.`,
+      "This business is back in service but its receptionist could not be restored, so callers may still hear the holding line.",
+      `Reason: ${reason}`,
+      `What to do: ${restoreStep(reason)} Follow ${RUNBOOK}.`,
     ];
   }
   if (kind !== "service_held") return [];

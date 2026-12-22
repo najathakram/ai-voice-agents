@@ -174,6 +174,24 @@ describe("publishRelease", () => {
     expect(fns(w)).toContain(SERVICE_RPC.jobLeaseRelease);
   });
 
+  it("the service hold's restore sends the published release with older fixed lines, and nothing but the published one (Q104)", async () => {
+    const sha = "0".repeat(64);
+    expect(await publishRelease(world({ status: "published", sha }).deps, TENANT, REL, null, "restore")).toEqual({ ok: true, value: { version: 3 } });
+    // The owner's roll back keeps the guard.
+    expect(await publishRelease(world({ status: "published", sha }).deps, TENANT, REL, ACTOR, true)).toEqual({ ok: false, reason: "fixed_lines_changed" });
+    for (const status of ["superseded", "approved"]) {
+      const w = world({ status });
+      expect(await publishRelease(w.deps, TENANT, REL, null, "restore")).toEqual({ ok: false, reason: "not_publishable" });
+      expect(ops(w)).toEqual([]);
+    }
+    // Replaced while waiting for the lease: nothing is written.
+    const w = world({ status: "published" });
+    let reads = 0;
+    w.deps.load = async () => ({ ...w.rel, status: (reads += 1) === 1 ? "published" : "superseded" });
+    expect(await publishRelease(w.deps, TENANT, REL, null, "restore")).toEqual({ ok: false, reason: "not_publishable" });
+    expect(ops(w)).toEqual([]);
+  });
+
   it("reads first, saves the marker, then updates nothing that already matches, pushes the agent from the stored config, reads it back, then marks published", async () => {
     const w = world();
     const out = await publishRelease(w.deps, TENANT, REL, ACTOR);
