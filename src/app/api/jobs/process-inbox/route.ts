@@ -7,8 +7,7 @@ import { serverEnv } from "@/server/env";
 export const maxDuration = 300;
 
 /**
- * Bounded worker invocation. POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
- * GET for Vercel Cron, which sends `Authorization: Bearer $CRON_SECRET`.
+ * Bounded worker invocation. POST for our own schedulers (Bearer JOB_RUNNER_SECRET).
  */
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
@@ -20,8 +19,4 @@ async function run(request: NextRequest, secret: string | undefined) {
 
 export async function POST(request: NextRequest) {
   return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }

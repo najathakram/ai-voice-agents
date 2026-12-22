@@ -8,7 +8,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 /**
  * Pause routing tick: reads the provider for every active business, applies only what differs from what the pause
  * rows say, reads again and records what it saw. Counts only in the answer. POST for our own schedulers (Bearer
- * JOB_RUNNER_SECRET); GET for a cron that sends `Authorization: Bearer $CRON_SECRET`. Runs every minute (pg_cron and
+ * JOB_RUNNER_SECRET). Runs every minute (pg_cron and
  * pg_net, docs/09-operations.md "S6 hosting configuration"). Until S3/S8 build the provider lever the adapter answers
  * "not connected" and nothing is changed anywhere.
  */
@@ -26,8 +26,4 @@ async function run(request: NextRequest, secret: string | undefined) {
 
 export async function POST(request: NextRequest) {
   return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }
