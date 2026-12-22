@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-261 tasks: 8 in progress; 21 waiting on the owner; 24 queued; 0 waiting for the merge; 208 done.
+261 tasks: 7 in progress; 21 waiting on the owner; 24 queued; 0 waiting for the merge; 209 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (8)
+## In progress (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -18,7 +18,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | Q132 | First payment: compare the setup amount inside the database, and repair a sweep that died before its alerts | A wrong setup amount is held in the same transaction that records the payment; a payment recorded by a sweep that died still raises new_business_paid; a replay compares with the amount recorded for that payment. One migration, pgTAP, tests that fail first. Before production | IN_PROGRESS | Q129 | 3h | 2026-12-24 | Priority 1. Opus review of PR 173 (PASS at 2efc98a7782db7c9056cfbb9d18bcf3a01407ac1); src/modules/billing/events.ts, src/modules/billing/reconcile.ts, billing_record_first_payment. Notes: today no money can leave without an admin's approval; before Stripe T... |
 | 6 | Q140 | A plan canceled from Stripe's billing page still shows as renewing | Show "ending" with the right date | IN_PROGRESS | nothing | 2h | 2026-12-24 | Bug. Found while preparing P68, 2026-12-22, confirmed by the lead in the code: src/integrations/stripe/client.ts:132 reads cancel_at_period_end only; per Stripe's docs a portal cancel in flexible billing mode sets cancel_at; not seen on a live object. Added... |
 | 7 | Q141 | A payment dispute that does not match a saved first payment is dropped without telling anyone | A person is always told about a dispute | IN_PROGRESS | nothing | 2h | 2026-12-29 | Bug. src/modules/billing/events.ts, holdForDispute, returns normally on unknown_payment. Added 2026-12-22; built, review PASS at bb6a6949e8c4f0049a3152b345e1ecc54ad26328, PR comes after 14:14 UTC on 2026-12-22 |
-| 8 | Q145 | The test of a tap on a page that is still loading can lose a race in its own set-up | The test no longer depends on winning a race in its set-up | IN_PROGRESS | nothing | 1h | 2026-12-29 | Test. One retry on PR 180, tests/e2e/streamed-page.spec.ts:100. Added 2026-12-22 |
 
 ## Waiting on the owner (21)
 
@@ -75,7 +74,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 23 | Q143 | An owner cannot see or clear an accepted recording notice of their own, and the publish window does not show the words callers will hear | One read-only line with the approved opening and a button for the standard notice | NOT_STARTED | nothing | 2h | 2027-01-08 | UX. Added 2026-12-22 |
 | 24 | Q144 | A payment dispute that arrives before the first payment is saved is not marked on our payment row | Mark it when the payment is saved; the Stripe test run on 12-24 shows whether the refund check needs its own dispute lookup | NOT_STARTED | Q132 P68 | 2h | 2026-12-29 | Bug. Source: review of Q141, 2026-12-22. Added 2026-12-22 |
 
-## Done (208)
+## Done (209)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -287,3 +286,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 206 | Q133 | Staging runs an older version than main: Vercel's daily build limit was reached | Staging runs main's newest commit, checked before the first staging call; pushes are batched, or the plan is upgraded (the owner's purchase, already approved for before Jan 3) | DONE | nothing | 1h | 2026-12-23 | Priority 1. The Vercel status on 4cb841f80374920a985cb9a71c94c9c61de5f1f8 is "Deployment rate limited, retry in 24 hours"; staging runs 55e5b7f8332efd14ae4d262e7e79dc2906ddab5b, without PR 158; builds are let through one at a time: exactly 100 were accepted... |
 | 207 | Q134 | The setup text names the wrong Vault secret | The setup text names the two Vault secrets the scheduled jobs read | DONE | nothing | 1h | 2026-12-29 | Bug, small; needed before E01. src/modules/platform/keys-model.ts:210 and docs/09-operations.md:101-106 say job_runner_secret; the scheduled jobs read oiee_job_runner_secret and oiee_job_base_url (supabase/migrations/20261212060000_job_schedules.sql). Stagi... |
 | 208 | Q135 | A refused call whose customer is deleted before its webhook is processed is never deleted at the voice provider, and no staff alert is raised | When the refusal save answers that the conversation was deleted, queue the provider delete and finish the row; a dead call row with a refusal reaches a person | DONE | Q124 | 2h | 2026-12-31 | Bug. Source: Opus review of Q124, 2026-12-22, run on the real schema: the inbox row fails until it is dead, a dead row with a tenant raises no platform alert, and reconcile treats the call as held. Existed before Q124; very unlikely. Added 2026-12-22; start... |
+| 209 | Q145 | The test of a tap on a page that is still loading can lose a race in its own set-up | The test no longer depends on winning a race in its set-up | DONE | nothing | 1h | 2026-12-29 | Test. One retry on PR 180, tests/e2e/streamed-page.spec.ts:100. Added 2026-12-22; cause found: a message already in flight when the test paused React was still delivered; the pause now sits at delivery; test repair 6318ae0fa118db71081f50bcbb0bde523d3fd6ef, ... |
