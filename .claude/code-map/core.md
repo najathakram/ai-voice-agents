@@ -21,6 +21,7 @@ Entries describe the tree at ed81f47 unless a newer area file says otherwise (sc
 | CI | .github/workflows/ci.yml | verify: lint/type/unit, Supabase, build+env exposure, pgTAP, integration; e2e: one runner per Playwright project |
 | E2E helpers | tests/e2e/helpers.ts | `waitForSettledTitle(page, timeout)` (title non-empty and stable 250 ms; fails if none), `expectNoSeriousA11yViolations(page, {titleTimeout})` (axe, all rules on); helpers-title.spec.ts proves a title-less page fails |
 | E2E worker data | tests/e2e/fixtures.ts | `test` (Playwright) with worker-scoped `mine`: slot, phone(n), call(over), customer(name, phone), group(); rows removed at worker end (a failed delete throws `cleanup failed, rows left behind`, never silent; PR 70/Q41: lead source_call_id uses the worker's own call); used by shell-bugs1.spec.ts (others still on world.ts project keys) |
+| Sidebar + streaming (Q118) | src/components/ui/sidebar.tsx, src/hooks/use-mobile.ts | `isMobile` is NOT in the sidebar context: `Sidebar` and `SidebarMenuButton` call `useIsMobile()`, `toggleSidebar` calls `isMobileNow()`. A context value that changes right after hydration makes React client-render a boundary still waiting to be revealed (page twice in the DOM). Test: tests/e2e/streamed-page.spec.ts holds `$RV` |
 
 ## Added 2026-12-09 (audit bug batch 1; see git log for detail)
 | Area | Path | What |

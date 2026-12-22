@@ -130,13 +130,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before a regression test counts, see it fail on the old code (revert the fix, or run both versions side by side); put a fake into a state only through its own methods, never by editing its data.
 - Guard: none (process); reviewers repeat the old-code run for every fix test.
 
-## L-067 domain: before changing a row's status in SQL, list the triggers that status fires
-- Symptom: PR 26 skipped queued texts to removed team members, and the same claim then emailed them.
-- Root cause: a trigger on the table turns a skipped urgent text into a new waiting email; the skip rule ran once, before the pick, and the new row was never checked.
-- Lesson: before a function sets a status, read every trigger on that table and follow the rows it creates; run the steps that create rows first, and repeat the rule in the final pick, so a row that slipped in is still refused.
-- Again (PR 109, 2026-12-15): a new "No show" button was the first to write a status that an older function did not count, so a booked call went back to "Needs you". Before a button writes a status, search every list of statuses in the SQL and the code.
-- Guard: supabase/tests/database/026_launch_c_claim_skips.test.sql (removed person and two-week-old text, both with a fallback email).
-
 ## L-069 domain: a transaction that updates a row twice locks that row's parents first
 - Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
 - Root cause: the second update of a visit in one transaction re-checks its foreign keys and takes KEY SHARE on the customer after the visit, the reverse of the house order (L-017).
@@ -233,3 +226,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the handler and the offer read the amount from two different sources.
 - Lesson: read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source.
 - Guard: tests/unit/billing-events.test.ts "owed by the recorded Checkout terms".
+
+## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
+- Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
+- Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
+- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen.
+- Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
