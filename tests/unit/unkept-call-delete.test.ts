@@ -553,6 +553,28 @@ describe("Q135: a refused call whose customer is deleted before its event is pro
     expect(alertKeys()).toEqual([`recording_refusal_not_saved:${OUT}:${conv}:delete`]);
   });
 
+  it("any other error from the save of the no retries the event, with nothing queued or stored", async () => {
+    const conv = conversationId();
+    atPhonic(conv);
+    db.failing.recording_refuse_service = "XX000";
+    await arrive(conv, "words");
+    expect(await drain()).toMatchObject({ processed: 0, retried: 1 });
+    expect(events()).toMatchObject([{ state: "failed", last_error: "recording_refuse_failed" }]);
+    expect(db.jobs()).toEqual([]);
+    expect(db.tables.calls).toEqual([]);
+  });
+
+  it("a blank row that says refused is kept: the job finishes, nothing is deleted and no one is paged", async () => {
+    const conv = conversationId();
+    atPhonic(conv);
+    deletedBy(conv);
+    db.tables.calls!.push({ id: CALL, tenant_id: OUT, provider: "phonic", provider_conversation_id: conv, consent_state: "refused", recording_state: "deleted" });
+    await arrive(conv, "words");
+    await drain();
+    expect(await runJobs()).toMatchObject({ skipped: 1, retried: 0 });
+    expect(deletes()).toEqual([]);
+  });
+
   it("a queue write that fails retries the event, and the retry queues the delete", async () => {
     const conv = conversationId();
     atPhonic(conv);
@@ -586,7 +608,7 @@ describe("Q135: a refused call whose customer is deleted before its event is pro
   }
 
   /** One real reconcile pass over the listing: the real "do we hold it" check, the cursor and queue kept in memory. */
-  async function pass() {
+  async function pass(saved: Array<{ cursorAt: Date | null; result: string }> = []) {
     const real = supabaseReconcileStore(asClient());
     const parked: string[] = [];
     await runReconcile({
@@ -597,7 +619,7 @@ describe("Q135: a refused call whose customer is deleted before its event is pro
         releaseLease: async () => undefined,
         mappedAgents: async () => [{ projectId: "proj_1", providerAgentId: "agent_out" }],
         getState: async () => ({ sliceStart: new Date(Date.now() - 3660_000), cursorAt: null, pageCursor: null, lastRunAt: null }),
-        saveState: async () => undefined,
+        saveState: async (_projectId, state, result) => void saved.push({ cursorAt: state.cursorAt, result }),
         claimRechecks: async () => [],
         repairCandidates: async () => [],
         heldInSlice: async () => null,
@@ -626,6 +648,21 @@ describe("Q135: a refused call whose customer is deleted before its event is pro
     deletedBy(conv, tenant);
     expect(await pass()).toEqual([]);
     expect(db.jobs()).toEqual([]);
+  });
+
+  it("reconciliation cannot read whose agent it is: the cursor stays, and the next pass asks Phonic", async () => {
+    const conv = conversationId();
+    atPhonicWith(conv, "words");
+    deletedBy(conv);
+    db.broken.add("agents");
+    const saved: Array<{ cursorAt: Date | null; result: string }> = [];
+    await pass(saved);
+    expect(saved).toEqual([{ cursorAt: null, result: "enqueue_failed" }]);
+    expect(db.jobs()).toEqual([]);
+    db.broken.clear();
+    await pass();
+    await runJobs();
+    expect(deletes()).toEqual([conv]);
   });
 
   it("reconciliation, deleted while the call still runs: only its id is parked, to be read again", async () => {
