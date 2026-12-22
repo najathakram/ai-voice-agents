@@ -20,8 +20,6 @@ const w = defineWorld("sched-conc", { firstDay: 5 });
 
 const ROUNDS = Number(process.env.CONC_ROUNDS ?? 15);
 const LONG = 280_000;
-const STRESS = { timeout: LONG, repeats: Number(process.env.STRESS ?? 1) - 1 };
-let runs = 0;
 
 beforeEach(() => void (sink.length = 0));
 
@@ -133,7 +131,7 @@ describe("exclusion waits under R8: a writer into a range holds that range's sta
 
 
 describe("(vi) the lead of a visit is merged between a move's unlocked read and its lock", () => {
-  it("while the move waits for the new contact, the old contact is free to lock (a rolled-back attempt leaves no lock behind)", STRESS, async () => {
+  it("while the move waits for the new contact, the old contact is free to lock (a rolled-back attempt leaves no lock behind)", async () => {
     // Today: lock_lead (C:222-262) keeps the old contact locked while it locks the new one, and M:639 ignores a null lock_lead.
     // Three sessions: S2 holds the NEW contact b; S1 holds the OLD contact a and moves the lead to b; the move waits for a.
     // When S1 commits the move gets a, finds the lead on b, and asks for b (held by S2). A third session must now be able
@@ -146,7 +144,6 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
         // Contact ids are random and the order of a and b decides which half of the rule below a round checks: alternate it.
         const pair = [await newContact(w), await newContact(w)].sort();
         const [a, b] = i % 2 === 0 ? [pair[1]!, pair[0]!] : [pair[0]!, pair[1]!];
-        if (i === 0) console.log(`Q118RUN vi ${++runs}`);
         const lead = await newLead(w, a);
         const s = await env.newStaff(false);
         const v = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(15), contactId: a, leadId: lead }));
@@ -176,11 +173,11 @@ describe("(vi) the lead of a visit is merged between a move's unlocked read and 
       probe.close();
     }
     expect(problems).toEqual([]);
-  });
+  }, LONG);
 });
 
 describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact with two calls, each the source of a stale hold, against the hold sweep`, () => {
-  it("no 40P01 (a blocker holds both calls until the unmerge and the sweep both wait on them)", STRESS, async () => {
+  it("no 40P01 (a blocker holds both calls until the unmerge and the sweep both wait on them)", async () => {
     // Before P19 contact_unmerge locked the calls in the order its UPDATE scanned them while the sweep locked them in
     // visit-id order: a cycle when the two orders differed. Both now lock the calls lowest call id first. The test can
     // fail an engine that still orders them differently: the blocker holds both calls, the unmerge is started alone and
@@ -225,17 +222,16 @@ describe(`(vii) ${Math.min(ROUNDS, 10)} rounds of contact_unmerge of a contact w
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
       // The test is only able to fail if the visits' order differs from the calls' order.
-      console.log(`Q118RUN vii ${++runs} flipped=${flipped}`);
       expect(flipped).toBe(Math.min(ROUNDS, 10));
     } finally {
       probe.close();
     }
     expect(problems).toEqual([]);
-  });
+  }, LONG);
 });
 
 describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with two calls, each the source of a stale hold, against the hold sweep`, () => {
-  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", STRESS, async () => {
+  it("no 40P01 (the merge reads the calls with a full-table scan and still locks them lowest id first)", async () => {
     // The twin of (vii) with contact_merge. Before Q34 the merge locked the calls in the order its UPDATE scanned them while
     // the sweep locks them in id order: a cycle when the two orders differed. The merge runs as the signed-in owner (so
     // auth.uid() and has_role pass) with index scans off: a plan that reads in id order could never show the cycle.
@@ -279,13 +275,12 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         problems.push(...sink.splice(0).map((f) => `round ${round}: ${f}`));
       }
       // The test is only able to fail if the calls' physical order differs from their id order in some rounds.
-      console.log(`Q118RUN xi ${++runs} flipped=${flipped}`);
       expect(flipped).toBeGreaterThan(0);
     } finally {
       probe.close();
     }
     expect(problems).toEqual([]);
-  });
+  }, LONG);
 });
 
 /** A visit on `staffId` for `contactId` that waits on Google (pending_external) and has waited 40 minutes. */
