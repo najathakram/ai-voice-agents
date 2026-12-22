@@ -237,6 +237,18 @@ describe("connectAgent", () => {
     expect(connectArgs(w).p_provider_project).toBe(PROJECT_ID);
   });
 
+  it("Q154: connect creates, and a later connect of the same tools updates, each tool with both speech flags", async () => {
+    const fresh = world();
+    expect(await connectAgent(fresh.deps, TENANT, NUMBER)).toMatchObject({ ok: true });
+    const held = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }])) });
+    expect(await connectAgent(held.deps, TENANT, NUMBER)).toMatchObject({ ok: true });
+    for (const [w, op] of [[fresh, "createTool"], [held, "updateTool"]] as const) {
+      const written = w.calls.filter((c) => c.op === op).map((c) => (c.arg as { tool: Record<string, unknown> }).tool);
+      expect(written).toHaveLength(TOOLS.length);
+      for (const t of written) expect([typeof t.require_speech_before_tool_call, typeof t.uninterruptible]).toEqual(["boolean", "boolean"]);
+    }
+  });
+
   it("an existing tool of this business is updated by id with the new header and no type; one on another origin is a conflict", async () => {
     const name = providerToolName("knowledge", NEW_ID);
     const mine = world({ existingTools: { [name]: { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/knowledge` } } });

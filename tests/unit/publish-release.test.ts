@@ -548,6 +548,37 @@ describe("Phonic client writes (fetch seam)", () => {
   });
 });
 
+describe("Q154: the two speech flags reach Phonic on create and on update", () => {
+  const FLAGS = ["require_speech_before_tool_call", "uninterruptible"] as const;
+  const stored = () => storedConfig().tools as unknown as Record<string, unknown>[];
+  const updates = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.op.startsWith("update:")).map((c) => (c.arg as { tool: Record<string, unknown> }).tool);
+
+  it("a publish writes again every tool Phonic holds without the flags", async () => {
+    const existing = Object.fromEntries(stored().map((t) => [t.name as string, Object.fromEntries(Object.entries(t).filter(([k]) => !(FLAGS as readonly string[]).includes(k)))]));
+    const w = world({ existing });
+    expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
+    expect(updates(w)).toEqual(stored());
+    for (const t of updates(w)) for (const f of FLAGS) expect(typeof t[f], `${t.name as string}.${f}`).toBe("boolean");
+  });
+
+  it.each(FLAGS)("a publish writes the one tool whose %s differs", async (flag) => {
+    const lead = stored().find((t) => t.name === pn("lead"))!;
+    const w = world({ existing: { [pn("lead")]: { ...lead, [flag]: !lead[flag] } } });
+    expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
+    expect(updates(w)).toEqual([lead]);
+  });
+
+  it("the client sends both flags in the create body and in the update body", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const client = createPhonicClient({ apiKey: "k", fetch: (async (_url: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init?.body))), Response.json({}))) as unknown as typeof fetch });
+    const emergency = allToolDefinitions(BASE).find((t) => t.name === "emergency")!;
+    await client.createTool("main", { ...emergency });
+    await client.updateTool("tool_1", { ...emergency });
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) expect(body).toMatchObject({ require_speech_before_tool_call: false, uninterruptible: true });
+  });
+});
+
 describe("P60 live transfer", () => {
   const TN = providerToolName(TRANSFER_TOOL_NAME, AGENT);
   const stored = (w: { rel: StoredRelease }) => (w.rel.config as { tools: Record<string, unknown>[]; agent: { tools: string[]; system_prompt: string } });
