@@ -14,8 +14,7 @@ import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
 import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer, saveWording } from "@/modules/receptionist/agent-actions";
-import { formatCents } from "@/modules/billing/money";
-import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult, type Opening } from "@/modules/receptionist/agent-screen";
+import { agentMessage, centsToDollars, priceRange, slugId, UNIT_LABEL, type AgentResult, type Opening } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, StoredWording, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
 import type { PublishView } from "@/modules/receptionist/publish-server";
@@ -51,7 +50,6 @@ const badField = (fe: FieldError, field: string, id: string) => (fe?.field === f
 function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
   return fe?.field === field ? <p id={id} role="alert" className="text-sm text-destructive">{fe.message}</p> : null;
 }
-const money = formatCents;
 
 type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
 
@@ -264,6 +262,12 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
     onTyping(dirty);
     return () => onTyping(false);
   }, [dirty, onTyping]);
+  // The form opens under the whole list: taking the focus also scrolls it into view.
+  const questionRef = useRef<HTMLInputElement>(null);
+  const formKey = editing ? (editing.id ?? "new") : null;
+  useEffect(() => {
+    if (formKey !== null) questionRef.current?.focus();
+  }, [formKey]);
   const canPublish = p.isOwner && p.hasDraft;
   return (
     <>
@@ -302,7 +306,7 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-q`}>Question</Label>
-            <Input id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
+            <Input ref={questionRef} id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-a`}>Answer</Label>
@@ -395,7 +399,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
               <Badge variant={r.status === "approved" ? "default" : "outline"}>{r.status === "approved" ? "Approved: can be quoted" : "Draft: not quoted"}</Badge>
             </div>
             <p className="text-sm">
-              {money(r.minCents)} to {money(r.maxCents)} {UNIT_LABEL[r.unit as PriceUnit] ?? r.unit}, from {r.validFrom}
+              {priceRange(r.minCents, r.maxCents)} {UNIT_LABEL[r.unit as PriceUnit] ?? r.unit}, from {r.validFrom}
               {r.validTo ? ` to ${r.validTo}` : ""}
             </p>
             {r.assumptions ? <p className="text-sm text-muted-foreground break-words">{r.assumptions}</p> : null}
@@ -499,7 +503,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                   Your receptionist stops quoting this price from the next call, with no publish needed.{" "}
                   {others.length === 0
                     ? "Callers asking about this service get a callback instead."
-                    : `Callers asking about this service will then hear ${others.map((o) => `"${o.label}", ${money(o.minCents)} to ${money(o.maxCents)} ${UNIT_LABEL[o.unit as PriceUnit] ?? o.unit}, from ${o.validFrom} (once that date has come)`).join(" and ")}. You can withdraw ${others.length === 1 ? "it" : "them"} too.`}
+                    : `Callers asking about this service will then hear ${others.map((o) => `"${o.label}", ${priceRange(o.minCents, o.maxCents)} ${UNIT_LABEL[o.unit as PriceUnit] ?? o.unit}, from ${o.validFrom} (once that date has come)`).join(" and ")}. You can withdraw ${others.length === 1 ? "it" : "them"} too.`}
                 </>
               ) : (
                 "This draft is deleted. It was never quoted, so callers hear no change."
