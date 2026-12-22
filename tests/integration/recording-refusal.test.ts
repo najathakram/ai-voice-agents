@@ -107,12 +107,13 @@ async function expectDropped(org: Org, conv: string) {
 const callOf = async (conv: string) => (await db.from("calls").select("*").eq("provider_conversation_id", conv).maybeSingle()).data;
 const turnsOf = async (callId: string) => (await db.from("transcript_turns").select("text").eq("call_id", callId)).data ?? [];
 
-/** Every place a word the caller said could have been kept for this business and conversation. */
+/** Every place a word the caller said could have been kept for this business and conversation. The text is scoped to this call: other tests keep theirs. */
 async function everywhere(org: Org, conv: string): Promise<string> {
   const t = org.tenant.tenantId;
+  const calls = await db.from("calls").select("*").eq("tenant_id", t).eq("provider_conversation_id", conv);
   const rows = await Promise.all([
-    db.from("calls").select("*").eq("tenant_id", t),
-    db.from("transcript_turns").select("*").eq("tenant_id", t),
+    calls,
+    db.from("transcript_turns").select("*").eq("tenant_id", t).in("call_id", (calls.data ?? []).map((c) => c.id as string)),
     db.from("webhook_inbox").select("*").like("dedupe_key", `%${conv}`),
     db.from("conversation_intents").select("*").eq("tenant_id", t),
     db.from("tool_calls").select("*").eq("tenant_id", t),
