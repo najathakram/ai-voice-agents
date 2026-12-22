@@ -7,7 +7,7 @@ const COPY = {
   pending: "The recording is being saved. It will appear here soon.",
   failed: "The recording could not be saved from the phone service.",
   deleted: "This recording was deleted.",
-  withheld: "This call was not recorded because the caller declined recording.",
+  withheld: "No recording is kept because the caller declined recording.",
   unavailable: "The recording could not be loaded.",
 } as const;
 

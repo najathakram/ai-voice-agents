@@ -258,3 +258,53 @@ describe("processInboxBatch lease and settle failures", () => {
     }
   });
 });
+
+describe("Q88: the after-call check for a refused recording", () => {
+  const ended = (edit: (items: Record<string, unknown>[]) => void) => {
+    const payload = endedPayload({ conversationId: "conv_q88synthetic", agentId: "agent-x", projectId: "proj-x" });
+    edit(payload.data.conversation.items as unknown as Record<string, unknown>[]);
+    return { id: 9, provider: "phonic", event_type: "conversation.ended", payload, claim_token: "t9" };
+  };
+  /** The agent lookup and apply_call_snapshot answering nothing (a deleted conversation) end the row early. */
+  function phonicDb(row: Row, refuseFails = false) {
+    const f = fakeDb([row]);
+    const agent = { id: "a", tenant_id: "tn", provider_project_id: "proj-x" };
+    const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: agent, error: null }) };
+    const db = f.db as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown>; from?: () => unknown };
+    const rpc = db.rpc;
+    db.from = () => query;
+    db.rpc = async (n, a) => {
+      const answer = await rpc(n, a);
+      return n === "recording_refuse_service" && refuseFails ? { data: null, error: { code: "XX000" } } : answer;
+    };
+    return { ...f, order: () => f.calls.map((c) => c.name).filter((n) => n === "recording_refuse_service" || n === "apply_call_snapshot") };
+  }
+  const said = (text: string) => ended((items) => void (items[1]!.post_call_transcript = text));
+  const toolListed = (tool_calls: unknown) => ended((items) => void (items[0]!.tool_calls = tool_calls));
+
+  it.each([
+    ["the caller's words", said("please don't record me")],
+    ["a listed decline tool call", toolListed([{ tool: { name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }])],
+  ])("%s: the refusal is saved before the snapshot", async (_label, row) => {
+    const f = phonicDb(row);
+    await processInboxBatch({ batch: 1 }, f.db);
+    expect(f.order()).toEqual(["recording_refuse_service", "apply_call_snapshot"]);
+    expect(f.of("recording_refuse_service")[0]!.args).toEqual({ p_tenant_id: "tn", p_conversation_id: "conv_q88synthetic" });
+  });
+
+  it("a refusal that cannot be saved stores nothing and the row is retried", async () => {
+    const f = phonicDb(said("please don't record me"), true);
+    expect(await processInboxBatch({ batch: 1 }, f.db)).toMatchObject({ retried: 1, processed: 0 });
+    expect(f.order()).toEqual(["recording_refuse_service"]);
+  });
+
+  it.each([
+    ["an ordinary call", said("I don't mind being recorded")],
+    ["an odd tool_calls value", toolListed("odd")],
+    ["an odd entry in tool_calls", toolListed([null, 7, { tool: null }, { tool: { name: "lead_0a1b2c3d4e5f" } }])],
+  ])("%s: stored as usual, no refusal", async (_label, row) => {
+    const f = phonicDb(row);
+    expect(await processInboxBatch({ batch: 1 }, f.db)).toMatchObject({ processed: 1 });
+    expect(f.order()).toEqual(["apply_call_snapshot"]);
+  });
+});

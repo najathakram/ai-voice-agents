@@ -1,0 +1,310 @@
+/**
+ * Q88: a caller's no to the recording. The real tool route, the real webhook ingest and the recording job against the
+ * local database. Synthetic tenants, numbers and words only. L-008: only this file's own rows are asserted on.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildReconciledPayload, RECONCILED_EVENT_TYPE } from "@/integrations/phonic/reconciled";
+import { ingestPhonicWebhook } from "@/modules/calls/ingest";
+import { processInboxBatch } from "@/modules/calls/process";
+import { createCopyDeps, phonicAudioSource, runRecordingCopyBatch } from "@/modules/calls/recording-copy";
+import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { createServiceClient } from "@/server/supabase-admin";
+import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
+import { FakePhonic, fakeConversation } from "../support/fake-phonic";
+import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
+
+/** How many of the next refusal saves the database is made to reject (an empty conversation id). */
+const broken = vi.hoisted(() => ({ saves: 0 }));
+vi.mock("@/server/supabase-admin", async (original) => {
+  const real = await original<typeof import("@/server/supabase-admin")>();
+  return {
+    createServiceClient: () => {
+      const client = real.createServiceClient();
+      const rpc = client.rpc.bind(client);
+      client.rpc = ((fn: string, args: Record<string, unknown>) =>
+        rpc(fn, fn === "recording_refuse_service" && broken.saves-- > 0 ? { ...args, p_conversation_id: "" } : args)) as typeof client.rpc;
+      return client;
+    },
+  };
+});
+
+const { POST: decline } = await import("@/app/api/tools/decline_recording/route");
+const { POST: lead } = await import("@/app/api/tools/lead/route");
+const { POST: emergency } = await import("@/app/api/tools/emergency/route");
+
+const db = serviceClient();
+const secret = process.env.PHONIC_WEBHOOK_SECRET!;
+/** Words only the transcript and the model summary hold: they must be nowhere afterwards. */
+const SAID = "zebra-umbrella synthetic words";
+
+interface Org {
+  tenant: SyntheticTenant;
+  toolSecret: string;
+  userId: string;
+}
+
+let alpha: Org;
+let bravo: Org;
+
+async function makeOrg(label: string): Promise<Org> {
+  const tenant = await createTenant(db, label);
+  const { userId } = await createMemberSession(db, tenant.tenantId, "owner");
+  const toolSecret = randomBytes(24).toString("base64url");
+  const { error } = await db.rpc(SERVICE_RPC.toolCredentialRotate, {
+    p_tenant_id: tenant.tenantId,
+    p_agent_id: tenant.agentId,
+    p_secret_hash: createHash("sha256").update(toolSecret).digest("hex"),
+    p_actor: userId,
+  });
+  if (error) throw error;
+  return { tenant, toolSecret, userId };
+}
+
+async function tool(handler: (r: Request) => Promise<Response>, org: Org, conv: string, params: Record<string, unknown> = {}) {
+  const res = await handler(
+    new Request("http://localhost/api/tools/x", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${org.tenant.agentId}.${org.toolSecret}` },
+      body: JSON.stringify({ lang: "en", ...params, call_info: { conversation_id: conv, from_phone_number: "+15550100001" } }),
+    }),
+  );
+  return (await res.json()) as { status: string; say: string };
+}
+
+async function drain(processor = db) {
+  for (let i = 0; i < 10; i += 1) {
+    if ((await processInboxBatch({ batch: 50 }, processor)).claimed === 0) return;
+  }
+}
+
+type Items = Record<string, unknown>[];
+/** The caller's turn in both the webhook fixture and the reconciled one. */
+const says = (words: string) => (items: Items) => void (items[1]!.post_call_transcript = `${words} ${SAID}`);
+const declineListed = (items: Items) => void (items[0]!.tool_calls = [{ tool: { id: "t1", name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }]);
+
+async function ended(org: Org, conv: string, edit: (items: Items) => void = () => undefined, processor = db) {
+  const payload = endedPayload({ conversationId: conv, agentId: org.tenant.providerAgentId, projectId: org.tenant.providerProjectId });
+  payload.data.conversation.summary = `SYNTHETIC summary: ${SAID}`;
+  payload.data.conversation.items[1]!.post_call_transcript = SAID;
+  edit(payload.data.conversation.items as unknown as Items);
+  const body = JSON.stringify(payload);
+  expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
+  await drain(processor);
+}
+
+/** Refused on the record, nothing the caller said kept, and one delete job for the provider. */
+async function expectDropped(org: Org, conv: string) {
+  const call = await callOf(conv);
+  expect(call).toMatchObject({ consent_state: "refused", recording_state: "withheld", audio_object_key: null, summary: null });
+  expect(await turnsOf(call!.id)).toEqual([]);
+  expect(await everywhere(org, conv)).not.toContain("zebra-umbrella");
+  const { data: jobs } = await db.from("webhook_inbox").select("dedupe_key").like("dedupe_key", `recording.%:${conv}`);
+  expect(jobs).toEqual([{ dedupe_key: `recording.forget:${conv}` }]);
+}
+
+const callOf = async (conv: string) => (await db.from("calls").select("*").eq("provider_conversation_id", conv).maybeSingle()).data;
+const turnsOf = async (callId: string) => (await db.from("transcript_turns").select("text").eq("call_id", callId)).data ?? [];
+
+/** Every place a word the caller said could have been kept for this business and conversation. */
+async function everywhere(org: Org, conv: string): Promise<string> {
+  const t = org.tenant.tenantId;
+  const rows = await Promise.all([
+    db.from("calls").select("*").eq("tenant_id", t),
+    db.from("transcript_turns").select("*").eq("tenant_id", t),
+    db.from("webhook_inbox").select("*").like("dedupe_key", `%${conv}`),
+    db.from("conversation_intents").select("*").eq("tenant_id", t),
+    db.from("tool_calls").select("*").eq("tenant_id", t),
+    db.from("notification_events").select("*").eq("tenant_id", t),
+    db.from("leads").select("*").eq("tenant_id", t),
+    db.from("contacts").select("*").eq("tenant_id", t),
+    db.from("audit_log").select("*").eq("tenant_id", t),
+  ]);
+  for (const r of rows) expect(r.error).toBeNull();
+  return JSON.stringify(rows.map((r) => r.data));
+}
+
+beforeAll(async () => {
+  alpha = await makeOrg("q88-alpha");
+  bravo = await makeOrg("q88-bravo");
+});
+
+afterAll(async () => {
+  for (const org of [alpha, bravo]) {
+    if (!org) continue;
+    await db.from("billing_alerts").delete().eq("tenant_id", org.tenant.tenantId);
+    await deleteTenant(db, org.tenant.tenantId);
+    await db.auth.admin.deleteUser(org.userId);
+  }
+});
+
+describe("Q88 refusal to be recorded", () => {
+  it("before the calls row exists: the call lands refused, with no transcript, summary or audio anywhere", async () => {
+    const conv = conversationId();
+    expect(await tool(decline, alpha, conv)).toMatchObject({ status: "ok", say: FIXED_LINES.recording_declined.en });
+    expect(await callOf(conv)).toBeNull();
+    await ended(alpha, conv);
+
+    const call = await callOf(conv);
+    expect(call).toMatchObject({ consent_state: "refused", recording_state: "withheld", audio_object_key: null, summary: null, has_full_snapshot: true, status: "completed" });
+    expect(call!.duration_seconds).toBeGreaterThan(0);
+    expect(await turnsOf(call!.id)).toEqual([]);
+    expect(await everywhere(alpha, conv)).not.toContain("zebra-umbrella");
+  });
+
+  it("the audio is never copied, and the conversation is deleted at the provider", async () => {
+    const conv = conversationId();
+    await tool(decline, alpha, conv);
+    await ended(alpha, conv);
+    const call = await callOf(conv);
+    const { data: copy } = await db.from("webhook_inbox").select("id").eq("dedupe_key", `recording.copy:${conv}`);
+    expect(copy).toEqual([]);
+
+    const phonic = new FakePhonic().add(fakeConversation({ id: conv, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    const deps = createCopyDeps(db, phonicAudioSource(phonic));
+    for (let i = 0; i < 500; i += 1) {
+      const r = await runRecordingCopyBatch(db, deps, { leaseSeconds: 330 });
+      const { data: job } = await db.from("webhook_inbox").select("state").eq("dedupe_key", `recording.forget:${conv}`).single();
+      if (job?.state === "processed" || r.claimed === 0) break;
+    }
+    expect(phonic.getCount(conv)).toBe(0);
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === conv)).toHaveLength(1);
+    const { data: objects } = await db.storage.from("recordings").list(`${alpha.tenant.tenantId}/${call!.id}`);
+    expect(objects).toEqual([]);
+  });
+
+  it("a replay, of the tool and of the webhook, changes nothing and never brings the text back", async () => {
+    const conv = conversationId();
+    const first = await tool(decline, alpha, conv);
+    expect(await tool(decline, alpha, conv)).toEqual(first);
+    await ended(alpha, conv);
+    await ended(alpha, conv);
+    const { data: intents } = await db.from("conversation_intents").select("id").eq("provider_conversation_id", conv).eq("kind", "recording_refused");
+    expect(intents).toHaveLength(1);
+    // A later full snapshot written straight through (the reconcile path): the database itself keeps the no.
+    const call = await callOf(conv);
+    const { error } = await db.rpc("apply_call_snapshot", {
+      p_tenant_id: alpha.tenant.tenantId, p_agent_id: alpha.tenant.agentId, p_provider_conversation_id: conv,
+      p_call: { status: "completed", summary: SAID, recording_state: "pending" },
+      p_turns: [{ seq: 0, speaker: "caller", text: SAID }], p_full: true, p_event_at: new Date().toISOString(),
+    });
+    expect(error).toBeNull();
+    expect(await callOf(conv)).toMatchObject({ consent_state: "refused", recording_state: "withheld", summary: null });
+    expect(await turnsOf(call!.id)).toEqual([]);
+  });
+
+  it("refused is final, and a refusal that arrives after the record removes what was written", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv);
+    const call = await callOf(conv);
+    expect((await turnsOf(call!.id)).length).toBeGreaterThan(0);
+    await tool(decline, alpha, conv);
+    await db.from("calls").update({ consent_state: "granted" }).eq("id", call!.id);
+    await db.from("calls").update({ consent_state: "unknown" }).eq("id", call!.id);
+    expect(await callOf(conv)).toMatchObject({ consent_state: "refused", summary: null, recording_state: "withheld" });
+    expect(await turnsOf(call!.id)).toEqual([]);
+  });
+
+  it("the job and the callback the business needs are kept, and an emergency on the same call still alerts", async () => {
+    const conv = conversationId();
+    expect((await tool(lead, alpha, conv, { caller_name: "Synthetic Sam", scope: "SYNTHETIC roof leak" })).status).toBe("ok");
+    await tool(decline, alpha, conv);
+    await tool(emergency, alpha, conv, { kind: "gas" });
+    await ended(alpha, conv);
+    const call = await callOf(conv);
+    expect(call).toMatchObject({ consent_state: "refused", urgency: "urgent", disposition: "lead_captured" });
+    const { data: job } = await db.from("leads").select("scope").eq("source_conversation_id", conv).single();
+    expect(job).toEqual({ scope: "SYNTHETIC roof leak" });
+    const { data: alerts } = await db.from("notification_events").select("id").eq("tenant_id", alpha.tenant.tenantId).eq("kind", "urgent_call");
+    expect(alerts!.length).toBeGreaterThan(0);
+  });
+
+  it("a save that fails raises exactly one staff alert and claims nothing; the retry sets refused", async () => {
+    const conv = conversationId();
+    const alerts = async () =>
+      (await db.from("billing_alerts").select("kind, dedupe_key").eq("tenant_id", alpha.tenant.tenantId).eq("kind", "recording_refusal_not_saved")).data;
+    broken.saves = 1;
+    expect(await tool(decline, alpha, conv)).toMatchObject({ status: "error", say: FIXED_LINES.error.en });
+    const one = [{ kind: "recording_refusal_not_saved", dedupe_key: `recording_refusal_not_saved:${alpha.tenant.tenantId}:${conv}` }];
+    await vi.waitFor(async () => expect(await alerts()).toEqual(one));
+    expect(await tool(decline, alpha, conv)).toMatchObject({ status: "ok", say: FIXED_LINES.recording_declined.en });
+    await ended(alpha, conv);
+    expect(await callOf(conv)).toMatchObject({ consent_state: "refused" });
+    expect(await alerts()).toEqual(one);
+  });
+
+  it("the tool's save failed: the ended webhook lists the call and the refusal is kept", async () => {
+    const conv = conversationId();
+    broken.saves = 1;
+    expect((await tool(decline, alpha, conv)).status).toBe("error");
+    await ended(alpha, conv, declineListed);
+    await expectDropped(alpha, conv);
+  });
+
+  it("no tool call, the caller said don't record me: the refusal is kept", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv, says("Please don't record me."));
+    await expectDropped(alpha, conv);
+  });
+
+  it("no tool call and no refusal: everything is kept", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv, says("I don't mind being recorded."));
+    const call = await callOf(conv);
+    expect(call).toMatchObject({ consent_state: "unknown", recording_state: "pending" });
+    expect(call!.summary).toContain("zebra-umbrella");
+    expect((await turnsOf(call!.id)).map((t) => t.text).join(" ")).toContain("zebra-umbrella");
+  });
+
+  it("the refusal cannot be saved during ingest: nothing is stored, the row is retried and ends refused", async () => {
+    const conv = conversationId();
+    broken.saves = 1;
+    await ended(alpha, conv, says("Please don't record me."), createServiceClient());
+    expect(await callOf(conv)).toBeNull();
+    const row = () => db.from("webhook_inbox").select("state").eq("dedupe_key", `conversation.ended:${conv}`).single();
+    expect((await row()).data).toEqual({ state: "failed" });
+    await db.from("webhook_inbox").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("dedupe_key", `conversation.ended:${conv}`);
+    await drain();
+    await expectDropped(alpha, conv);
+  });
+
+  it.each([
+    ["the caller's words", says("Please don't record me.")],
+    ["the listed tool call", declineListed],
+  ])("a reconciled conversation, %s: the refusal is kept", async (_label, edit) => {
+    const conv = conversationId();
+    const conversation = fakeConversation({ id: conv, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) });
+    conversation.summary = `SYNTHETIC summary: ${SAID}`;
+    (conversation.items as unknown as Items)[1]!.post_call_transcript = SAID;
+    edit(conversation.items as unknown as Items);
+    const { error } = await db.rpc("inbox_enqueue_if_absent", {
+      p_provider: "phonic", p_dedupe_key: `${RECONCILED_EVENT_TYPE}:${conv}`, p_delivery_id: null,
+      p_event_type: RECONCILED_EVENT_TYPE, p_payload: buildReconciledPayload(conversation), p_lane: "reconcile",
+    });
+    expect(error).toBeNull();
+    await drain();
+    await expectDropped(alpha, conv);
+  });
+
+  it("a webhook with a malformed tool_calls value is still stored", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv, (items) => void (items[0]!.tool_calls = "not-a-list"));
+    expect(await callOf(conv)).toMatchObject({ consent_state: "unknown", status: "completed" });
+  });
+
+  it("another business cannot set it", async () => {
+    const conv = conversationId();
+    await tool(decline, bravo, conv);
+    await ended(alpha, conv);
+    const call = await callOf(conv);
+    expect(call).toMatchObject({ tenant_id: alpha.tenant.tenantId, consent_state: "unknown", recording_state: "pending" });
+    await tool(decline, bravo, conv, { request_key: "again" });
+    expect((await turnsOf(call!.id)).length).toBeGreaterThan(0);
+    // And a signed-in member of any business cannot call the database function.
+    const { client, userId } = await createMemberSession(db, bravo.tenant.tenantId, "owner");
+    const { error } = await client.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: alpha.tenant.tenantId, p_conversation_id: conv });
+    expect(error).not.toBeNull();
+    await db.auth.admin.deleteUser(userId);
+  });
+});

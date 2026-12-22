@@ -168,7 +168,35 @@ describe("compileAgent", () => {
     const { agent } = compileAgent(input());
     expect(agent.generate_welcome_message).toBe(false);
     expect(agent.welcome_message).toBe(`${FULL.greeting} ${FULL.recordingNotice}`);
-    expect(compileAgent(input({ knowledge: MINIMAL })).agent.welcome_message).toBe(MINIMAL.greeting);
+  });
+
+  it("Q88: the recording notice is on by default: a business that never chose hears the default sentence", () => {
+    const { agent } = compileAgent(input({ knowledge: MINIMAL }));
+    expect(agent.welcome_message).toBe(`${MINIMAL.greeting} This call is recorded. If you don't want us to keep the recording, just say so.`);
+  });
+
+  it("Q88: the notice cannot be switched off", () => {
+    expect(KnowledgeContentSchema.safeParse({ ...MINIMAL, recordingNotice: false }).success).toBe(false);
+  });
+
+  it.each([
+    "This call is not recorded.",
+    "We never record calls.",
+    "This line isn\u2019t being recorded.",
+    "We don't record this call.",
+  ])("Q88: a notice that says there is no recording is refused: %s", (recordingNotice) => {
+    expect(KnowledgeContentSchema.safeParse({ ...MINIMAL, recordingNotice }).success).toBe(false);
+  });
+
+  it("Q88: every agent has the decline_recording tool and the rule to use it", () => {
+    for (const knowledge of [FULL, MINIMAL]) {
+      const out = compileAgent(input({ knowledge }));
+      expect(out.agent.tools).toContain("decline_recording");
+      const tool = hooks(out.tools).find((t) => t.name === "decline_recording")!;
+      expect(tool.endpoint_url).toBe("https://app.example.test/api/tools/decline_recording");
+      expect(out.agent.system_prompt).toContain("use decline_recording");
+      expect(out.agent.system_prompt).toContain("Never say that recording has stopped or that the call is not recorded.");
+    }
   });
 
   it("agent body uses only contract fields, no configuration_endpoint", () => {
@@ -217,7 +245,7 @@ describe("compileAgent", () => {
   it("tool definitions: custom_webhook POST, no header, lang on every tool, no reserved names", () => {
     const { tools: all, agent } = compileAgent(input());
     const tools = hooks(all);
-    expect(tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
+    expect(tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording"]);
     expect(agent.tools).toEqual(tools.map((t) => t.name));
     for (const t of tools) {
       expect(t.type).toBe("custom_webhook");
@@ -268,8 +296,8 @@ describe("compileAgent: booking gate (Q45)", () => {
     expect(BOOKING_REVIEW).toEqual({ approvedBy: null, approvedAt: null, sha256: null });
     expect(bookingApproved()).toBe(false);
     const out = compileAgent(input());
-    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
-    expect(out.agent.tools).toEqual(["knowledge", "pricing", "lead", "callback", "emergency"]);
+    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording"]);
+    expect(out.agent.tools).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording"]);
     expect(out.agent.system_prompt).toContain("online booking is not available yet");
     expect(out.agent.system_prompt).not.toContain("check_availability");
   });
@@ -278,9 +306,9 @@ describe("compileAgent: booking gate (Q45)", () => {
     approve();
     expect(bookingApproved()).toBe(true);
     const out = compileAgent(input());
-    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit"]);
+    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording", "check_availability", "book_visit"]);
     expect(out.agent.tools).toEqual(out.tools.map((t) => t.name));
-    expect(out.tools.slice(5)).toEqual(drafted);
+    expect(out.tools.slice(6)).toEqual(drafted);
     expect(out.agent.system_prompt).toContain(SKILL_BOOKING_V2);
     expect(out.agent.system_prompt).not.toContain("online booking is not available yet");
   });
@@ -303,7 +331,7 @@ describe("compileAgent: booking gate (Q45)", () => {
 
   it("the booking tools pass the same shape rules: no header, lang, no reserved names, boolean only on caller_confirmed", () => {
     approve();
-    for (const t of hooks(compileAgent(input()).tools).slice(5)) {
+    for (const t of hooks(compileAgent(input()).tools).slice(6)) {
       expect(t).not.toHaveProperty("endpoint_headers"); // the secret is written by connect, never compiled
       expect(t.parameters.find((p) => p.name === "lang")?.is_required).toBe(true);
       for (const p of t.parameters) expect((RESERVED_PARAMETER_NAMES as readonly string[]).includes(p.name), `${t.name}.${p.name}`).toBe(false);

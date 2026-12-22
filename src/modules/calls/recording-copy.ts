@@ -48,6 +48,8 @@ export interface CopyCall {
 }
 
 export interface CopyDeps {
+  /** Q88: deletes the conversation at the provider. Resolves when it is gone there; throws otherwise. */
+  forget(conversationId: string): Promise<void>;
   loadCall(tenantId: string, callId: string): Promise<CopyCall | null>;
   audio: AudioSource;
   fetchAudio(url: string, signal: AbortSignal): Promise<Response>;
@@ -62,6 +64,8 @@ export const CopyJobPayload = z.object({
   tenant_id: z.uuid(),
   call_id: z.uuid(),
   conversation_id: z.string().min(1).max(200),
+  /** Q88: the caller refused. Delete instead of copy (queued by the database, migration 20261221100000). */
+  forget: z.boolean().optional(),
 });
 export type CopyJob = z.infer<typeof CopyJobPayload>;
 
@@ -138,6 +142,12 @@ export async function copyRecording(
   const maxBytes = deps.maxBytes ?? MAX_AUDIO_BYTES;
   const { tenant_id: tenantId, call_id: callId } = job;
   try {
+    if (job.forget) {
+      // No call row needed: a customer deleted meanwhile must not leave the recording at the provider.
+      await deps.store.remove(audioKey(tenantId, callId));
+      await deps.forget(job.conversation_id);
+      return { kind: "discarded" };
+    }
     const call = await deps.loadCall(tenantId, callId);
     if (!call) return { kind: "skipped" };
     if (call.consentState === "refused") return { kind: "skipped" };
@@ -187,8 +197,12 @@ async function fail(deps: CopyDeps, tenantId: string, callId: string, reason: Re
 // ---------------------------------------------------------------- real dependencies
 
 /** Adapts the read-only Phonic client. Only a 404 means the conversation is gone; any other failure is retried. */
-export function phonicAudioSource(client: PhonicClient): AudioSource {
+export function phonicAudioSource(client: PhonicClient): AudioSource & Pick<CopyDeps, "forget"> {
   return {
+    async forget(conversationId) {
+      const result = await client.deleteConversation(conversationId);
+      if (!result.ok && result.reason !== "not_found") throw new TransientError(`provider_delete_${result.reason}`);
+    },
     async getConversationAudio(conversationId, { audioContainer }) {
       const result = await client.getConversation(conversationId, { audioContainer });
       if (!result.ok) {
@@ -224,9 +238,10 @@ export function supabaseCopyStore(db: SupabaseClient): CopyStore {
   };
 }
 
-export function createCopyDeps(db: SupabaseClient, audio: AudioSource): CopyDeps {
+export function createCopyDeps(db: SupabaseClient, audio: AudioSource & Pick<CopyDeps, "forget">): CopyDeps {
   return {
     audio,
+    forget: (conversationId) => audio.forget(conversationId),
     store: supabaseCopyStore(db),
     fetchAudio: (url, signal) => fetch(url, { signal, redirect: "follow", cache: "no-store" }),
     async loadCall(tenantId, callId) {

@@ -30,6 +30,12 @@ What to do on the alert:
    There is no in-app switch that stops routing: the pause routing tick answers "not connected" until its provider lever is built, so a pause or a suspend changes nothing at the provider.
 4. Texts follow bookings, so stopping calls stops new caller texts; texts already queued still go out.
 5. After the calls stop the alert stops the next day. To turn service back on when the business pays or is reinstated, reverse the steps above and run the checks in "First connection of a business" (a test call to the direct number before the public number). Keep the business's data under the retention policy; do not delete it for a lapse (offboarding is "Client onboarding" step 6).
+## A refused recording was not saved (staff alert `recording_refusal_not_saved`)
+A caller said they did not want to be recorded and the save during the call failed. The after-call check saves it again when the webhook lists the tool call or the caller's words say no, but do not rely on that: the call may be kept with its audio and transcript. The email holds the business id and, in the dedupe key, the conversation id (`no_conversation` when the voice service sent none: find the call by the time of the alert in the Phonic dashboard).
+1. In the SQL editor run `select public.recording_refuse_service('<business id>', '<conversation id>');`. It is safe to repeat (a retry during the call may already have saved it). It drops the transcript and summary and queues the delete at Phonic once the call is complete.
+2. Check: the call shows "Recording consent: Declined", and the conversation is gone in the Phonic dashboard within a few minutes. If it is not, delete it there.
+3. Close the alert with `select public.billing_alert_mark_delivered('<dedupe key>');` if the email has not already done so.
+
 ## Incidents
 P0 cross-tenant leak, routing loop, false pricing/booking: disable affected feature safely, alert owner, preserve audit evidence, restore approved fallback. P1 webhook failures: retry/reconcile, surface data lag. Provider outage: use tested carrier/Twilio fallback where possible. Never guarantee automatic failover until tested. Publish incident and recovery notes.
 

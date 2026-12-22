@@ -51,6 +51,7 @@ function harness(over: {
 } = {}): Harness {
   const h: Harness = { deps: undefined as unknown as CopyDeps, uploaded: [], removed: [], failed: [], stored: [], fetched: [] };
   h.deps = {
+    forget: async () => {},
     audio:
       over.source ??
       ({ getConversationAudio: async () => ({ status: "ok", audioUrl: SYNTHETIC_LINK, audioDeletedAt: null }) } satisfies AudioSource),
@@ -85,6 +86,25 @@ function harness(over: {
 const signal = () => new AbortController().signal;
 
 describe("copyRecording", () => {
+  it("Q88: a forget job removes any stored copy and deletes the conversation at the provider, and copies nothing", async () => {
+    const deleted: string[] = [];
+    const lookups = vi.fn(async () => ({ status: "not_found" as const }));
+    const h = harness({ call: null, source: { getConversationAudio: lookups } });
+    h.deps.forget = async (id) => void deleted.push(id);
+    expect(await copyRecording({ ...JOB, forget: true }, h.deps, signal())).toEqual({ kind: "discarded" });
+    expect(deleted).toEqual(["conv_synthetic_1"]);
+    expect(h.removed).toEqual([audioKey(TENANT, CALL)]);
+    expect([lookups.mock.calls.length, h.fetched, h.uploaded, h.stored]).toEqual([0, [], [], []]);
+  });
+
+  it("Q88: a delete the provider did not take is retried, not dropped", async () => {
+    const h = harness();
+    h.deps.forget = async () => {
+      throw new Error("synthetic");
+    };
+    expect((await copyRecording({ ...JOB, forget: true }, h.deps, signal())).kind).toBe("retry");
+  });
+
   it("stores a plain wav at the fixed key and records it as stored", async () => {
     const h = harness();
     const outcome = await copyRecording(JOB, h.deps, signal());

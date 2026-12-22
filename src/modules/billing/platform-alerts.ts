@@ -25,6 +25,9 @@ const PLATFORM_KINDS = BILLING_NOTIFICATION_KINDS.filter((k) => audienceFor(k).i
 const SERVICE_AFTER_LAPSE_LINE =
   "What to do: this business is suspended or lapsed and still got a call or a text in the last day. Nothing was stopped. Follow docs/09-operations.md, section 'A lapsed or suspended business still takes calls'.";
 
+const RECORDING_REFUSAL_LINE =
+  "What to do: a caller refused the recording and it may not have been saved. Follow docs/09-operations.md, section 'A refused recording was not saved'.";
+
 export interface PlatformAlertRow {
   id: string;
   kind: string;
@@ -82,6 +85,7 @@ export async function runPlatformAlertEmails(deps: {
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
       ...(kind === "service_after_lapse" ? [SERVICE_AFTER_LAPSE_LINE] : []),
+      ...(kind === "recording_refusal_not_saved" ? [RECORDING_REFUSAL_LINE] : []),
     ];
     const result = await deps.email.send({
       to: deps.to,

@@ -155,7 +155,7 @@ describe("connectAgent: a business that has not paid", () => {
 });
 
 describe("connectAgent", () => {
-  it("fresh: lease, look by slug (none), create the holding agent, read the project id, revoke nothing, write all seven tools with the bearer, one database call with only the hash", async () => {
+  it("fresh: lease, look by slug (none), create the holding agent, read the project id, revoke nothing, write all eight tools with the bearer, one database call with only the hash", async () => {
     const w = world();
     const out = await connectAgent(w.deps, TENANT, NUMBER);
     expect(out).toEqual({ ok: true, value: { state: "connected", agentId: NEW_ID } });

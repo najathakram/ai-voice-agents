@@ -12,6 +12,7 @@ import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
+import { refusesRecording } from "./refusal-words";
 import type { NormalizedCallEvent } from "./types";
 
 interface InboxRow {
@@ -123,6 +124,13 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
   const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
   if (deleted) return tenantId;
+
+  // Q88, after-call check: a refusal the tool did not save (it failed, or was never called) is saved before anything is
+  // stored. A failure here retries the row with nothing written.
+  if (ev.declineToolCalled || ev.turns.some((t) => t.speaker === "caller" && refusesRecording(t.text))) {
+    const { error: refuseError } = await db.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: tenantId, p_conversation_id: ev.providerConversationId });
+    if (refuseError) throw new Error("recording_refuse_failed");
+  }
 
   const { data: callId, error } = await db.rpc("apply_call_snapshot", {
     p_tenant_id: tenantId,
