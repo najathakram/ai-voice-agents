@@ -263,7 +263,7 @@ describe("processInboxBatch lease and settle failures", () => {
 
 describe("processInboxBatch safety-word check (X6)", () => {
   /** A db that records every call; `from` serves the agent row, and the urgent-intent lookup answers `lookup`. */
-  function phonicDb(row: Row, lookup: { data: unknown; error: unknown }) {
+  function phonicDb(row: Row, lookup: { data: unknown; error: unknown }, intentError: unknown = null) {
     const seen: string[] = [];
     const failed: Record<string, unknown>[] = [];
     const turns: unknown[] = [];
@@ -289,7 +289,7 @@ describe("processInboxBatch safety-word check (X6)", () => {
           return { data: "failed", error: null };
         }
         if (name === "inbox_complete") return { data: true, error: null };
-        return { data: null, error: null };
+        return { data: null, error: name === "urgent_intent_service" ? intentError : null };
       },
     };
     return { db: db as never, seen, failed, turns };
@@ -307,6 +307,17 @@ describe("processInboxBatch safety-word check (X6)", () => {
     expect(failed).toEqual([expect.objectContaining({ p_error: "safety_lookup_failed", p_permanent: false, p_tenant_id: "tenant-1" })]);
     expect(turns).toContainEqual(expect.objectContaining({ speaker: "caller", text: danger }));
     expect(seen.indexOf("apply_call_snapshot")).toBeLessThan(seen.indexOf("safety_lookup"));
+    expect(seen).not.toContain("inbox_complete");
+  });
+
+  it("a failing urgent-intent write retries the row", async () => {
+    const payload = endedPayload({ conversationId: "conv_synthetic-0003", agentId: "prov-agent", projectId: "proj-1" });
+    payload.data.conversation.items[1]!.live_transcript = danger;
+    delete (payload.data.conversation.items[1] as { post_call_transcript?: string }).post_call_transcript;
+    const { db, seen, failed } = phonicDb(stripeRow({ provider: "phonic", payload }), { data: [], error: null }, { code: "57014" });
+    const result = await processInboxBatch({}, db);
+    expect(result).toMatchObject({ claimed: 1, processed: 0, retried: 1, dead: 0 });
+    expect(failed).toEqual([expect.objectContaining({ p_error: "safety_intent_failed", p_permanent: false })]);
     expect(seen).not.toContain("inbox_complete");
   });
 

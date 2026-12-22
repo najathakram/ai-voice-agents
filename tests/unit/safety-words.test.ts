@@ -211,6 +211,22 @@ describe("safetyReason", () => {
     "the gas line is not broken",
   ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
 
+  // Final review (PR 152): plural alarms, "went off", and a collapse that hurts somebody.
+  it.each([
+    ["our fire alarms are going off", "caller_emergency"],
+    ["the smoke alarms are going off", "caller_emergency"],
+    ["the smoke detectors are going off", "caller_emergency"],
+    ["the carbon monoxide alarms are going off", "carbon_monoxide"],
+    ["the co detectors are going off", "carbon_monoxide"],
+    ["the fire alarm went off", "caller_emergency"],
+    ["my smoke alarm has been going off", "caller_emergency"],
+    ["the fence collapsed on my son", "caller_emergency"],
+    ["the shelf collapsed on my mom", "caller_emergency"],
+    ["the gutter collapsed on a worker", "caller_emergency"],
+    ["the worker fixing the pipe collapsed", "caller_emergency"],
+    ["the man working on the sewer line just collapsed", "caller_emergency"],
+  ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
+
   it("a very long turn stays fast: the negation is looked for just before the match only", () => {
     const started = performance.now();
     expect(safetyReason(caller("don't smell gas ".repeat(10_000)))).toBeNull();
