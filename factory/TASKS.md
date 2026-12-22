@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-254 tasks: 5 in progress; 21 waiting on the owner; 22 queued; 0 waiting for the merge; 206 done.
+255 tasks: 5 in progress; 21 waiting on the owner; 23 queued; 0 waiting for the merge; 206 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -43,7 +43,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q87 | MINOR (accepted, not fixed): Today cards show the number not the customer name; local invite link (local config only); admin list times without zone; P58 data fix retiring a different label (synthetic data, already run); tool routes read an unlimited chunked body before the bearer (Vercel caps it) | Lead ruling 2026-12-15, ponytail ultra: no user harm today | DEFERRED | nothing | 0h | 2026-12-31 | Round 2 user hunter 2026-12-15 (scratchpad hunt2-a-report.md M4 M11 M13) and Round 2 backend hunter 2026-12-15 (scratchpad hunt2-b-report.md F5 F7); moved 2026-12-17: accepted, not fixed; nothing to build |
 | 21 | P60 | Live transfer of urgent calls to the owner's approved numbers (BLK-02) | Architect panel first (approved numbers only, server-checked, never arbitrary); then the transfer tool, tests and a staging call | FIXTURE_VERIFIED_LIVE_BLOCKED | nothing | 2d | 2026-12-27 | Owner 2026-12-16: build it now. PR 121 merged dd59e2b after Opus high PASS; live gate: BLK-02 staging calls (busy, no answer, voicemail, reject); date moved: needs the first real staging call (P65), which waits for the owner |
 
-## Queue, in the order it will be done (22)
+## Queue, in the order it will be done (23)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -60,7 +60,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 11 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | NOT_STARTED | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local) |
 | 12 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | NOT_STARTED | P66 P68 | 1.5d | 2027-01-03 | Launch plan 2026-12-18 (local); needs owner's paid plans decision |
 | 13 | P72 | Customer 1 by hand: facts sheet, setup call, private test, pay at Go live, timed rollback | Paying live businesses 0 to 1 | NOT_STARTED | P66 P71 E01 Q124 Q135 Q137 | 3h owner | 2027-01-08 | Launch plan 2026-12-18 (local); owner decision 1 |
-| 14 | Q120 | Review the safety word list and the recording refusal word list after 100 real calls | Check the word list against what real callers said; also look at false alarms from things that collapsed (not people), a caller shocked by a price and a locksmith's fire safe, and at the missed wordings the PR 152 reviewer listed; do the same for the words by which a caller refuses to be recorded, and check how often an ordinary sentence was taken for a refusal, because that call then loses its... | NOT_STARTED | P72 | 1h | 2027-02-15 | the date is a planning guess (added 2026-12-21) |
+| 14 | Q120 | Review the safety word list and the recording refusal word list after 100 real calls | Check the word list against what real callers said; also look at false alarms from things that collapsed (not people), a caller shocked by a price and a locksmith's fire safe, and at the missed wordings the PR 152 reviewer listed; do the same for the words by which a caller refuses to be recorded, and check how often an ordinary sentence was taken for a refusal, because that call then loses its... | NOT_STARTED | P72 | 1h | 2027-02-15 | the date is a planning guess (added 2026-12-21); the review of PR 178 found an ordinary sentence about cameras that record being taken for a refusal; look at it together with the word list, and in any case before a camera or alarm installer goes live |
 | 15 | Q121 | Publish the one-business-day reply line on the site once hello@oiee.io is proven to deliver | Add the reply-time line after a test email to hello@oiee.io arrives | NOT_STARTED | nothing | 0.5h | 2027-01-05 | the date is a planning guess (added 2026-12-21) |
 | 16 | Q122 | Put text message wording back on the site when the carrier approves texting | Change the site wording from alerts back to text messages | NOT_STARTED | nothing | 1h | 2027-01-31 | the date is a planning guess (added 2026-12-21) |
 | 17 | Q123 | Public demo phone number with the docs/28 cost guards | A number anyone can call to try oiee, with the cost limits in docs/28 | NOT_STARTED | P72 | 1d | 2027-02-15 | the date is a planning guess (added 2026-12-21) |
@@ -69,6 +69,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q136 | Calls an owner deletes together with a customer stay at the voice provider; the delete window says so | The lawyer decides whether that is acceptable for a real customer or whether we must ask the provider to delete those calls too | NOT_STARTED | nothing | 1h | 2027-01-05 | For the owner and the lawyer; on the same lawyer list as the recording words; needed before E01. Added 2026-12-22 |
 | 21 | Q137 | A call answered by the holding line is stored, with its audio, when its event arrives while the business is in service, although the caller heard no recording notice | After the first live holding-line call shows the greeting field, decide whether the greeting alone decides, so that such calls are only counted | NOT_STARTED | P65 | 2h | 2026-12-29 | Source: second review of PR 177, 2026-12-22, run on the real schema; existed since Q104; also true for a number that was never published. Added 2026-12-22 |
 | 22 | Q138 | If overage billing is ever switched on, minutes of calls stored after a business lapsed would be charged | Leave those minutes out before overage is ever switched on | NOT_STARTED | nothing | 1h | 2027-01-31 | src/modules/billing/usage.ts:61 has no service check; overage is off by default and by owner decision, so nothing is charged today. Added 2026-12-22 |
+| 23 | Q139 | Check on the first live refused call that the provider's ended event lists the tool call that recorded the refusal | If the event lists it, close this task; if not, queue the provider delete in the database when a customer's delete removes a recorded refusal (needs a migration) | NOT_STARTED | P65 | 1h | 2026-12-29 | Source: review of PR 178, 2026-12-22. Added 2026-12-22 |
 
 ## Done (206)
 
