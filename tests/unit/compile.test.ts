@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RESERVED_PARAMETER_NAMES, bookingApproved, bookingCanonical, compileAgent, type CompileInput, type CompiledTool, type ToolDefinition } from "@/modules/receptionist/compile";
+import { RESERVED_PARAMETER_NAMES, allToolDefinitions, bookingApproved, bookingCanonical, compileAgent, type CompileInput, type CompiledTool, type ToolDefinition } from "@/modules/receptionist/compile";
 import { FIXED_LINES, PROMPT_SAFETY, PROMPT_SWITCH, SPANISH_REVIEW, spanishCanonical } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
 import { BOOKING_REVIEW, SKILL_BOOKING_V2, SKILLS } from "@/modules/receptionist/skills";
+import { transferToolConfig } from "@/modules/receptionist/transfer";
 import { KnowledgeContentSchema, corePathsOf, pathsOf, type KnowledgeContent, type TranslationRow } from "@/modules/receptionist/types";
 
 const PUBLISHED = "2026-12-05T12:00:00Z";
@@ -152,6 +153,55 @@ describe("compileAgent", () => {
   it("Q147b: the business's own emergency words are only for when nobody is in danger", () => {
     const line = compileAgent(input()).agent.system_prompt.split("\n").find((l) => l.includes(FULL.emergency.script));
     expect(line).toMatch(/^Only when nobody is in danger/);
+  });
+
+  // Q147g: one order for a caller who wants a person, never a connect order and a callback order side by side.
+  const CALLBACK_HANDOFF = "When a caller needs a person and nobody is in danger, offer a callback with the callback tool.";
+
+  it("Q147g: with transfer live nothing also says to offer a callback to a caller who needs a person", () => {
+    const prompt = compileAgent(input(setups["transfer live"])).agent.system_prompt;
+    expect(prompt).not.toMatch(/when a caller needs a person, offer a callback/i);
+    expect(prompt).not.toContain(CALLBACK_HANDOFF);
+  });
+
+  it.each(["transfer chosen, no usable number", "callback"] as const)("Q147g (%s): a caller who needs a person is offered a callback, unless someone is in danger", (name) => {
+    const prompt = compileAgent(input(setups[name])).agent.system_prompt;
+    expect(prompt).toContain(CALLBACK_HANDOFF);
+    expect(prompt).not.toContain("transfer_to_team");
+  });
+
+  it("Q147h, i: the prompt promises no follow up and does not ask for the assumptions a second time", () => {
+    const prompt = compileAgent(input()).agent.system_prompt;
+    expect(prompt).not.toContain("say someone from the team will follow up");
+    expect(prompt).not.toContain("what the tool said it assumes");
+    expect(prompt).toContain("If the caller asks, offer a callback with the callback tool.");
+  });
+
+  // Q149p: the lead and booking tools keep the caller id first, so another number said to them reaches nobody.
+  it("Q149p: the lead and booking tools send another number to the callback tool", () => {
+    const tool = (name: string) => allToolDefinitions("https://app.example.test").find((t) => t.name === name)!;
+    const number = (name: string) => tool(name).parameters.find((p) => p.name === "callback_number")!.description;
+    expect(number("lead")).toContain("If the caller wants to be called back on another number, use the callback tool with that number.");
+    expect(number("book_visit")).toContain("If the caller wants to be called back on another number, use the callback tool with that number.");
+    expect(tool("lead").description).toContain("If the caller wants to be called back on another number, use the callback tool with that number.");
+  });
+
+  it("Q149q: the transfer and decline_recording tool descriptions leave danger to the danger rule", () => {
+    expect(transferToolConfig("+15550100142").description).toBe("Transfer you to the team when the caller asks for a person, or when something urgent is happening, and nobody is in danger. Tell the caller you will transfer them, then use this tool. If nobody answers, come back and offer a callback.");
+    const decline = allToolDefinitions("https://app.example.test").find((t) => t.name === "decline_recording")!;
+    expect(decline.description).toMatch(/Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first\.$/);
+  });
+
+  // Q149: a tool description must not order what the prompt forbids, or forbid what the prompt orders.
+  const describedAs = (name: string) => allToolDefinitions("https://app.example.test").find((t) => t.name === name)!.description;
+
+  it("Q149: pricing holds the answer back only to get the service name or the quantity", () => {
+    expect(describedAs("pricing")).toBe("Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.");
+    expect(compileAgent(input()).agent.system_prompt).toContain("Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.\n");
+  });
+
+  it("Q149: the emergency tool is also for something urgent with nobody in danger", () => {
+    expect(describedAs("emergency")).toBe("Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.");
   });
 
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {

@@ -125,6 +125,8 @@ const flag = (name: string, description: string, required = false): ToolParamete
   is_required: required,
   location: "request_body",
 });
+// The lead and booking tools keep the caller id first, so another number said to them reaches nobody.
+const OTHER_NUMBER = "If the caller wants to be called back on another number, use the callback tool with that number.";
 const LANG = choice("lang", "The language the caller is speaking now: en or es.", ["en", "es"], true);
 
 const toolDef =
@@ -144,14 +146,15 @@ const toolDef =
 export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
   const def = toolDef(baseUrl.replace(/\/+$/, ""));
   return [
-    def("check_availability", "Find open visit times. Say the answer exactly. Never offer a time this tool did not give you.", [
+    def("check_availability", "Find open visit times. Say the answer exactly, except when you called only to read the today value: then say nothing from it, unless it asks what kind of visit. Never offer a time this tool did not give you.", [
       str("visit_type", "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said."),
       str("date_from", "The first day the caller can do, as YYYY-MM-DD. Leave empty for the soonest times."),
+      str("time_from", "The earliest time of day the caller can do, as HH:MM in 24 hour time. Use 12:00 for the afternoon. Leave empty for any time."),
     ]),
     def("book_visit", "Book a time from check_availability, only after you read it back and the caller clearly said yes. Say the answer exactly. Only this answer can say a visit is booked.", [
       str("start", "The start of the chosen time, copied exactly from the check_availability answer.", true),
       str("caller_name", "The caller's name.", true),
-      str("callback_number", "A number to reach the caller, as they said it. Leave empty to use the number they are calling from."),
+      str("callback_number", `A number to reach the caller, as they said it. Leave empty to use the number they are calling from. ${OTHER_NUMBER}`),
       str("site_address", "Where the visit is, if it is at the caller's place."),
       str("notes", "What the visit is for, in a few words."),
       flag("caller_confirmed", "True only after you read back the day, time and name and the caller clearly said yes.", true),
@@ -197,14 +200,14 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       choice("topic", "What the caller asks about.", KNOWLEDGE_TOPICS, true),
       str("question", "The caller's question in a few words."),
     ]),
-    def("pricing", "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.", [
+    def("pricing", "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.", [
       str("service_key", "The service the caller asks about.", true),
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),
     ]),
-    def("lead", "Save what the caller told you about their project. Call again when you learn more.", [
+    def("lead", `Save what the caller told you about their project. Call again when you learn more. ${OTHER_NUMBER}`, [
       str("caller_name", "The caller's name."),
-      str("callback_number", "A number to call back, as the caller said it."),
+      str("callback_number", `A number to call back, as the caller said it. ${OTHER_NUMBER}`),
       str("scope", "What the caller needs done."),
       str("site_address", "Where the work is."),
       str("timeline", "When the caller wants it done."),
@@ -215,10 +218,10 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       str("best_time", "The best time to call."),
       str("callback_number", "A number to call, as the caller said it."),
     ]),
-    def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.", [
+    def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.", [
       choice("kind", "The kind of emergency.", EMERGENCY_KINDS, true),
     ]),
-    def("decline_recording", "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping.", []),
+    def("decline_recording", "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first.", []),
     ...(booking ? bookingToolDefinitions(base) : []),
   ];
 }
@@ -257,6 +260,7 @@ const URGENT_TRANSFER =
   `Then tell the caller you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, use the callback tool so someone calls the caller back right away.`;
 const URGENT_CALLBACK = "Then use the callback tool so someone calls the caller back right away.";
 const TRANSFER_HANDOFF = `When a caller asks for a person and nobody is in danger, tell them you are connecting them to the team, then use ${TRANSFER_TOOL_NAME}. If nobody answers, offer a callback.`;
+const CALLBACK_HANDOFF = "When a caller needs a person and nobody is in danger, offer a callback with the callback tool.";
 const SPANISH_FACTS_RULE =
   "For a caller speaking Spanish, company facts, hours and prices come only from the tools; never translate the English facts yourself.";
 
@@ -306,7 +310,7 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
     fx(RECORDING_RULE),
     emergencyLines.join("\n"),
   ];
-  if (transfer) parts.push(fx(TRANSFER_HANDOFF));
+  parts.push(fx(transfer ? TRANSFER_HANDOFF : CALLBACK_HANDOFF));
   if (never) parts.push(never);
   return parts.join("\n\n");
 }

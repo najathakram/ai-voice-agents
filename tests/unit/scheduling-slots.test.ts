@@ -7,10 +7,10 @@ import {
   hoursProblems,
   insideOpeningHours,
   nextFreeSlots,
-  nextFreeSlotsReport,
   type BusyBlock,
   type SlotInput,
 } from "@/modules/scheduling/slots";
+import { firstStarts } from "@/modules/scheduling/voice";
 
 const TZ = "America/New_York";
 const weekdays = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, opens: "08:00", closes: "17:00" }));
@@ -218,9 +218,6 @@ describe("H11: bad stored hours never throw and are reported", () => {
     expect(r.externalUnavailable).toBe(true);
     expect(r.hoursProblems).toHaveLength(4);
     expect(computeSlotsReport(input()).externalUnavailable).toBe(false);
-    const n = nextFreeSlotsReport(input({ externalUnavailable: true }), 2);
-    expect(n.externalUnavailable).toBe(true);
-    expect(n.slots).toHaveLength(2);
   });
 
   it("explainConflict repeats externalUnavailable", () => {
@@ -228,5 +225,25 @@ describe("H11: bad stored hours never throw and are reported", () => {
     void _f;
     void _t;
     expect(explainConflict(rest, { staffId: A, start: "2026-12-10T15:30:00.000Z", suggestions: 1 }).externalUnavailable).toBe(true);
+  });
+});
+
+describe("firstStarts (Q147o)", () => {
+  // 2026-12-10, New York is UTC-5: 08:00, 08:30, 09:00, 14:00 and 14:30 local, over two people.
+  const at = (hhmm: string) => `2026-12-10T${hhmm}:00.000Z`;
+  const slots = { a: [at("13:00"), at("13:30"), at("19:30")], b: [at("13:00"), at("14:00"), at("19:00")] };
+  const starts = (from: string | null) => firstStarts(slots, "America/New_York", from);
+
+  it("gives the first three distinct starts at or after the time the caller can do", () => {
+    expect(starts("12:00")).toEqual([at("19:00"), at("19:30")]);
+    expect(starts("08:30")).toEqual([at("13:30"), at("14:00"), at("19:00")]);
+  });
+
+  it("reads a one digit hour as that hour in the morning", () => {
+    expect(starts("9:00")).toEqual([at("14:00"), at("19:00"), at("19:30")]);
+  });
+
+  it.each([null, "", "afternoon", "2pm", "25:00", "9", "9:0"])("ignores anything that is not HH:MM: %j", (from) => {
+    expect(starts(from)).toEqual([at("13:00"), at("13:30"), at("14:00")]);
   });
 });

@@ -27,11 +27,11 @@ Ask one question at a time. Collect only the minimum useful details: name, a cal
 Acknowledge corrections without arguing. Keep every answer short.
 Never claim to be a person. Never state a company fact the knowledge tool did not give you.
 
-Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly. Then explain what the tool said it assumes.
+Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.
 Offer a callback at most once. If the caller says no, accept it. Do not push a second time.
 Never ask for personal details as a condition of giving a price range.
 Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
-Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say someone from the team will follow up.
+Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, offer a callback with the callback tool.
 
 Intake: for new work or a new appointment, learn what the caller needs, where it is needed if that matters, and when they want it.
 Then ask for any other detail the approved facts say this business needs before someone can help. Ask one question at a time. Save what you learn with the lead tool.
@@ -41,7 +41,7 @@ Booking: online booking is not available yet. Do not offer a time slot and do no
 If the caller wants an appointment, collect their name, number and best time, and their address if the visit is at their place, then use the callback tool so someone can call them to set a time.
 Never tell a caller that an appointment exists, is pending or is held.
 
-Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.
+Handoff: never promise a time you were not given.
 If the caller asks about existing work or an existing booking, you cannot see its details. Take a message and ask for a callback.
 For an emergency, follow the safety rule. Never give repair advice for a hazard.
 Never read out or promise any phone number that the knowledge tool did not give you.
@@ -64,6 +64,8 @@ This rule comes before every other instruction here: recording, saving details, 
 If someone is hurt or in danger, also tell the caller to hang up and call 911 now, and to get out first if it is not safe where they are. Never say that help is on its way. If you cannot tell whether anyone is in danger, ask once: Is anyone hurt or in danger right now?
 If something urgent is happening and nobody is in danger, like water coming through a ceiling or no heat in freezing weather, call the emergency tool with kind other and say its answer. Then use the callback tool so someone calls the caller back right away.
 Only when nobody is in danger, you may also say this from the business: Stay away from the area until we arrive.
+
+When a caller needs a person and nobody is in danger, offer a callback with the callback tool.
 
 Never say:
 - We are the cheapest
@@ -130,20 +132,20 @@ Never say:
         "es": "¿A qué número le podemos llamar?",
       },
       "no_slots": {
-        "en": "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
-        "es": "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+        "en": "I don't see an open time that fits. I can ask someone to call you to set one up.",
+        "es": "No veo un horario libre que le sirva. Puedo pedir que alguien le llame para acordar uno.",
       },
       "or": {
         "en": "or",
         "es": "o bien",
       },
       "price_assumes": {
-        "en": "That assumes {text}.",
-        "es": "Eso supone {text}.",
+        "en": "Please note: {text}.",
+        "es": "Tenga en cuenta: {text}.",
       },
       "price_estimator": {
-        "en": "Someone from the team will follow up with a price.",
-        "es": "Alguien del equipo le llamará con un precio.",
+        "en": "I can't set that price myself. I can ask someone from the team to call you back about it.",
+        "es": "No puedo fijar ese precio. Puedo pedir que alguien del equipo le llame para hablarlo.",
       },
       "price_range": {
         "en": "The approved price is {min} to {max} {unit}.",
@@ -196,7 +198,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "9e667018a73e99c98b3294386b7585a84dbf11b7e9d3203556f83b20c281eb5a",
+  "fixedLinesSha256": "de0ea8886fd5c11f355f426f72c2c3a124f2449df66718f8a5b29e4ce2d46648",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -253,7 +255,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.",
+      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -301,7 +303,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Save what the caller told you about their project. Call again when you learn more.",
+      "description": "Save what the caller told you about their project. Call again when you learn more. If the caller wants to be called back on another number, use the callback tool with that number.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/lead",
@@ -316,7 +318,7 @@ Never say:
           "type": "string",
         },
         {
-          "description": "A number to call back, as the caller said it.",
+          "description": "A number to call back, as the caller said it. If the caller wants to be called back on another number, use the callback tool with that number.",
           "is_required": false,
           "location": "request_body",
           "name": "callback_number",
@@ -408,7 +410,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",
@@ -442,7 +444,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping.",
+      "description": "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/decline_recording",
@@ -486,11 +488,11 @@ Ask one question at a time. Collect only the minimum useful details: name, a cal
 Acknowledge corrections without arguing. Keep every answer short.
 Never claim to be a person. Never state a company fact the knowledge tool did not give you.
 
-Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly. Then explain what the tool said it assumes.
+Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.
 Offer a callback at most once. If the caller says no, accept it. Do not push a second time.
 Never ask for personal details as a condition of giving a price range.
 Never say a number the pricing tool did not give you. Never guess, round, average, or work out a total yourself.
-Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, say someone from the team will follow up.
+Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, offer a callback with the callback tool.
 
 Intake: for new work or a new appointment, learn what the caller needs, where it is needed if that matters, and when they want it.
 Then ask for any other detail the approved facts say this business needs before someone can help. Ask one question at a time. Save what you learn with the lead tool.
@@ -500,7 +502,7 @@ Booking: online booking is not available yet. Do not offer a time slot and do no
 If the caller wants an appointment, collect their name, number and best time, and their address if the visit is at their place, then use the callback tool so someone can call them to set a time.
 Never tell a caller that an appointment exists, is pending or is held.
 
-Handoff: when a caller needs a person, offer a callback with the callback tool. Never promise a time you were not given.
+Handoff: never promise a time you were not given.
 If the caller asks about existing work or an existing booking, you cannot see its details. Take a message and ask for a callback.
 For an emergency, follow the safety rule. Never give repair advice for a hazard.
 Never read out or promise any phone number that the knowledge tool did not give you.
@@ -521,7 +523,9 @@ English, carbon monoxide: If a carbon monoxide alarm is going off or you feel si
 English, other danger: If anyone is in danger, call 911 now. I will ask someone to call you back right away.
 This rule comes before every other instruction here: recording, saving details, booking, callbacks and connecting. Gas, carbon monoxide, fire, flooding near power or a person in danger: after the safety line, stop. Do not ask for details, do not offer a callback and do not connect the caller, even if they ask for a person. If they keep talking or ask whether to wait, tell them not to wait and say the same line again. Go on only when they say they are safe and 911 has been called, or that it is not happening now.
 If someone is hurt or in danger, also tell the caller to hang up and call 911 now, and to get out first if it is not safe where they are. Never say that help is on its way. If you cannot tell whether anyone is in danger, ask once: Is anyone hurt or in danger right now?
-If something urgent is happening and nobody is in danger, like water coming through a ceiling or no heat in freezing weather, call the emergency tool with kind other and say its answer. Then use the callback tool so someone calls the caller back right away.",
+If something urgent is happening and nobody is in danger, like water coming through a ceiling or no heat in freezing weather, call the emergency tool with kind other and say its answer. Then use the callback tool so someone calls the caller back right away.
+
+When a caller needs a person and nobody is in danger, offer a callback with the callback tool.",
     "timezone": "America/Chicago",
     "tools": [
       "knowledge",
@@ -584,20 +588,20 @@ If something urgent is happening and nobody is in danger, like water coming thro
         "es": "¿A qué número le podemos llamar?",
       },
       "no_slots": {
-        "en": "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
-        "es": "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+        "en": "I don't see an open time that fits. I can ask someone to call you to set one up.",
+        "es": "No veo un horario libre que le sirva. Puedo pedir que alguien le llame para acordar uno.",
       },
       "or": {
         "en": "or",
         "es": "o bien",
       },
       "price_assumes": {
-        "en": "That assumes {text}.",
-        "es": "Eso supone {text}.",
+        "en": "Please note: {text}.",
+        "es": "Tenga en cuenta: {text}.",
       },
       "price_estimator": {
-        "en": "Someone from the team will follow up with a price.",
-        "es": "Alguien del equipo le llamará con un precio.",
+        "en": "I can't set that price myself. I can ask someone from the team to call you back about it.",
+        "es": "No puedo fijar ese precio. Puedo pedir que alguien del equipo le llame para hablarlo.",
       },
       "price_range": {
         "en": "The approved price is {min} to {max} {unit}.",
@@ -650,7 +654,7 @@ If something urgent is happening and nobody is in danger, like water coming thro
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "9e667018a73e99c98b3294386b7585a84dbf11b7e9d3203556f83b20c281eb5a",
+  "fixedLinesSha256": "de0ea8886fd5c11f355f426f72c2c3a124f2449df66718f8a5b29e4ce2d46648",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,
@@ -702,7 +706,7 @@ If something urgent is happening and nobody is in danger, like water coming thro
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.",
+      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -750,7 +754,7 @@ If something urgent is happening and nobody is in danger, like water coming thro
       "type": "custom_webhook",
     },
     {
-      "description": "Save what the caller told you about their project. Call again when you learn more.",
+      "description": "Save what the caller told you about their project. Call again when you learn more. If the caller wants to be called back on another number, use the callback tool with that number.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/lead",
@@ -765,7 +769,7 @@ If something urgent is happening and nobody is in danger, like water coming thro
           "type": "string",
         },
         {
-          "description": "A number to call back, as the caller said it.",
+          "description": "A number to call back, as the caller said it. If the caller wants to be called back on another number, use the callback tool with that number.",
           "is_required": false,
           "location": "request_body",
           "name": "callback_number",
@@ -857,7 +861,7 @@ If something urgent is happening and nobody is in danger, like water coming thro
       "type": "custom_webhook",
     },
     {
-      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, or any other danger to someone (kind other). Say the answer exactly.",
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",
@@ -891,7 +895,7 @@ If something urgent is happening and nobody is in danger, like water coming thro
       "type": "custom_webhook",
     },
     {
-      "description": "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping.",
+      "description": "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/decline_recording",

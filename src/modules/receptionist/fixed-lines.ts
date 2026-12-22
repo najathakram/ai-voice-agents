@@ -39,10 +39,10 @@ export const FIXED_LINES = {
     en: "The approved price is {amount} {unit}.",
     es: "El precio aprobado es {amount} {unit}.",
   },
-  price_assumes: { en: "That assumes {text}.", es: "Eso supone {text}." },
+  price_assumes: { en: "Please note: {text}.", es: "Tenga en cuenta: {text}." },
   price_estimator: {
-    en: "Someone from the team will follow up with a price.",
-    es: "Alguien del equipo le llamará con un precio.",
+    en: "I can't set that price myself. I can ask someone from the team to call you back about it.",
+    es: "No puedo fijar ese precio. Puedo pedir que alguien del equipo le llame para hablarlo.",
   },
   lead_saved: { en: "Thanks, I have noted that.", es: "Gracias, ya lo anoté." },
   callback_saved: { en: "I have asked someone to call you back.", es: "Ya pedí que alguien le llame." },
@@ -68,8 +68,8 @@ export const FIXED_LINES = {
   or: { en: "or", es: "o bien" }, // not a bare "o": a one letter draft would match inside any English sentence
   which_visit: { en: "What kind of visit do you need: {list}?", es: "¿Qué tipo de visita necesita: {list}?" },
   no_slots: {
-    en: "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
-    es: "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+    en: "I don't see an open time that fits. I can ask someone to call you to set one up.",
+    es: "No veo un horario libre que le sirva. Puedo pedir que alguien le llame para acordar uno.",
   },
   confirm_first: {
     en: "Before I book it, let me check the open times again and read back the one you want.",

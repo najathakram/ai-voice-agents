@@ -39,10 +39,15 @@ describe("priceSentence", () => {
   });
   it("adds the assumptions sentence", () => {
     expect(priceSentence("en", 400, 600, "sq_ft", "a standard slab.")).toBe(
-      "The approved price is 4 to 6 dollars per square foot. That assumes a standard slab.",
+      "The approved price is 4 to 6 dollars per square foot. Please note: a standard slab.",
     );
     expect(priceSentence("es", 400, 600, "sq_ft", "una losa estándar")).toBe(
-      "El precio aprobado es de 4 a 6 dólares por pie cuadrado. Eso supone una losa estándar.",
+      "El precio aprobado es de 4 a 6 dólares por pie cuadrado. Tenga en cuenta: una losa estándar.",
+    );
+  });
+  it("Q147h: an owner's whole sentences read as sentences", () => {
+    expect(priceSentence("en", 10000, 20000, "job", "Depends on the cause and roof pitch. Final price after the visit.")).toBe(
+      "The approved price is 100 to 200 dollars per job. Please note: Depends on the cause and roof pitch. Final price after the visit.",
     );
   });
   it("blank assumptions add nothing", () => {

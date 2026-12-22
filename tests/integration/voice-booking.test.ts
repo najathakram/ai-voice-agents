@@ -8,7 +8,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Temporal } from "temporal-polyfill";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { bookingCanonical } from "@/modules/receptionist/compile";
-import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
+import { DAY_NAMES, FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
 import { BOOKING_REVIEW } from "@/modules/receptionist/skills";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
@@ -189,6 +189,25 @@ describe("the offer (3, 4, 5)", () => {
     expect(await toolRows(c)).toHaveLength(1); // one row, opened again, not a second one
   }, T);
 
+  it("3c: time_from offers only starts at or after it, one of them books, and the answer says today's date", async () => {
+    const { day } = await scene(false);
+    const c = conv();
+    const { body, starts } = await offered(c, day, { time_from: "14:00" });
+    expect(starts.length).toBeGreaterThan(0);
+    for (const s of starts) expect(Temporal.Instant.from(s).toZonedDateTimeISO("America/New_York").hour).toBeGreaterThanOrEqual(14);
+    const today = Temporal.Now.zonedDateTimeISO("America/New_York").toPlainDate();
+    expect(body.data?.today).toBe(`${today}, ${DAY_NAMES.en[today.dayOfWeek % 7]}`);
+    expect((await post(book, c, bookParams(starts[0]!))).body?.status).toBe("ok");
+  }, T);
+
+  it("3d: a day past the booking horizon: no_slots, and the answer still says today's date", async () => {
+    await scene(false);
+    const today = Temporal.Now.zonedDateTimeISO("America/New_York").toPlainDate();
+    const { body } = await offered(conv(), today.add({ days: 400 }).toString());
+    expect(body.status).toBe("unavailable");
+    expect(body.data).toMatchObject({ reason: "no_slots", today: `${today}, ${DAY_NAMES.en[today.dayOfWeek % 7]}` });
+  }, T);
+
   it("4: two active visit types and none named (or a wrong name): needs_info with both names", async () => {
     const { day } = await scene(false);
     const t = await w.owner.client.rpc("appointment_type_save", { p_tenant_id: w.tenantId, p_type_id: null, p_name: "Repair", p_duration_minutes: 30, p_buffer_before_minutes: 0, p_buffer_after_minutes: 0, p_min_lead_minutes: 0, p_horizon_days: 150 });
@@ -197,7 +216,7 @@ describe("the offer (3, 4, 5)", () => {
       for (const params of [{}, { visit_type: "Nonsense" }]) {
         const { body } = await offered(conv(), day, params);
         expect(body.status).toBe("needs_info");
-        expect(body.data).toMatchObject({ reason: "which_visit", visit_types: expect.arrayContaining(["Estimate", "Repair"]) });
+        expect(body.data).toMatchObject({ reason: "which_visit", visit_types: expect.arrayContaining(["Estimate", "Repair"]), today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}, \w+day$/) });
       }
       expect((await offered(conv(), day, { visit_type: "repair" })).body.status).toBe("ok");
     } finally {

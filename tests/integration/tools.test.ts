@@ -371,7 +371,7 @@ describe("pricing", () => {
       expect(r.text).not.toContain("standard drain");
       await rule(org, { service_key: "pipe", label: "Pipe repair", label_es: "Tubería", assumptions: "a standard pipe", assumptions_es: "una tubería estándar" }, true);
       const ok = await call(pricing, org, conv(), { service_key: "Pipe repair", lang: "es" });
-      expect(ok.body?.say).toBe("El precio aprobado es de 150 a 450 dólares por visita. Eso supone una tubería estándar.");
+      expect(ok.body?.say).toBe("El precio aprobado es de 150 a 450 dólares por visita. Tenga en cuenta: una tubería estándar.");
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
     }

@@ -179,7 +179,7 @@ function addDays(date: string, days: number): HoursTarget {
 
 /**
  * Which days a hours question is about: days named in the question (the next one, today included),
- * "today" and "tomorrow", else today and tomorrow. At most three, in the order asked.
+ * "today" and "tomorrow", "weekend" (Saturday and Sunday), else today and tomorrow. At most three, in the order asked.
  */
 export function hoursTargets(question: string, nowUtc: Date, timeZone: string): HoursTarget[] {
   const today = addDays(localDate(nowUtc, timeZone), 0);
@@ -195,6 +195,10 @@ export function hoursTargets(question: string, nowUtc: Date, timeZone: string): 
   for (const [word, offset] of [["today", 0], ["hoy", 0], ["tomorrow", 1]] as const) {
     const at = find(word);
     if (at >= 0) found.push({ at, t: addDays(today.date, offset) });
+  }
+  for (const word of ["weekend", "fin de semana"]) {
+    const at = find(word);
+    if (at >= 0) for (const day of [6, 0]) found.push({ at, t: addDays(today.date, (day - today.weekday + 7) % 7) });
   }
   const seen = new Set<string>();
   const targets = found
