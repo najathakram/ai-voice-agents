@@ -91,6 +91,7 @@ const depsFor = (phonic: ReturnType<typeof fakePhonic>) => ({
   toolsBaseUrl: "https://app.example.test",
   transferDestination: async () => null,
   hasToolCredential,
+  inService: async () => true,
 });
 
 async function newRelease(t: SyntheticTenant, answer: string): Promise<string> {

@@ -2,10 +2,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CountHeadline } from "@/components/today/count-headline";
-import { isLive } from "@/components/today/live";
+import { todayState } from "@/components/today/live";
 
 const render = (count: number, live: boolean, answered7d = 0) =>
-  renderToStaticMarkup(createElement(CountHeadline, { count, answered7d, live, headingRef: null }));
+  renderToStaticMarkup(createElement(CountHeadline, { count, answered7d, state: live ? "live" : "setup", headingRef: null }));
+const isLive = (status: "onboarding" | "active", answered7d: number) => todayState(status, answered7d, "in_service") === "live";
 
 describe("Today headline: the not-live state (X9)", () => {
   it("a live business with nobody waiting is all caught up, with the 7-day line", () => {
@@ -31,7 +32,7 @@ describe("Today headline: the not-live state (X9)", () => {
   });
 });
 
-describe("isLive: when Today says the receptionist is answering", () => {
+describe("todayState in service: when Today says the receptionist is answering", () => {
   it("an active business is live", () => expect(isLive("active", 0)).toBe(true));
   it("an onboarding business with no calls is not live", () => expect(isLive("onboarding", 0)).toBe(false));
   it("an onboarding business that answered a call this week is live (test calls), so its headline is not the not-answering line", () => {

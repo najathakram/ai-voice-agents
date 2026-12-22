@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CallDetailView } from "@/components/calls/call-detail-view";
 import { parseTab, todayHref } from "@/components/today/href";
-import { isLive } from "@/components/today/live";
+import { todayState } from "@/components/today/live";
 import type { QueueItem } from "@/components/today/queue-card";
 import { DetailFrame, TodayQueue } from "@/components/today/today-queue";
 import type { OtherCall } from "@/components/today/other-calls";
@@ -12,6 +12,7 @@ import { ScreenRefresh } from "@/components/refresh/screen-refresh";
 import { PauseBanner } from "@/components/today/pause-banner";
 import { ContinueSetup } from "@/components/today/continue-setup";
 import { formatClock, formatDateTime, formatPhone } from "@/lib/format";
+import { readServiceState } from "@/modules/billing/service-state";
 import { groupByCaller, mostUrgentReason, urgentFirst } from "@/modules/calls/group";
 import { feedbackForCalls } from "@/modules/calls/feedback-queries";
 import { getCall, getToday } from "@/modules/calls/queries";
@@ -19,6 +20,7 @@ import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
 import { getTenantStatus } from "@/modules/ops/metrics";
 import { detailsStillComing } from "@/modules/ops/thresholds";
 import { requireMembership } from "@/modules/tenancy/context";
+import { createServiceClient } from "@/server/supabase-admin";
 
 export const metadata = { title: "Today" };
 
@@ -69,7 +71,12 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
   const paneParam = first(sp.pane);
   const pinnedId = explicitId === null && UUID.test(paneParam) ? paneParam.toLowerCase() : null;
 
-  const [data, ops] = await Promise.all([getToday(ctx.active.tenantId, { tab, q }), getTenantStatus(ctx.active.tenantId)]);
+  const [data, ops, service] = await Promise.all([
+    getToday(ctx.active.tenantId, { tab, q }),
+    getTenantStatus(ctx.active.tenantId),
+    // Service client: a manager cannot read billing rows. The tenant id is the signed-in membership's.
+    readServiceState(createServiceClient(), ctx.active.tenantId),
+  ]);
   const tz = ctx.active.tenant.timezone;
   const feedback = await feedbackForCalls(ctx.active.tenantId, data.items.map((c) => c.id));
   // The needs list is fetched urgent-first so none is cut off; time order is restored before the calls are grouped by caller.
@@ -128,7 +135,8 @@ async function TodayContent({ searchParams }: { searchParams: Search }) {
         needsCount={data.needsCallers}
         updated={<ScreenRefresh updatedAt={formatClock(new Date().toISOString(), tz)} note={<DelayedNote delayed={ops.delayed} />} />}
         answered7d={data.answered7d}
-        live={isLive(ctx.active.tenant.status, data.answered7d)}
+        state={todayState(ctx.active.tenant.status, data.answered7d, service)}
+        anyCalls={data.anyCalls}
         items={items}
         truncated={data.truncated}
         selectedId={selectedId}

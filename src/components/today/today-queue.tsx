@@ -18,6 +18,7 @@ import type { FollowUpStatus } from "@/modules/calls/types";
 import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import { CountHeadline } from "./count-headline";
 import { todayHref } from "./href";
+import type { TodayState } from "./live";
 import { gsap, prefersReducedMotion, useGSAP } from "./motion";
 import { QueueCard, queueLinkId, type QueueItem } from "./queue-card";
 import { QueueToast, type ToastState } from "./queue-toast";
@@ -98,8 +99,10 @@ export interface TodayQueueProps {
   /** Callers who need you. */
   needsCount: number;
   answered7d: number;
-  /** The business is live (see `isLive`: not onboarding, or it has answered a call this week). */
-  live: boolean;
+  /** See `todayState`. */
+  state: TodayState;
+  /** The business has at least one call, listed here or not. */
+  anyCalls: boolean;
   /** The shared "Updated 11:02" line. */
   updated?: React.ReactNode;
   items: QueueItem[];
@@ -130,7 +133,7 @@ function CheckDraw() {
 }
 
 export function TodayQueue(props: TodayQueueProps) {
-  const { tab, q, searching, shortQuery, needsCount, answered7d, live, updated, items, truncated, selectedId, explicit, pinned, children } = props;
+  const { tab, q, searching, shortQuery, needsCount, answered7d, state, anyCalls, updated, items, truncated, selectedId, explicit, pinned, children } = props;
   const router = useRouter();
   const tenantId = useTenantStamp();
   const [, startTransition] = useTransition();
@@ -390,7 +393,7 @@ export function TodayQueue(props: TodayQueueProps) {
       <SelectedCallContext.Provider value={optimisticSelected}>
       <div className="flex flex-col gap-6">
         {signedOut && <SignedOutNotice />}
-        <CountHeadline count={needsCount} answered7d={answered7d} live={live} updated={updated} headingRef={headingRef} />
+        <CountHeadline count={needsCount} answered7d={answered7d} state={state} updated={updated} headingRef={headingRef} />
 
         <div className={cn("flex-col gap-3", explicit ? "hidden lg:flex" : "flex")}>
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -457,11 +460,11 @@ export function TodayQueue(props: TodayQueueProps) {
                       Clear search
                     </Link>
                   </>
-                ) : tab === "needs" && live ? (
+                ) : tab === "needs" && (state === "live" || anyCalls) ? (
                   <>
-                    <CheckDraw />
-                    <p className="font-medium">Nobody is waiting on you.</p>
-                    <p className="text-sm text-muted-foreground">New calls that need you will show up here.</p>
+                    {state === "live" && <CheckDraw />}
+                    {state !== "stopped" && <p className="font-medium">Nobody is waiting on you.</p>}
+                    {state === "live" && <p className="text-sm text-muted-foreground">New calls that need you will show up here.</p>}
                     <Link href={todayHref({ tab: "handled" })} className="inline-flex min-h-11 items-center text-sm text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                       See handled calls
                     </Link>
@@ -471,7 +474,7 @@ export function TodayQueue(props: TodayQueueProps) {
                 ) : (
                   <>
                     <p className="font-medium">No calls yet.</p>
-                    <p className="text-sm text-muted-foreground">They appear here a few seconds after each call ends.</p>
+                    {state !== "stopped" && <p className="text-sm text-muted-foreground">They appear here a few seconds after each call ends.</p>}
                   </>
                 )}
               </div>
