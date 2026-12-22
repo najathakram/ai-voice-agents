@@ -54,9 +54,9 @@ function offerFrom(dateFrom: string | null, zone: string, now: Date): Date {
   return now;
 }
 
-/** The first three distinct starts at or after `timeFrom` (business-local HH:MM; anything else is ignored). */
+/** The first three distinct starts at or after `timeFrom` (business-local HH:MM or H:MM; anything else is ignored). */
 export function firstStarts(slots: SlotsByStaff, zone: string, timeFrom: string | null): string[] {
-  const from = timeFrom && /^([01]\d|2[0-3]):[0-5]\d$/.test(timeFrom) ? timeFrom : "00:00";
+  const from = timeFrom && /^([01]?\d|2[0-3]):[0-5]\d$/.test(timeFrom) ? timeFrom.padStart(5, "0") : "00:00";
   const local = (s: string) => Temporal.Instant.from(s).toZonedDateTimeISO(zone).toPlainTime().toString({ smallestUnit: "minute" });
   return [...new Set(Object.values(slots).flat())].sort().filter((s) => local(s) >= from).slice(0, OFFER_COUNT);
 }

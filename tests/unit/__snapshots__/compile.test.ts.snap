@@ -255,7 +255,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.",
+      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -410,7 +410,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",
@@ -706,7 +706,7 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.",
+      "description": "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -861,7 +861,7 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
       "type": "custom_webhook",
     },
     {
-      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
+      "description": "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/emergency",

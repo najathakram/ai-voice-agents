@@ -239,7 +239,11 @@ describe("firstStarts (Q147o)", () => {
     expect(starts("08:30")).toEqual([at("13:30"), at("14:00"), at("19:00")]);
   });
 
-  it.each([null, "", "afternoon", "2pm", "25:00"])("ignores anything that is not HH:MM: %j", (from) => {
+  it("reads a one digit hour as that hour in the morning", () => {
+    expect(starts("9:00")).toEqual([at("14:00"), at("19:00"), at("19:30")]);
+  });
+
+  it.each([null, "", "afternoon", "2pm", "25:00", "9", "9:0"])("ignores anything that is not HH:MM: %j", (from) => {
     expect(starts(from)).toEqual([at("13:00"), at("13:30"), at("14:00")]);
   });
 });

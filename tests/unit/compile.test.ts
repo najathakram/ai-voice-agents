@@ -189,12 +189,12 @@ describe("compileAgent", () => {
   const describedAs = (name: string) => allToolDefinitions("https://app.example.test").find((t) => t.name === name)!.description;
 
   it("Q149: pricing holds the answer back only to get the service name or the quantity", () => {
-    expect(describedAs("pricing")).toBe("Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.");
+    expect(describedAs("pricing")).toBe("Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.");
     expect(compileAgent(input()).agent.system_prompt).toContain("Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.\n");
   });
 
   it("Q149: the emergency tool is also for something urgent with nobody in danger", () => {
-    expect(describedAs("emergency")).toBe("Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.");
+    expect(describedAs("emergency")).toBe("Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.");
   });
 
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {

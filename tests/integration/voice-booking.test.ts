@@ -200,6 +200,14 @@ describe("the offer (3, 4, 5)", () => {
     expect((await post(book, c, bookParams(starts[0]!))).body?.status).toBe("ok");
   }, T);
 
+  it("3d: a day past the booking horizon: no_slots, and the answer still says today's date", async () => {
+    await scene(false);
+    const today = Temporal.Now.zonedDateTimeISO("America/New_York").toPlainDate();
+    const { body } = await offered(conv(), today.add({ days: 400 }).toString());
+    expect(body.status).toBe("unavailable");
+    expect(body.data).toMatchObject({ reason: "no_slots", today: `${today}, ${DAY_NAMES.en[today.dayOfWeek % 7]}` });
+  }, T);
+
   it("4: two active visit types and none named (or a wrong name): needs_info with both names", async () => {
     const { day } = await scene(false);
     const t = await w.owner.client.rpc("appointment_type_save", { p_tenant_id: w.tenantId, p_type_id: null, p_name: "Repair", p_duration_minutes: 30, p_buffer_before_minutes: 0, p_buffer_after_minutes: 0, p_min_lead_minutes: 0, p_horizon_days: 150 });

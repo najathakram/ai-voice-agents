@@ -146,7 +146,7 @@ const toolDef =
 export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
   const def = toolDef(baseUrl.replace(/\/+$/, ""));
   return [
-    def("check_availability", "Find open visit times. Say the answer exactly, but not the times if you called only to read the today value. Never offer a time this tool did not give you.", [
+    def("check_availability", "Find open visit times. Say the answer exactly, except when you called only to read the today value: then say nothing from it, unless it asks what kind of visit. Never offer a time this tool did not give you.", [
       str("visit_type", "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said."),
       str("date_from", "The first day the caller can do, as YYYY-MM-DD. Leave empty for the soonest times."),
       str("time_from", "The earliest time of day the caller can do, as HH:MM in 24 hour time. Use 12:00 for the afternoon. Leave empty for any time."),
@@ -200,7 +200,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       choice("topic", "What the caller asks about.", KNOWLEDGE_TOPICS, true),
       str("question", "The caller's question in a few words."),
     ]),
-    def("pricing", "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: if one is what the caller means, ask again with that name; if you are not sure, ask the caller which one; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity.", [
+    def("pricing", "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.", [
       str("service_key", "The service the caller asks about.", true),
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),
@@ -218,7 +218,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       str("best_time", "The best time to call."),
       str("callback_number", "A number to call, as the caller said it."),
     ]),
-    def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent like water coming through a ceiling (the last two are kind other). Say the answer exactly.", [
+    def("emergency", "Call at once for a gas smell, a carbon monoxide alarm, feeling sick from fumes, any other danger to someone, or something urgent happening now, like water coming through a ceiling (the last two are kind other). Say the answer exactly.", [
       choice("kind", "The kind of emergency.", EMERGENCY_KINDS, true),
     ]),
     def("decline_recording", "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping, unless someone is in danger: then the danger rule comes first.", []),

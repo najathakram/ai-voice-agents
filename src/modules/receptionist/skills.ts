@@ -38,7 +38,7 @@ export const SKILL_BOOKING = [
  */
 export const SKILL_BOOKING_V2 = [
   "Booking: when the caller wants a visit, first learn what it is for and where. Then call check_availability and offer the times it gives, exactly as it says them. Never offer, guess or change a time yourself.",
-  "If the caller names a day or a time, or cannot do the times you gave, call check_availability again with that day as date_from and that time as time_from. You do not know today's date: before the first named day, call it once with no day only to read the today value, do not say the times in that answer, then call it again with the day the caller wants.",
+  "If the caller names a day or a time, or cannot do the times you gave, call check_availability again with that day as date_from and that time as time_from. You do not know today's date. If no answer on this call has given you the today value, first call it with no day only to read it, and say nothing from that answer unless it asks what kind of visit. Then call it with the day the caller wants, also when they say tomorrow.",
   'Before booking, read back the day and time, the caller\'s name, and the address if the visit is at their place, and ask "Shall I book that?" Only after a clear yes, call book_visit with the start copied exactly from check_availability and caller_confirmed true.',
   "Say the book_visit answer exactly. Only that answer can tell the caller a visit is booked. If it says the request is not confirmed yet, do not say booked, held or confirmed.",
   "If a booking tool says a time is gone, offer to check again. If it cannot help, offer a callback with the callback tool.",
