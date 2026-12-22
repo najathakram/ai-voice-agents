@@ -16,10 +16,10 @@ One business moves through seven steps. Each step is one observable record, so a
 |---|---|---|---|---|
 | 1 | Site visit | A request for a page on the oiee.io host | Vercel request logs for the project (host oiee.io). `src/proxy.ts` and `src/lib/site-host.ts` route the host; the site sends no analytics | **No** (see gap G1) |
 | 2 | Sign-up | A business made by the sign-up flow: `tenants.signed_up_by` is set; audit `tenant.self_created` | `supabase/migrations/20261216220000_self_signup.sql` (`signup_create_business`), route `src/app/welcome/route.ts` | Yes. Sign-ups that never verified their email are `auth.users` rows with `email_confirmed_at` null and no business |
-| 3 | Setup complete | Paid (step 6) **and** a published receptionist (audit `knowledge.published`) **and** an oiee number connected (`phone_numbers.forwarding_did` set; audit `phone_number.forwarding_set`) | `supabase/migrations/20261212010000_receptionist.sql`, `20261215110000_r2_backend.sql`; setup screen `src/modules/setup/steps.ts` | Yes, derived from three records. `/setup` keeps no done marks by design, so there is no single "setup finished" row |
+| 3 | Setup complete | Paid (step 6) **and** a receptionist published to callers (`agents.published_version is not null`; the audit row `knowledge.published` only records an approval) **and** an oiee number connected (`phone_numbers.forwarding_did` set; audit `phone_number.forwarding_set`) | `supabase/migrations/20261209000200_calls_and_inbox.sql` (`agents`), `20261215040000_publish_release.sql`; setup screen `src/modules/setup/steps.ts` | Yes, derived from three records. There is no single "setup finished" row |
 | 4 | First call answered | First call for the business with `calls.status = 'completed'` and `disposition <> 'spam'` | `calls` (`20261209000200_calls_and_inbox.sql`); the stricter "first real customer call" is `private.first_real_call` (`20261215090000_refund_decision.sql`) | Yes. The plain count includes the owner's own test calls; use `first_real_call` when it matters |
 | 5 | First booking | First appointment with `created_by_kind = 'receptionist'` that has an `appointment.confirmed` audit row (the `visits_booked` rule) | `public.visits_booked` (`20261215100000_p58_followups.sql`) | Yes. Only counts once booking is switched on for that business |
-| 6 | First paid invoice | `billing_payments` row (one per subscription, the first invoice) | `src/modules/billing/events.ts` `recordFirstPaymentForInvoice`; platform alert `new_business_paid` | Yes |
+| 6 | First paid invoice | `billing_payments` row (one per subscription, the first invoice) that is not fully refunded (`amount_refunded_cents < amount_captured_cents`) | `src/modules/billing/events.ts` `recordFirstPaymentForInvoice`; platform alert `new_business_paid` | Yes |
 | 7 | Retained month 2 | Paid (step 6) and a second `usage_periods` row for the subscription, with the subscription not `past_due`, `unpaid` or `canceled` 7 days after that period starts | `billing_subscriptions`, `usage_periods` (`20261212050000_billing.sql`) | **Partly** (see gap G2): renewal payments are not stored, so this is a proxy |
 
 Steps 3 and 6 overlap on purpose: a business pays at the Go live step, then its number is connected.
@@ -65,14 +65,15 @@ counts per week, no names, numbers or caller data):
 
 ```sql
 with b as (
-  select t.id, date_trunc('week', t.created_at) as cohort
-  from public.tenants t where t.signed_up_by is not null
+  select t.id, t.signed_up_by, date_trunc('week', t.created_at) as cohort
+  from public.tenants t
 )
 select b.cohort,
-  count(*) as signed_up,
+  count(*) as businesses,
+  count(*) filter (where b.signed_up_by is not null) as signed_up,
   count(*) filter (where p.paid_at is not null) as paid,
   count(*) filter (where p.paid_at is not null
-    and exists (select 1 from public.audit_log a where a.tenant_id = b.id and a.action = 'knowledge.published')
+    and exists (select 1 from public.agents ag where ag.tenant_id = b.id and ag.published_version is not null)
     and exists (select 1 from public.phone_numbers n where n.tenant_id = b.id and n.forwarding_did is not null)) as setup_complete,
   count(*) filter (where exists (select 1 from public.calls c where c.tenant_id = b.id
     and c.status = 'completed' and c.disposition <> 'spam')) as first_call,
@@ -83,9 +84,14 @@ select b.cohort,
   -- A second period opens when Stripe rolls the period, paid or not (past_due too): check the subscription status by hand.
   count(*) filter (where (select count(*) from public.usage_periods u where u.tenant_id = b.id) >= 2) as month_2_started
 from b
-left join lateral (select min(bp.paid_at) as paid_at from public.billing_payments bp where bp.tenant_id = b.id) p on true
+left join lateral (select min(bp.paid_at) as paid_at from public.billing_payments bp
+  where bp.tenant_id = b.id and bp.amount_refunded_cents < bp.amount_captured_cents) p on true
 group by b.cohort order by b.cohort;
 ```
+
+The query counts every business, including those staff created by hand (`businesses`); `signed_up` is only the ones made
+by the sign-up flow. For L2 and L5 use `businesses` as step 2 while customers are set up by hand, and leave test
+businesses out by hand.
 
 ## Gaps, smallest first
 | Id | Gap | Smallest fix | Cost |
@@ -94,4 +100,4 @@ group by b.cohort order by b.cohort;
 | G2 | Renewal payments are not stored: `recordFirstPaymentForInvoice` returns `not_first_invoice` for every later invoice | Write one audit row (`billing.renewal_paid`, invoice id only) in that branch, so month 2 is proved by a payment, not by a period opening | One small change in `src/modules/billing/events.ts` plus a test; a board item, not built here |
 | G3 | No cross-business funnel screen | Use the query above. Only if it is read every week, turn it into a platform-admin RPC next to `platform_pilot_review` | None now |
 | G4 | Setup questions sent by email are not counted | Count them by hand in the weekly review; do not read mail contents into the database | None |
-| G5 | "Setup complete" has no single timestamp | Take the latest of the three proving records' times (`audit_log.created_at`, `billing_payments.paid_at`) when L2 needs a duration | None |
+| G5 | "Setup complete" has no single timestamp | Take the latest of the three proving records' times (audit `agent_release.published` and `phone_number.forwarding_set` `created_at`, `billing_payments.paid_at`) when L2 needs a duration | None |
