@@ -11,12 +11,15 @@ export function Toggle({
   checked,
   onCheckedChange,
   disabled,
+  busy,
   describedBy,
   ...name
 }: {
   checked: boolean;
   onCheckedChange: (next: boolean) => void;
   disabled?: boolean;
+  /** A save is running: said to screen readers, and the switch keeps the keyboard focus (`disabled` would drop it). The caller ignores taps. */
+  busy?: boolean;
   describedBy?: string;
   id?: string;
   "aria-label"?: string;
@@ -28,9 +31,10 @@ export function Toggle({
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
+      aria-disabled={busy || undefined}
       aria-describedby={describedBy}
       className={cn(
-        "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 p-0.5 transition-colors outline-none after:absolute after:-inset-2 after:content-[''] focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+        "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border-2 p-0.5 transition-colors outline-none after:absolute after:-inset-2 after:content-[''] focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50",
         checked ? "border-primary bg-primary" : "border-muted-foreground bg-muted",
       )}
     >
