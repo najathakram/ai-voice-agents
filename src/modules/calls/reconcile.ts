@@ -4,6 +4,7 @@ import type { PhonicClient, PhonicConversation } from "@/integrations/phonic/cli
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { RECONCILED_EVENT_TYPE, buildReconciledPayload } from "@/integrations/phonic/reconciled";
 import { holdCallIfOutOfService, queuePhonicDelete } from "./held";
+import { scrubSecrets } from "./ingest";
 import { refusalSource, type RefusalSource } from "./refusal-words";
 
 /**
@@ -497,7 +498,7 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
         p_dedupe_key: row.dedupeKey,
         p_delivery_id: null,
         p_event_type: row.eventType,
-        p_payload: row.payload,
+        p_payload: scrubSecrets(row.payload) as Record<string, unknown>,
         p_lane: row.lane,
         p_delay_seconds: row.delaySeconds ?? 0,
       });

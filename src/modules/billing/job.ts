@@ -282,7 +282,7 @@ export async function runBillingJob(rawDeps: BillingJobDeps): Promise<BillingJob
 
   const errors = [booking, alerts, overage, refunds, lapses, lapsedService, serviceHold, ownerAlerts, platformEmail].filter(failed).length + ("failed" in serviceHold ? serviceHold.failed + serviceHold.unknown : 0) + ("capped" in lapsedService && lapsedService.capped ? 1 : 0) + ("failed" in platformEmail && platformEmail.failed > 0 ? 1 : 0) + (undelivered < 0 ? 1 : 0) + counted.failures();
   try {
-    await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors === 0 ? "ok" : `errors:${errors}`);
+    await deps.heartbeat.write(BILLING_JOB_HEARTBEAT_SCOPE, now, errors > 0 ? `errors:${errors}` : deps.stripe ? "ok" : "not_configured");
   } catch {
     // The heartbeat is how a stopped job is noticed; failing to write it is itself an error in the answer.
     return { booking, alerts, overage, refunds, lapses, lapsedService, serviceHold, ownerAlerts, platformEmail, reconcileStale, undelivered_alerts: undelivered, errors: errors + 1 };

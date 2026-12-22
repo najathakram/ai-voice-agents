@@ -52,6 +52,14 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   // A handled call offers "Flag for follow-up" (read-only check on the seeded booked call).
   await page.goto(`/calls/${world.bookedCallId}`);
   await expect(page.getByRole("button", { name: "Flag for follow-up" })).toBeVisible();
+
+  // Q148: that caller asked to be rung on another number: it is dialled, and the one they called from stays beside it.
+  const shown = page.locator("main").filter({ visible: true });
+  await expect(shown.getByRole("link", { name: "Call back", exact: true })).toHaveAttribute("href", "tel:+15550100142");
+  // By href: the customer link under the heading carries the same number as its name.
+  await expect(shown.locator('a[href="tel:+15550100222"]')).toHaveText("(555) 010-0222");
+  await expect(shown.getByText("after 4", { exact: true })).toBeVisible();
+  await expectNoSeriousA11yViolations(page);
 });
 
 test("another tenant's owner cannot see or open tenant A calls", async ({ page }, info) => {

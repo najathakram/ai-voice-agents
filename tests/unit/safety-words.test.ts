@@ -223,9 +223,66 @@ describe("safetyReason", () => {
     ["my brother fixing the fence collapsed", "caller_emergency"],
   ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
 
+  // Q147e: one person who is not moving.
+  it.each([
+    ["he fell off the roof and he isn't moving", "caller_emergency"],
+    ["My husband fell off the roof. He isn't moving.", "caller_emergency"],
+    ["no, he isn't moving", "caller_emergency"],
+    ["my dad fell and he's not moving", "caller_emergency"],
+    ["my brother isn't moving", "caller_emergency"],
+    ["my sister is not moving", "caller_emergency"],
+    ["grandma isn't moving", "caller_emergency"],
+    ["grandpa's not moving", "caller_emergency"],
+    ["someone isn't moving", "caller_emergency"],
+    ["somebody is not moving", "caller_emergency"],
+    ["our tenant isn't moving", "caller_emergency"],
+    ["the neighbor isn't moving", "caller_emergency"],
+    ["my roofer fell off the roof and isn't moving", "caller_emergency"],
+    ["one of the guys fell off the roof and is not moving", "caller_emergency"],
+    ["a man out here isn't moving on the ground", "caller_emergency"],
+    ["he isn't moving any more", "caller_emergency"],
+    ["my dad isn't moving yet", "caller_emergency"],
+    ["he fell and isn't moving yet", "caller_emergency"],
+    ["fell off the ladder and isn't moving", "caller_emergency"],
+    ["he's on the floor and isn't moving", "caller_emergency"],
+    ["he isn't moving over here", "caller_emergency"],
+    ["he's not moving up there", "caller_emergency"],
+    ["my dad isn't moving off the ground", "caller_emergency"],
+    ["she's not moving any longer", "caller_emergency"],
+    ["he's not moving with blood everywhere", "caller_emergency"],
+    ["he's not moving on the floor", "caller_emergency"],
+    ["one of my guys fell down the back stairs and is not moving", "caller_emergency"],
+  ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
+
+  it.each([
+    "the garage door isn't moving",
+    "the fan is not moving",
+    "they're not moving",
+    "he's not moving until March",
+    "she isn't moving out",
+    "my husband isn't moving the furniture",
+    "he isn't moving to Austin",
+    "the shingles fell off the roof",
+    "he's not moving forward with the job",
+    "my wife isn't moving ahead with it",
+    "he isn't moving fast on the estimate",
+    "she isn't moving quickly enough",
+    "he isn't moving any boxes",
+    "my dad isn't moving anywhere",
+    "the price fell and isn't moving",
+  ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
+
   it("a very long turn stays fast: the negation is looked for just before the match only", () => {
     const started = performance.now();
     expect(safetyReason(caller("don't smell gas ".repeat(10_000)))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
+  it("Q147e: very long turns of near misses stay fast", () => {
+    const started = performance.now();
+    expect(safetyReason(caller("he isn't moving out ".repeat(10_000)))).toBeNull();
+    expect(safetyReason(caller("fell off the roof and isn't ".repeat(10_000)))).toBeNull();
+    expect(safetyReason(caller("fell on the floor ".repeat(10_000)))).toBeNull();
     expect(performance.now() - started).toBeLessThan(1_500);
   });
 
