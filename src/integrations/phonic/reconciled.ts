@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ConversationEndedPayload } from "./webhook-schema";
+import { ConversationEndedPayload, ToolCalls } from "./webhook-schema";
 import type { PhonicConversation } from "./client";
 
 /**
@@ -44,6 +44,7 @@ export function buildReconciledPayload(conversation: PhonicConversation): Conver
           redacted_transcript: item.redacted_transcript ?? null,
           started_at: item.started_at ?? null,
           duration_ms: item.duration_ms ?? null,
+          tool_calls: ToolCalls.parse(item.tool_calls), // tool names only
         })),
       },
       call_info: conversation.call_info

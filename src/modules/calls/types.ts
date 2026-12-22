@@ -35,6 +35,8 @@ export interface NormalizedCallEvent {
   transferredToE164: string | null;
   recordingAvailableAtProvider: boolean;
   turns: NormalizedTurn[];
+  /** The conversation lists a call to decline_recording: the caller refused the recording (Q88). */
+  declineToolCalled: boolean;
 }
 
 export const CALL_DISPOSITIONS = [

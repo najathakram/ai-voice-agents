@@ -16,7 +16,7 @@ import type {
 export class FakePhonic implements PhonicClient {
   private readonly conversations = new Map<string, PhonicConversation>();
   /** Every call, in order, for assertions. Ids only. */
-  readonly calls: Array<{ op: "get" | "list"; id?: string; after?: string | null; limit?: number; project?: string; audioContainer?: PhonicAudioContainer }> = [];
+  readonly calls: Array<{ op: "get" | "list" | "delete"; id?: string; after?: string | null; limit?: number; project?: string; audioContainer?: PhonicAudioContainer }> = [];
   private failures: PhonicFailure[] = [];
 
   add(conversation: PhonicConversation): this {
@@ -44,6 +44,13 @@ export class FakePhonic implements PhonicClient {
     if (failure) return { ok: false, reason: failure };
     const found = this.conversations.get(id);
     return found ? { ok: true, data: found } : { ok: false, reason: "not_found" };
+  }
+
+  async deleteConversation(id: string): Promise<PhonicResult<null>> {
+    this.calls.push({ op: "delete", id });
+    const failure = this.failures.shift();
+    if (failure) return { ok: false, reason: failure };
+    return this.conversations.delete(id) ? { ok: true, data: null } : { ok: false, reason: "not_found" };
   }
 
   async listConversations(query: ListConversationsQuery): Promise<PhonicResult<ConversationPage>> {

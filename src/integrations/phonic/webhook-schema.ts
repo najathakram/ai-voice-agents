@@ -20,6 +20,12 @@ const CallInfo = z
   })
   .nullish();
 
+/** Only the tool's name is read (documented, not yet seen live). A missing or odd value never rejects the payload. */
+export const ToolCalls = z
+  .array(z.object({ tool: z.object({ name: z.string() }) }).nullable().catch(null))
+  .nullish()
+  .catch(null);
+
 const ConversationItem = z.object({
   item_idx: z.number().int().nonnegative().optional(),
   role: z.enum(["user", "assistant"]),
@@ -28,6 +34,7 @@ const ConversationItem = z.object({
   redacted_transcript: z.string().nullish(),
   started_at: z.string().nullish(),
   duration_ms: z.number().nonnegative().nullish(),
+  tool_calls: ToolCalls,
 });
 
 const ConversationRef = z.object({

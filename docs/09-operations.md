@@ -51,6 +51,23 @@ What to do on `service_held` (the email carries the release date):
 The owner's Publish button is on whenever the live release is older than the current safety lines.
 `service_after_lapse` (at most one per business per day): calls still arrive, so forwarding is still on. Go to step 2. It shows as "Lapsed or suspended, still taking calls" under Alerts waiting on /admin while unsent.
 To stop answering before the job has run, or if Phonic is unreachable: carrier forwarding off first, then remove the Phonic SIP/voice configuration from the number in the Twilio console. Keep the business's data under the retention policy; do not delete it for a lapse (offboarding is "Client onboarding" step 6).
+
+## Giving an already published business the recording notice (Q88)
+A business published before this change keeps its old greeting and has no decline tool until these steps are done. In this order:
+1. Apply migration `20261221100000_q88_recording_refusal.sql`. The migration goes in BEFORE the code: with the code and no migration, the webhook of a refused call fails on every retry and ends dead, and the call is lost.
+2. Deploy the code.
+3. Press "Repair connection" on the business page under `/admin`, so the decline tool is created at Phonic.
+4. The owner publishes. That puts the notice in the greeting and the tool on the agent.
+5. Test call on the direct number: you hear the notice; say you do not want to be recorded; you hear the answer; the call then shows "Recording consent: Declined" with no transcript or audio, and the conversation is gone in the Phonic dashboard.
+
+## A refused recording was not saved (staff alert `recording_refusal_not_saved`)
+A caller said they did not want to be recorded and the save during the call failed. The after-call check saves it again when the webhook lists the tool call or the caller's words say no, but do not rely on that: the call may be kept with its audio and transcript. The email holds the business id and, in the dedupe key, the conversation id (`no_conversation` when the voice service sent none: find the call by the time of the alert in the Phonic dashboard).
+1. In the SQL editor run `select public.recording_refuse_service('<business id>', '<conversation id>');`. It is safe to repeat (a retry during the call may already have saved it). It drops the transcript and summary and queues the delete at Phonic once the call is complete.
+2. Check: the call shows "Recording consent: Declined", and the conversation is gone in the Phonic dashboard within a few minutes. If it is not, delete it there.
+3. Close the alert with `select public.billing_alert_mark_delivered('<dedupe key>');` if the email has not already done so.
+
+A dedupe key ending in `:delete` is different: the refusal is saved, but the delete has failed 10 times, at Phonic or of our own stored file. Delete that conversation by hand in the Phonic dashboard and check our stored file (Storage bucket `recordings`, folder of the business id), then close the alert (step 3); the queued job then finds it gone.
+
 ## Incidents
 P0 cross-tenant leak, routing loop, false pricing/booking: disable affected feature safely, alert owner, preserve audit evidence, restore approved fallback. P1 webhook failures: retry/reconcile, surface data lag. Provider outage: use tested carrier/Twilio fallback where possible. Never guarantee automatic failover until tested. Publish incident and recovery notes.
 

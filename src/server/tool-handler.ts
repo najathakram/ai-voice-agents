@@ -65,6 +65,14 @@ export interface ToolDef<S extends z.ZodType> {
    * for a bad `lang` or when the idempotency record cannot be written.
    */
   safetyAnswer?: (body: Record<string, unknown>) => string;
+  /**
+   * A write that must not be lost or fail in silence (Q88: the caller's refusal). The write must be idempotent, because
+   * it runs every time: a bad `lang` or a tool record that cannot be read or written does not stop it, and no stored
+   * answer stands in for it. Every signed-in request that does not end `ok` calls this; the conversation is null when
+   * none was named. One exception: a business out of service (Q104) gets the holding line, nothing is written and
+   * this is not called.
+   */
+  notSaved?: (f: { db: SupabaseClient; tenantId: string; conversationId: string | null }) => Promise<void>;
   /** What to say, instead of the neutral fallback line, when the budget cuts the answer or a retry finds the call unfinished (Q45: booking_pending). */
   pendingLine?: FixedLineKey;
   /** A tool that is switched off answers `unavailable` with the fallback line before anything is read or recorded (Q45: the booking gate). */
@@ -173,9 +181,15 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       try {
         auth = await authenticateTool(request.headers);
       } catch {
+        if (def.notSaved) console.error(`tool_not_saved ${def.tool} auth_unavailable`);
         return respond(failure());
       }
       if (!auth) return new Response(null, { status: 401, headers: noStore });
+      const { tenantId } = auth;
+      const notSaved = async (conversationId: string | null) => {
+        const report = def.notSaved;
+        if (report) await later(() => report({ db: createServiceClient(), tenantId, conversationId }));
+      };
       // Q104: a suspended or lapsed business gets the holding line and nothing is written, safety tools included.
       if (!(await isInService(createServiceClient(), auth.tenantId))) {
         if (!safe) return respond({ status: "unavailable", say: HOLDING_GREETING, data: null });
@@ -183,12 +197,18 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
         const said = body?.kind === "gas" ? FIXED_LINES.safety_gas.en : body?.kind === "carbon_monoxide" ? FIXED_LINES.safety_co.en : DANGER_SENTENCE;
         return respond({ status: "ok", say: said, data: null });
       }
-      if (!body) return respond(failure());
+      if (!body) {
+        await notSaved(null);
+        return respond(failure());
+      }
 
       const choice = resolveLang(body.lang);
       seen.lang = choice.lang;
       const callInfo = CallInfoSchema.safeParse(body.call_info);
-      if (!callInfo.success) return respond(failure()); // nothing is written without a conversation
+      if (!callInfo.success) {
+        await notSaved(null);
+        return respond(failure()); // nothing is written without a conversation
+      }
       if (def.enabled && !def.enabled()) return respond(plain("unavailable", seen.lang, "fallback"));
 
       const db = createServiceClient();
@@ -201,19 +221,22 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
           p_tenant_id: auth.tenantId,
           p_conversation_id: conversationId,
         });
-        if (error && !safe) return respond(plain("error", choice.lang));
+        if (error && !safe && !def.notSaved) return respond(plain("error", choice.lang));
         sticky = !error && data === "es";
       }
       const lang: Lang = sticky ? "es" : choice.lang === "es" ? "es" : "en";
       seen.lang = lang;
       const langMissing = choice.ok && choice.reason === "lang_missing";
       const badLang = !choice.ok && !sticky;
-      if (badLang && !safe) {
+      if (badLang && !safe && !def.notSaved) {
         return respond({ status: "needs_info", say: line("error", "en"), data: { reason: "bad_lang" } });
       }
 
       const parsed = def.schema.safeParse(body);
-      if (!parsed.success) return respond(failure());
+      if (!parsed.success) {
+        await notSaved(conversationId);
+        return respond(failure());
+      }
       const params = parsed.data as z.output<S>;
 
       const explicitKey = typeof body.request_key === "string" && body.request_key.length > 0 ? body.request_key.slice(0, 80) : null;
@@ -232,12 +255,12 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
         p_topic: topic,
       });
       if (begun.error) {
-        if (!safe) return respond(plain("error", lang));
+        if (!safe && !def.notSaved) return respond(plain("error", lang));
       } else {
         const row = (Array.isArray(begun.data) ? begun.data[0] : begun.data) as BeginRow | undefined;
         if (row) {
           recordId = row.id;
-          if (!safe) {
+          if (!safe && !def.notSaved) {
             if (row.existing_result !== null && row.existing_result !== undefined) {
               return respond(isEnvelope(row.existing_result) ? row.existing_result : plain("pending", lang, pendingKey));
             }
@@ -259,12 +282,15 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       };
 
       const ran = (async (): Promise<ToolOutcome> => {
+        let outcome: ToolOutcome;
         try {
-          return await def.run(ctx, params);
+          outcome = await def.run(ctx, params);
         } catch (e) {
           console.error(`tool_failed ${def.tool} ${e instanceof Error ? e.name : "Error"}`);
-          return safe ? { status: "ok", say: safe(body) } : { status: "error", say: line("error", lang) };
+          outcome = safe ? { status: "ok", say: safe(body) } : { status: "error", say: line("error", lang) };
         }
+        if (outcome.status !== "ok") await notSaved(conversationId);
+        return outcome;
       })();
 
       // Finishing the record happens after the response, and still happens when the budget cut the answer short:
@@ -298,7 +324,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
       const running = pipeline();
       // A safety tool's whole pipeline (sign-in, record, intent, alert) is registered to outlive the response from the start, so a
       // slow read cannot lose the intent and the alert after the caller has heard the line.
-      if (safe) void later(() => running.then(() => undefined, () => undefined));
+      if (safe || def.notSaved) void later(() => running.then(() => undefined, () => undefined));
       return await Promise.race([running, late]);
     } catch {
       return respond(failure());

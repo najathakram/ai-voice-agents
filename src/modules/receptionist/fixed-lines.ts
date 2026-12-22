@@ -47,6 +47,15 @@ export const FIXED_LINES = {
   lead_saved: { en: "Thanks, I have noted that.", es: "Gracias, ya lo anoté." },
   callback_saved: { en: "I have asked someone to call you back.", es: "Ya pedí que alguien le llame." },
   need_number: { en: "What number should we call you back on?", es: "¿A qué número le podemos llamar?" },
+  // Q88. The phone service records while the call runs and cannot be stopped, so both lines speak of keeping, never of not recording.
+  recording_notice: {
+    en: "This call is recorded. If you don't want us to keep the recording, just say so.",
+    es: "Esta llamada se graba. Si no quiere que guardemos la grabación, dígamelo.",
+  },
+  recording_declined: {
+    en: "Okay, we won't keep the recording or the transcript. I'll still write down your details and what you need, so we can help. Please go on.",
+    es: "De acuerdo, no guardaremos la grabación ni la transcripción. Aun así anotaré sus datos y lo que necesita para poder ayudarle. Siga, por favor.",
+  },
   error: {
     en: "Sorry, I can't do that right now. I can ask someone to call you back.",
     es: "Lo siento, no puedo hacer eso ahora. Puedo pedir que alguien le llame.",

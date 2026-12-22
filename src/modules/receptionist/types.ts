@@ -30,7 +30,10 @@ export const PolicySchema = z.object({ id: itemId, topic: text(80), text: text(6
 export const KnowledgeContentSchema = z.object({
   companyName: text(120),
   greeting: text(300),
-  recordingNotice: z.string().trim().min(1).max(300).nullable(),
+  /** Q88: null = no text of their own, so the default notice is spoken (fixed-lines). There is no way to switch it off. */
+  recordingNotice: z.string().trim().min(1).max(300)
+    .refine((v) => !/\b(not|never|cannot|can['’]?t|isn['’]?t|aren['’]?t|don['’]?t|won['’]?t)\s+(be\s+|being\s+)?record|\bno\s+recording\s+is\s+made\b|\bno\s+calls?\s+(is|are)\s+recorded\b|\brecording\s+is\s+off\b|\bunrecorded\b/i.test(v), "The notice cannot say the call is not recorded.")
+    .nullable(),
   about: z.string().trim().max(600),
   services: z.array(ServiceSchema).max(60).refine(uniqueIds, "Two services share an id"),
   serviceArea: z.object({
@@ -124,7 +127,7 @@ export interface PriceRule {
 
 // ---------- Tools ----------
 
-export const TOOL_NAMES = ["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit"] as const;
+export const TOOL_NAMES = ["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit", "decline_recording"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 export const TOOL_STATUSES = ["ok", "unavailable", "needs_info", "pending", "error"] as const;
@@ -203,6 +206,7 @@ export const RPC = {
 
 /** Service-role-only functions (revoked from anon and authenticated). */
 export const SERVICE_RPC = {
+  recordingRefuse: "recording_refuse_service", // (p_tenant_id, p_conversation_id, p_source: tool | words) Q88
   toolCredentialLookup: "tool_credential_lookup_service", // (p_agent_id uuid) -> table(tenant_id uuid, secret_hash text, revoked boolean), newest first
   toolCredentialRotate: "tool_credential_rotate_service", // (p_tenant_id uuid, p_agent_id uuid, p_secret_hash text, p_actor uuid) revokes older rows in the same tx
   toolCallBegin: "tool_call_begin_service", // (p_tenant_id, p_conversation_id, p_tool, p_request_key, p_lang, p_topic) -> table(id uuid, existing_result jsonb, is_new boolean)

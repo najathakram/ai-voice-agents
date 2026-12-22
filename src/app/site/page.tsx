@@ -64,7 +64,7 @@ export default function SiteHome() {
               <li key={s} className="flex items-start gap-4 rounded-2xl bg-card p-4 ring-1 ring-border"><span aria-hidden className="grid size-8 flex-none place-items-center rounded-full bg-accent text-sm font-bold text-[#1646B4]">{i + 1}</span><span className="text-lg">{s}</span></li>
             ))}
           </ol>
-          <p className="mt-6 max-w-prose text-muted-foreground">Every call is in the oiee app, on web and phone. The Today screen shows the callers who need you. Each call has its summary and transcript, and a recording where recording is on. oiee alerts you about urgent calls. A visit counts as booked only after your calendar saves it.</p>
+          <p className="mt-6 max-w-prose text-muted-foreground">Every call is in the oiee app, on web and phone. The Today screen shows the callers who need you. Each call has its summary and transcript, and a recording where recording is on. If a caller asks us not to keep the recording, we don’t keep the summary or transcript either. oiee alerts you about urgent calls. A visit counts as booked only after your calendar saves it.</p>
         </div>
       </section>
 

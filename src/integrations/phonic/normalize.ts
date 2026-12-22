@@ -64,6 +64,8 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         transferredToE164: null,
         recordingAvailableAtProvider: Boolean(c.audio_url),
         turns: turns.filter((t) => t.text.length > 0),
+        // Tool names carry a per-agent suffix; the result does not matter, the caller still said no (Q88).
+        declineToolCalled: c.items.some((item) => item.tool_calls?.some((call) => call?.tool.name.startsWith("decline_recording"))),
       };
     }
     case "conversation.transferred":
@@ -79,6 +81,7 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         transferredToE164: toE164(payload.data.transferred_to ?? null),
         recordingAvailableAtProvider: false,
         turns: [],
+        declineToolCalled: false,
       };
     case "conversation.analysis":
       return {
@@ -93,6 +96,7 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         transferredToE164: null,
         recordingAvailableAtProvider: false,
         turns: [],
+        declineToolCalled: false,
       };
   }
 }

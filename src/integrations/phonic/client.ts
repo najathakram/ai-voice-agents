@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getConfig } from "@/server/config";
 
 /**
- * Phonic REST client: get one conversation, list conversations; and (P50) the writes a release push needs: create or update a
+ * Phonic REST client: get, list and delete (a refused recording, Q88) conversations; and (P50) the writes a release push needs: create or update a
  * tool, update an agent, read an agent. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
  * Never logs a URL, a body or a key; the audio link in a conversation is a bearer link to caller audio and is passed on to the
  * one caller that needs it, nothing else. A write body may hold the tool secret: it goes to Phonic and nowhere else.
@@ -120,6 +120,8 @@ export interface PhonicWriter {
 export interface PhonicClient {
   getConversation(id: string, options?: { audioContainer?: PhonicAudioContainer }): Promise<PhonicResult<PhonicConversation>>;
   listConversations(query: ListConversationsQuery): Promise<PhonicResult<ConversationPage>>;
+  /** DELETE /conversations/{id}: the transcripts and audio are deleted, irreversibly. `conflict` while the call still runs. */
+  deleteConversation(id: string): Promise<PhonicResult<null>>;
 }
 
 const ListResponse = z.object({
@@ -149,7 +151,7 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? fetch;
 
-  async function request(path: string, params: URLSearchParams, write?: { method: "POST" | "PATCH"; body: unknown }): Promise<PhonicResult<unknown>> {
+  async function request(path: string, params: URLSearchParams, write?: { method: "POST" | "PATCH" | "DELETE"; body?: unknown }): Promise<PhonicResult<unknown>> {
     // Read per request, so a key saved on the dashboard takes effect without a restart.
     const cfg = options.apiKey === undefined ? await getConfig() : null;
     const apiKey = options.apiKey ?? cfg?.PHONIC_API_KEY;
@@ -160,7 +162,7 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
     try {
       const response = await doFetch(`${baseUrl}${path}${query ? `?${query}` : ""}`, {
         ...(write ? { method: write.method, body: JSON.stringify(write.body) } : {}),
-        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write ? { "Content-Type": "application/json" } : {}) },
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write?.body === undefined ? {} : { "Content-Type": "application/json" }) },
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });
@@ -237,6 +239,11 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
           tools: a.tools,
         },
       };
+    },
+
+    async deleteConversation(id) {
+      const r = await request(`/conversations/${encodeURIComponent(id)}`, new URLSearchParams(), { method: "DELETE" });
+      return r.ok ? { ok: true, data: null } : r;
     },
 
     async getConversation(id, opts = {}) {

@@ -54,6 +54,8 @@ Answer in English. Pass lang en to every tool.
 
 If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. For any other danger to someone (fire, flooding near power, an injury), call it with kind other. Never give repair advice.
 
+If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept.
+
 Safety lines. Say these exactly, word for word:
 English, gas: If you smell gas, leave the building now and call 911 from outside.
 English, carbon monoxide: If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.
@@ -71,6 +73,7 @@ Never say:
       "lead",
       "callback",
       "emergency",
+      "decline_recording",
     ],
     "welcome_message": "Thanks for calling Example Plumbing. I'm the virtual receptionist. How can I help you today? This call may be recorded.",
   },
@@ -148,6 +151,14 @@ Never say:
         "en": "The approved price is {amount} {unit}.",
         "es": "El precio aprobado es {amount} {unit}.",
       },
+      "recording_declined": {
+        "en": "Okay, we won't keep the recording or the transcript. I'll still write down your details and what you need, so we can help. Please go on.",
+        "es": "De acuerdo, no guardaremos la grabación ni la transcripción. Aun así anotaré sus datos y lo que necesita para poder ayudarle. Siga, por favor.",
+      },
+      "recording_notice": {
+        "en": "This call is recorded. If you don't want us to keep the recording, just say so.",
+        "es": "Esta llamada se graba. Si no quiere que guardemos la grabación, dígamelo.",
+      },
       "safety_co": {
         "en": "If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.",
         "es": "Si suena una alarma de monóxido de carbono o se siente mal, salga del edificio ahora y llame al 911 desde afuera.",
@@ -183,7 +194,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4",
+  "fixedLinesSha256": "9e667018a73e99c98b3294386b7585a84dbf11b7e9d3203556f83b20c281eb5a",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -428,6 +439,28 @@ Never say:
       ],
       "type": "custom_webhook",
     },
+    {
+      "description": "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping.",
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/decline_recording",
+      "execution_mode": "sync",
+      "name": "decline_recording",
+      "parameters": [
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
   ],
 }
 `;
@@ -478,6 +511,8 @@ Answer in English. Pass lang en to every tool.
 
 If the caller mentions a gas smell, a carbon monoxide alarm or feeling sick from fumes, call the emergency tool and say its answer exactly, word for word. For any other danger to someone (fire, flooding near power, an injury), call it with kind other. Never give repair advice.
 
+If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept.
+
 Safety lines. Say these exactly, word for word:
 English, gas: If you smell gas, leave the building now and call 911 from outside.
 English, carbon monoxide: If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.
@@ -490,8 +525,9 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "lead",
       "callback",
       "emergency",
+      "decline_recording",
     ],
-    "welcome_message": "Thanks for calling Example Plumbing.",
+    "welcome_message": "Thanks for calling Example Plumbing. This call is recorded. If you don't want us to keep the recording, just say so.",
   },
   "fixedLines": {
     "lines": {
@@ -567,6 +603,14 @@ After the safety line, use the callback tool so someone calls the caller back ri
         "en": "The approved price is {amount} {unit}.",
         "es": "El precio aprobado es {amount} {unit}.",
       },
+      "recording_declined": {
+        "en": "Okay, we won't keep the recording or the transcript. I'll still write down your details and what you need, so we can help. Please go on.",
+        "es": "De acuerdo, no guardaremos la grabación ni la transcripción. Aun así anotaré sus datos y lo que necesita para poder ayudarle. Siga, por favor.",
+      },
+      "recording_notice": {
+        "en": "This call is recorded. If you don't want us to keep the recording, just say so.",
+        "es": "Esta llamada se graba. Si no quiere que guardemos la grabación, dígamelo.",
+      },
       "safety_co": {
         "en": "If a carbon monoxide alarm is going off or you feel sick, leave the building now and call 911 from outside.",
         "es": "Si suena una alarma de monóxido de carbono o se siente mal, salga del edificio ahora y llame al 911 desde afuera.",
@@ -602,7 +646,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4",
+  "fixedLinesSha256": "9e667018a73e99c98b3294386b7585a84dbf11b7e9d3203556f83b20c281eb5a",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,
@@ -828,6 +872,28 @@ After the safety line, use the callback tool so someone calls the caller back ri
           "name": "kind",
           "type": "enum",
         },
+        {
+          "description": "The language the caller is speaking now: en or es.",
+          "enum_values": [
+            "en",
+            "es",
+          ],
+          "is_required": true,
+          "location": "request_body",
+          "name": "lang",
+          "type": "enum",
+        },
+      ],
+      "type": "custom_webhook",
+    },
+    {
+      "description": "Call as soon as the caller says they do not want to be recorded or do not want the recording kept. Say the answer exactly, then carry on helping.",
+      "endpoint_method": "POST",
+      "endpoint_timeout_ms": 5000,
+      "endpoint_url": "https://app.example.test/api/tools/decline_recording",
+      "execution_mode": "sync",
+      "name": "decline_recording",
+      "parameters": [
         {
           "description": "The language the caller is speaking now: en or es.",
           "enum_values": [
