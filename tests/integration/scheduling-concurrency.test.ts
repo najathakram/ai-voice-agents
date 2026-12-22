@@ -246,15 +246,13 @@ describe(`(xi) ${Math.min(ROUNDS, 10)} rounds of contact_merge of a contact with
         const h2 = ok(await holdVisit(deps, { tenantId: w.tenantId, staffId: s, appointmentTypeId: typeId(), startsAt: w.slot(17), sourceCallId: c2 }));
         for (const id of [h1.id, h2.id]) await ageHold(id);
         // The deadlock needs the merge's scan order (physical, by ctid) to differ from the sweep's lock order (lowest id first).
-        // Where the rows sit is chance (the holds rewrote both), and in some runs no round of ten was in the needed order
-        // (Q118). So rewrite them, higher id first, until the table holds them that way, and read it back.
-        const [lowCall, highCall] = [c1, c2].sort();
-        const first = async () => (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
-        for (let writes = 0; writes < 50 && (await first()) !== highCall; writes += 1) {
-          await ownerSqlFast(`update public.calls set caller_e164 = caller_e164 where id = '${highCall}';
-            update public.calls set caller_e164 = caller_e164 where id = '${lowCall}';`);
-        }
-        if ((await first()) === highCall) flipped += 1;
+        // Where the rows sit is otherwise chance (the holds rewrote both), and in some runs no round of ten was in the needed
+        // order (Q118). So lay the table out in descending id order, which Postgres guarantees, and read the order back.
+        await ownerSqlFast(`create index calls_against_id_order on public.calls (id desc);
+          cluster public.calls using calls_against_id_order;
+          drop index public.calls_against_id_order;`);
+        const physical = (await probe.send(`select id from public.calls where id in ('${c1}', '${c2}') order by ctid limit 1;`)).text.trim();
+        if (physical === (c1 < c2 ? c2 : c1)) flipped += 1;
         const blocker = openOwnerSession();
         const merger = openOwnerSession();
         try {
