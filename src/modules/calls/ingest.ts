@@ -68,7 +68,9 @@ export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Pr
 
   const db = createServiceClient();
   // Q104: a call of a suspended or lapsed business is counted and nothing of it is stored.
-  const info = verified.body as { data?: { conversation?: { agent?: { id?: unknown } | null }; call_info?: { to_phone_number?: unknown } | null } };
+  const info = verified.body as {
+    data?: { conversation?: { agent?: { id?: unknown } | null; welcome_message?: unknown }; call_info?: { to_phone_number?: unknown } | null };
+  };
   const agentId = info.data?.conversation?.agent?.id;
   const dialed = info.data?.call_info?.to_phone_number;
   try {
@@ -76,6 +78,7 @@ export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Pr
       conversationId: data.conversation.id,
       providerAgentId: typeof agentId === "string" ? agentId : null,
       dialed: typeof dialed === "string" ? toE164(dialed) : null,
+      greeting: info.data?.conversation?.welcome_message,
     });
     if (held) return { status: 200, body: { received: true, ignored: true } };
   } catch {

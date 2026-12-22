@@ -99,6 +99,11 @@ describe("Phonic REST (OpenAPI shapes)", () => {
     expect(types).toEqual([null, "application/json"]);
   });
 
+  it.each([{ success: false }, {}, null])("Q124: a 200 that does not say success is not a delete (%o)", async (body) => {
+    const client = createPhonicClient({ apiKey: "synthetic", fetch: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch });
+    expect(await client.deleteConversation("conv_x")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
   it("Q88: deleteConversation sends DELETE /conversations/{id}, and a 409 (call still running) is not success", async () => {
     const seen: string[] = [];
     let status = 200;

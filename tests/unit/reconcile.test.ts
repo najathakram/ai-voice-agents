@@ -309,6 +309,31 @@ describe("runReconcile", () => {
     expect(store.queue.size).toBe(0);
   });
 
+  it("Q124: the greeting the call was answered with goes to the store, from the listing and from a recheck", async () => {
+    const seen: Array<[string, string | null | undefined]> = [];
+    const phonic = new FakePhonic();
+    const [listed] = conversationsInSlice(phonic, 1, { greeting: "Listed greeting." });
+    const parked = fakeConversation({ agentId: AGENT, projectId: PROJECT, startedAt: new Date(SLICE_START.getTime() - SLICE_MS), now: NOW, greeting: "Rechecked greeting." });
+    phonic.add(parked);
+    const store = seeded(
+      new (class extends MemStore {
+        private jobs: RecheckJob[] = [{ id: 1, claimToken: "t", conversationId: parked.id }];
+        override async hasFullCall(id: string, _agent?: string, greeting?: string | null) {
+          seen.push([id, greeting]);
+          return true;
+        }
+        override async claimRechecks() {
+          return this.jobs.splice(0, 1);
+        }
+      })(),
+    );
+    await runReconcile({ store, phonic }, { now: () => NOW });
+    expect(seen).toEqual([
+      [parked.id, "Rechecked greeting."],
+      [listed, "Listed greeting."],
+    ]);
+  });
+
   it("a failed listing keeps the cursor where it was", async () => {
     const store = seeded(new MemStore());
     const phonic = new FakePhonic();

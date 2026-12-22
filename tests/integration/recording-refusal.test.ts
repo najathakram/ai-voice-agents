@@ -9,6 +9,7 @@ import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
 import { createCopyDeps, phonicAudioSource, runRecordingCopyBatch } from "@/modules/calls/recording-copy";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { createServiceClient } from "@/server/supabase-admin";
 import { createMemberSession, createTenant, deleteTenant, serviceClient, type SyntheticTenant } from "../support/local-db";
@@ -91,14 +92,22 @@ type Items = Record<string, unknown>[];
 const says = (words: string) => (items: Items) => void (items[1]!.post_call_transcript = `${words} ${SAID}`);
 const declineListed = (items: Items) => void (items[0]!.tool_calls = [{ tool: { id: "t1", name: "decline_recording_0a1b2c3d4e5f" }, response_status_code: 500 }]);
 
-async function ended(org: Org, conv: string, edit: (items: Items) => void = () => undefined, processor = db) {
-  const payload = endedPayload({ conversationId: conv, agentId: org.tenant.providerAgentId, projectId: org.tenant.providerProjectId });
+/** The receptionist's own greeting unless `greeting` says otherwise: only HOLDING_GREETING is a holding-line call. */
+async function ended(org: Org, conv: string, edit: (items: Items) => void = () => undefined, processor = db, greeting = "Thanks for calling. This call is recorded.") {
+  const payload = endedPayload({ conversationId: conv, agentId: org.tenant.providerAgentId, projectId: org.tenant.providerProjectId, greeting });
   payload.data.conversation.summary = `SYNTHETIC summary: ${SAID}`;
   payload.data.conversation.items[1]!.post_call_transcript = SAID;
   edit(payload.data.conversation.items as unknown as Items);
   const body = JSON.stringify(payload);
   expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
   await drain(processor);
+}
+
+const holdingLine = (org: Org, conv: string) => ended(org, conv, undefined, db, HOLDING_GREETING);
+
+async function analysis(conv: string) {
+  const body = JSON.stringify({ event_type: "conversation.analysis", created_at: new Date().toISOString(), data: { conversation: { id: conv }, call_info: null } });
+  expect((await ingestPhonicWebhook(body, signedHeaders(body, secret))).status).toBe(200);
 }
 
 /** Refused on the record, nothing the caller said kept, and one delete job for the provider. */
@@ -375,15 +384,70 @@ describe("Q88 refusal to be recorded", () => {
     });
     expect(sub.error).toBeNull();
 
-    // The lapse is real: another call of this business, with no tool run, is only counted.
+    // The lapse is real: a holding-line call of this business is only counted, also when its analysis event came first.
     const other = conversationId();
-    await ended(lapsing, other);
+    await analysis(other);
+    await holdingLine(lapsing, other);
     expect(await callOf(other)).toBeNull();
+    const early = await db.from("webhook_inbox").select("state").eq("dedupe_key", `conversation.analysis:${other}`);
+    expect(early.data).toEqual([{ state: "processed" }]);
+
+    // A call the receptionist answered and that only arrives now is stored, and nothing is asked of Phonic for it.
+    const late = conversationId();
+    await ended(lapsing, late);
+    expect(await callOf(late)).toMatchObject({ tenant_id: t, consent_state: "unknown", status: "completed" });
+    const saidNo = conversationId();
+    await ended(lapsing, saidNo, says("Please don't record me."));
+    await expectDropped(lapsing, saidNo);
 
     await ended(lapsing, conv);
     await expectDropped(lapsing, conv);
     const { data: held } = await db.from("service_held_calls").select("provider_conversation_id").eq("tenant_id", t);
     expect(held).toEqual([{ provider_conversation_id: other }]);
+
+    // Q124: Phonic is asked to delete the counted call, once however often it is delivered, and never a stored one.
+    await holdingLine(lapsing, other);
+    const job = (id: string) => db.from("webhook_inbox").select("state, attempts, max_attempts, payload").eq("dedupe_key", `recording.unkept:${id}`);
+    expect((await job(other)).data).toEqual([
+      { state: "pending", attempts: 0, max_attempts: 50, payload: { tenant_id: t, conversation_id: other, forget: true } },
+    ]);
+    for (const id of [conv, late, saidNo]) expect((await job(id)).data).toEqual([]);
+
+    const phonic = new FakePhonic();
+    for (const id of [conv, other]) {
+      phonic.add(fakeConversation({ id, agentId: lapsing.tenant.providerAgentId, projectId: lapsing.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    }
+    const due = (id: string) => db.from("webhook_inbox").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("dedupe_key", `recording.unkept:${id}`);
+    const runUntil = async (id: string) => {
+      for (let i = 0; i < 500; i += 1) {
+        const r = await runRecordingCopyBatch(db, createCopyDeps(db, phonicAudioSource(phonic)), { leaseSeconds: 330 });
+        const state = (await job(id)).data![0]!.state;
+        if (state !== "pending" || r.claimed === 0) return state;
+      }
+      return "not_run";
+    };
+    await due(other);
+    expect(await runUntil(other)).toBe("processed");
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === other)).toHaveLength(1);
+
+    // A call that is stored but also counted (two deliveries at once, the business lapsing between them) stays at Phonic.
+    const stored = conversationId();
+    await ended(alpha, stored);
+    phonic.add(fakeConversation({ id: stored, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    expect((await db.from("service_held_calls").insert({ tenant_id: alpha.tenant.tenantId, provider_conversation_id: stored })).error).toBeNull();
+    await holdingLine(alpha, stored);
+    await due(stored);
+    expect(await runUntil(stored)).toBe("processed");
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === stored)).toEqual([]);
+
+    // Counted, with an ended row still in the queue and no call row: left alone, to be tried again.
+    const unclear = conversationId();
+    await holdingLine(lapsing, unclear);
+    await db.from("webhook_inbox").insert({ provider: "phonic", dedupe_key: `conversation.ended:${unclear}`, event_type: "conversation.ended", payload: {}, state: "dead" });
+    await due(unclear);
+    expect(await runUntil(unclear)).toBe("failed");
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === unclear)).toEqual([]);
+    await db.from("webhook_inbox").delete().like("dedupe_key", `%${unclear}`);
   });
 
   it("another business cannot set it", async () => {

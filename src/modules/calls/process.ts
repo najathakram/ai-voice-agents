@@ -69,6 +69,10 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
         .maybeSingle();
       if (goneError) throw new Error("call_lookup_failed");
       if (gone) return { agentId: null, tenantId: gone.tenant_id as string, deleted: true };
+      // Q124: nor after a holding-line call: it was counted and no row is written for it.
+      const { data: held, error: heldError } = await db.from("service_held_calls").select("tenant_id").eq("provider_conversation_id", ev.providerConversationId).maybeSingle();
+      if (heldError) throw new Error("call_lookup_failed");
+      if (held) return { agentId: null, tenantId: held.tenant_id as string, deleted: true };
       throw new Error("call_not_yet_known");
     }
     return { agentId: data.agent_id as string | null, tenantId: data.tenant_id as string, deleted: false };

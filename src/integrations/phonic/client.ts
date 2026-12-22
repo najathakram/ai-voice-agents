@@ -33,6 +33,8 @@ export const PhonicConversation = z
     agent: z.object({ id: z.string().min(1) }).passthrough().nullish(),
     project: z.object({ id: z.string().min(1), name: z.string().nullish() }).passthrough().nullish(),
     summary: z.string().nullish(),
+    /** The greeting the call was answered with (Q124). An odd value reads as none, never as a rejected conversation. */
+    welcome_message: z.string().nullish().catch(null),
     duration_ms: z.number().nonnegative().nullish(),
     audio_url: z.string().nullish(),
     started_at: z.string().nullish(),
@@ -243,7 +245,9 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
 
     async deleteConversation(id) {
       const r = await request(`/conversations/${encodeURIComponent(id)}`, new URLSearchParams(), { method: "DELETE" });
-      return r.ok ? { ok: true, data: null } : r;
+      if (!r.ok) return r;
+      // Only `success: true` is a delete; anything else is retried.
+      return (r.data as { success?: unknown } | null)?.success === true ? { ok: true, data: null } : { ok: false, reason: "unavailable" };
     },
 
     async getConversation(id, opts = {}) {

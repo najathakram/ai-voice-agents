@@ -14,7 +14,7 @@ function at(base: Date, seconds: number): string {
   return new Date(base.getTime() + seconds * 1000).toISOString();
 }
 
-export function endedPayload(opts: { conversationId: string; agentId: string; projectId: string; from?: string; startedAt?: Date }) {
+export function endedPayload(opts: { conversationId: string; agentId: string; projectId: string; from?: string; startedAt?: Date; greeting?: string }) {
   const t0 = opts.startedAt ?? new Date(Date.now() - 3600_000);
   return {
     event_type: "conversation.ended",
@@ -31,6 +31,7 @@ export function endedPayload(opts: { conversationId: string; agentId: string; pr
         started_at: at(t0, 0),
         ended_at: at(t0, 125.4),
         ended_by: "user",
+        welcome_message: opts.greeting,
         live_transcript: "synthetic",
         items: [
           { item_idx: 0, role: "assistant", live_transcript: "Thanks for calling. I'm the virtual receptionist; this call may be recorded.", started_at: at(t0, 0.5), duration_ms: 4200, tool_calls: [] },
