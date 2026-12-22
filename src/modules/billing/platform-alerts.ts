@@ -31,7 +31,7 @@ function restoreStep(reason: string): string {
   if (reason === "transfer_changed" || reason === "transfer_not_allowed") return "The transfer number is not the one last published: the owner publishes the receptionist from the app.";
   if (reason === "invalid_config") return "The stored receptionist no longer matches the current tools: the owner publishes it from the app.";
   if (reason === "tool_missing" || reason === "not_connected") return "Press Repair connection first on the business under /admin; if it still fails, the owner publishes from the app.";
-  if (reason === "tool_conflict") return "A tool at Phonic points to another address. Correct or delete that tool in the Phonic dashboard first, then press Repair connection.";
+  if (reason === "tool_conflict") return "A tool at Phonic points to another address. First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press Repair connection.";
   return "It is retried every 15 minutes; check the Phonic key on /admin/keys and the agent in the Phonic dashboard.";
 }
 

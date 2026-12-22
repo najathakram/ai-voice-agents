@@ -121,8 +121,9 @@ export async function runServiceHold(deps: ServiceHoldDeps): Promise<ServiceHold
       const releaseId = await deps.store.publishedReleaseId(agent.tenantId, agent.agentId);
       if (releaseId) {
         const sent = await deps.republish(agent.tenantId, releaseId);
-        // Another publish holds the agent, or replaced this release meanwhile (publishRelease looks again under the lease).
-        if (!sent.ok && (sent.reason === "publish_in_progress" || sent.reason === "not_publishable")) {
+        // Nothing to alert, the next run sorts it out: another publish holds the agent or replaced this release, or the business
+        // lapsed again meanwhile (publishRelease looks under the lease). The mark stays.
+        if (!sent.ok && ["publish_in_progress", "not_publishable", "not_in_service"].includes(sent.reason)) {
           summary.deferred += 1;
           continue;
         }

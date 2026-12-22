@@ -40,9 +40,10 @@ What to do on `service_held` (the email carries the release date):
 - `transfer_changed`, `transfer_not_allowed`: the transfer number is not the one last published. The owner publishes the receptionist from the app.
 - `invalid_config`: the stored receptionist no longer matches the current tools (a tool definition changed in a deploy). The owner publishes from the app. If publish says a tool is missing, press "Repair connection", then publish again.
 - `tool_missing`, `not_connected`: press "Repair connection" on the business under /admin FIRST (a publish cannot create a tool); if it still fails, the owner publishes from the app.
-- `tool_conflict`: a tool at Phonic points to another address. Correct or delete that tool in the Phonic dashboard first, then press "Repair connection".
+- `tool_conflict`: a tool at Phonic points to another address. First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press "Repair connection".
+  If another environment does use it: do not delete it; tell the lead, because the two environments need separate Phonic organizations.
 - `not_found`: the published receptionist could not be read. It is retried by itself; if it repeats, check the database, then have the owner publish from the app.
-- `not_in_service`: the business lapsed again during the run. Nothing needs restoring.
+- `not_in_service` raises no alert: the business lapsed again during the run, so it stays on the holding line and nothing needs restoring.
 - `push_failed`, `mismatch`, `mark_failed`, `unexpected`, `not_configured`: retried by itself. Check the Phonic key, the agent in the Phonic dashboard, `APP_BASE_URL` and the database (`push_failed` also covers a publish lease that could not be taken).
 The owner's Publish button is on whenever the live release is older than the current safety lines.
 `service_after_lapse` (at most one per business per day): calls still arrive, so forwarding is still on. Go to step 2. It shows as "Lapsed or suspended, still taking calls" under Alerts waiting on /admin while unsent.

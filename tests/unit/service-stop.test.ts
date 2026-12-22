@@ -466,6 +466,20 @@ describe("the job step under a publish, a failing provider and a slow run", () =
     expect(kinds(w)).not.toContain("service_switch_failed");
   });
 
+  it("a business that lapsed again during the restore is left for the next run, which holds it: same mark, no alert", async () => {
+    const w = hold();
+    await w.run();
+    const marked = [...w.marks];
+    w.tenants[OUT] = "in_service";
+    Object.assign(w.republishResult, { ok: false, reason: "not_in_service", onSend: () => void (w.tenants[OUT] = "lapsed") });
+    expect(await w.run()).toMatchObject({ restored: 0, failed: 0 });
+    expect(await w.run()).toMatchObject({ switched: 0, restored: 0, deferred: 0, failed: 0 });
+    expect([...w.marks]).toEqual(marked);
+    expect(w.live.agent).toMatchObject({ welcome_message: GREETING, system_prompt: HOLDING_PROMPT, tools: [] });
+    expect(kinds(w)).not.toContain("service_switch_failed");
+    expect(new Set(w.notifier.sent.map((n) => n.dedupeKey))).toEqual(new Set([`service_held:${OUT}:${NOW.toISOString()}`]));
+  });
+
   it("while a publish holds the lease nothing is written; the lease is the publish one and is released", async () => {
     const w = hold();
     w.lease.taken = true;
@@ -513,7 +527,7 @@ describe("the restore alert email", () => {
     ["invalid_config", "owner publishes"],
     ["tool_missing", "Repair connection first"],
     ["push_failed", "check the Phonic key"],
-    ["tool_conflict", "Correct or delete that tool in the Phonic dashboard first, then press Repair connection."],
+    ["tool_conflict", "First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press Repair connection."],
   ])("says what to do for %s", async (reason, words) => {
     const mails: string[] = [];
     await runPlatformAlertEmails({
