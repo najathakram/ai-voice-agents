@@ -87,10 +87,12 @@ export function PublishSection({ isOwner, view, timezone }: { isOwner: boolean; 
     lastAsk.current = kind;
     setAsk(kind);
   };
-  const canPublish = isOwner && view.hasKnowledge && (view.hasChanges || view.unfinished);
+  const canPublish = isOwner && view.hasKnowledge && !view.problem && (view.hasChanges || view.unfinished);
   const why = !isOwner
     ? "Only an owner can publish or roll back."
-    : !view.hasKnowledge
+    : view.problem
+      ? view.problem
+      : !view.hasKnowledge
       ? "Approve your questions and answers first. Only approved facts go to callers."
       : !view.hasChanges
         ? "Nothing new to publish."

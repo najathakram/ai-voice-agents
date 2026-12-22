@@ -6,6 +6,7 @@
  * path and the sha256 of the English text at that path, and is served only after a person's review.
  */
 import { z } from "zod";
+import { wordingProblems } from "./notice";
 
 export const LANGS = ["en", "es"] as const;
 export type Lang = (typeof LANGS)[number];
@@ -27,12 +28,12 @@ export const ServiceSchema = z.object({
 export const FaqSchema = z.object({ id: itemId, question: text(200), answer: text(600) });
 export const PolicySchema = z.object({ id: itemId, topic: text(80), text: text(600) });
 
-export const KnowledgeContentSchema = z.object({
+/** The stored facts, readable whatever the greeting and notice say: the knowledge tool, and the screen where they are fixed. */
+export const KnowledgeFactsSchema = z.object({
   companyName: text(120),
   greeting: text(300),
   /** Q88: null = no text of their own, so the default notice is spoken (fixed-lines). There is no way to switch it off. */
   recordingNotice: z.string().trim().min(1).max(300)
-    .refine((v) => !/\b(not|never|cannot|can['’]?t|isn['’]?t|aren['’]?t|don['’]?t|won['’]?t)\s+(be\s+|being\s+)?record|\bno\s+recording\s+is\s+made\b|\bno\s+calls?\s+(is|are)\s+recorded\b|\brecording\s+is\s+off\b|\bunrecorded\b/i.test(v), "The notice cannot say the call is not recorded.")
     .nullable(),
   about: z.string().trim().max(600),
   services: z.array(ServiceSchema).max(60).refine(uniqueIds, "Two services share an id"),
@@ -48,6 +49,11 @@ export const KnowledgeContentSchema = z.object({
     escalateTo: z.enum(["callback", "transfer"]),
   }),
   neverSay: z.array(text(120)).max(30),
+});
+
+/** What may be saved and sent to callers (Q131: also the words that speak of recording). */
+export const KnowledgeContentSchema = KnowledgeFactsSchema.superRefine((c, ctx) => {
+  for (const p of wordingProblems(c)) ctx.addIssue({ code: "custom", path: [p.field], message: p.message });
 });
 export type KnowledgeContent = z.infer<typeof KnowledgeContentSchema>;
 

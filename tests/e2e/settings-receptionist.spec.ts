@@ -445,3 +445,62 @@ test("Q96 POL24: the draft-then-approve sentence is said once under Prices, not 
   const section = page.getByTestId("price-section");
   await expect(section.getByText("A change is saved as a new draft", { exact: false })).toHaveCount(1);
 });
+
+test("Q131: a refused greeting and notice are shown with their messages, fixed on screen, saved as a draft and approved", async ({ page }) => {
+  // Its own business (L-026): the others' facts must stay as they are.
+  const client = db();
+  const suffix = randomUUID().slice(0, 8);
+  const tenant = await client
+    .from("tenants")
+    .insert({ slug: `wording-${test.info().project.name}-${suffix}`, name: `Wording ${suffix} (synthetic)`, status: "active", timezone: "America/New_York" })
+    .select("id")
+    .single();
+  if (tenant.error) throw new Error(`could not seed the business: ${tenant.error.message}`);
+  const tenantId = tenant.data.id as string;
+  const greeting = "This call is not recorded.";
+  const notice = "Recording is off.";
+  const seeded = await client.from("knowledge_versions").insert({
+    tenant_id: tenantId,
+    version: 1,
+    status: "published",
+    published_at: new Date().toISOString(),
+    content: { companyName: "Wording", greeting, recordingNotice: notice, about: "", services: [], serviceArea: { summary: "", zips: [] }, faqs: [{ id: "free", question: `Free estimates ${suffix}?`, answer: "Yes." }], policies: [], emergency: { script: "", escalateTo: "callback" }, neverSay: [] },
+  });
+  if (seeded.error) throw new Error(seeded.error.message);
+  await signInWithForm(page, await createMemberSessionCreds(client, tenantId, "owner", `owner ${suffix}`));
+  await page.goto("/settings/receptionist");
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('[data-testid="wording-section"] button')].some((b) => Object.keys(b).some((k) => k.startsWith("__reactProps$"))),
+  );
+
+  // The rest of the screen loads, and the card shows both texts with their messages.
+  await expect(page.getByText(`Free estimates ${suffix}?`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a price" })).toBeVisible();
+  const card = page.getByTestId("wording-section");
+  const greetingField = card.getByLabel("Greeting", { exact: true });
+  const noticeField = card.getByLabel(/^Recording notice/);
+  await expect(greetingField).toHaveValue(greeting);
+  await expect(greetingField).toHaveAccessibleDescription(/Leave recording out of your greeting/);
+  await expect(noticeField).toHaveValue(notice);
+  await expect(noticeField).toHaveAccessibleDescription(/must say plainly that the call is recorded/);
+  await expectNoSeriousA11yViolations(page);
+
+  const stillBad = "Calls here are recorded sometimes.";
+  await greetingField.fill(stillBad);
+  await card.getByRole("button", { name: "Save draft" }).click();
+  await expect(card.getByRole("status")).toContainText("Leave recording out of your greeting.");
+  await expect(greetingField).toHaveValue(stillBad);
+
+  await greetingField.fill("Thanks for calling.");
+  await noticeField.fill("");
+  await card.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
+  await expect(card.getByRole("status")).toHaveText("Saved as a draft. Approve it below, then publish.");
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  await expect(card.getByRole("button")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByTestId("faq-state")).toHaveText("Approved");
+  const { data } = await client.from("knowledge_versions").select("content").eq("tenant_id", tenantId).eq("status", "published").single();
+  expect(data?.content).toMatchObject({ greeting: "Thanks for calling.", recordingNotice: null });
+});
