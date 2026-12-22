@@ -242,7 +242,9 @@ export async function publishRelease(
 
   const leaseName = `agent-publish:${first.agentId}`;
   const lease = await deps.service.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: leaseName, p_seconds: LEASE_SECONDS });
-  if (lease.error || typeof lease.data !== "string") return { ok: false, reason: "publish_in_progress" };
+  // A lease that could not be asked for is a failure (it alerts); only a lease someone holds means "busy".
+  if (lease.error) return { ok: false, reason: "push_failed" };
+  if (typeof lease.data !== "string") return { ok: false, reason: "publish_in_progress" };
   const token = lease.data;
   // `audit` is what the audit row says (push_<provider reason>); `reason` is what the caller gets.
   const fail = async (reason: PublishReason, audit: string = reason): Promise<ReleaseResult<never>> => {

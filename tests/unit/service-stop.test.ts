@@ -290,7 +290,7 @@ function hold(options: { published?: string | null; agents?: number } = {}) {
   /** What publishedReleaseId answers, call by call; the last answer stays. */
   const releases: (string | null)[] = [options.published === undefined ? "rel-1" : options.published];
   const clock = { now: NOW };
-  const lease = { taken: false, calls: [] as string[] };
+  const lease = { taken: false, broken: false, calls: [] as string[] };
   const notifier = createRecordingNotifier();
   const sent: string[] = [];
   const republishResult = { ok: true, reason: "push_failed", onSend: () => undefined as void };
@@ -308,6 +308,7 @@ function hold(options: { published?: string | null; agents?: number } = {}) {
       lease: {
         rpc: async (name, args) => {
           lease.calls.push(`${name}:${String(args.p_name)}`);
+          if (lease.broken) return { data: null, error: { message: "down" } };
           return { data: name === SERVICE_RPC.jobLeaseAcquire && lease.taken ? null : "token", error: null };
         },
       },
@@ -476,6 +477,14 @@ describe("the job step under a publish, a failing provider and a slow run", () =
     expect(w.lease.calls.slice(-2)).toEqual([`${SERVICE_RPC.jobLeaseAcquire}:agent-publish:agent-1`, `${SERVICE_RPC.jobLeaseRelease}:agent-publish:agent-1`]);
   });
 
+  it("a lease that cannot be asked for is a failure staff hear about, not a quiet wait", async () => {
+    const w = hold();
+    w.lease.broken = true;
+    expect(await w.run()).toMatchObject({ switched: 0, deferred: 0, failed: 1 });
+    expect(w.live.writes).toEqual([]);
+    expect(kinds(w)).toContain("service_switch_failed");
+  });
+
   it("a write Phonic accepts but does not keep is a failed switch, found by reading the agent back", async () => {
     const w = hold();
     w.live.state.ignoreWrites = true;
@@ -504,6 +513,7 @@ describe("the restore alert email", () => {
     ["invalid_config", "owner publishes"],
     ["tool_missing", "Repair connection first"],
     ["push_failed", "check the Phonic key"],
+    ["tool_conflict", "Correct or delete that tool in the Phonic dashboard first, then press Repair connection."],
   ])("says what to do for %s", async (reason, words) => {
     const mails: string[] = [];
     await runPlatformAlertEmails({

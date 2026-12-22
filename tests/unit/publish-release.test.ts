@@ -192,6 +192,14 @@ describe("publishRelease", () => {
     expect(ops(w)).toEqual([]);
   });
 
+  it("a lease that cannot be asked for is a failed push, not someone else publishing; nothing is read or written", async () => {
+    const w = world();
+    const rpc = w.deps.service.rpc.bind(w.deps.service);
+    w.deps.service = { rpc: (fn, args) => (fn === SERVICE_RPC.jobLeaseAcquire ? Promise.resolve({ data: null, error: { message: "down" } }) : rpc(fn, args)) };
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "push_failed" });
+    expect(ops(w)).toEqual([]);
+  });
+
   it("reads first, saves the marker, then updates nothing that already matches, pushes the agent from the stored config, reads it back, then marks published", async () => {
     const w = world();
     const out = await publishRelease(w.deps, TENANT, REL, ACTOR);

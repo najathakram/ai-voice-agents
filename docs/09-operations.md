@@ -29,6 +29,7 @@ What the system does by itself (the billing job, every 15 minutes, and each requ
 - Tools write nothing: the emergency tool says the gas, carbon monoxide or danger line, every other tool the greeting. No owner or caller text is sent; publish is refused.
 - A call in which a tool already ran is stored as an ordinary call, even when it ends after the business lapsed, so nothing the caller was promised is lost.
 - Of any other call only a count is kept (`service_held_calls`: conversation id, business, time): no transcript, audio, caller number, job or summary. Phonic itself still handles the call, and may record and transcribe it under its own retention: delete there if the business asks.
+- The Today screen of a lapsed business says the receptionist is not taking calls and points owners to Billing.
 - When the business is in service again, the published receptionist is sent again (an agent never published keeps the holding line). This takes up to 15 minutes.
 - The phone number is **never released automatically**.
 What to do on `service_held` (the email carries the release date):
@@ -37,10 +38,12 @@ What to do on `service_held` (the email carries the release date):
 3. 14 days after the date in the alert, and only once forwarding is confirmed off, release the number by hand: detach it from the agent in the Phonic dashboard, then release it in the Twilio console. If forwarding cannot be confirmed off, do not release (callers would reach a stranger's number or nothing). If the business paid again in the meantime, do nothing: check that a test call reaches the receptionist.
 `service_switch_failed` (one a day per reason while it lasts; the job retries every 15 minutes): the Phonic agent could not be switched or restored. For a switch, check the Phonic key on `/admin/keys` and the agent in the Phonic dashboard; set the greeting by hand or detach the number if it keeps failing (tools and texts are already refused). For a restore the business has paid and may still hear the holding line; do what the reason in the email says:
 - `transfer_changed`, `transfer_not_allowed`: the transfer number is not the one last published. The owner publishes the receptionist from the app.
-- `invalid_config`: the stored receptionist no longer matches the current tools (a tool definition changed in a deploy). The owner publishes from the app.
+- `invalid_config`: the stored receptionist no longer matches the current tools (a tool definition changed in a deploy). The owner publishes from the app. If publish says a tool is missing, press "Repair connection", then publish again.
 - `tool_missing`, `not_connected`: press "Repair connection" on the business under /admin FIRST (a publish cannot create a tool); if it still fails, the owner publishes from the app.
-- `tool_conflict`: a tool at Phonic points to another address. Check that no other environment shares this Phonic organisation, then press "Repair connection".
-- `push_failed`, `mismatch`, `mark_failed`, `unexpected`, `not_configured`: retried by itself. Check the Phonic key, the agent in the Phonic dashboard and `APP_BASE_URL`.
+- `tool_conflict`: a tool at Phonic points to another address. Correct or delete that tool in the Phonic dashboard first, then press "Repair connection".
+- `not_found`: the published receptionist could not be read. It is retried by itself; if it repeats, check the database, then have the owner publish from the app.
+- `not_in_service`: the business lapsed again during the run. Nothing needs restoring.
+- `push_failed`, `mismatch`, `mark_failed`, `unexpected`, `not_configured`: retried by itself. Check the Phonic key, the agent in the Phonic dashboard, `APP_BASE_URL` and the database (`push_failed` also covers a publish lease that could not be taken).
 The owner's Publish button is on whenever the live release is older than the current safety lines.
 `service_after_lapse` (at most one per business per day): calls still arrive, so forwarding is still on. Go to step 2. It shows as "Lapsed or suspended, still taking calls" under Alerts waiting on /admin while unsent.
 To stop answering before the job has run, or if Phonic is unreachable: carrier forwarding off first, then remove the Phonic SIP/voice configuration from the number in the Twilio console. Keep the business's data under the retention policy; do not delete it for a lapse (offboarding is "Client onboarding" step 6).

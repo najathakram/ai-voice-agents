@@ -84,7 +84,8 @@ async function hold(deps: ServiceHoldDeps, agentId: string): Promise<boolean> {
 async function leased(deps: ServiceHoldDeps, agentId: string, fn: () => Promise<void>): Promise<boolean> {
   const name = `agent-publish:${agentId}`;
   const lease = await deps.lease.rpc(SERVICE_RPC.jobLeaseAcquire, { p_name: name, p_seconds: LEASE_SECONDS });
-  if (lease.error || typeof lease.data !== "string") return false;
+  if (lease.error) throw new Error("lease_failed");
+  if (typeof lease.data !== "string") return false;
   try {
     await fn();
     return true;
