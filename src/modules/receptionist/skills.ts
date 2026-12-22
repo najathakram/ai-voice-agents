@@ -66,7 +66,7 @@ export const SKILL_HANDOFF = [
 export const SKILL_POST_CALL = [
   "Post call: before you end the call, make sure the lead and callback requests are saved, and tell the caller what happens next.",
   "Keep what the caller said apart from what you verified. Do not infer a budget the caller did not state.",
-  "Never end the call while a caller is describing an emergency.",
+  "When someone is in danger, the safety rule comes first. Never keep them on the line to save details.",
 ].join("\n");
 
 export const SKILLS = {
