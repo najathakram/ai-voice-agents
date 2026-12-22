@@ -67,8 +67,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-034 testing: only role locators skip the hidden copy a streamed page holds
 - Symptom: CI went red on a commit with no product change. `getByLabel('Call recording')` matched 2 players on the phone layout, twice in a row; the screenshot showed one player and a correct page.
 - Root cause: a streamed (Suspense) page can hold a hidden second copy of its content for a moment. `getByRole` ignores hidden elements; `getByLabel`, `getByText`, `getByTestId`, CSS locators and `document.querySelector` do not, and a strict-mode double match fails at once instead of retrying.
-- Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`.
+- Lesson: on a streamed page, find things by role, or add `.filter({ visible: true })` to every other locator, and act on the located element, never on `document.querySelector`. Remove the cause too: a value that changes right after hydration is read in the component that draws it, not in a context above a Suspense boundary.
 - Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
+- Again (PR 161): the hidden second copy has a cause that can be removed. React client-renders a not-yet-revealed boundary when a context above it changes, so the page is in the DOM twice and the server HTML is wasted. Do not keep a value that changes right after hydration (media query, online state, storage) in a context above a Suspense boundary; read it in the component that draws it. Guard: tests/e2e/streamed-page.spec.ts.
 
 ## L-038 testing: a test that writes a field by hand hides that production never writes it
 - Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
@@ -130,24 +131,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before a regression test counts, see it fail on the old code (revert the fix, or run both versions side by side); put a fake into a state only through its own methods, never by editing its data.
 - Guard: none (process); reviewers repeat the old-code run for every fix test.
 
-## L-067 domain: before changing a row's status in SQL, list the triggers that status fires
-- Symptom: PR 26 skipped queued texts to removed team members, and the same claim then emailed them.
-- Root cause: a trigger on the table turns a skipped urgent text into a new waiting email; the skip rule ran once, before the pick, and the new row was never checked.
-- Lesson: before a function sets a status, read every trigger on that table and follow the rows it creates; run the steps that create rows first, and repeat the rule in the final pick, so a row that slipped in is still refused.
-- Again (PR 109, 2026-12-15): a new "No show" button was the first to write a status that an older function did not count, so a booked call went back to "Needs you". Before a button writes a status, search every list of statuses in the SQL and the code.
-- Guard: supabase/tests/database/026_launch_c_claim_skips.test.sql (removed person and two-week-old text, both with a fallback email).
-
 ## L-069 domain: a transaction that updates a row twice locks that row's parents first
 - Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
 - Root cause: the second update of a visit in one transaction re-checks its foreign keys and takes KEY SHARE on the customer after the visit, the reverse of the house order (L-017).
 - Lesson: count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
 - Guard: tests/integration/scheduling-contact-locks.test.ts (confirm against hold and merge); the two sync writers are task Q33.
-
-## L-074 domain: a lookup added to a shared reader runs at every caller's page size
-- Symptom: PR 45 review: adding customer names to the shared calls page reader broke CSV export; its 500-row pages sent up to 500 ids in one PostgREST `in()` and got 414 URI too long from 250 ids.
-- Root cause: the list (25 rows) and the export (500 rows) share fetchCallsPage; the new lookup was sized for the list only.
-- Lesson: before adding a join or lookup to a shared reader, list every caller and its page size; keep the extra read with the caller that shows it, or batch an `in()` list to 200 ids or fewer; test the largest caller.
-- Guard: tests/integration/calls-export.test.ts "520 calls linked to 520 different customers"; queryCallsPage vs fetchCallsPage(withNames=false) in src/modules/calls/queries.ts.
 
 ## L-075 domain: a time shown as when something happened must be written by the thing that happened
 - Symptom: PR 51 review: /admin showed "Paused, since Nov 13" for a sender the breaker paused that day; the page showed `text_senders.updated_at`.
@@ -158,8 +146,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
-- Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose.
+- Lesson: a status a session plans from comes from the repository being worked in (the edited file's repo, then the cwd's), and it states plainly when that checkout is behind its remote; read the list from origin before asking the owner to choose. A green check hides tests that passed only on retry, so read the e2e jobs' flaky count before merging.
 - Guard: .claude/hooks/tasks-trigger.mjs and scripts/resume.mjs (STALE note; the hook roots at the edited repo); scripts/test-process-gate.sh cases "a checkout behind its remote says so" (trigger and resume) and "an edit in a worktree rewrites that worktree's board".
+- Again (PR 161, 2026-12-21): merged on a green check before the retry count was read; 3 phone tests had passed only on retry.
 
 ## L-081 security: what a caller says never replaces what the carrier proves, and a switched-off tool writes nothing
 - Symptom: PR 82 review: book_visit filed a job and visit under another customer when the caller spoke that customer's number as the callback; with booking switched off the routes still wrote tool_calls rows; the AI said "someone will call you" before anything was saved.
@@ -233,3 +222,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the handler and the offer read the amount from two different sources.
 - Lesson: read what is owed from the terms recorded when the offer was made, so the handler and the offer share one source.
 - Guard: tests/unit/billing-events.test.ts "owed by the recorded Checkout terms".
+
+## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
+- Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
+- Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
+- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen.
+- Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
+
+## L-103 domain: a stop rule gates every output, and a live provider agent is one of them
+- Symptom: a rule that stops service was first written for our own routes, while a live agent at the voice provider would have gone on saying what it said before (PR 157).
+- Root cause: blocking our routes does not change what an agent already running at the provider says.
+- Lesson: a stop rule has to gate every output, including what a live provider agent says; list the outputs that do not pass through our code and change each one.
+- Guard: tests/unit/service-stop.test.ts.

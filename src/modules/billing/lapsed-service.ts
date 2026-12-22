@@ -2,14 +2,13 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { BillingNotifier } from "./notifier";
-import { currentSubscription, deriveBillingState } from "./state";
+import { outOfService, SUBSCRIPTION_FACTS, type SubscriptionFacts } from "./service-state";
 
 /**
- * Audit finding F2: a business that is suspended, or whose billing state is `lapsed` (grace over, unpaid, or canceled),
- * still gets its calls answered and its texts sent, because nothing stops service on lapse (the owner has not ruled yet
- * whether it should). Nothing here stops or blocks anything and usage is booked as before: the billing job only tells the
- * platform admin, at most once per business per UTC day, so staff can turn the number's routing off by hand (runbook:
- * docs/09-operations.md, "A lapsed or suspended business still takes calls").
+ * A business that is suspended, or whose billing state is `lapsed` (grace over, unpaid, or canceled and over), gets the
+ * holding line only (Q104: billing/service-state.ts). Its number still reaches us until call forwarding is turned off, so the
+ * billing job tells the platform admin, at most once per business per UTC day, while calls still arrive (runbook:
+ * docs/09-operations.md, "A lapsed or suspended business"). Nothing here stops or releases anything.
  */
 
 /** How far back "still receives calls or sends texts" looks; the dedupe key is per UTC day, so one alert a day at most. */
@@ -27,11 +26,11 @@ export interface LapsedServiceStore {
    * unsubscribed. `capped` is true when a read hit its limit, so some may be missing.
    */
   listLapsed(graceDays: number, now: Date): Promise<{ businesses: LapsedBusiness[]; capped: boolean }>;
-  /** What the business did since `since`: calls received, texts sent (caller texts and owner texts). */
+  /** What the business did since `since`: calls received (held ones included), texts sent (caller texts and owner texts). */
   activitySince(tenantId: string, since: Date): Promise<{ calls: number; texts: number }>;
 }
 
-type SubRow = { tenant_id: string; status: string; pause_collection: boolean; cancel_at_period_end: boolean; past_due_since: string | null; created_at: string };
+type SubRow = SubscriptionFacts & { tenant_id: string };
 
 export function createLapsedServiceStore(client: SupabaseClient = createServiceClient()): LapsedServiceStore {
   const count = async (query: PromiseLike<{ count: number | null; error: unknown }>) => {
@@ -58,23 +57,15 @@ export function createLapsedServiceStore(client: SupabaseClient = createServiceC
       if (candidates.length === 0) return { businesses: [], capped };
       const { data: subs, error: rError } = await client
         .from("billing_subscriptions")
-        .select("tenant_id, status, pause_collection, cancel_at_period_end, past_due_since, created_at")
+        .select(`tenant_id, ${SUBSCRIPTION_FACTS}`)
         .in("tenant_id", candidates);
       if (rError) throw new Error("billing read failed");
       const byTenant = new Map<string, SubRow[]>();
       for (const row of (subs ?? []) as SubRow[]) byTenant.set(row.tenant_id, [...(byTenant.get(row.tenant_id) ?? []), row]);
       const out: LapsedBusiness[] = [];
       for (const tenantId of candidates) {
-        if (suspendedIds.has(tenantId)) {
-          out.push({ tenantId });
-          continue;
-        }
-        const sub = currentSubscription(byTenant.get(tenantId) ?? []);
-        const state = deriveBillingState(
-          sub && { status: sub.status, pauseCollection: sub.pause_collection, cancelAtPeriodEnd: sub.cancel_at_period_end, pastDueSince: sub.past_due_since },
-          { graceDays, now },
-        );
-        if (state === "lapsed") out.push({ tenantId });
+        const status = suspendedIds.has(tenantId) ? "suspended" : null;
+        if (outOfService(status, byTenant.get(tenantId) ?? [], { graceDays, now })) out.push({ tenantId });
       }
       return { businesses: out, capped };
     },
@@ -85,7 +76,8 @@ export function createLapsedServiceStore(client: SupabaseClient = createServiceC
       const ownerTexts = await count(
         client.from("notification_deliveries").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("channel", "sms").gte("sent_at", at),
       );
-      return { calls, texts: callerTexts + ownerTexts };
+      const held = await count(client.from("service_held_calls").select("received_at", { count: "exact", head: true }).eq("tenant_id", tenantId).gte("received_at", at));
+      return { calls: calls + held, texts: callerTexts + ownerTexts };
     },
   };
 }

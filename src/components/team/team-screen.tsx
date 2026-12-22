@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { QueueToast, type ToastState } from "@/components/today/queue-toast";
 import { cancelInvitation, changeMemberRole, inviteMember, removeMember, resendInvitation, restoreMember } from "@/modules/team/actions";
 import {
+  INVITES_UNPAID_TEXT,
   INVITE_SAVED,
   ROLE_OPTIONS,
   roleLabel,
@@ -31,7 +32,7 @@ type Shown = ToastState & { text: string };
 const first = (name: string) => name.split(" ")[0] || name;
 
 /** The Team section. Owners invite, change roles and remove; managers read the same list and are told why they cannot change it. */
-export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean; members: TeamMember[]; invitations: InvitationView[] }) {
+export function TeamScreen({ canEdit, members, invitations, invitesHeld = false }: { canEdit: boolean; members: TeamMember[]; invitations: InvitationView[]; invitesHeld?: boolean }) {
   const router = useRouter();
   const tenantId = useTenantStamp();
   const [toast, setToast] = useState<Shown | null>(null);
@@ -56,7 +57,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
 
   function failed(code: TeamFailCode) {
     show(teamMessage(code), { failure: true });
-    if (code === "stale" || code === "forbidden") router.refresh();
+    if (code === "stale" || code === "invite_closed" || code === "forbidden") router.refresh();
   }
 
   async function setRole(m: TeamMember, role: MemberRole) {
@@ -155,9 +156,14 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
           <p className="text-sm text-muted-foreground">
             {canEdit ? "The people who can use oiee for this business." : "Only an owner can invite people, change roles or remove anyone. Ask an owner if something needs to change."}
           </p>
+          {canEdit && invitesHeld && (
+            <p id="team-invites-held" className="text-sm text-muted-foreground" data-testid="invites-held">
+              {INVITES_UNPAID_TEXT}
+            </p>
+          )}
         </div>
         {canEdit && (
-          <Button ref={inviteButton} type="button" className="min-h-11" onClick={() => setInviteOpen(true)}>
+          <Button ref={inviteButton} type="button" className="min-h-11" aria-describedby={invitesHeld ? "team-invites-held" : undefined} onClick={() => setInviteOpen(true)}>
             Invite someone
           </Button>
         )}
@@ -268,6 +274,7 @@ export function TeamScreen({ canEdit, members, invitations }: { canEdit: boolean
           open={inviteOpen}
           onOpenChange={setInviteOpen}
           returnFocus={() => inviteButton.current?.focus()}
+          held={invitesHeld}
           onDone={(text, ok) => show(text, { failure: !ok })}
         />
       )}
@@ -336,11 +343,14 @@ function InviteDialog({
   open,
   onOpenChange,
   returnFocus,
+  held,
   onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => void;
+  /** Invitations wait for the first payment: say so before the form, not only after it. */
+  held: boolean;
   onDone: (text: string, ok: boolean) => void;
 }) {
   const ids = useId();
@@ -388,7 +398,9 @@ function InviteDialog({
       >
         <DialogHeader>
           <DialogTitle>Invite someone</DialogTitle>
-          <DialogDescription id={`${ids}-desc`}>They get an email with a link. Nothing happens until they press Join.</DialogDescription>
+          <DialogDescription id={`${ids}-desc`}>
+            {held ? "Save the invite now. After you pay at Go live, press Resend to email it. They open the link and press Join." : "They get an email with a link. Nothing happens until they press Join."}
+          </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={submit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
@@ -449,7 +461,7 @@ function InviteDialog({
               Cancel
             </Button>
             <Button type="submit" className="min-h-11" disabled={sending}>
-              {sending ? "Sending" : "Send invite"}
+              {sending ? (held ? "Saving" : "Sending") : held ? "Save invite" : "Send invite"}
             </Button>
           </DialogFooter>
         </form>

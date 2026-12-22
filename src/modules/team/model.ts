@@ -107,13 +107,14 @@ export type TeamFailCode =
   | "too_many"
   | "last_owner"
   | "stale"
+  | "invite_closed"
   | "expired"
   | "too_soon"
   | "payment_required"
   | "failed";
 
-/** An unpaid self-created business: the invitation is saved and goes out after its first payment. */
-export const INVITES_UNPAID_TEXT = "Invites go out once you've paid at Go live.";
+/** An unpaid self-created business: the invitation is saved and nothing is sent. After payment the owner presses Resend. */
+export const INVITES_UNPAID_TEXT = "You can send invites once you've paid at Go live.";
 
 export function teamMessage(code: TeamFailCode): string {
   switch (code) {
@@ -133,6 +134,8 @@ export function teamMessage(code: TeamFailCode): string {
       return "Your business needs at least one owner. Make someone else an owner first.";
     case "stale":
       return "Someone changed this person while you were looking. The list now shows the latest.";
+    case "invite_closed":
+      return "This invitation is no longer open. The list now shows the latest.";
     case "expired":
       return "This invitation has run out. Ask the owner to invite you again.";
     case "too_soon":

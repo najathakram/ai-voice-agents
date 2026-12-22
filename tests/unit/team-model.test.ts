@@ -128,7 +128,7 @@ describe("answers of the team functions", () => {
 describe("words", () => {
   const states: SendState[] = ["sent", "failed", "unknown", "sending", "not_sent"];
   const errors: (SendErrorCode | null)[] = [null, "send_failed", "rate_limited", "not_configured", "invalid_address", "payment_required"];
-  const codes: TeamFailCode[] = ["forbidden", "invalid", "already_member", "already_invited", "too_many", "last_owner", "stale", "expired", "too_soon", "failed", "payment_required"];
+  const codes: TeamFailCode[] = ["forbidden", "invalid", "already_member", "already_invited", "too_many", "last_owner", "stale", "invite_closed", "expired", "too_soon", "failed", "payment_required"];
 
   it("the roster never calls an unrecorded send sent", () => {
     expect(sendStateText("unknown", null)).not.toMatch(/sent\./i);
@@ -140,7 +140,7 @@ describe("words", () => {
   });
 
   it("an unpaid business is told when invites go out, by the same words wherever they show", () => {
-    const line = "Invites go out once you've paid at Go live.";
+    const line = "You can send invites once you've paid at Go live.";
     expect(teamMessage("payment_required")).toBe(line);
     expect(sendStateText("not_sent", "payment_required")).toBe(line);
   });

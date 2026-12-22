@@ -5,7 +5,7 @@ import { resetServerEnvForTests } from "@/server/env";
 import { FakeSms, makeCallerJob, makeOwnerJob, NOON } from "../support/fake-sms";
 
 function deps(sms: FakeSms, finishes: TextFinish[], over: Partial<SendDeps> = {}): SendDeps {
-  return { sms, finish: async (_job, f) => void finishes.push(f), now: () => NOON, appBaseUrl: "https://app.example.test", ...over };
+  return { sms, finish: async (_job, f) => void finishes.push(f), now: () => NOON, appBaseUrl: "https://app.example.test", inService: async () => true, ...over };
 }
 
 describe("sendText", () => {
