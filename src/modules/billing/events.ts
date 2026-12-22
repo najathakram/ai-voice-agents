@@ -10,7 +10,7 @@ import {
 } from "@/integrations/stripe/billing";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createServiceClient } from "@/server/supabase-admin";
-import { setupPriceMatches } from "./checkout";
+import { SETUP_PRICE_METADATA, setupPriceMatches } from "./checkout";
 import { StripeInboxPayload } from "./ingest";
 import { parsePlanRow } from "./plan";
 import { deriveBillingState } from "./state";
@@ -148,6 +148,8 @@ export interface BillingEventStore {
     d4State?: string;
     d4HoldReason?: string;
   }>;
+  /** Moves an eligible setup fee row to held, `setup_mismatch`; a row that already moved on is left as it is. */
+  holdSetupMismatch(d4Id: string): Promise<void>;
   /** The business's setup fee row, or null when it has none. Throws `billing_read_failed`: a replay must not guess. */
   setupFeeRow(tenantId: string): Promise<SetupFeeRow | null>;
   recordRefundEvent(args: RefundEventArgs): Promise<{ applied: boolean; reason?: string; d4Id?: string; d4State?: string }>;
@@ -270,6 +272,10 @@ export function createBillingEventStore(db: SupabaseClient = createServiceClient
         ...(typeof r.d4_state === "string" ? { d4State: r.d4_state } : {}),
         ...(typeof r.d4_hold_reason === "string" ? { d4HoldReason: r.d4_hold_reason } : {}),
       };
+    },
+    async holdSetupMismatch(d4Id) {
+      const { error } = await db.rpc("refund_transition", { p_id: d4Id, p_from: "eligible", p_to: "held", p_hold_reason: "setup_mismatch" });
+      if (error) rpcFailure(error);
     },
     async setupFeeRow(tenantId) {
       const { data, error } = await db
@@ -502,6 +508,7 @@ const SETUP_ITEM_MIN_LEAD_MS = 3 * 60 * 60_000;
  * therefore rides on the trial-end invoice as a subscription item, made once here (Q99). Items are read back by our own
  * metadata, so a redelivery, a retry after the idempotency key expired and a concurrent run all find the first one.
  * Too late (trial nearly over, or no longer trialing): nothing is created and staff are told, never a charge on month 2.
+ * Only for a subscription our Checkout made (Q130): one made by hand in Stripe is charged nothing.
  * Only the amount the Checkout recorded is ever charged (Q119): a plan row whose setup Price no longer equals it creates
  * nothing and tells staff; a later run makes the item if the Price is put back while the trial still runs.
  */
@@ -515,6 +522,8 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
   if (owed <= 0) return "no_setup_fee";
   // No trial on this subscription (trial_days 0): nothing to add and nothing late.
   if (sub.trialEnd == null) return "no_trial";
+  // The recorded cents are the business's, not this subscription's: only our Checkout's own subscription owes them.
+  if (!sub.metadata?.[SETUP_PRICE_METADATA]) return "not_from_checkout";
 
   // Every item, pending or already invoiced: one that was billed already means this is a late redelivery, not a gap.
   const items = await ctx.stripe.invoiceItems.list({ customerId });
@@ -595,6 +604,24 @@ async function chargeForPayment(
 /** Invoice reasons that can carry the first real charge: sign-up, a trial ending (new period), staff ending a trial early. */
 export const FIRST_PAYMENT_REASONS: readonly string[] = ["subscription_create", "subscription_cycle", "subscription_update"];
 
+/**
+ * The invoice line that is this customer's setup fee, recognised by what they agreed to, never by amount (Q129): the
+ * setup Price our Checkout put on the subscription; else the line made from our trial's setup item (its Price is the plan's
+ * of the day the item was made); else the plan's setup Price of today (a Checkout from before the metadata).
+ */
+async function findSetupLine(ctx: EventContext, invoice: StripeInvoice, customerId: string, plan: BillingPlan): Promise<StripeInvoiceLine | undefined> {
+  const priced = (priceId: string | null | undefined) => (priceId ? invoice.lines.find((l) => l.priceId === priceId) : undefined);
+  const agreed = priced(invoice.subscriptionMetadata?.[SETUP_PRICE_METADATA]);
+  if (agreed) return agreed;
+  if (invoice.lines.some((l) => l.invoiceItemId)) {
+    const items = await ctx.stripe.invoiceItems.list({ customerId });
+    const ours = new Set(items.filter((i) => i.metadata[SETUP_ITEM_KEY] === invoice.subscriptionId).map((i) => i.id));
+    const line = invoice.lines.find((l) => l.invoiceItemId && ours.has(l.invoiceItemId));
+    if (line) return line;
+  }
+  return priced(plan.setupPriceId);
+}
+
 /** Records the first payment of a subscription from its invoice. Safe to call any number of times (the RPC dedupes). */
 export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId: string): Promise<HandlerResult> {
   const invoice: StripeInvoice = await fetched(() => ctx.stripe.invoices.retrieve(invoiceId, { expandPayments: true }));
@@ -615,7 +642,10 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   const plan = await ctx.store.planForSubscription(invoice.subscriptionId);
   if (!plan) throw new Error("subscription_not_applied");
 
-  const setupLine = plan.setupPriceId ? invoice.lines.find((l) => l.priceId === plan.setupPriceId) : undefined;
+  const setupLine = await findSetupLine(ctx, invoice, invoice.customerId, plan);
+  // Billed at another amount than the Checkout recorded (before discount and tax): a person decides, no automatic refund.
+  const agreedCents = setupLine ? await ctx.store.checkoutSetupCents(tenantId) : 0;
+  const wrongAmount = !!setupLine && agreedCents > 0 && setupLine.subtotalCents !== agreedCents;
   let setupLineCents: number | null = null;
   let setupTaxCents = 0;
   if (setupLine) {
@@ -658,15 +688,19 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
       // Recorded by an earlier run that may have died before its alerts: raise them again from our own rows. The keys are
       // the same, so a replay that did not need it adds no second message. Any doubt throws, so the row is retried.
       if (!result.paymentId) throw new Error("first_payment_duplicate_without_id");
-      await raisePaymentAlerts(ctx, tenantId, invoice.id, await replayFacts(ctx, tenantId, invoice.currency, plan.currency, result.paymentId));
+      await raisePaymentAlerts(ctx, tenantId, invoice.id, await replayFacts(ctx, tenantId, invoice.currency, plan.currency, result.paymentId, wrongAmount));
       return { tenantId, outcome: "duplicate" };
     }
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
-  await raisePaymentAlerts(ctx, tenantId, invoice.id, {
-    currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch",
-    held: result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null,
-  });
+  let held = result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null;
+  // The database does not compare the line with the agreed amount, so the row it just made eligible is held here. A crash
+  // before this is repaired by the retry, which comes back as a duplicate.
+  if (wrongAmount && result.d4 === "created" && result.d4State === "eligible" && result.d4Id) {
+    await ctx.store.holdSetupMismatch(result.d4Id);
+    held = { d4Id: result.d4Id, lineMissing: false };
+  }
+  await raisePaymentAlerts(ctx, tenantId, invoice.id, { currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch", held });
   return { tenantId, outcome: "first_payment_recorded" };
 }
 
@@ -694,11 +728,15 @@ async function raisePaymentAlerts(ctx: EventContext, tenantId: string, invoiceId
  * `new_business_paid` and no `setup_fee_held`). The database wrote either this payment's setup fee row, an earlier one's
  * (the business already had its row), or none because the currencies differed; anything else is unknown and throws.
  */
-async function replayFacts(ctx: EventContext, tenantId: string, invoiceCurrency: string, planCurrency: string, paymentId: string): Promise<PaymentAlertFacts> {
+async function replayFacts(ctx: EventContext, tenantId: string, invoiceCurrency: string, planCurrency: string, paymentId: string, wrongAmount: boolean): Promise<PaymentAlertFacts> {
   const row = await ctx.store.setupFeeRow(tenantId);
   if (!row) {
     if (invoiceCurrency.toLowerCase() === planCurrency.toLowerCase()) throw new Error("first_payment_state_unknown");
     return { currencyMismatch: true, held: null };
+  }
+  if (wrongAmount && row.paymentId === paymentId && row.state === "eligible") {
+    await ctx.store.holdSetupMismatch(row.id);
+    return { currencyMismatch: false, held: { d4Id: row.id, lineMissing: false } };
   }
   const heldNow = row.paymentId === paymentId && row.state === "held" && (row.holdReason === "setup_mismatch" || row.holdReason === "setup_line_missing");
   return { currencyMismatch: false, held: heldNow ? { d4Id: row.id, lineMissing: row.holdReason === "setup_line_missing" } : null };

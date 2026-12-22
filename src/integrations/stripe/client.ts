@@ -63,7 +63,14 @@ export function toCheckoutSessionParams(p: CheckoutSessionParams): Stripe.Checko
     success_url: p.successUrl,
     cancel_url: p.cancelUrl,
     allow_promotion_codes: false,
-    ...(p.trialPeriodDays ? { subscription_data: { trial_period_days: p.trialPeriodDays } } : {}),
+    ...(p.trialPeriodDays || p.subscriptionMetadata
+      ? {
+          subscription_data: {
+            ...(p.trialPeriodDays ? { trial_period_days: p.trialPeriodDays } : {}),
+            ...(p.subscriptionMetadata ? { metadata: p.subscriptionMetadata } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -127,6 +134,7 @@ function mapSubscription(s: Stripe.Subscription): StripeSubscription {
     currentPeriodStart: starts.length > 0 ? Math.min(...starts) : null,
     currentPeriodEnd: ends.length > 0 ? Math.max(...ends) : null,
     trialEnd: s.trial_end,
+    metadata: s.metadata ?? {},
     priceIds: items.map((i) => i.price.id),
     created: s.created,
   };
@@ -138,6 +146,7 @@ function mapInvoice(i: Stripe.Invoice): StripeInvoice {
     id: i.id as string,
     customerId: idOf(i.customer),
     subscriptionId: idOf(sub),
+    subscriptionMetadata: i.parent?.subscription_details?.metadata ?? null,
     status: i.status,
     billingReason: i.billing_reason,
     currency: i.currency,
@@ -146,6 +155,7 @@ function mapInvoice(i: Stripe.Invoice): StripeInvoice {
     lines: (i.lines?.data ?? []).map((l) => ({
       id: l.id,
       priceId: idOf(l.pricing?.price_details?.price),
+      invoiceItemId: idOf(l.parent?.invoice_item_details?.invoice_item),
       amountCents: l.amount,
       subtotalCents: l.subtotal,
       discountCents: (l.discount_amounts ?? []).reduce((sum, d) => sum + d.amount, 0),

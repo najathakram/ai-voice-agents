@@ -49,6 +49,7 @@ export interface RefundView {
   windowEndsAt: string;
   setupFeeCents: number | null;
   refundCents: number;
+  holdReason: string | null;
   firstCallAt: string | null;
   movedAt: string | null;
 }
@@ -190,7 +191,7 @@ export async function loadBillingPage(
   let refund: RefundView | null = null;
   const { data: row, error: rError } = await client
     .from("setup_fee_refunds")
-    .select("state, window_ends_at, amount_cents, first_real_call_id, updated_at, payment_id")
+    .select("state, window_ends_at, amount_cents, hold_reason, first_real_call_id, updated_at, payment_id")
     .eq("tenant_id", tenantId)
     .maybeSingle();
   if (rError) throw new Error("billing read failed");
@@ -211,6 +212,7 @@ export async function loadBillingPage(
       windowEndsAt: row.window_ends_at as string,
       setupFeeCents: (payment?.setup_line_cents as number | null | undefined) ?? null,
       refundCents: row.amount_cents as number,
+      holdReason: (row.hold_reason as string | null | undefined) ?? null,
       firstCallAt,
       movedAt: row.updated_at as string,
     };
