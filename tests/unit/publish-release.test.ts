@@ -65,6 +65,8 @@ type Opts = {
   beginError?: boolean;
   /** The business's active transfer number now (what the deps read); null: none or not usable. */
   transferTo?: string | null;
+  /** Q104: false for a suspended or lapsed business. */
+  inService?: boolean;
 };
 const PROJECT_NAME = "main";
 function world(opts: Opts = {}) {
@@ -151,6 +153,7 @@ function world(opts: Opts = {}) {
       creds.push({ t, a });
       return opts.credential ?? true;
     },
+    inService: async () => opts.inService ?? true,
   };
   return { deps, calls, rpcs, rel, creds };
 }
@@ -164,6 +167,39 @@ const toolNames = (w: { rel: StoredRelease }) => (w.rel.config as { tools: { nam
 const sameFieldsAsOurs = (w: { rel: StoredRelease }, name: string) => (w.rel.config as { tools: Record<string, unknown>[] }).tools.find((t) => t.name === name)!;
 
 describe("publishRelease", () => {
+  it("a suspended or lapsed business is refused before anything is read from or written to Phonic (Q104)", async () => {
+    const w = world({ inService: false });
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "not_in_service" });
+    expect(ops(w)).toEqual([]);
+    expect(fns(w)).toContain(SERVICE_RPC.jobLeaseRelease);
+  });
+
+  it("the service hold's restore sends the published release with older fixed lines, and nothing but the published one (Q104)", async () => {
+    const sha = "0".repeat(64);
+    expect(await publishRelease(world({ status: "published", sha }).deps, TENANT, REL, null, "restore")).toEqual({ ok: true, value: { version: 3 } });
+    // The owner's roll back keeps the guard.
+    expect(await publishRelease(world({ status: "published", sha }).deps, TENANT, REL, ACTOR, true)).toEqual({ ok: false, reason: "fixed_lines_changed" });
+    for (const status of ["superseded", "approved"]) {
+      const w = world({ status });
+      expect(await publishRelease(w.deps, TENANT, REL, null, "restore")).toEqual({ ok: false, reason: "not_publishable" });
+      expect(ops(w)).toEqual([]);
+    }
+    // Replaced while waiting for the lease: nothing is written.
+    const w = world({ status: "published" });
+    let reads = 0;
+    w.deps.load = async () => ({ ...w.rel, status: (reads += 1) === 1 ? "published" : "superseded" });
+    expect(await publishRelease(w.deps, TENANT, REL, null, "restore")).toEqual({ ok: false, reason: "not_publishable" });
+    expect(ops(w)).toEqual([]);
+  });
+
+  it("a lease that cannot be asked for is a failed push, not someone else publishing; nothing is read or written", async () => {
+    const w = world();
+    const rpc = w.deps.service.rpc.bind(w.deps.service);
+    w.deps.service = { rpc: (fn, args) => (fn === SERVICE_RPC.jobLeaseAcquire ? Promise.resolve({ data: null, error: { message: "down" } }) : rpc(fn, args)) };
+    expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "push_failed" });
+    expect(ops(w)).toEqual([]);
+  });
+
   it("reads first, saves the marker, then updates nothing that already matches, pushes the agent from the stored config, reads it back, then marks published", async () => {
     const w = world();
     const out = await publishRelease(w.deps, TENANT, REL, ACTOR);

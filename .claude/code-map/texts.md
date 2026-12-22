@@ -4,7 +4,7 @@ Ruling: factory/briefs/2026-12-11-s4/decision.md (O2 split outboxes). ADR: docs/
 ## Server
 - modules/texts/types.ts: `CALLER_TEXT_KINDS`, `OWNER_TEXT_KINDS`, `URGENT_REASONS`, `TEXT_SKIP_REASONS`, `STATUS_RANK`, `SmsProvider`, `GateInput`, `GateDecision`
 - texts/gate.ts: `decideText(input)` the one ordered send gate (policy, current, recipient, consent, suppressed, quiet hours 8-21 tenant tz caller only, sender ready, transport); `quietHoursUntil`
-- texts/send.ts: `sendText` (only caller of sms.ts `messages.create`; census test), `processCallerTexts`, `sendOwnerDelivery`, `jobOptions`
+- texts/send.ts: `sendText` (only caller of sms.ts `messages.create`; census test), `processCallerTexts`, `sendOwnerDelivery`, `jobOptions`; Q104 `SendDeps.inService`: a suspended or lapsed business sends nothing (skipped `not_allowed`)
 - texts/templates.ts: `renderText`, `segmentCount`, `formatTextDate/Time`; consent-script.ts: `CONSENT_SCRIPT_VERSION` (consent-v1), `consentQuestion`
 - texts/optout-words.ts: `matchOptOut` (EN+ES; a stop word plus filler words only); inbound.ts: `ingestTwilioWebhook`, `applyTwilioInboxRow` (persist, then job); status.ts: `recordTextStatus`, `mapTwilioStatus`, `buildStatusCallbackUrl`
 - modules/notifications/deliver.ts: `deliverNotificationsBatch` (claims with `p_channels` email, sms, push; email via Resend with idempotency key, sms via send.ts, push via push.ts `sendPush`; `readAlert` is the one event-and-business read for email and push; `DeliverDeps.push`; a thrown email send finishes the row retryable `send_failed`, S4-F1); templates.ts: `renderEmail` (`callReason` in `EmailContext`: a call alert says why, from the call read in `deliverEmail`; failed read retries `lookup_failed`); types.ts: `NOTIFICATION_KINDS`

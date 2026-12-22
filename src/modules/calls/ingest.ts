@@ -1,8 +1,10 @@
 import "server-only";
+import { toE164 } from "@/integrations/phonic/normalize";
 import { verifyPhonicWebhook } from "@/integrations/phonic/verify";
 import { PHONIC_EVENT_TYPES, PhonicEnvelope, type PhonicEventType } from "@/integrations/phonic/webhook-schema";
 import { createServiceClient } from "@/server/supabase-admin";
 import { getConfig } from "@/server/config";
+import { holdCallIfOutOfService } from "./held";
 
 export interface IngestResult {
   status: 200 | 400 | 401 | 413 | 500 | 503;
@@ -64,7 +66,23 @@ export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Pr
   // duplicate deliveries and later reconciliation of the same conversation.
   const dedupeKey = `${eventType}:${data.conversation.id}`;
 
-  const { data: outcome, error } = await createServiceClient().rpc("inbox_enqueue", {
+  const db = createServiceClient();
+  // Q104: a call of a suspended or lapsed business is counted and nothing of it is stored.
+  const info = verified.body as { data?: { conversation?: { agent?: { id?: unknown } | null }; call_info?: { to_phone_number?: unknown } | null } };
+  const agentId = info.data?.conversation?.agent?.id;
+  const dialed = info.data?.call_info?.to_phone_number;
+  try {
+    const held = await holdCallIfOutOfService(db, {
+      conversationId: data.conversation.id,
+      providerAgentId: typeof agentId === "string" ? agentId : null,
+      dialed: typeof dialed === "string" ? toE164(dialed) : null,
+    });
+    if (held) return { status: 200, body: { received: true, ignored: true } };
+  } catch {
+    return { status: 500, body: { received: false, error: "persist_failed" } };
+  }
+
+  const { data: outcome, error } = await db.rpc("inbox_enqueue", {
     p_provider: "phonic",
     p_dedupe_key: dedupeKey,
     p_delivery_id: verified.deliveryId,

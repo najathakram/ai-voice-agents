@@ -290,6 +290,8 @@ export interface TodayData {
   items: CallListItem[];
   truncated: boolean;
   searching: boolean;
+  /** The business has at least one call, whether or not a list here shows it. */
+  anyCalls: boolean;
 }
 
 /** The Today queue. A number search (3+ digits) ignores the tab and spans all calls. */
@@ -320,7 +322,7 @@ export async function queryToday(
     list = list.or(HANDLED_FILTER).gte("sort_at", since);
   }
 
-  const [needs, answered, rows] = await Promise.all([
+  const [needs, answered, rows, any] = await Promise.all([
     supabase
       .from("calls")
       .select("id, caller_e164, caller_withheld", { count: "exact" })
@@ -329,8 +331,9 @@ export async function queryToday(
       .limit(NEEDS_SCAN_LIMIT),
     onlyAnswered(supabase.from("calls").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId)).gte("sort_at", since),
     list,
+    supabase.from("calls").select("id").eq("tenant_id", tenantId).limit(1),
   ]);
-  if (needs.error || answered.error || rows.error) throw new Error("today_failed");
+  if (needs.error || answered.error || rows.error || any.error) throw new Error("today_failed");
   const data = rows.data ?? [];
   const needRows = (needs.data ?? []).map((r) => ({ id: r.id as string, callerE164: r.caller_e164 as string | null, callerWithheld: r.caller_withheld as boolean }));
   const needsCount = needs.count ?? needRows.length;
@@ -348,6 +351,7 @@ export async function queryToday(
     items: shown.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
     truncated: data.length > TODAY_LIMIT,
     searching,
+    anyCalls: (any.data?.length ?? 0) > 0,
   };
 }
 

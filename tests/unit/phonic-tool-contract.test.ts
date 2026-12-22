@@ -18,6 +18,8 @@ function chain(result: () => unknown): unknown {
   });
   return p;
 }
+// The out of service gate has its own tests (service-stop.test.ts); here every business is in service.
+vi.mock("@/modules/billing/service-state", () => ({ isInService: async () => true }));
 vi.mock("@/server/tool-auth", () => ({ authenticateTool: async () => ({ tenantId: TENANT, agentId: AGENT }) }));
 vi.mock("@/server/config", () => ({ getConfig: async () => ({}) }));
 vi.mock("@/server/supabase-admin", () => ({

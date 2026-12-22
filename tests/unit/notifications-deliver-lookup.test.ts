@@ -48,7 +48,7 @@ function fakeDb(opts: { eventError?: boolean; authError?: boolean; noEmail?: boo
   return { db, finishes };
 }
 
-const deps = (email: FakeEmail) => ({ email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: "https://app.example.test", send: { sms: new FakeSms(), finish: async () => {}, now: () => new Date(), appBaseUrl: "https://app.example.test" } });
+const deps = (email: FakeEmail) => ({ email, push: { vapid: null, send: new FakePush().send }, appBaseUrl: "https://app.example.test", send: { sms: new FakeSms(), finish: async () => {}, now: () => new Date(), appBaseUrl: "https://app.example.test", inService: async () => true } });
 
 describe("email lookups", () => {
   beforeEach(() => {
