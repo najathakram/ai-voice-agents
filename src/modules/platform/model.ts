@@ -282,11 +282,11 @@ export function filterTenants<T extends { name: string; slug: string; status: Te
   );
 }
 
-export type GoLiveStep = { key: "owner" | "phone" | "published"; label: string; done: boolean; detail: string; href: string };
+export type GoLiveStep = { key: "owner" | "phone" | "published"; label: string; done: boolean; detail: string; href?: string };
 
 /** What is left before a Setting up business can take calls. `connect` is null when the connection could not be read. */
 export function goLiveSteps(
-  tenant: { activeOwners: number; openInvitations: number },
+  tenant: Pick<PlatformTenant, "activeOwners" | "firstOwnerInvitations">,
   connect: { agent: { status: string; published: boolean } | null; number: string | null } | null,
 ): GoLiveStep[] {
   const owner = tenant.activeOwners > 0;
@@ -297,7 +297,7 @@ export function goLiveSteps(
       key: "owner",
       label: "Owner has joined",
       done: owner,
-      detail: owner ? "Done" : tenant.openInvitations > 0 ? "Invitation sent. Waiting for the owner." : "No owner is invited yet.",
+      detail: owner ? "Done" : tenant.firstOwnerInvitations.length > 0 ? "Invitation sent. Waiting for the owner." : "No owner is invited yet.",
       href: "#owner",
     },
     {
@@ -312,7 +312,6 @@ export function goLiveSteps(
       label: "Receptionist published",
       done: published,
       detail: published ? "Done" : "The owner publishes it on the Receptionist page.",
-      href: "#phone",
     },
   ];
 }
