@@ -28,6 +28,8 @@ export interface SetupCalendar {
   bookingOn?: boolean;
   staffId: string | null;
   connection: { status: "connected" | "error"; accountEmail: string | null; lastErrorCode: string | null } | null;
+  /** Someone in the business has a connected calendar (not only this person): that finishes the step. */
+  anyConnected?: boolean;
 }
 
 /** Facts from the business's own records that finish steps 1, 2 and 4 (see loadSetupProgress). */
@@ -58,6 +60,8 @@ function calendarStep(role: MemberRole, cal: SetupCalendar): Omit<SetupStep, "ti
     const who = c.accountEmail ? `Connected as ${c.accountEmail}.` : "Google Calendar is connected.";
     return { body: cal.bookingOn ? `${who} Bookings go to your main calendar.` : who, links: scheduling, agreement: false };
   }
+  // Someone else connected: nothing for a non-owner to ask for. An owner still gets the button for their own calendar below.
+  if (cal.anyConnected && (role !== "owner" || !cal.configured)) return { body: "Google Calendar is connected.", links: scheduling, agreement: false };
   if (!cal.configured) return { body: "Calendar connect opens soon.", links: [], agreement: false };
   if (role !== "owner") return { body: "Ask an owner to connect Google Calendar.", links: [], agreement: false };
   if (!cal.staffId) return { body: "Add yourself as a person in Scheduling, then connect your calendar here.", links: scheduling, agreement: false };
@@ -153,7 +157,7 @@ export function setupView({
       agreement: false,
       done: progress.published,
     },
-    { title: "Your calendar", ...calendarStep(role, calendar), done: calendar.connection?.status === "connected" },
+    { title: "Your calendar", ...calendarStep(role, calendar), done: calendar.anyConnected === true || calendar.connection?.status === "connected" },
     {
       title: "Your oiee number",
       body: "oiee gives your business its own phone number. Calls your team can't answer forward to it, and your receptionist picks up. We connect your number after you go live, usually within a few business days of payment. It shows in Forwarding when it's ready.",

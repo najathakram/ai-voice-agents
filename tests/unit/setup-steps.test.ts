@@ -147,3 +147,27 @@ describe("setupView", () => {
     expect(s.body).not.toContain("$0");
   });
 });
+
+describe("Your calendar: done when anyone in the business has connected", () => {
+  const base = { configured: true, connection: null, anyConnected: true };
+  const step = (role: "owner" | "manager", calendar: SetupCalendar) => setupView({ billingState: "none", role, plan, calendar }).steps[2]!;
+
+  it.each([null, "s-1"])("a manager (staff id %s) sees it done and is not told to ask an owner", (staffId) => {
+    const s = step("manager", { ...base, staffId });
+    expect(s.done).toBe(true);
+    expect(s.body).toBe("Google Calendar is connected.");
+    expect(s.connect).toBeUndefined();
+  });
+
+  it("an owner who has not connected their own keeps the prompt to", () => {
+    const withPerson = step("owner", { ...base, staffId: "s-1" });
+    expect(withPerson.done).toBe(true);
+    expect(withPerson.connect).toEqual({ staffId: "s-1", label: "Connect Google Calendar" });
+    expect(step("owner", { ...base, staffId: null }).body).toBe("Add yourself as a person in Scheduling, then connect your calendar here.");
+  });
+
+  it("with nobody connected a manager is still told to ask an owner", () => {
+    const s = step("manager", { ...base, staffId: "s-1", anyConnected: false });
+    expect([s.done, s.body]).toEqual([false, "Ask an owner to connect Google Calendar."]);
+  });
+});

@@ -220,41 +220,46 @@ describe("filterTenants", () => {
 });
 
 describe("goLiveSteps", () => {
+  const INVITE = { id: "i1", email: "owner@example.com" };
   const key = (s: { key: string }) => s.key;
   it("lists the three steps in order", () => {
-    expect(goLiveSteps({ activeOwners: 0, openInvitations: 0 }, null).map(key)).toEqual(["owner", "phone", "published"]);
+    expect(goLiveSteps({ activeOwners: 0, firstOwnerInvitations: [] }, null).map(key)).toEqual(["owner", "phone", "published"]);
   });
   it("nothing done, no invitation", () => {
-    expect(goLiveSteps({ activeOwners: 0, openInvitations: 0 }, { agent: null, number: null })).toEqual([
+    expect(goLiveSteps({ activeOwners: 0, firstOwnerInvitations: [] }, { agent: null, number: null })).toEqual([
       { key: "owner", label: "Owner has joined", done: false, detail: "No owner is invited yet.", href: "#owner" },
       { key: "phone", label: "Phone number connected", done: false, detail: "Not connected yet.", href: "#phone" },
-      { key: "published", label: "Receptionist published", done: false, detail: "The owner publishes it on the Receptionist page.", href: "#phone" },
+      { key: "published", label: "Receptionist published", done: false, detail: "The owner publishes it on the Receptionist page." },
     ]);
   });
   it("nothing done, invitation open", () => {
-    expect(goLiveSteps({ activeOwners: 0, openInvitations: 2 }, { agent: null, number: null })[0]).toMatchObject({
+    expect(goLiveSteps({ activeOwners: 0, firstOwnerInvitations: [INVITE] }, { agent: null, number: null })[0]).toMatchObject({
       done: false,
       detail: "Invitation sent. Waiting for the owner.",
     });
   });
+  it("a staff invitation is not an owner invitation", () => {
+    const tenant = { activeOwners: 0, openInvitations: 2, firstOwnerInvitations: [] };
+    expect(goLiveSteps(tenant, null)[0]).toMatchObject({ done: false, detail: "No owner is invited yet." });
+  });
   it("connect unreadable", () => {
-    const s = goLiveSteps({ activeOwners: 0, openInvitations: 0 }, null);
+    const s = goLiveSteps({ activeOwners: 0, firstOwnerInvitations: [] }, null);
     expect(s[1]).toMatchObject({ done: false, detail: "This could not be read. Reload the page." });
     expect(s[2]).toMatchObject({ done: false, detail: "The owner publishes it on the Receptionist page." });
   });
   it("number without an agent is not connected", () => {
-    expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: null, number: "+15550100" })[1]).toMatchObject({ done: false, detail: "Not connected yet." });
+    expect(goLiveSteps({ activeOwners: 1, firstOwnerInvitations: [] }, { agent: null, number: "+15550100" })[1]).toMatchObject({ done: false, detail: "Not connected yet." });
   });
   it("agent without a number is not connected; an unpublished agent is not published", () => {
-    const s = goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { status: "active", published: false }, number: null });
+    const s = goLiveSteps({ activeOwners: 1, firstOwnerInvitations: [] }, { agent: { status: "active", published: false }, number: null });
     expect(s.map((x) => x.done)).toEqual([true, false, false]);
   });
   it("an agent that is not active is neither connected nor published, even with a number and a published version", () => {
-    const s = goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { status: "disabled", published: true }, number: "+15550100" });
+    const s = goLiveSteps({ activeOwners: 1, firstOwnerInvitations: [] }, { agent: { status: "disabled", published: true }, number: "+15550100" });
     expect(s.map((x) => x.done)).toEqual([true, false, false]);
   });
   it("all done", () => {
-    expect(goLiveSteps({ activeOwners: 1, openInvitations: 0 }, { agent: { status: "active", published: true }, number: "+15550100" }).map((s) => [s.done, s.detail])).toEqual([
+    expect(goLiveSteps({ activeOwners: 1, firstOwnerInvitations: [] }, { agent: { status: "active", published: true }, number: "+15550100" }).map((s) => [s.done, s.detail])).toEqual([
       [true, "Done"],
       [true, "Done"],
       [true, "Done"],

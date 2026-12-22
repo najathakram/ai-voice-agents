@@ -140,7 +140,7 @@ describe("words", () => {
   });
 
   it("an unpaid business is told when invites go out, by the same words wherever they show", () => {
-    const line = "Invites go out once you've paid at Go live.";
+    const line = "You can send invites once you've paid at Go live.";
     expect(teamMessage("payment_required")).toBe(line);
     expect(sendStateText("not_sent", "payment_required")).toBe(line);
   });

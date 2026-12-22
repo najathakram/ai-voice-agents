@@ -399,7 +399,7 @@ function InviteDialog({
         <DialogHeader>
           <DialogTitle>Invite someone</DialogTitle>
           <DialogDescription id={`${ids}-desc`}>
-            {held ? "Save the invite now. We email it after you pay at Go live. They open the link and press Join." : "They get an email with a link. Nothing happens until they press Join."}
+            {held ? "Save the invite now. After you pay at Go live, press Resend to email it. They open the link and press Join." : "They get an email with a link. Nothing happens until they press Join."}
           </DialogDescription>
         </DialogHeader>
         <form noValidate onSubmit={submit} className="flex flex-col gap-4">

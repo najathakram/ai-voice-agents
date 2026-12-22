@@ -83,11 +83,11 @@ test("Setup: steps show Done only from real records, and the count follows", asy
 test("Team: an owner is told invites wait for payment before the form, and the form says it is saved, not sent", async ({ page }) => {
   await open(page, "/settings/team");
   const held = page.getByTestId("invites-held").filter(visible);
-  await expect(held).toHaveText("Invites go out once you've paid at Go live.");
-  await expect(page.getByRole("button", { name: "Invite someone" })).toHaveAccessibleDescription("Invites go out once you've paid at Go live.");
+  await expect(held).toHaveText("You can send invites once you've paid at Go live.");
+  await expect(page.getByRole("button", { name: "Invite someone" })).toHaveAccessibleDescription("You can send invites once you've paid at Go live.");
   await page.getByRole("button", { name: "Invite someone" }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Save the invite now. We email it after you pay at Go live. They open the link and press Join.");
+  await expect(dialog).toContainText("Save the invite now. After you pay at Go live, press Resend to email it. They open the link and press Join.");
   await expect(dialog.getByRole("button", { name: "Save invite" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Send invite" })).toHaveCount(0);
   await expectNoSeriousA11yViolations(page);

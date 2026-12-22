@@ -38,17 +38,21 @@ export async function loadSetupData(
 }
 
 /**
- * The signed-in person's own Google Calendar facts for /setup, read with their own client (RLS decides). A failed read
+ * The Google Calendar facts for /setup, read with their own client (RLS decides): whether anyone in the business has a
+ * connected calendar, and the signed-in person's own connection. A failed read
  * throws: the page shows its "Setup could not load" state rather than a step that tells the owner something untrue.
  */
 export async function loadSetupCalendar(tenantId: string, userId: string): Promise<SetupCalendar> {
   const configured = await googleConfigured();
   const bookingOn = bookingApproved();
   const db = await createClient();
+  const any = await db.from("calendar_connections").select("id").eq("tenant_id", tenantId).eq("status", "connected").limit(1);
+  if (any.error) throw new Error("setup calendar read failed");
+  const anyConnected = (any.data?.length ?? 0) > 0;
   const staff = await db.from("staff").select("id").eq("tenant_id", tenantId).eq("user_id", userId).eq("active", true).limit(1).maybeSingle();
   if (staff.error) throw new Error("setup calendar read failed");
   const staffId = (staff.data?.id as string | undefined) ?? null;
-  if (!staffId) return { configured, bookingOn, staffId: null, connection: null };
+  if (!staffId) return { configured, bookingOn, staffId: null, connection: null, anyConnected };
   const conn = await db
     .from("calendar_connections")
     .select("status, account_email, last_error_code")
@@ -63,6 +67,7 @@ export async function loadSetupCalendar(tenantId: string, userId: string): Promi
     configured,
     bookingOn,
     staffId,
+    anyConnected,
     connection: c ? { status: c.status as "connected" | "error", accountEmail: (c.account_email as string | null) ?? null, lastErrorCode: (c.last_error_code as string | null) ?? null } : null,
   };
 }
