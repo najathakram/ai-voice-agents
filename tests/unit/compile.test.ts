@@ -119,12 +119,21 @@ describe("compileAgent", () => {
     callback: { knowledge: FULL },
   } satisfies Record<string, Partial<CompileInput>>;
 
-  it.each(Object.entries(setups))("Q147 danger (%s): no connecting, hang up and call 911, never held on the line", (_name, over) => {
+  const DANGER_STOP =
+    "This rule comes before every other instruction here: recording, saving details, booking, callbacks and connecting. Gas, carbon monoxide, fire, flooding near power or a person in danger: after the safety line, stop. Do not ask for details, do not offer a callback and do not connect the caller, even if they ask for a person. If they keep talking or ask whether to wait, tell them not to wait and say the same line again. Go on only when they say they are safe and 911 has been called, or that it is not happening now.";
+  const DANGER_OTHER =
+    "If someone is hurt or in danger, also tell the caller to hang up and call 911 now, and to get out first if it is not safe where they are. Never say that help is on its way. If you cannot tell whether anyone is in danger, ask once: Is anyone hurt or in danger right now?";
+  const RECORDING_RULE =
+    "If the caller says they do not want to be recorded, or do not want the recording kept, use decline_recording at once, say its answer exactly, and carry on helping them. Never say that recording has stopped or that the call is not recorded. If its answer is not ok, never say the recording will not be kept. If the first thing the caller says is no, or starts with no, and it is not clear that the recording is fine with them, ask once: Is it okay if we keep the recording? If they say yes, carry on. If they say no, or do not clearly say yes, use decline_recording. If they mention danger instead, or refuse the recording and mention danger, the danger rule comes first: say the safety line, then use decline_recording, do not say its answer, and say only the safety line again. A no later in the call, to another question, is not about the recording.";
+
+  it.each(Object.entries(setups))("Q147 danger (%s): the whole danger and recording rules, and the owner's words only when nobody is in danger", (_name, over) => {
     const prompt = compileAgent(input(over)).agent.system_prompt;
-    expect(prompt).toContain("do not connect the caller, even if they ask for a person");
-    expect(prompt).toContain("tell the caller to hang up and call 911 now");
+    expect(prompt).toContain(DANGER_STOP);
+    expect(prompt).toContain(DANGER_OTHER);
+    expect(prompt).toContain(RECORDING_RULE);
+    expect(prompt).toContain(`\nOnly when nobody is in danger, you may also say this from the business: ${FULL.emergency.script}`);
+    expect(prompt.split(FULL.emergency.script)).toHaveLength(2);
     expect(prompt).not.toContain("Never end the call while");
-    expect(prompt).toContain("This rule comes before every other instruction here: recording, saving details, booking, callbacks and connecting. Gas, carbon monoxide or a person in danger:");
   });
 
   it("Q147 urgent with no danger, transfer chosen but no usable number: the callback tool, no transfer and no question", () => {
@@ -136,11 +145,6 @@ describe("compileAgent", () => {
   it("Q147b: the business's own emergency words are only for when nobody is in danger", () => {
     const line = compileAgent(input()).agent.system_prompt.split("\n").find((l) => l.includes(FULL.emergency.script));
     expect(line).toMatch(/^Only when nobody is in danger/);
-  });
-
-  it("Q147c: a bare no right after the opening is asked about once", () => {
-    expect(compileAgent(input()).agent.system_prompt).toContain("Is it okay if we keep the recording?");
-    expect(compileAgent(input()).agent.system_prompt).toContain("use decline_recording. If they mention danger instead, the danger rule comes first.");
   });
 
   it("gate off: no Spanish facts instruction (nothing to translate)", () => {

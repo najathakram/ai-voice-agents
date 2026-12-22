@@ -47,6 +47,8 @@ describe("refusesRecording", () => {
     "I'm not comfortable with this being recorded.",
     "I'm not comfortable with this call being recorded.",
     "No, I'm not okay with the call being recorded.",
+    "I'm not comfortable with this being recorded at all.",
+    "I'm not okay with this call being recorded right now",
   ])("a refusal: %s", (said) => expect(refusesRecording(said)).toBe(true));
 
   it.each([
@@ -85,6 +87,9 @@ describe("refusesRecording", () => {
     "I'm not happy with my call being recorded as missed.",
     "I'm not uncomfortable with this being recorded.",
     "I'm okay with this call being recorded.",
+    "I'm not happy with this being recorded under my husband's name",
+    "I'm not happy with this being recorded twice",
+    "I'm not happy with this being recorded with the county",
     "No.",
     "No thanks.",
   ])("not a refusal: %s", (said) => expect(refusesRecording(said)).toBe(false));

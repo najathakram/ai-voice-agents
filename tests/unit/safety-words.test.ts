@@ -229,6 +229,17 @@ describe("safetyReason", () => {
     ["My husband fell off the roof. He isn't moving.", "caller_emergency"],
     ["no, he isn't moving", "caller_emergency"],
     ["my dad fell and he's not moving", "caller_emergency"],
+    ["my brother isn't moving", "caller_emergency"],
+    ["my sister is not moving", "caller_emergency"],
+    ["grandma isn't moving", "caller_emergency"],
+    ["grandpa's not moving", "caller_emergency"],
+    ["someone isn't moving", "caller_emergency"],
+    ["somebody is not moving", "caller_emergency"],
+    ["our tenant isn't moving", "caller_emergency"],
+    ["the neighbor isn't moving", "caller_emergency"],
+    ["my roofer fell off the roof and isn't moving", "caller_emergency"],
+    ["one of the guys fell off the roof and is not moving", "caller_emergency"],
+    ["a man out here isn't moving on the ground", "caller_emergency"],
   ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
 
   it.each([
@@ -240,11 +251,29 @@ describe("safetyReason", () => {
     "my husband isn't moving the furniture",
     "he isn't moving to Austin",
     "the shingles fell off the roof",
+    "he's not moving forward with the job",
+    "my wife isn't moving ahead with it",
+    "he isn't moving fast on the estimate",
+    "she isn't moving quickly enough",
+    "he isn't moving any boxes",
+    "my dad isn't moving anywhere",
+    "he isn't moving up the schedule",
+    "she isn't moving over until spring",
+    "he isn't moving off that price",
+    "my husband isn't moving with us",
+    "she isn't moving yet",
   ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
 
   it("a very long turn stays fast: the negation is looked for just before the match only", () => {
     const started = performance.now();
     expect(safetyReason(caller("don't smell gas ".repeat(10_000)))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
+  it("Q147e: very long turns of near misses stay fast", () => {
+    const started = performance.now();
+    expect(safetyReason(caller("he isn't moving out ".repeat(10_000)))).toBeNull();
+    expect(safetyReason(caller("fell off the roof and isn't ".repeat(10_000)))).toBeNull();
     expect(performance.now() - started).toBeLessThan(1_500);
   });
 

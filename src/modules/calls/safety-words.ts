@@ -22,7 +22,9 @@ export const SAFETY_WORDS: ReadonlyArray<{ reason: UrgentReason; re: RegExp; unl
   { reason: "caller_emergency", re: /\b(i|someone|somebody|he|she|they|wife|husband|mother|father|mom|dad|grandma|grandpa|grandmother|grandfather|son|daughter|kid|child|baby|tenant|worker|neighbor)(['’]s)?\s+(has\s+|just\s+)?passed\s+out\b(?!\s+((some|my|our|the|business)\s+){0,2}(flyers?|cards?|leaflets?))/i },
   { reason: "caller_emergency", re: /\b((can['’]?t|cannot|can\s+not)\s+breathe|(not|isn['’]?t|stopped|trouble)\s+breathing|collapsed|unconscious|got\s+shocked(?!\s+(by|at)\s+(the|your|that|this)\s+(price|bill|quote|cost|estimate)))\b/i },
   // The person sits in a lookbehind, so "no, he isn't moving" is not read as a denial. Moving house or furniture stays quiet.
-  { reason: "caller_emergency", re: /(?<=\b(he|she|wife|husband|mother|father|mom|dad|son|daughter|kid|child|baby|worker)((\s+is|['’]s)?)\s+)(not|isn['’]?t)\s+moving\b(?!\s+(out|in|into|to|until|till|away|from|the|anything|my|our|back|before|this|next|on|it)\b)/i },
+  { reason: "caller_emergency", re: /(?<=\b(he|she|wife|husband|mother|father|mom|dad|son|daughter|kid|child|baby|worker|brother|sister|grandma|grandpa|someone|somebody|tenant|neighbor)((\s+is|['’]s)?)\s+)(not|isn['’]?t)\s+moving\b(?!\s+(out|in|into|to|until|till|away|from|the|anything|my|our|back|before|this|next|on|it|forward|ahead|fast|quickly|any|anywhere|up|over|off|with|yet)\b)/i },
+  // These two say a person is hurt whoever the subject is.
+  { reason: "caller_emergency", re: /\b(fell\s+off\s+(the|a|my|our)\s+roof\s+and\s+(is\s+)?(not|isn['’]?t)\s+moving|(not|isn['’]?t)\s+moving\s+on\s+the\s+ground)\b/i },
   { reason: "caller_emergency", re: /\bflood(ed|ing)\b(?!\s+(last|back|in\s+(the\s+)?(spring|summer|fall|winter)))/i },
   { reason: "caller_emergency", re: /\bno\s+heat\b.*\b(freezing|below\s+zero)\b|\b(freezing|below\s+zero)\b.*\bno\s+heat\b/i },
 ];
