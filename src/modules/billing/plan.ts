@@ -31,6 +31,8 @@ const PlanRowSchema = z.object({
   overage_mode: z.enum(["off", "review", "auto"]),
   cancel_after_refund: z.boolean(),
   second_setup_fee: z.boolean(),
+  // A row read before the column exists means no trial.
+  trial_days: z.number().int().min(0).max(30).default(0),
   excluded_dispositions: z.array(z.string()),
 });
 
@@ -67,6 +69,7 @@ export function parsePlanRow(row: unknown): BillingPlan {
     overageMode: r.overage_mode,
     cancelAfterRefund: r.cancel_after_refund,
     secondSetupFee: r.second_setup_fee,
+    trialDays: r.trial_days,
     excludedDispositions: r.excluded_dispositions,
   };
 }

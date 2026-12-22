@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053. Archived 2026-12-12: L-028 (0 citations, guarded by the repo's Node-only helpers), L-054 (1 citation, guarded by tests/integration/measurement.test.ts), L-039 (3 citations, guarded by `heldInSlice` and `slice_matched` tests) and L-043 (3 citations, guarded by tests/e2e/helpers-title.spec.ts), for the launch rounds' L-068 to L-071.
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053. Archived 2026-12-12: L-028 (0 citations, guarded by the repo's Node-only helpers), L-054 (1 citation, guarded by tests/integration/measurement.test.ts), L-039 (3 citations, guarded by `heldInSlice` and `slice_matched` tests) and L-043 (3 citations, guarded by tests/e2e/helpers-title.spec.ts), for the launch rounds' L-068 to L-071. Archived 2026-12-18: L-086 (2 citations, guarded by tests/e2e/appointments.spec.ts) and L-073 (2 citations, guarded by tests/unit/release-check.test.ts), both suggested by PRs 147 and 148, L-087 and L-088 and L-089 and L-091 (0 citations each, guarded by their named tests), for PR 145 to 149's L-094 to L-099.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -283,3 +283,62 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Root cause: the check listed merge commits newer than the last commit touching factory/metrics.jsonl. A pull request's row is committed before its own merge commit, so the merge is always newer than the row.
 - Lesson: when the record is written on the branch that the event merges, compare what the event brought in (first parent against the merge, lines added greater than removed), not whether the event comes after the record in history; a deletion or rewrite is not a new record.
 - Guard: scripts/lib/unmeasured-merges.mjs; tests/unit/unmeasured-merges.test.ts builds throwaway repositories for each case.
+
+## L-068 security: a role check must ignore sessions issued before the role was granted
+- Symptom: PR 37's lost-phone steps deleted the admin row, removed the factor and later granted the role again; a token the lost device refreshed in between became admin again (shown on a local stack).
+- Root cause: deleting a role row or a factor ends no session that already exists; only a password change through Auth signs sessions out, and a refreshed token carries a fresh aal2 and totp entry.
+- Lesson: a role check compares the token's issue time (iat) with the grant time and refuses older tokens; recovery steps end sessions through the provider's own API, never a direct table update, and grant last.
+- Guard: supabase/tests/database/031_launch_i_token_after_grant.test.sql (migration 20261213110000); docs/09-operations.md Lost phone steps.
+
+## L-032 domain: setting state to the value it already holds does nothing
+- Symptom: the recording player sometimes kept a dead link. A renewed link signed in the same second is the same text, so the state did not change, the effect did not run, and the player sat failed with no retry and no message.
+- Lesson: work that must happen after a result arrives cannot hang only on a state change. Handle "the same value came back" where the result arrives.
+- Guard: src/components/calls/recording-player.tsx same-link branch; tests/e2e/shell-bugs1.spec.ts A8.
+
+## L-086 testing: a test that says "nothing happened" must first prove the action was tried
+- Symptom: PR 103's test "a second drag moves nothing" passed twice on broken code: the drag never started, because the page was not ready and the pointer missed the tile.
+- Root cause: the only assertion was that the row did not change, which is also true when the test does nothing at all.
+- Lesson: a test for a refusal or a no-op runs the same action once where it must succeed (the first drag moves the visit) and waits for that proof before the action that must be refused; then run it against the old code and see it fail.
+- Guard: tests/e2e/appointments.spec.ts "a second drag moves nothing" (first drag checked in the database).
+
+## L-073 domain: a gate that counts bad rows must also count the rows it reads
+- Symptom: PR 43 review: with a contract register cut to its header, release-check counted 0 UNVERIFIED billing rows and let refund_mode auto pass (exit 0).
+- Root cause: "no bad rows" and "no rows at all" both gave 0, so an emptied or renamed input read as all clear.
+- Lesson: a pass-on-zero gate first checks the input it counted is present and non-empty (and fails closed when it is not); test the empty input, not only the bad one.
+- Guard: tests/unit/release-check.test.ts "treats a register with no billing rows as unverified"; billingRows in scripts/release-check.mjs.
+
+## L-087 domain: a deletion marker is read after the lock every late writer also takes
+- Symptom: PR 106: a call update that was in flight during a customer's deletion wrote the person's name and words back after the delete had finished; a call not yet linked to the customer survived it.
+- Root cause: writers checked "was this deleted?" before waiting on any lock, so the answer was out of date when they wrote; and the delete looked only at rows already linked to the person.
+- Lesson: the delete and every later writer take one lock on the same key first and read the marker after it. Collect what to delete by identity (the number) as well as by link. Prove it with two connections overlapping, and keep safety alerts working for a deleted person, without their data.
+- Guard: tests/integration/deleted-calls.test.ts (overlap tests); supabase/tests/database/040; migration 20261215070000.
+
+## L-088 domain: a normalised key finds candidates, it never decides which one
+- Symptom: PR 105 failed review three times on one cause: services were matched by a shortened key, so two names that differ only in marks ("Drain" and "Drain+") shared a key and a caller could hear the wrong price.
+- Root cause: the key drops what makes two names different. Each fix kept more characters in the key instead of asking what the owner had approved.
+- Lesson: where a wrong match costs money or safety, the key only narrows the list; the stored label decides. One exact label wins, several or none give the caller the choice, never a guess. Test pairs that differ in one mark, one letter case and one extra word.
+- Guard: the pricing cases in tests (exact label, several labels, symbol-only difference); src/app/api/tools/pricing/route.ts.
+
+## L-089 tenancy: a write must carry the business the page was rendered for
+- Symptom: a page left open after switching business in another tab saved a price, a week of hours and a manager invitation into the other business (Q76, PR 122).
+- Root cause: every server action read the active business from one shared cookie, and the switcher only moved the tab that switched.
+- Lesson: a write carries the business the page was rendered for and the server refuses a mismatch; the stamp comes from the same render as the data it guards (per page, not a layout, because layouts outlive soft navigation).
+- Guard: requireRole(allowed, stamp) refuses a missing or mismatched stamp as stale_tenant; tests/integration/tenancy-stale-tab.test.ts, tests/e2e/stale-tab.spec.ts, and the ci-guards allow-list of requireRoleNoPageCheck files.
+
+## L-091 domain: whatever a layout shows about the business is checked against the page under it
+- Symptom: Q95 B1: a tab left open after switching business in another tab kept the old business's name in the header, then showed the other business's page under it on the next click.
+- Root cause: a layout stays mounted while pages change, so its header was rendered for the business of the first request and the page for the business of the latest cookie.
+- Lesson: pass the layout's business id down and have every page wrapper (`TenantStamp`) compare it with the id its own data carries; on a mismatch show only a refresh note and refresh once. Writes were already refused by the server; this closes the read side.
+- Guard: tests/unit/tenancy-model.test.ts (`shellIsStale`); tests/e2e/stale-tab.spec.ts (the soft-navigation cases).
+
+## L-090 domain: a page that must answer "not found" decides before anything streams
+- Symptom: Q95 B4: staff opening /billing and /admin got HTTP 200 and the title of the page they were refused, with the not-found words arriving later.
+- Root cause: the shell and the page sit inside Suspense, so the status and the head are sent before the page's own `notFound()` runs. L-005 only taught the tests to read the body, it never made the answer true.
+- Lesson: where "not found" is the product's answer, decide in the proxy, which runs first, and rewrite to a path no route serves; the page keeps its own check as the defence. Unreadable gate data falls through to that page check, so a failed read never blocks a page everyone needs.
+- Guard: tests/unit/route-access.test.ts (`gateFor`); the 404 status and the neutral title are asserted in tests/e2e/{billing,admin,admin-keys,admin-pilot}.spec.ts.
+
+## L-085 testing: a fake provider must refuse what the real one refuses
+- Symptom: PR 99 failed review twice and PR 102 once on one cause: the code sent a tool secret through a template variable the provider drops, looked tools up without the project name and sent a field the update call does not take. Every test was green.
+- Root cause: our fake accepted any request and returned it unchanged, so the tests proved our own assumption. Nobody had read what the provider keeps, drops and echoes back for each field.
+- Lesson: before building a call to an outside service, list each field sent with what the provider's docs say it keeps, ignores, refuses and returns later in events. Build those refusals into the fake (404 for the wrong project, 409 for a taken name), and look hardest at any field that carries a secret.
+- Guard: the fakes in tests/integration/publish-release.test.ts and publish-actions.test.ts (404 for a wrong project, no `type` on a tool update); a first call on a test account before go-live.

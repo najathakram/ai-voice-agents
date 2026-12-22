@@ -77,8 +77,8 @@ Never say:
   "fixedLines": {
     "lines": {
       "already_booked": {
-        "en": "You already have a visit booked on this call. If you need to change it, I can ask someone to call you back.",
-        "es": "Ya tiene una visita reservada en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
+        "en": "There's already a visit request on this call. If you need to change it, I can ask someone to call you back.",
+        "es": "Ya hay una solicitud de visita en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
       },
       "booked": {
         "en": "You're booked for {slot}.",
@@ -183,7 +183,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "bd34b24fb4d5add7fec047dedbcb0bf2c70b830ba2a3a4e942732b61cb239595",
+  "fixedLinesSha256": "fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -240,7 +240,7 @@ Never say:
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.",
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",
@@ -496,8 +496,8 @@ After the safety line, use the callback tool so someone calls the caller back ri
   "fixedLines": {
     "lines": {
       "already_booked": {
-        "en": "You already have a visit booked on this call. If you need to change it, I can ask someone to call you back.",
-        "es": "Ya tiene una visita reservada en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
+        "en": "There's already a visit request on this call. If you need to change it, I can ask someone to call you back.",
+        "es": "Ya hay una solicitud de visita en esta llamada. Si necesita cambiarla, puedo pedir que alguien le llame.",
       },
       "booked": {
         "en": "You're booked for {slot}.",
@@ -602,7 +602,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "bd34b24fb4d5add7fec047dedbcb0bf2c70b830ba2a3a4e942732b61cb239595",
+  "fixedLinesSha256": "fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,
@@ -654,7 +654,7 @@ After the safety line, use the callback tool so someone calls the caller back ri
       "type": "custom_webhook",
     },
     {
-      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name.",
+      "description": "Get the approved price range for a service. Say the answer exactly. Never state a price from any other source. If it answers with a list of services, ask the caller which one they mean and ask again with that name. If it says it needs the quantity, ask how many or how big, then call again with the quantity.",
       "endpoint_method": "POST",
       "endpoint_timeout_ms": 5000,
       "endpoint_url": "https://app.example.test/api/tools/pricing",

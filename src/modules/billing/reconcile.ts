@@ -5,10 +5,10 @@ import { createServiceClient } from "@/server/supabase-admin";
 import {
   BillingPermanentError,
   createEventContext,
+  ensureSetupItem,
   getBillingAlert,
   FIRST_PAYMENT_REASONS,
   recordFirstPaymentForInvoice,
-  safeAlert,
   syncRefunds,
   syncSubscription,
   type BillingAlert,
@@ -42,6 +42,8 @@ const DAY_MS = 24 * HOUR_MS;
 const DEAD_ROW_WINDOW_MS = 7 * DAY_MS;
 /** A subscription this new may simply be waiting for its webhook: no "first payment missing" alert yet. */
 const FIRST_PAYMENT_GRACE_MS = HOUR_MS;
+/** After a trial's end the first invoice is drafted, finalized and charged: three hours before it counts as missing. */
+const TRIAL_FIRST_PAYMENT_GRACE_MS = 3 * HOUR_MS;
 
 /** True when a job has not run for more than twice its interval (or has never run). */
 export function isHeartbeatStale(lastRunAt: string | null, intervalMinutes: number, nowMs: number): boolean {
@@ -63,6 +65,8 @@ export interface SubscriptionSummary {
   stripe_subscription_id: string;
   status: string;
   created_at: string;
+  /** Start of the current period: after a trial this is the trial end, when the first charge is due. */
+  current_period_start?: string | null;
   /** The first payment recorded for it, if any. */
   payment: { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null } | null;
 }
@@ -102,7 +106,7 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
     async listSubscriptionSummaries(tenantId) {
       const { data: subs, error } = await db
         .from("billing_subscriptions")
-        .select("id, stripe_subscription_id, status, created_at")
+        .select("id, stripe_subscription_id, status, created_at, current_period_start")
         .eq("tenant_id", tenantId);
       if (error) throw new Error("billing_read_failed");
       const { data: pays, error: payError } = await db
@@ -123,6 +127,7 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
           stripe_subscription_id: String(s.stripe_subscription_id),
           status: String(s.status),
           created_at: String(s.created_at),
+          current_period_start: (s.current_period_start as string | null) ?? null,
           payment: pay
             ? {
                 charge_id: (pay.charge_id as string | null) ?? null,
@@ -206,6 +211,15 @@ async function reconcileCustomer(
   const summaries = await store.listSubscriptionSummaries(customer.tenant_id);
   for (const sub of summaries) {
     if (sub.payment || sub.status === "incomplete" || sub.status === "incomplete_expired") continue;
+    // A lost checkout.session.completed skipped the trial's setup item: make it now (a no-op when it exists, nothing at trial_days 0).
+    if (sub.status === "trialing") {
+      try {
+        await ensureSetupItem(event, customer.tenant_id, customer.stripe_customer_id, sub.stripe_subscription_id);
+      } catch (error) {
+        if (!(error instanceof BillingPermanentError)) throw error;
+        failed = true;
+      }
+    }
     const invoices = await event.stripe.invoices.list({
       customerId: customer.stripe_customer_id,
       subscriptionId: sub.stripe_subscription_id,
@@ -213,6 +227,8 @@ async function reconcileCustomer(
     // No date filter: the search is one call per subscription with no payment recorded whatever its age, and a payment
     // made long before a late apply is recorded all the same (recording is idempotent per invoice).
     // Stripe lists newest first: the first payment is the OLDEST paid invoice above $0 (a trial's $0 invoice is not one).
+    const created = Date.parse(sub.created_at);
+    const due = Date.parse(sub.current_period_start ?? sub.created_at);
     const first = [...invoices].reverse().find((i) => FIRST_PAYMENT_REASONS.includes(i.billingReason ?? "") && i.status === "paid" && i.amountPaidCents > 0);
     if (first) {
       try {
@@ -224,8 +240,10 @@ async function reconcileCustomer(
         failed = true;
       }
     } else if (
-      (sub.status === "active" || sub.status === "past_due") &&
-      startedAt - Date.parse(sub.created_at) > FIRST_PAYMENT_GRACE_MS
+      // past_due with no payment is a failed first charge (a trial's end): invoice.payment_failed already told staff, once.
+      sub.status === "active" &&
+      // The wait starts when the first charge was due: for a trial that is its end, not the day the card was saved.
+      startedAt - Math.max(created, due) > (due > created ? TRIAL_FIRST_PAYMENT_GRACE_MS : FIRST_PAYMENT_GRACE_MS)
     ) {
       await event.alert("first_payment_missing", { tenant_id: customer.tenant_id, subscription_id: sub.id });
     }
@@ -245,7 +263,7 @@ export async function runBillingReconcile(
   partial: Partial<ReconcileDeps> & { emailPlatformAlerts?: () => Promise<PlatformEmailSummary> } = {},
 ): Promise<ReconcileResult> {
   const now = partial.now ?? Date.now;
-  const alert = safeAlert(partial.alert ?? getBillingAlert());
+  const alert = partial.alert ?? getBillingAlert();
   const store = partial.store ?? createReconcileStore();
   let event: EventContext | null = partial.event ?? null;
   if (!partial.event && (await getStripeBilling()).ok) event = await createEventContext({ now, alert });
@@ -288,7 +306,15 @@ export async function runBillingReconcile(
   const day = new Date(startedAt).toISOString().slice(0, 10);
   const dead = await store.deadStripeRows(new Date(startedAt - DEAD_ROW_WINDOW_MS).toISOString());
   result.deadRows = dead.length;
-  for (const row of dead) await alert("stripe_inbox_dead", { inbox_id: String(row.id), day });
+  // A failed alert save counts as a failed customer-sized error (the heartbeat says "partial") and the rest still run; the next run raises it again.
+  const raise: BillingAlert = async (kind, ids) => {
+    try {
+      await alert(kind, ids);
+    } catch {
+      result.failed += 1;
+    }
+  };
+  for (const row of dead) await raise("stripe_inbox_dead", { inbox_id: String(row.id), day });
 
   // The other billing route checks this one, and this one checks it. With nothing to bill there is nothing to stall.
   if (customers.length > 0) {
@@ -297,7 +323,7 @@ export async function runBillingReconcile(
       result.staleJob = true;
       // The stalled heartbeat's own timestamp names the episode: one alert per stall, and a stall in March is not swallowed
       // by the row from January. (A job that never ran is "never".)
-      await alert("billing_job_stale", { job: BILLING_JOB_HEARTBEAT_SCOPE, last_run_at: billingJob ?? "never" });
+      await raise("billing_job_stale", { job: BILLING_JOB_HEARTBEAT_SCOPE, last_run_at: billingJob ?? "never" });
     }
   }
 

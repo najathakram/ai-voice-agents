@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Papa from "papaparse";
 import { describe, expect, it } from "vitest";
-import { callsCsvFileName, callsCsvHeader, callsToCsv, csvPhone, csvTime } from "@/lib/csv";
+import { callsCsvFileName, callsCsvHeader, callsToCsv, csvPhone, csvTime, customersToCsv } from "@/lib/csv";
 import type { CallListItem } from "@/modules/calls/queries";
 
 const call = (over: Partial<CallListItem> = {}): CallListItem => ({
@@ -20,6 +20,16 @@ const call = (over: Partial<CallListItem> = {}): CallListItem => ({
   ...over,
 });
 const cells = (csv: string) => Papa.parse<string[]>(csv, { skipEmptyLines: true }).data;
+
+describe("customers CSV", () => {
+  it("escapes a formula cell that holds a line break (papaparse's own pattern stops at the first newline)", () => {
+    const item = (name: string) => ({ id: "x", name, phoneE164: null, email: null, address: null, lastActivityAt: "2026-12-09T01:18:00.000Z", current: null });
+    const rows = cells(customersToCsv([item('=HYPERLINK("http://example.test","a")\nsecond line'), item("+1\r\nx"), item("Plain\n=not a formula")], "America/New_York"));
+    expect(rows[1]?.[0]).toBe('\'=HYPERLINK("http://example.test","a")\nsecond line');
+    expect(rows[2]?.[0]).toBe("'+1\r\nx");
+    expect(rows[3]?.[0]).toBe("Plain\n=not a formula");
+  });
+});
 
 describe("calls CSV", () => {
   it("formula cells are escaped and phones are not mangled", () => {

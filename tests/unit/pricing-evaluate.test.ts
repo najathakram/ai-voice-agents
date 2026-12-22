@@ -115,3 +115,32 @@ describe("localDate", () => {
     expect(localDate(at("2027-01-01T05:00:00Z"), "Asia/Tokyo")).toBe("2027-01-01");
   });
 });
+
+describe("evaluatePrice: size bands without a quantity (F8)", () => {
+  const now = at("2026-12-01T18:00:00Z");
+  const tiers = [
+    rule({ id: "t1", unit: "job", minCents: 10000, maxCents: 10000, minQuantity: 1, maxQuantity: 10, validFrom: "2026-01-01" }),
+    rule({ id: "t2", unit: "job", minCents: 8000, maxCents: 8000, minQuantity: 11, maxQuantity: 50, validFrom: "2026-06-01" }),
+  ];
+
+  it("no quantity and two bands: no figure, the caller is asked for the quantity (the newest band is not quoted)", () => {
+    expect(evaluatePrice(tiers, "drain", undefined, now, LA)).toEqual({ ok: false, reason: "needs_info" });
+    expect(evaluatePrice(tiers, "drain", null, now, LA)).toEqual({ ok: false, reason: "needs_info" });
+  });
+
+  it("a quantity picks its own band", () => {
+    expect(evaluatePrice(tiers, "drain", 2, now, LA)).toMatchObject({ ok: true, minCents: 10000 });
+    expect(evaluatePrice(tiers, "drain", 20, now, LA)).toMatchObject({ ok: true, minCents: 8000 });
+  });
+
+  it("one band, or bands where only one is in date, is still quoted without a quantity", () => {
+    expect(evaluatePrice([tiers[0]!], "drain", undefined, now, LA)).toMatchObject({ ok: true, minCents: 10000 });
+    const expired = [{ ...tiers[0]!, validTo: "2026-09-30" }, tiers[1]!];
+    expect(evaluatePrice(expired, "drain", undefined, now, LA)).toMatchObject({ ok: true, minCents: 8000 });
+  });
+
+  it("a band beside a rule with no bounds is also not guessed", () => {
+    const base = rule({ id: "b", minCents: 12000, maxCents: 12000, validFrom: "2026-09-01" });
+    expect(evaluatePrice([tiers[0]!, base], "drain", undefined, now, LA)).toEqual({ ok: false, reason: "needs_info" });
+  });
+});

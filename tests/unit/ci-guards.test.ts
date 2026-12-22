@@ -112,17 +112,43 @@ describe("the page stamp guard (Q76)", () => {
     .map((f) => path.join("src", f).replaceAll("\\", "/"));
   const text = (f: string) => readFileSync(f, "utf8");
 
-  it("requireRoleNoPageCheck is used only by the 8 allowed files, and no database call takes its p_tenant_id from the sent id", () => {
-    const users = files.filter((f) => f !== "src/modules/tenancy/context.ts" && text(f).includes("requireRoleNoPageCheck(")).sort();
+  // One entry per use: `file#function`, the nearest exported function before the call. A second use in an allowed file
+  // (a new action that copies the call and skips the stamp) is a new entry, so the pinned list below changes.
+  const noPageCheckUses = (file: string, src: string): string[] => {
+    const names = [...src.matchAll(/export\s+(?:async\s+)?function\s+(\w+)/g)].map((m) => ({ at: m.index ?? 0, name: m[1] }));
+    return [...src.matchAll(/requireRoleNoPageCheck\(/g)].map((m) => {
+      const owner = names.filter((n) => n.at < (m.index ?? 0)).pop();
+      return `${file}#${owner?.name ?? "?"}`;
+    });
+  };
+
+  it("the no-page-check scan names each function, so a second use in an allowed file is caught", () => {
+    const planted = [
+      "export async function a() { await requireRoleNoPageCheck(ANY); }",
+      "export async function b() { await requireRoleNoPageCheck(ANY); }",
+    ].join("\n");
+    expect(noPageCheckUses("src/x.ts", planted)).toEqual(["src/x.ts#a", "src/x.ts#b"]);
+  });
+
+  it("every form that posts to the Google start route sends the page stamp (Q98)", () => {
+    const forms = files.filter((f) => text(f).includes('action="/api/integrations/google/start"'));
+    expect(forms.length).toBeGreaterThanOrEqual(2);
+    expect(forms.filter((f) => !text(f).includes('name="tenantId"'))).toEqual([]);
+  });
+
+  it("requireRoleNoPageCheck is used only by the 7 allowed functions, and no database call takes its p_tenant_id from the sent id", () => {
+    const users = files
+      .filter((f) => f !== "src/modules/tenancy/context.ts")
+      .flatMap((f) => noPageCheckUses(f, text(f)))
+      .sort();
     expect(users).toEqual([
-      "src/app/api/exports/calls/route.ts",
-      "src/app/api/exports/customers/route.ts",
-      "src/app/api/integrations/google/start/route.ts",
-      "src/modules/calls/recording-actions.ts",
-      "src/modules/customers/actions.ts",
-      "src/modules/measurement/actions.ts",
-      "src/modules/notifications/bell.ts",
-      "src/modules/scheduling/actions.ts",
+      "src/app/api/exports/calls/route.ts#GET",
+      "src/app/api/exports/customers/route.ts#GET",
+      "src/modules/calls/recording-actions.ts#renewRecordingLink",
+      "src/modules/customers/actions.ts#findCustomers",
+      "src/modules/measurement/actions.ts#recordSignalAction",
+      "src/modules/notifications/bell.ts#loadBellData",
+      "src/modules/scheduling/actions.ts#countBookedVisits",
     ]);
     // The sent id is only compared; every rpc keeps taking the open business from the verified session.
     expect(files.filter((f) => /\brequireRole\(/.test(text(f)) && /p_tenant_id:\s*(?:input|v|parsed\.data|raw)\.tenantId/.test(text(f)))).toEqual([]);

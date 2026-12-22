@@ -56,6 +56,7 @@ describe("Stripe adapter reads the official object shapes", () => {
       canceledAt: 1234567890,
       currentPeriodStart: 1896570518,
       currentPeriodEnd: 976287773,
+      trialEnd: 1234567890,
       priceIds: ["price_1PgafmB7WZ01zgkW6dKueIc5"],
       created: 1234567890,
     });
@@ -101,6 +102,13 @@ describe("Stripe adapter reads the official object shapes", () => {
     const { stripe: s2 } = adapter({ [`GET /v1/invoices/${inv.id}`]: () => json(bare) });
     expect((await s2.invoices.retrieve(inv.id as string)).payments).toBeNull();
     expect((await stripe.invoices.list({ customerId: customer, subscriptionId: subId })).map((i) => i.id)).toEqual([inv.id]);
+  });
+
+  it("Q99 trial: invoices.void posts to the void endpoint of that invoice", async () => {
+    const inv = fx("invoice");
+    const { stripe, seen } = adapter({ [`POST /v1/invoices/${inv.id}/void`]: () => json({ ...inv, status: "void" }) });
+    await stripe.invoices.void(inv.id as string);
+    expect(seen.map((r) => `${r.method} ${r.path}`)).toEqual([`POST /v1/invoices/${inv.id}/void`]);
   });
 
   it("refund, charge, invoice item, checkout session, portal session", async () => {
@@ -160,6 +168,31 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect(await stripe.billingPortalSessions.create({ customerId: customer, returnUrl: "https://a.test/r" }, key)).toEqual({ url: (fx("portal-session") as { url: string }).url });
     // Request side: the Idempotency-Key and the form field names are Stripe's own (a typo here would be a 400 from Stripe).
     expect(seen.find((r) => r.method === "POST" && r.path === "/v1/refunds")!.body).toContain("payment_intent=pi_1");
+  });
+
+  it("Q99 trial: Checkout sends subscription_data[trial_period_days], the setup item sends pricing[price] with the subscription, items list every page", async () => {
+    const item = fx("invoice-item");
+    const session = fx("checkout-session");
+    let page = 0;
+    const { stripe, seen } = adapter({
+      "POST /v1/checkout/sessions": () => json(session),
+      "POST /v1/invoiceitems": () => json(item),
+      "GET /v1/invoiceitems": () => json({ ...list([{ ...item, id: `ii_page${++page}` }]), has_more: page < 2 }),
+    });
+    const key = { idempotencyKey: "k1" };
+    const base = { customerId: customer, lineItems: [{ priceId: "price_1", quantity: 1 }], clientReferenceId: "t1", metadata: {}, allowPromotionCodes: false as const, successUrl: "https://a.test/s", cancelUrl: "https://a.test/c" };
+    await stripe.checkoutSessions.create({ ...base, trialPeriodDays: 7 }, key);
+    await stripe.checkoutSessions.create(base, key);
+    const [withTrial, without] = seen.filter((r) => r.path === "/v1/checkout/sessions");
+    expect(decodeURIComponent(withTrial!.body)).toContain("subscription_data[trial_period_days]=7");
+    expect(without!.body).not.toContain("subscription_data");
+    await stripe.invoiceItems.createForPrice({ customerId: customer, subscriptionId: subId, priceId: "price_setup", metadata: { setup_for_subscription: subId } }, key);
+    const body = decodeURIComponent(seen.find((r) => r.method === "POST" && r.path === "/v1/invoiceitems")!.body);
+    expect(body).toContain("pricing[price]=price_setup");
+    expect(body).toContain(`subscription=${subId}`);
+    expect(body).toContain(`metadata[setup_for_subscription]=${subId}`);
+    expect(body).not.toContain("amount=");
+    expect((await stripe.invoiceItems.list({ customerId: customer })).map((i) => i.id)).toEqual(["ii_page1", "ii_page2"]);
   });
 
   it("an error answer carries the code and status the adapter reports", async () => {
