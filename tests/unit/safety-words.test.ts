@@ -160,6 +160,57 @@ describe("safetyReason", () => {
     "the smoke alarm is not going off",
   ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
 
+  // Last round before the final review (PR 152).
+  it.each([
+    ["leaking gas", "gas_smell"],
+    ["it's leaking gas", "gas_smell"],
+    ["the gas line broke", "gas_smell"],
+    ["the gas line is broken", "gas_smell"],
+    ["we cut a gas line", "gas_smell"],
+    ["the gas pipe burst", "gas_smell"],
+    ["I see flames", "caller_emergency"],
+    ["there are flames", "caller_emergency"],
+    ["I passed out", "caller_emergency"],
+    ["she's passed out", "caller_emergency"],
+    ["my grandma passed out", "caller_emergency"],
+    ["he got shocked", "caller_emergency"],
+    ["I got shocked", "caller_emergency"],
+    ["we have fire alarms going off", "caller_emergency"],
+    ["we have fire alarms that are going off", "caller_emergency"],
+    ["we have fire sprinklers going off", "caller_emergency"],
+    ["the ceiling collapsed", "caller_emergency"],
+    ["our roof has collapsed", "caller_emergency"],
+    ["a wall collapsed", "caller_emergency"],
+    ["the floor collapsed", "caller_emergency"],
+  ])("%s -> %s", (text, reason) => expect(safetyReason(caller(text))).toBe(reason));
+
+  it.each([
+    "we have fire alarms that need testing",
+    "we have fire detectors that need testing",
+    "we have fire extinguishers that need service",
+    "we have fire sprinklers to inspect",
+    "there is a fire sprinkler leaking",
+    "we have fire trucks outside",
+    "we have fire codes to meet",
+    "my sewer line collapsed last month",
+    "the drain pipe collapsed",
+    "our fence collapsed",
+    "the sewer has collapsed",
+    "the shelves collapsed",
+    "the gutter collapsed",
+    "the drain collapsed",
+    "he passed out business cards",
+    "someone passed out flyers",
+    "I passed out some flyers",
+    "I was shocked by the price",
+    "I'm shocked at the bill",
+    "I got shocked by the price",
+    "I don't see flames",
+    "there are no flames",
+    "it's not leaking gas",
+    "the gas line is not broken",
+  ])("stays quiet: %s", (text) => expect(safetyReason(caller(text))).toBeNull());
+
   it("a very long turn stays fast: the negation is looked for just before the match only", () => {
     const started = performance.now();
     expect(safetyReason(caller("don't smell gas ".repeat(10_000)))).toBeNull();
