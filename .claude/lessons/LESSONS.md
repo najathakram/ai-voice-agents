@@ -26,8 +26,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 
 ## L-017 domain: every function that locks two related rows takes them in one order
 - Symptom: merge (contact, then jobs) against a stage change (job, then contact) deadlocked under 20 parallel rounds; a call linked during a merge landed on the merged-away contact.
-- Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix.
+- Lesson: lock the parent first everywhere (`private.lock_lead`), re-check after locking that the row is still what was read, and prove it with a parallel-rounds integration test that failed before the fix. "Write only if none exists" is one database step under a lock every writer takes, never a read and then a write from the application; decide whether the product means one per call or one per reason, because a uniqueness key with the reason in it does not give one per call.
 - Guard: tests/integration/customers.test.ts (merge versus link, merge versus stage, 20 rounds each).
+- Again (PR 168): two writers of an urgent flag could each read "none" and both write. Prove it by holding a lock that lets both read and stops both writing, then releasing it. Guard: supabase/tests/database/057_q117_one_urgent_alert.test.sql.
 
 ## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
 - Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
@@ -134,12 +135,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before a regression test counts, see it fail on the old code (revert the fix, or run both versions side by side); put a fake into a state only through its own methods, never by editing its data.
 - Guard: none (process); reviewers repeat the old-code run for every fix test.
 
-## L-069 domain: a transaction that updates a row twice locks that row's parents first
-- Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
-- Root cause: the second update of a visit in one transaction re-checks its foreign keys and takes KEY SHARE on the customer after the visit, the reverse of the house order (L-017).
-- Lesson: count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
-- Guard: tests/integration/scheduling-contact-locks.test.ts (confirm against hold and merge); the two sync writers are task Q33.
-
 ## L-080 process: anything that reports state from a checkout must say how far that checkout is from its remote
 - Symptom: the lead offered the owner three "next" items that main had finished days before; every status line in the session showed an old queue.
 - Root cause: the task hook read factory/TASKS.csv from CLAUDE_PROJECT_DIR, the main checkout, which sat 359 commits behind origin/main; an edit to the list in a worktree also never rewrote that worktree's board.
@@ -241,3 +236,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
 - Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
 - Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).
+
+## L-106 process: two PRs with no text conflict can still break each other's tests
+- Symptom: the review of PR 168 against the open PR 158 found tests that would break once both were in, with no merge conflict to show it.
+- Root cause: both changed the behaviour of the same function, and each was tested only against main without the other.
+- Lesson: before calling open PRs that touch the same function compatible, test-merge them and run the unit suite on the result.
+- Guard: none (process); the reviewer runs the merged tree.
