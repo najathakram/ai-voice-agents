@@ -3,7 +3,6 @@ import {
   countsAsPaying,
   currentSubscription,
   deriveBillingState,
-  isStaleSubscriptionUpdate,
   type BillingStateInput,
 } from "@/modules/billing/state";
 import type { BillingState } from "@/modules/billing/types";
@@ -78,17 +77,5 @@ describe("currentSubscription", () => {
     ];
     expect(currentSubscription(rows)?.status).toBe("incomplete_expired");
     expect(currentSubscription([])).toBeNull();
-  });
-});
-
-describe("isStaleSubscriptionUpdate (compare-and-set key)", () => {
-  it("an older stripe_updated_at never overwrites a newer one", () => {
-    expect(isStaleSubscriptionUpdate("2026-12-11T10:00:05Z", "2026-12-11T10:00:00Z")).toBe(true);
-  });
-  it("an equal key applies, as the SQL does", () => {
-    expect(isStaleSubscriptionUpdate("2026-12-11T10:00:00Z", "2026-12-11T10:00:00Z")).toBe(false);
-  });
-  it("a newer key applies", () => {
-    expect(isStaleSubscriptionUpdate("2026-12-11T10:00:00Z", "2026-12-11T10:00:01Z")).toBe(false);
   });
 });

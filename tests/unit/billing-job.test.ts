@@ -353,7 +353,7 @@ describe("/api/jobs/billing", () => {
     vi.doMock("@/integrations/stripe/client", () => ({ getStripeBilling: () => ({ ok: false, reason: "not_configured" }) }));
     vi.doMock("@/modules/billing/plan", () => ({ getActivePlan: async () => plan() }));
     vi.doMock("@/server/config", () => ({ getConfig: async () => ({}) })); // no stored values
-    vi.doMock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+    vi.doMock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
     return import("@/app/api/jobs/billing/route");
   }
   const req = (method: string, auth?: string) =>
@@ -363,8 +363,6 @@ describe("/api/jobs/billing", () => {
     ["POST without a secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST"))],
     ["POST with a wrong secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST", "Bearer nope"))],
     ["POST with the cron secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST", "Bearer cron-secret-synthetic"))],
-    ["GET without a secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.GET(req("GET"))],
-    ["GET with the job secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.GET(req("GET", "Bearer job-secret-synthetic"))],
   ])("%s gives 401 and runs nothing", async (_n, call) => {
     const route = await loadRoute();
     const res = await call(route);
@@ -378,8 +376,7 @@ describe("/api/jobs/billing", () => {
     const res = await route.POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ errors: 0, reconcileStale: false });
-    expect((await route.GET(req("GET", "Bearer cron-secret-synthetic"))).status).toBe(200);
-    expect(runJob).toHaveBeenCalledTimes(2);
+    expect(runJob).toHaveBeenCalledTimes(1); // tamper-ok: Q161 removed the GET run, so one run is left
   });
 });
 

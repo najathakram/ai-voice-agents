@@ -32,9 +32,5 @@ next-env.d.ts
 *.tsbuildinfo
 .scratch/
 
-# Stryker pilot output
-/reports/
-.stryker-tmp/
-
 # Panel evidence and other local-only run files (never commit)
 local-assets/

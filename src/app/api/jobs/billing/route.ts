@@ -16,14 +16,14 @@ import { createServiceClient } from "@/server/supabase-admin";
 
 /**
  * Billing job: books usage, sends usage alerts, closes periods and bills overage, runs the D4 setup fee refund steps, writes
- * its heartbeat and checks the reconcile job's. POST for our own schedulers (Bearer JOB_RUNNER_SECRET); GET for Vercel Cron
- * (Bearer CRON_SECRET). Emails platform admin alerts still undelivered to PLATFORM_ALERT_EMAIL and hands owner alerts that did not go out over again. Returns counts only (including undelivered_alerts). Without Stripe keys it still books usage and closes periods; it moves no money.
+ * its heartbeat and checks the reconcile job's. POST for our own schedulers (Bearer JOB_RUNNER_SECRET).
+ * Emails platform admin alerts still undelivered to PLATFORM_ALERT_EMAIL and hands owner alerts that did not go out over again. Returns counts only (including undelivered_alerts). Without Stripe keys it still books usage and closes periods; it moves no money.
  */
 /** The service hold can make several provider calls (Q104). */
 export const maxDuration = 300;
 
-async function run(request: NextRequest, secret: string | undefined) {
-  if (!hasBearer(request.headers, secret)) {
+export async function POST(request: NextRequest) {
+  if (!hasBearer(request.headers, serverEnv().JOB_RUNNER_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const service = createServiceClient();
@@ -46,12 +46,4 @@ async function run(request: NextRequest, secret: string | undefined) {
     now: () => new Date(),
   });
   return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
-}
-
-export async function POST(request: NextRequest) {
-  return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }
