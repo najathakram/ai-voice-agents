@@ -90,6 +90,7 @@ test("confirmation link opened in a fresh browser context lands on /setup with t
   try {
     const other = await fresh.newPage();
     await other.goto(link);
+    await other.getByRole("button", { name: "Continue" }).click();
     // /setup is built in its own change; what matters here is where /welcome sent the person and which business is open.
     await expect(other).toHaveURL(/\/setup$/);
     const { data: tenant } = await db().from("tenants").select("id, status").eq("name", business).single();
@@ -133,6 +134,7 @@ test("an invited address that signs up and confirms lands on /join with no new b
   try {
     const other = await fresh.newPage();
     await other.goto(link);
+    await other.getByRole("button", { name: "Continue" }).click();
     await expect(other).toHaveURL(/\/join$/);
     const { count } = await client.from("tenants").select("id", { count: "exact", head: true }).eq("name", business);
     expect(count).toBe(0);

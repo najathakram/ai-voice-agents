@@ -49,6 +49,11 @@ async function ErrorCard({
             Start again
           </Link>
         )}
+        {reason === "reset_invalid" && (
+          <Link href="/auth/forgot-password" className="text-sm underline underline-offset-4">
+            Ask for a new link
+          </Link>
+        )}
         {noAccess ? (
           <AuthSignOut />
         ) : (
