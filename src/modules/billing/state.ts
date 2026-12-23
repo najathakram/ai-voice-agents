@@ -79,12 +79,3 @@ export function currentSubscription<T extends { status: string; created_at: stri
   const newestFirst = [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return newestFirst.find((r) => !isTerminalSubscriptionStatus(r.status)) ?? newestFirst[0] ?? null;
 }
-
-/**
- * The compare-and-set rule of billing_apply_subscription, kept here so a unit test can pin it: an apply whose key is older
- * than the stored one changes nothing; an equal key applies (a re-fetch at the same instant is the same truth).
- * (The database is the judge; this is its readable twin.)
- */
-export function isStaleSubscriptionUpdate(storedKey: string | Date, incomingKey: string | Date): boolean {
-  return toMillis(storedKey) > toMillis(incomingKey);
-}

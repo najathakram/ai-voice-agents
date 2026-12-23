@@ -235,7 +235,7 @@ export const SCREEN: Record<string, string> = {
   yesCancel: "Yes, cancel the visit",
   keepIt: "Keep it",
   customersLoading: "Loading customers",
-  customersCapped: "Only the first 200 customers are listed.",
+  customersCapped: "Only the 200 customers with the most recent activity are listed.",
   cancelledToast: "Visit cancelled.",
   markDone: "Mark done",
   doneToast: "Marked done.",

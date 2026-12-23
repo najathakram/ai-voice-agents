@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { expectNoSeriousA11yViolations, resetFeedback, signalsSince, signIn } from "./helpers";
+import { expectNoSeriousA11yViolations, hydrated, resetFeedback, signalsSince, signIn } from "./helpers";
 import { loadWorld, serviceClient } from "./world";
 
 const world = loadWorld();
@@ -94,6 +94,16 @@ test("today: feedback shows as the card's need line, and Done then Undo records 
   await expect(status(page)).toContainText("Put back.");
   await expect.poll(async () => (await signalsSince(user.userId, since)).map((s) => `${s.signal}|${s.area}|${s.action}`)).toContain("undo_used|today|call.undo");
   expect(await focusIsBody(page)).toBe(false);
+});
+
+test("Q160: today: feedback that cannot reach the server says so in an alert", async ({ page }, info) => {
+  await page.goto(`/?call=${m.feedbackCallIds[who(info)]}`);
+  const open = page.getByRole("region", { name: "Call details" }).getByRole("button", { name: "Report a problem with this call" });
+  await hydrated(page, open);
+  await open.click();
+  await page.route("**/*", (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
+  await page.getByRole("group", { name: "What went wrong with this call" }).getByRole("button", { name: "Something else" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "That did not save. Try again." })).toBeVisible();
 });
 
 test("a failed save says so and records a save_failed signal", async ({ page }, info) => {

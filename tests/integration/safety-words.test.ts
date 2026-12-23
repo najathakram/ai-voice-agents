@@ -107,7 +107,7 @@ describe("two writers of one call's urgent flag (Q117)", () => {
   }
   /** The post-call job's check on its own, for a conversation with these caller words. */
   const check = (conv: string, words: string) =>
-    raiseSafetyWordUrgent(db, t.tenantId, { providerConversationId: conv, turns: [{ seq: 0, speaker: "caller", text: words }] } as never);
+    raiseSafetyWordUrgent(db, t.tenantId, { providerConversationId: conv, turns: [{ seq: 0, speaker: "caller", text: words }], unread: [] } as never);
   const reasons = async (conv: string) => (await urgentIntents(conv)).map((i) => i.reason).sort();
   const alertReasons = async (conv: string) => (await alerts(conv)).map((a) => a.reason).sort();
 

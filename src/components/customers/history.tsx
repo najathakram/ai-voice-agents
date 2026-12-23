@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { addNote, deleteNote, editNote, mergeContacts, restoreNote, unmergeContact } from "@/modules/customers/actions";
 import { useCustomerActions } from "./context";
 import { failureMessage } from "./messages";
@@ -105,6 +106,7 @@ function AddNote({ contactId, leadId }: { contactId: string; leadId: string | nu
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  useUnsavedGuard(body.trim() !== "");
 
   function save() {
     if (pending) return;
@@ -159,6 +161,7 @@ function NoteItem({ h, refocusRef }: { h: HistoryVM; refocusRef: React.RefObject
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const editId = `note-edit-${h.id}`;
+  useUnsavedGuard(editing && body.trim() !== (h.body ?? "").trim());
 
   function save() {
     if (pending) return;

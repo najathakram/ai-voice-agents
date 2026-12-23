@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectNoSeriousA11yViolations, signIn } from "./helpers";
+import { expectNoSeriousA11yViolations, hydrated, signIn } from "./helpers";
 import { loadWorld } from "./world";
 
 const world = loadWorld();
@@ -60,6 +60,16 @@ test("owner sees own calls, transcript, and can set follow-up", async ({ page },
   await expect(shown.locator('a[href="tel:+15550100222"]')).toHaveText("(555) 010-0222");
   await expect(shown.getByText("after 4", { exact: true })).toBeVisible();
   await expectNoSeriousA11yViolations(page);
+});
+
+test("Q160: a follow-up change that cannot reach the server says so in an alert", async ({ page }) => {
+  await signIn(page, world.ownerA);
+  await page.goto(`/calls/${world.bookedCallId}`);
+  const flag = page.getByRole("button", { name: "Flag for follow-up" });
+  await hydrated(page, flag);
+  await page.route(`**/calls/${world.bookedCallId}`, (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await flag.click();
+  await expect(page.getByRole("alert").filter({ hasText: "That change could not be saved. Try again." })).toBeVisible();
 });
 
 test("another tenant's owner cannot see or open tenant A calls", async ({ page }, info) => {

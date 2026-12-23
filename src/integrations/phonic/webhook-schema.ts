@@ -27,15 +27,35 @@ export const ToolCalls = z
   .catch(null);
 
 const ConversationItem = z.object({
-  item_idx: z.number().int().nonnegative().optional(),
-  role: z.enum(["user", "assistant"]),
+  item_idx: z.number().int().nonnegative().optional().catch(undefined),
+  role: z.enum(["user", "assistant", "unread"]),
   live_transcript: z.string().nullish(),
   post_call_transcript: z.string().nullish(),
   redacted_transcript: z.string().nullish(),
-  started_at: z.string().nullish(),
-  duration_ms: z.number().nonnegative().nullish(),
+  started_at: z.string().nullish().catch(null),
+  // An odd length reads as none: the line keeps its words.
+  duration_ms: z.number().nonnegative().nullish().catch(null),
   tool_calls: ToolCalls,
 });
+
+/**
+ * The one line check, for the webhook and the REST read. A line that does not read becomes `unread` (our own role) and the
+ * call is kept: its words are checked and never stored in the transcript, and its tool names stay. A line with no `item_idx`
+ * is numbered by its place in what Phonic sent.
+ */
+export function readLines(conversationId: string, lines: unknown[]): z.output<typeof ConversationItem>[] {
+  let leftOut = 0;
+  const read = lines.flatMap((raw, index): z.output<typeof ConversationItem>[] => {
+    const line = ConversationItem.safeParse(raw);
+    if (line.success) return [{ ...line.data, item_idx: line.data.item_idx ?? index }];
+    leftOut += 1;
+    const odd = (raw ?? {}) as Record<string, unknown>;
+    const words = [odd.redacted_transcript, odd.post_call_transcript, odd.live_transcript].find((t): t is string => typeof t === "string" && t.trim() !== "");
+    return [{ item_idx: index, role: "unread", live_transcript: words, tool_calls: ToolCalls.parse(odd.tool_calls) }];
+  });
+  if (leftOut) console.error(`phonic_lines_left_out ${leftOut} ${conversationId}`);
+  return read;
+}
 
 const ConversationRef = z.object({
   id: z.string().regex(/^conv_[0-9a-zA-Z-]{8,}$/, "unexpected conversation id format"),
@@ -49,13 +69,13 @@ export const ConversationEndedPayload = z.object({
   data: z.object({
     conversation: ConversationRef.extend({
       summary: z.string().nullish(),
-      duration_ms: z.number().nonnegative().nullish(),
+      duration_ms: z.number().nonnegative().nullish().catch(null),
       audio_url: z.string().nullish(),
       started_at: z.string().nullish(),
       ended_at: z.string().nullish(),
       ended_by: z.string().nullish(),
-      items: z.array(ConversationItem).default([]),
-    }),
+      items: z.array(z.unknown()).default([]),
+    }).transform((c) => ({ ...c, items: readLines(c.id, c.items) })),
     call_info: CallInfo,
   }),
 });

@@ -322,9 +322,8 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
     });
     try {
       const running = pipeline();
-      // A safety tool's whole pipeline (sign-in, record, intent, alert) is registered to outlive the response from the start, so a
-      // slow read cannot lose the intent and the alert after the caller has heard the line.
-      if (safe || def.notSaved) void later(() => running.then(() => undefined, () => undefined));
+      // The whole pipeline is registered to outlive the response from the start, so work behind a slow step still finishes.
+      void later(() => running.then(() => undefined, () => undefined));
       return await Promise.race([running, late]);
     } catch {
       return respond(failure());

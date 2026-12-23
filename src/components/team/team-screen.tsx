@@ -326,7 +326,7 @@ export function TeamScreen({ canEdit, members, invitations, invitesHeld = false,
             onUndo={async () => {
               const undo = undoRef.current;
               setToast(null);
-              if (undo) await undo();
+              if (undo) await undo().catch(() => show(teamMessage("failed"), { failure: true }));
             }}
             onDismiss={() => setToast(null)}
           />

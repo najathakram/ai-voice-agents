@@ -101,8 +101,8 @@ insert into res select 't1', public.appointment_type_save(pg_temp.ta(), null, 'S
 insert into res select 't2', public.appointment_type_save(pg_temp.ta(), null, 'Quick look', 30, 0, 0, 0, 30);
 insert into res select 't3', public.appointment_type_save(pg_temp.ta(), null, 'Planned job', 60, 0, 0, 10080, 60);
 select is(pg_temp.new_audit(), 'appointment_type.created,appointment_type.created,appointment_type.created', 'audit: three appointment_type.created rows');
--- t2 may only be done by s1
-insert into res select 'st', public.staff_types_set(pg_temp.ta(), (select (j ->> 'id')::uuid from res where k = 's1'), array[(select (j ->> 'id')::uuid from res where k = 't2')]);
+-- s1 does t1 only
+insert into res select 'st', public.staff_types_set(pg_temp.ta(), (select (j ->> 'id')::uuid from res where k = 's1'), array[(select (j ->> 'id')::uuid from res where k = 't1')]);
 select is(pg_temp.new_audit(), 'staff.types_set', 'audit: staff.types_set');
 reset role;
 create temp table ids (k text primary key, v uuid);
@@ -263,7 +263,7 @@ select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1'), pg_temp.slot(3, '17:30')), '{"error": "outside_hours"}'::jsonb, 'a visit that ends after closing is outside_hours');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1'), date_trunc('minute', now() - interval '2 hours')), '{"error": "in_past"}'::jsonb, 'the past is in_past');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1'), pg_temp.slot(40, '10:00')), '{"error": "too_far"}'::jsonb, 'beyond the horizon is too_far');
-select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s2'), pg_temp.id('t2'), pg_temp.slot(3, '10:00')), '{"error": "staff_unavailable"}'::jsonb, 'a person who does not do that kind of visit is staff_unavailable');
+select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t2'), pg_temp.slot(3, '10:00')), '{"error": "staff_unavailable"}'::jsonb, 'a person ticked for other types only is staff_unavailable, also when nobody is ticked for this one');
 select is(public.appointment_hold(pg_temp.ta(), '99999999-9999-4999-8999-999999999999', pg_temp.id('t1'), pg_temp.slot(3, '13:00')), '{"error": "staff_unavailable"}'::jsonb, 'an unknown person is staff_unavailable');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), '99999999-9999-4999-8999-999999999999', pg_temp.slot(3, '13:00')), '{"error": "invalid"}'::jsonb, 'an unknown visit type is invalid');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t1'), pg_temp.slot(3, '13:00') + interval '30 seconds'), '{"error": "invalid"}'::jsonb, 'a start with seconds is invalid');
@@ -784,7 +784,7 @@ select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s4'), pg_temp.id('t1
 select is(public.staff_set_active(pg_temp.ta(), pg_temp.id('s4'), true) ->> 'active', 'true', 'and can be activated again');
 select is(public.appointment_type_set_active(pg_temp.ta(), pg_temp.id('t3'), false) ->> 'active', 'false', 'a visit type can be switched off');
 select is(public.appointment_hold(pg_temp.ta(), pg_temp.id('s1'), pg_temp.id('t3'), pg_temp.slot(15, '10:00')), '{"error": "invalid"}'::jsonb, 'and then cannot be booked');
-select is(public.staff_types_set(pg_temp.ta(), pg_temp.id('s1'), array[pg_temp.id('t1')]) -> 'previous_type_ids' ->> 0, pg_temp.id('t2')::text, 'staff_types_set returns the previous list for Undo');
+select is(public.staff_types_set(pg_temp.ta(), pg_temp.id('s1'), '{}') -> 'previous_type_ids' ->> 0, pg_temp.id('t1')::text, 'staff_types_set returns the previous list for Undo');
 reset role;
 select is(pg_temp.new_audit(), 'staff.created,staff.active_set,staff.active_set,appointment_type.active_set,staff.types_set', 'audit: one row per settings write');
 

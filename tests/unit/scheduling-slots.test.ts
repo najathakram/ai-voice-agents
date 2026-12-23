@@ -3,14 +3,12 @@ import { Temporal } from "temporal-polyfill";
 import {
   computeSlots,
   computeSlotsReport,
-  explainConflict,
   hoursProblems,
   insideOpeningHours,
-  nextFreeSlots,
-  nextFreeSlotsReport,
   type BusyBlock,
   type SlotInput,
 } from "@/modules/scheduling/slots";
+import { firstStarts } from "@/modules/scheduling/voice";
 
 const TZ = "America/New_York";
 const weekdays = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, opens: "08:00", closes: "17:00" }));
@@ -167,31 +165,6 @@ describe("what is offered is what the database accepts", () => {
   });
 });
 
-describe("next free times and why a time is taken", () => {
-  it("returns the earliest times across people, soonest first", () => {
-    const i = input({
-      staff: [A, B],
-      busy: [{ staffId: A, start: "2026-12-10T13:00:00Z", end: "2026-12-10T15:00:00Z", source: "visit" }],
-    });
-    const next = nextFreeSlots(i, 3);
-    expect(next).toHaveLength(3);
-    expect(next[0]).toEqual({ staffId: B, start: "2026-12-10T13:00:00.000Z" });
-    expect(next.map((n) => n.start)).toEqual([...next.map((n) => n.start)].sort());
-  });
-
-  it("names the blocking visit, the person's next times, and who else is free at that time", () => {
-    const busy: BusyBlock[] = [{ staffId: A, start: "2026-12-10T15:00:00Z", end: "2026-12-10T17:00:00Z", source: "visit", appointmentId: "v1" }];
-    const { from: _f, to: _t, ...rest } = input({ staff: [A, B], busy });
-    void _f;
-    void _t;
-    const why = explainConflict(rest, { staffId: A, start: "2026-12-10T15:30:00.000Z", suggestions: 2 });
-    expect(why.conflicts.map((c) => c.appointmentId)).toEqual(["v1"]);
-    expect(why.nextForStaff).toHaveLength(2);
-    expect(why.nextForStaff.every((x) => Date.parse(x) > Date.parse("2026-12-10T15:30:00Z"))).toBe(true);
-    expect(why.freeAtThatTime).toEqual([B]);
-  });
-});
-
 describe("H11: bad stored hours never throw and are reported", () => {
   const bad = [
     { weekday: 4, opens: "10:00", closes: "09:00" },
@@ -218,15 +191,25 @@ describe("H11: bad stored hours never throw and are reported", () => {
     expect(r.externalUnavailable).toBe(true);
     expect(r.hoursProblems).toHaveLength(4);
     expect(computeSlotsReport(input()).externalUnavailable).toBe(false);
-    const n = nextFreeSlotsReport(input({ externalUnavailable: true }), 2);
-    expect(n.externalUnavailable).toBe(true);
-    expect(n.slots).toHaveLength(2);
+  });
+});
+
+describe("firstStarts (Q147o)", () => {
+  // 2026-12-10, New York is UTC-5: 08:00, 08:30, 09:00, 14:00 and 14:30 local, over two people.
+  const at = (hhmm: string) => `2026-12-10T${hhmm}:00.000Z`;
+  const slots = { a: [at("13:00"), at("13:30"), at("19:30")], b: [at("13:00"), at("14:00"), at("19:00")] };
+  const starts = (from: string | null) => firstStarts(slots, "America/New_York", from);
+
+  it("gives the first three distinct starts at or after the time the caller can do", () => {
+    expect(starts("12:00")).toEqual([at("19:00"), at("19:30")]);
+    expect(starts("08:30")).toEqual([at("13:30"), at("14:00"), at("19:00")]);
   });
 
-  it("explainConflict repeats externalUnavailable", () => {
-    const { from: _f, to: _t, ...rest } = input({ externalUnavailable: true });
-    void _f;
-    void _t;
-    expect(explainConflict(rest, { staffId: A, start: "2026-12-10T15:30:00.000Z", suggestions: 1 }).externalUnavailable).toBe(true);
+  it("reads a one digit hour as that hour in the morning", () => {
+    expect(starts("9:00")).toEqual([at("14:00"), at("19:00"), at("19:30")]);
+  });
+
+  it.each([null, "", "afternoon", "2pm", "25:00", "9", "9:0"])("ignores anything that is not HH:MM: %j", (from) => {
+    expect(starts(from)).toEqual([at("13:00"), at("13:30"), at("14:00")]);
   });
 });

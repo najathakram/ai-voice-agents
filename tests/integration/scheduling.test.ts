@@ -323,6 +323,47 @@ describe("what the engine reports", () => {
     nextDay();
   });
 
+  it("the free times and the database agree on who can do a visit type", async () => {
+    async function newType(name: string): Promise<string> {
+      const r = await owner.client.rpc("appointment_type_save", {
+        p_tenant_id: a.tenantId,
+        p_type_id: null,
+        p_name: name,
+        p_duration_minutes: 60,
+        p_buffer_before_minutes: 0,
+        p_buffer_after_minutes: 0,
+        p_min_lead_minutes: 0,
+        p_horizon_days: 90,
+      });
+      expect(r.error).toBeNull();
+      return (r.data as { id: string }).id;
+    }
+    const [typeA, typeB, typeC] = [await newType("Tick A"), await newType("Tick B"), await newType("Tick C")];
+    const [none, forA, forC] = [await newStaff(false), await newStaff(false), await newStaff(false)];
+    for (const [staffId, ticked] of [[forA, typeA], [forC, typeC]] as const) {
+      const r = await owner.client.rpc("staff_types_set", { p_tenant_id: a.tenantId, p_staff_id: staffId, p_type_ids: [ticked] });
+      expect(r.data).toHaveProperty("previous_type_ids");
+    }
+    const base = Date.parse(slot(15)); // read the clock once: midnight UTC must not move the day mid-test
+    const at = (hour: number) => new Date(base + (hour - 15) * 3600_000).toISOString();
+    const dayStart = at(3);
+    const dayEnd = at(27);
+
+    for (const [staffId, appointmentTypeId, hour, can] of [
+      [none, typeA, 14, true], // nothing ticked, though another person is ticked for A
+      [forA, typeA, 15, true],
+      [forC, typeA, 16, false], // ticked for another type only
+      [forA, typeB, 17, false], // the same, and nobody is ticked for B
+      [none, typeB, 18, true],
+    ] as const) {
+      const startsAt = at(hour);
+      const report = await freeSlots(owner.client, resolver, a.tenantId, { appointmentTypeId, from: dayStart, to: dayEnd, staffId, applyLeadTime: false });
+      const held = await holdVisit(deps(), { tenantId: a.tenantId, staffId, appointmentTypeId, startsAt });
+      expect([hour, (report.slots[staffId] ?? []).includes(startsAt), held.ok || held.code]).toEqual([hour, can, can || "staff_unavailable"]);
+    }
+    nextDay();
+  });
+
   it("open items lists tentative visits; setup loads", async () => {
     const s = await newStaff(false);
     const h = await hold(s, slot());

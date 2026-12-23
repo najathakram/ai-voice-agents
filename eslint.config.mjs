@@ -15,8 +15,6 @@ export default defineConfig([
     "test-results/**",
     "supabase/.temp/**",
     ".scratch/**",
-    ".stryker-tmp/**",
-    "reports/**",
     "src/lib/database.types.ts",
   ]),
 ]);
