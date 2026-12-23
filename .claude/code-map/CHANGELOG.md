@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-22** Q162 (chore/q162-unused-code-out): code nothing uses is gone (two lib helpers, screen parts, exports, the Stryker pilot); each job route's POST does its own check. No migration. INDEX, core.md and area rows.
 - **2026-12-22** Q163 (chore/q163-faster-checks): CI parts run side by side (checks, integration, browser in 2 shards per project); the required `verify` and `e2e (...)` only collect results. No migration. core.md.
 - **2026-12-22** Q161 (chore/q161-one-job-key): the job routes take POST with `JOB_RUNNER_SECRET` only; their GET run and `CRON_SECRET` are removed (`GET /api/jobs/ops?metrics=1` stays). pause.md, measurement.md, ops.md, google.md.
 - **2026-12-22** Q157 (fix/q157-alerts-reach-a-person): a visit given up on and a calendar that stopped answering alert the owner; a dead email or push worker is resent; staff are told of unsaved calls or texts per business. Two migrations. texts.md, ops.md, billing.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q117 (fix/q117-one-urgent-alert): migration 20261221130000 adds `conversation_intents.from_safety_check`, a per-call lock in `urgent_intent_service` (the receptionist's flag takes the check's over) and `urgent_intent_check_service` for calls/safety-words.ts. core.md, receptionist.md.
 - **2026-12-22** Q127 (fix/q127-team-removed-person): change role, remove and Undo remove answer `member_gone` for a proven owner on `not_found`; the remove confirmation says when the person stays bookable (`loadBookableUserIds`, `removeNotice`). No migration. team.md.
 - **2026-12-22** Q119 (fix/q119-setup-price-drift): `ensureSetupItem` charges only the amount the Checkout recorded; a setup Price that no longer equals it creates nothing and alerts `setup_item_late` (`reason=price_mismatch`); `setupPriceMatches` exported from checkout.ts. No migration. billing.md.
-- **2026-12-21** Q118 (fix/q118-lost-click): a tap on a not-yet-hydrated phone customer page no longer lands on something else: `customer-detail.tsx` skips its scroll-to-form effect when the hydration runs inside the tap. shots-bugs1-shell takes its own worker number (q95-walkthrough held `phone(2)`). Map: core.md.
 
 Older entries: `git log -- .claude/code-map`
