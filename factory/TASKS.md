@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-280 tasks: 11 in progress; 24 waiting on the owner; 21 queued; 0 waiting for the merge; 224 done.
+280 tasks: 10 in progress; 24 waiting on the owner; 21 queued; 0 waiting for the merge; 225 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (11)
+## In progress (10)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -21,7 +21,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 8 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2027-01-03 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
 | 9 | Q132 | First payment: compare the setup amount inside the database, and repair a sweep that died before its alerts | A wrong setup amount is held in the same transaction that records the payment; a payment recorded by a sweep that died still raises new_business_paid; a replay compares with the amount recorded for that payment. One migration, pgTAP, tests that fail first. Before production | IN_PROGRESS | Q129 | 3h | 2026-12-24 | Priority 1. Opus review of PR 173 (PASS at 2efc98a7782db7c9056cfbb9d18bcf3a01407ac1); src/modules/billing/events.ts, src/modules/billing/reconcile.ts, billing_record_first_payment. Notes: today no money can leave without an admin's approval; before Stripe T... |
 | 10 | Q157 | Every failed call, alert, booking and billing job reaches a person | As ruled by the panel record 2026-12-22-nothing-fails-silently | IN_PROGRESS | nothing | 1d | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; first part: PR 197 merged ba5eff74 (2026-12-22/23); its migrations are not on staging yet. Part B (billing job mail, branch fix/q157b-billing-job-mail, dc1807de) and part C (failed renewal, fix/q1... |
-| 11 | Q162 | Remove code and packages nothing uses | Only code without a product caller is deleted, all checks green | IN_PROGRESS | nothing | 4h | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; built and reviewed (PASS); uploading 2026-12-23 |
 
 ## Waiting on the owner (24)
 
@@ -78,7 +77,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | NOT_STARTED | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
 | 21 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
 
-## Done (224)
+## Done (225)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -305,4 +304,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 221 | Q159 | A person with no visit types ticked can take every type, in the database too | As ruled by the panel record 2026-12-22-visit-type-rule | DONE | nothing | 4h | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 194 merged f990fd56 (2026-12-22/23); migration 20261222030000 is not on staging yet (owner yes) |
 | 222 | Q160 | Screens say when a save failed, and ask before typed text is lost | A request that throws returns the screen to the true state with a failure message; failures are not shown as success; the Google leftover link opens the visit's own day; leaving a page inside the app asks when text is unsaved; New visit lists the most recent customers first; tests | DONE | nothing | 1d | 2026-12-24 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 195 merged 540018ce (2026-12-22/23); screens not tried by hand in a browser |
 | 223 | Q161 | One key opens the job routes | The unused second way to start jobs and its secret are gone from code, key screen and runbook; ADR-005 updated; tests | DONE | nothing | 4h | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; PR 198 merged 8326993d (2026-12-22/23); a leftover hosting-scheduler key is no longer read |
-| 224 | Q163 | Checks on a pull request finish in about 7 minutes | Same tests, same required names, measured before and after | DONE | nothing | 1d | 2027-01-15 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; PR 199 merged 87a00cc7 (2026-12-22/23); same tests and required check names; first run: tests done after 7 min 43 s, whole run 10 min 49 s with runner queueing, against 10.2 to 11.5 min be... |
+| 224 | Q162 | Remove code and packages nothing uses | Only code without a product caller is deleted, all checks green | DONE | nothing | 4h | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; built and reviewed (PASS); uploading 2026-12-23; PR 200 merged 0d222191 (2026-12-23 02:26 UTC); no behaviour change, no migration |
+| 225 | Q163 | Checks on a pull request finish in about 7 minutes | Same tests, same required names, measured before and after | DONE | nothing | 1d | 2027-01-15 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; PR 199 merged 87a00cc7 (2026-12-22/23); same tests and required check names; first run: tests done after 7 min 43 s, whole run 10 min 49 s with runner queueing, against 10.2 to 11.5 min be... |
