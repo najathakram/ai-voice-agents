@@ -379,3 +379,45 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
 - Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
 - Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).
+
+## L-062 security: a role rule held only by the screen or the action is not enforced
+- Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
+- Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
+- Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
+- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
+
+## L-044 testing: SQL that no one has run is not reviewed
+- Symptom: two migrations passed two read-only reviews, then failed to parse on the first real apply: `as $` and `$;` where `$$` was meant, and pgTAP expectations that no run had checked.
+- Root cause: the builders were told not to start a database stack (laptop load), so the only parse of the SQL was the reviewers' eyes; a lone `$` reads like a typo-free line.
+- Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
+- Guard: S4 review-db-2, review-final and review-fixes apply all migrations in a throwaway supabase/postgres container; CI runs pgTAP on every push.
+
+## L-056 domain: a time written after waiting for a lock is never earlier than a time another writer committed
+- Symptom: CI on 0559d3c: under parallel pause, resume and schedule calls, pause_resume failed the check `ended_at >= started_at` (23514).
+- Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
+- Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
+- Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
+
+## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
+- Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
+- Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
+- Lesson: every read a destructive plan depends on fails closed: an error aborts that pass with zero writes and counts an error; a key missing from an answer is unknown (plan nothing for it), and only the row's own explicit null means "none". Prove it by injecting the error and asserting zero deletes.
+- Guard: tests/unit/scheduling-reconcile-errors.test.ts; `visitsFor` in src/modules/scheduling/sync.ts.
+
+## L-038 testing: a test that writes a field by hand hides that production never writes it
+- Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
+- Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
+- Lesson: for every column a rule reads, at least one test must produce that column through the real write path, never by direct insert. An alert or message is tested through the real steps in the order the worker runs them, counting what each person gets: a passing status has already fired, and calling the notify function by hand does not show it.
+- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail. The real write path means the RPC or worker production calls.
+- Again (PR 152): turning alerts on by default exposed a second, false email for a booked visit, raised by a status a later step overwrites. Guard: the email counts per real flow in tests/integration/voice-booking.test.ts.
+
+## L-051 domain: a language or feature gate is one function, called at every output path, with a test per path
+- Symptom: review 1 of S3 found unreviewed Spanish fixed lines in the compiled agent prompt and in two tool routes, while the flag that said "Spanish off" was correct. A route test passed against a nonexistent column because the fixture never published the version it read.
+- Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
+- Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
+- Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
+
+## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
+- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
+- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
+- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.

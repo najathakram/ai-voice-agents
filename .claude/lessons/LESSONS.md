@@ -31,11 +31,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/integration/customers.test.ts (merge versus link, merge versus stage, 20 rounds each).
 - Again (PR 168): two writers of an urgent flag could each read "none" and both write. A uniqueness key with the reason in it does not give one per call. Prove it by holding a lock that lets both read and stops both writing, then releasing it. Guard: supabase/tests/database/057_q117_one_urgent_alert.test.sql.
 
-## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
-- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
-- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
-- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
-
 ## L-019 domain: never overwrite what you know about an outside system; append it
 - Symptom: the scheduling engine failed three independent reviews in a row, each on a new path that lost which event was on which calendar through which connection (a move overwrote the old event id; a revert ran after the new event existed) or treated an unproven outcome as known.
 - Lesson: facts about an external resource go in an append-only record; what should exist is derived from our own row, never stored twice. When review keeps finding one more path, change the structure instead of patching the path. Before writing to a provider object found by name, check it is the same kind of object as ours, not only that it points at our address.
@@ -75,36 +70,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: `visible` filter in tests/e2e/shell-bugs1.spec.ts A8 and tests/e2e/customers.spec.ts:15; in CI each Playwright project has its own runner.
 - Again (PR 161): the hidden second copy has a cause that can be removed. React client-renders a not-yet-revealed boundary when a context above it changes, so the page is in the DOM twice and the server HTML is wasted. Do not keep a value that changes right after hydration (media query, online state, storage) in a context above a Suspense boundary; read it in the component that draws it. Guard: tests/e2e/streamed-page.spec.ts.
 
-## L-038 testing: a test that writes a field by hand hides that production never writes it
-- Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
-- Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
-- Lesson: for every column a rule reads, at least one test must produce that column through the real write path, never by direct insert. An alert or message is tested through the real steps in the order the worker runs them, counting what each person gets: a passing status has already fired, and calling the notify function by hand does not show it.
-- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail. The real write path means the RPC or worker production calls.
-- Again (PR 152): turning alerts on by default exposed a second, false email for a booked visit, raised by a status a later step overwrites. Guard: the email counts per real flow in tests/integration/voice-booking.test.ts.
-
 ## L-042 testing: data a spec changes belongs to the Playwright worker, not to the project name
 - Symptom: with `--repeat-each=10` on mobile, 14 of 100 runs of tests/e2e/shell-bugs1.spec.ts failed (duplicate phone number 23505 in the name-search test, the pane showing "Not sorted yet" instead of the older call's reason, an unexpected `?pane=` in the URL). In CI the same shapes appear as rare one-off reds.
 - Root cause: rows were keyed by project ("desktop" or "mobile") and by fixed phone numbers. Two workers running the same test, or two specs sharing the Today group rows, changed each other's data, so a pass alone proved nothing (L-026 was applied per spec, not per worker).
 - Lesson: a spec that creates or changes rows takes them from the worker-scoped `mine` fixture; name and phone assertions use `mine`, never a literal number.
 - Guard: tests/e2e/fixtures.ts (phone numbers come from the worker's own slot, rows are removed when the worker ends, a crashed worker's stale rows are cleared at start); tests/e2e/shell-bugs1.spec.ts passes `--repeat-each=3` on both projects with 2 workers. Pending: the other specs (today, today-race, refresh, customers, measurement, shots) still use project-keyed rows from `world`.
-
-## L-044 testing: SQL that no one has run is not reviewed
-- Symptom: two migrations passed two read-only reviews, then failed to parse on the first real apply: `as $` and `$;` where `$$` was meant, and pgTAP expectations that no run had checked.
-- Root cause: the builders were told not to start a database stack (laptop load), so the only parse of the SQL was the reviewers' eyes; a lone `$` reads like a typo-free line.
-- Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
-- Guard: S4 review-db-2, review-final and review-fixes apply all migrations in a throwaway supabase/postgres container; CI runs pgTAP on every push.
-
-## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
-- Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
-- Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
-- Lesson: every read a destructive plan depends on fails closed: an error aborts that pass with zero writes and counts an error; a key missing from an answer is unknown (plan nothing for it), and only the row's own explicit null means "none". Prove it by injecting the error and asserting zero deletes.
-- Guard: tests/unit/scheduling-reconcile-errors.test.ts; `visitsFor` in src/modules/scheduling/sync.ts.
-
-## L-051 domain: a language or feature gate is one function, called at every output path, with a test per path
-- Symptom: review 1 of S3 found unreviewed Spanish fixed lines in the compiled agent prompt and in two tool routes, while the flag that said "Spanish off" was correct. A route test passed against a nonexistent column because the fixture never published the version it read.
-- Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
-- Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
-- Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
 
 ## L-050 testing: an e2e test types into a controlled field only after React has hydrated it
 - Symptom: CI on 1b7dbec: the pause confirm line kept its default text and the scheduling "standard week" confirm never opened; both failed again on retry, and passed locally.
@@ -114,18 +84,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Again (PR 169): React hydrates an untouched server-drawn part synchronously on `pointerdown`, so a mount effect scrolled the page under the finger and the tap landed elsewhere. Skip the move when the effect runs inside an input event, and test it by holding hydration and clicking. Guard: tests/e2e/streamed-page.spec.ts.
 - Again (PR 175): a customer merged elsewhere made a streamed pane redirect on refresh, closing an open dialog and losing the typed text. Guard: tests/e2e/customers.spec.ts "Q118".
 - Again (Q145): a test paused React where the message was sent, so one already in flight was still delivered. Guard: tests/e2e/streamed-page.spec.ts.
-
-## L-056 domain: a time written after waiting for a lock is never earlier than a time another writer committed
-- Symptom: CI on 0559d3c: under parallel pause, resume and schedule calls, pause_resume failed the check `ended_at >= started_at` (23514).
-- Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
-- Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
-- Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
-
-## L-062 security: a role rule held only by the screen or the action is not enforced
-- Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
-- Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
-- Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
-- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
 
 ## L-066 testing: a test for a fix is run against the old code before it counts
 - Symptom: PR 27 was green with a new test for the stuck-calendar fix, but the test also passed without the fix.
@@ -254,3 +212,45 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: only one of the two fields that mean "ending" was read, and a "no matching row" answer returned normally.
 - Lesson: check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
 - Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
+
+## L-108 integrations: a new tool field joins the publish comparison
+- Symptom: two new flags on the voice tools could differ at the provider with publish seeing no change (Q154).
+- Root cause: publish compares a listed set of fields.
+- Lesson: a new tool field must join the publish comparison.
+- Guard: none (process).
+
+## L-109 domain: a last retry is not stricter than the normal path
+- Symptom: the last read of a call with no full snapshot could leave it without a transcript (PR 193).
+- Root cause: the repair look asked for more than the first read did.
+- Lesson: a last retry must not be stricter than the normal path.
+- Guard: tests/integration/reconcile.test.ts.
+
+## L-110 domain: an expired lease in a final state drops work silently
+- Symptom: an alert whose worker died was never sent again (PR 197).
+- Root cause: an expired lease ended in a final state that nobody reads.
+- Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
+- Guard: the integration and pgTAP cases of PR 197.
+
+## L-111 security: a one-time link is used by a press
+- Symptom: a mail system that opened an invitation or reset link used it up.
+- Root cause: opening the link signed in.
+- Lesson: a one-time link is used by a press, never by opening it.
+- Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.
+
+## L-112 domain: a rule kept in app and database is compared by one test
+- Symptom: the screen offered free times the database would refuse (PR 194).
+- Root cause: the same rule was written twice with different answers.
+- Lesson: a rule kept in both app and database needs one test through the real write path comparing both answers.
+- Guard: the integration test comparing free times with what the database accepts, and pgTAP 005.
+
+## L-113 domain: a screen that changes before asking treats a throw like a no
+- Symptom: a change that never reached the server stayed on screen as saved (PR 195).
+- Root cause: only a refusal was handled, not a thrown request.
+- Lesson: a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
+- Guard: the "Q160" e2e tests (calls, measurement, settings-scheduling).
+
+## L-114 domain: a check that decides about money sits in the writing statement
+- Symptom: a wrong setup amount was recorded as eligible and held only by a second call (PR 173, PR 174).
+- Root cause: the check and the write were two steps.
+- Lesson: a check that decides about money belongs in the statement that writes the row.
+- Guard: none until PR 174 merges, then tests/unit/billing-events.test.ts.
