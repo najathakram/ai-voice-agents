@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { SITE_REWRITES } from "./src/lib/site-host";
 
 /**
  * CSP as a second layer behind React escaping (review F7). Scripts keep 'unsafe-inline' because
@@ -41,6 +42,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   poweredByHeader: false,
+  async rewrites() {
+    return { beforeFiles: SITE_REWRITES, afterFiles: [], fallback: [] };
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
