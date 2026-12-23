@@ -10,7 +10,7 @@ vi.mock("@/modules/ops/metrics", () => ({
   fetchOpsMetricsService: (...a: unknown[]) => metrics(...a),
 }));
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
-vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
 
 const { POST, GET } = await import("@/app/api/jobs/ops/route");
 const req = (method: string, auth?: string, query = "") =>
