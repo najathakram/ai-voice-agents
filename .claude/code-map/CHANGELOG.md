@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-22** Q161 (chore/q161-one-job-key): the job routes take POST with `JOB_RUNNER_SECRET` only; their GET run and `CRON_SECRET` are removed (`GET /api/jobs/ops?metrics=1` stays). pause.md, measurement.md, ops.md, google.md.
 - **2026-12-22** Q157 (fix/q157-alerts-reach-a-person): a visit given up on and a calendar that stopped answering alert the owner; a dead email or push worker is resent; staff are told of unsaved calls or texts per business. Two migrations. texts.md, ops.md, billing.md.
 - **2026-12-22** Q158 (fix/q158-email-links-continue): email links open a page with a Continue button and only the press uses the link; new reset password template (`supabase/templates/recovery.html`); own words for a dead reset link and a link that could not be opened. No migration. team.md, core.md.
 - **2026-12-22** Q156 + Q160 (fix/q160-failed-saves-say-so): staff get same-day times and a visit booked on a call starts its notes `Caller: <name>`; a save that does not reach the server says so; alert switches save one at a time; typed text is guarded until saved, also on links and history notes; the New visit list takes the most recently active customers, A to Z. No migration. appointments-ui.md, scheduling.md, texts.md, settings.md, measurement.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q119 (fix/q119-setup-price-drift): `ensureSetupItem` charges only the amount the Checkout recorded; a setup Price that no longer equals it creates nothing and alerts `setup_item_late` (`reason=price_mismatch`); `setupPriceMatches` exported from checkout.ts. No migration. billing.md.
 - **2026-12-21** Q118 (fix/q118-lost-click): a tap on a not-yet-hydrated phone customer page no longer lands on something else: `customer-detail.tsx` skips its scroll-to-form effect when the hydration runs inside the tap. shots-bugs1-shell takes its own worker number (q95-walkthrough held `phone(2)`). Map: core.md.
 - **2026-12-22** PR 152 final word-list commit (11169ff): every mention of a collapse flags again; the rule that kept some collapsed objects quiet is removed (calls/safety-words.ts). core.md unchanged.
-- **2026-12-21** Q94 part 4, Q115, Q126 (fix/q126-after-stop-rule): `foreignTool` (another tool type is a conflict in publish, restore and repair); `NotifyResult` gains `not_stored` and `createBillingAlert` raises only then; hold alert key `:unchecked`; stopped Today says "No calls to show.". billing.md, receptionist.md. No migration.
 
 Older entries: `git log -- .claude/code-map`
