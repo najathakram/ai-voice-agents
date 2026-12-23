@@ -1293,8 +1293,17 @@ describe("the sweep tells the owner of a failed renewal when the webhook was los
     expect(h.alerts).toEqual([]);
   });
 
-  it("two open invoices: the oldest one is named (Stripe lists newest first)", async () => {
-    expect((await sweep([open("in_3"), open("in_2"), invoice({ id: "in_1" })])).alerts).toEqual([told("in_2")]);
+  it("an older invoice still open and already reported: the sweep names the newer failed renewal", async () => {
+    const invoices = [open("in_3"), open("in_2")]; // newest first
+    const h = harness({
+      stripe: {
+        invoices: { retrieve: async () => open("in_2"), list: async () => invoices },
+        subscriptions: { retrieve: async () => sub({ status: "past_due" }), list: async () => [] },
+      },
+    });
+    await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
+    await runBillingReconcile({ store: reconcileStore(), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    expect(h.alerts).toEqual([told("in_2"), told("in_3")]);
   });
 
   it("a failed invoice list counts against that business only", async () => {

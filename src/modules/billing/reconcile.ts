@@ -285,7 +285,7 @@ async function reconcileCustomer(
   for (const sub of summaries) {
     if (sub.status !== "past_due") continue;
     const invoices = await event.stripe.invoices.list({ customerId: customer.stripe_customer_id, subscriptionId: sub.stripe_subscription_id });
-    const open = invoices.filter((i) => i.status === "open").at(-1); // newest first: the oldest open one
+    const open = invoices.find((i) => i.status === "open"); // newest first: an older one already reported must not hide it
     if (open) await event.alert("payment_failed", { tenant_id: customer.tenant_id, invoice_id: open.id });
   }
   return { recorded, failed };
