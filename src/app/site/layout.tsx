@@ -3,7 +3,7 @@ import { SiteFooter, SiteHeader } from "@/components/site/site-chrome";
 
 export const metadata: Metadata = {
   title: { absolute: "oiee: a virtual receptionist for the calls you can't pick up" },
-  description: "oiee answers your business phone when you can't, takes the details, books the visit into your Google Calendar and tells you about urgent calls. $299 a month.",
+  description: "oiee answers your business phone when you can't, takes the details and tells you about urgent calls. $299 a month.",
   robots: { index: true, follow: true },
 };
 
