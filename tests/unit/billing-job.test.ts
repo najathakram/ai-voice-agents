@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { audienceFor, createBillingAlert, lapseAlertKey, createRecordingNotifier, notificationForAlert } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
 import type { StripeBilling } from "@/integrations/stripe/billing";
+import { createStrictStripeFake } from "@/integrations/stripe/fake";
 import { runBillingJob, runLapseAlerts, type BillingJobDeps, type HeartbeatStore, type LapseStore } from "@/modules/billing/job";
 import {
   BILLING_JOB_HEARTBEAT_SCOPE,
@@ -12,7 +13,7 @@ import {
 
 const RECONCILE_INTERVAL_MS = BILLING_RECONCILE_INTERVAL_MINUTES * 60_000;
 import type { OverageStore } from "@/modules/billing/overage";
-import type { RefundStore } from "@/modules/billing/refund";
+import type { RefundRow, RefundStore } from "@/modules/billing/refund";
 import type { UsageStore } from "@/modules/billing/usage";
 import type { LapsedServiceStore } from "@/modules/billing/lapsed-service";
 
@@ -269,6 +270,75 @@ describe("the billing job", () => {
       },
     });
     expect((await runBillingJob(d)).errors).toBe(1);
+  });
+});
+
+describe("a failed step inside a step's own summary is seen", () => {
+  const TEN = "11111111-1111-4111-8111-111111111111";
+  const boom = async (): Promise<never> => {
+    throw new Error("down");
+  };
+  const ALERT = { kind: "billing_attention", tenantId: null, subjectId: null, dedupeKey: "billing_job_errors:2026-12-20" };
+  const approved: RefundRow = {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", tenantId: TEN, state: "approved", windowEndsAt: "2026-12-15T10:00:00.000Z",
+    proposedAt: null, decidedAt: null, amountCents: 100, amountSource: "setup_line", holdReason: null, stripeRefundId: null,
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    payment: { paymentIntentId: "pi_one", chargeId: "ch_one", currency: "usd", setupLineCents: 100, setupTaxCents: 0, amountCapturedCents: 100, amountRefundedCents: 0, paidAt: "2026-12-01T10:00:00.000Z", disputed: false },
+  };
+  const ended = {
+    id: "p1", tenantId: TEN, periodStart: "2026-11-01T00:00:00Z", periodEnd: "2026-12-01T00:00:00Z", usedSeconds: 60, allowanceMinutes: 100,
+    overageCentsPerMinute: 10, overageMinutes: null, overageCents: null, overageState: "open", stripeInvoiceItemId: null, stripeInvoiceId: null,
+    stripeCustomerId: null, stripeSubscriptionId: null, subscriptionStatus: "active",
+  } as unknown as Awaited<ReturnType<OverageStore["listClosable"]>>[number];
+
+  it.each<[string, () => Partial<BillingJobDeps>]>([
+    [
+      "an approved refund whose Stripe call throws",
+      () => ({
+        refund: { ...emptyRefund, listRows: async (states) => (states.includes("approved") ? [approved] : []) },
+        stripe: createStrictStripeFake({ charges: { retrieve: boom } }).stripe,
+      }),
+    ],
+    ["usage booking that fails for a business", () => ({ usage: { ...emptyUsage, listTenantsToBook: async () => [TEN], bookCalls: boom } })],
+    ["a period that cannot be closed", () => ({ overage: { ...emptyOverage, listClosable: async () => [ended], closePeriod: boom } })],
+  ])("%s: the heartbeat says errors:1 and a person is told once that day", async (_n, over) => {
+    const { d, notifier, hb } = deps(over());
+    expect((await runBillingJob(d)).errors).toBe(1);
+    expect(hb.writes[0]?.result).toBe("errors:1");
+    expect(notifier.sent).toEqual([ALERT]);
+  });
+
+  it("a failing step records billing_job_errors:<day> before the mail step", async () => {
+    const order: string[] = [];
+    const { d } = deps({
+      lapse: { listGraceOver: boom },
+      notifier: { notify: async (n) => (order.push(n.dedupeKey), "not_connected") },
+      emailPlatformAlerts: async () => (order.push("email"), { sent: 1, failed: 0, configured: true }),
+    });
+    await runBillingJob(d);
+    expect(order).toEqual(["billing_job_errors:2026-12-20", "email"]);
+  });
+
+  it("no Stripe key and no work: not_configured, no alert; mail trouble alone raises none either", async () => {
+    const off = deps({ stripe: null });
+    await runBillingJob(off.d);
+    expect(off.hb.writes[0]?.result).toBe("not_configured");
+    expect(off.notifier.sent).toEqual([]);
+    const mail = deps({ emailPlatformAlerts: async () => ({ sent: 0, failed: 1, configured: true }), countUndelivered: boom });
+    await runBillingJob(mail.d);
+    expect(mail.notifier.sent).toEqual([]);
+  });
+
+  it("an overage alert that cannot be saved is one error, not two", async () => {
+    const billing = { ...ended, overageState: "billing" as const, stripeCustomerId: "cus_one", stripeInvoiceItemId: "ii_one", stripeInvoiceId: "in_one" };
+    const { d } = deps({
+      overage: { ...emptyOverage, listInStates: async (states) => (states.length === 1 ? [billing] : []) },
+      stripe: createStrictStripeFake({ invoices: { retrieve: async () => ({ status: "void" }) as never } }).stripe,
+      notifier: createRecordingNotifier("not_stored"),
+    });
+    const r = await runBillingJob(d);
+    expect(r.overage).toMatchObject({ errors: 1 });
+    expect(r.errors).toBe(1);
   });
 });
 
