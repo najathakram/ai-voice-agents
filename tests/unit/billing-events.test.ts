@@ -1062,7 +1062,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
   });
 
-  it("trialing to past_due: the webhook raises exactly one payment_failed, and the sweep then adds nothing", async () => {
+  it("trialing to past_due: the webhook and then the sweep raise payment_failed under one dedupe key", async () => {
     const failed = invoice({ id: "in_7", status: "open", billingReason: "subscription_cycle", amountPaidCents: 0, paidAt: null, payments: null });
     const h = harness({
       stripe: {
@@ -1075,7 +1075,8 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const summary = { id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status: "past_due", created_at: "2026-12-01T00:00:00.000Z", current_period_start: "2026-12-08T00:00:00.000Z", payment: null };
     const store = { listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }], putState: async () => undefined, listSubscriptionSummaries: async () => [summary], deadStripeRows: async () => [], heartbeatOf: async () => new Date(NOW).toISOString() };
     await runBillingReconcile({ store, event: h.deps, alert: h.deps.alert, now: () => NOW });
-    expect(h.alerts.map((a) => a.kind)).toEqual(["payment_failed"]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["payment_failed", "payment_failed"]);
+    expect(new Set(h.alerts.map((a) => notificationForAlert(a.kind, a.ids).dedupeKey)).size).toBe(1);
   });
 
   it("an active subscription whose trial just ended is not 'first payment missing' within three hours, and is after them", async () => {
@@ -1253,6 +1254,84 @@ describe("invoice.payment_failed", () => {
     });
     await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
     expect(h.alerts).toHaveLength(0);
+  });
+});
+
+describe("the sweep tells the owner of a failed renewal when the webhook was lost", () => {
+  // Recorded long ago, so the alert repair step has nothing to do.
+  const paid = { id: "pay_1", invoice_id: "in_1", currency: "usd", charge_id: null, payment_intent_id: null, created_at: "2026-10-01T00:00:00.000Z", setup_line_cents: null, refund_state: null, hold_reason: null };
+  const summary = (status: string) => ({ id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status, created_at: "2026-10-01T00:00:00.000Z", current_period_start: "2026-12-01T00:00:00.000Z", payment: paid });
+  const open = (id: string) => invoice({ id, status: "open", billingReason: "subscription_cycle", amountPaidCents: 0, paidAt: null, payments: null });
+  const told = (invoiceId: string, tenantId = TENANT_A) => ({ kind: "payment_failed", ids: { tenant_id: tenantId, invoice_id: invoiceId } });
+  const reconcileStore = (over: Partial<ReconcileStore> = {}): ReconcileStore => ({
+    listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }],
+    putState: async () => undefined,
+    listSubscriptionSummaries: async () => [summary("past_due")],
+    deadStripeRows: async () => [],
+    heartbeatOf: async () => new Date(NOW).toISOString(),
+    ...over,
+  });
+  async function sweep(invoices: StripeInvoice[], status = "past_due") {
+    const h = harness({ stripe: { subscriptions: { list: async () => [] }, invoices: { list: async () => invoices } } });
+    await runBillingReconcile({ store: reconcileStore({ listSubscriptionSummaries: async () => [summary(status)] }), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    return h;
+  }
+
+  it("the sweep alone tells the owner, from that subscription's open invoice", async () => {
+    const h = await sweep([open("in_2"), invoice({ id: "in_1" })]);
+    expect(h.alerts).toEqual([told("in_2")]);
+    expect(h.fake.callsOf("invoices.list").map((c) => c.args)).toEqual([[{ customerId: "cus_A", subscriptionId: "sub_1" }]]);
+  });
+
+  it("past_due with no open invoice raises nothing", async () => {
+    expect((await sweep([invoice({ id: "in_1" })])).alerts).toEqual([]);
+  });
+
+  it("an active subscription costs no invoice list", async () => {
+    const h = await sweep([open("in_2")], "active");
+    expect(h.fake.callsOf("invoices.list")).toHaveLength(0);
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("an older invoice still open and already reported: the sweep names the newer failed renewal", async () => {
+    const invoices = [open("in_3"), open("in_2")]; // newest first
+    const h = harness({
+      stripe: {
+        invoices: { retrieve: async () => open("in_2"), list: async () => invoices },
+        subscriptions: { retrieve: async () => sub({ status: "past_due" }), list: async () => [] },
+      },
+    });
+    await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
+    await runBillingReconcile({ store: reconcileStore(), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    expect(h.alerts).toEqual([told("in_2"), told("in_3")]);
+  });
+
+  it("a failed invoice list counts against that business only", async () => {
+    const h = harness({
+      customers: { cus_A: TENANT_A, cus_B: TENANT_B },
+      stripe: {
+        subscriptions: { list: async () => [] },
+        invoices: {
+          list: async ({ customerId }: { customerId: string }) => {
+            if (customerId === "cus_A") throw new StripeApiError("api_error", 500);
+            return [open("in_2")];
+          },
+        },
+      },
+    });
+    const states: Array<[string, string]> = [];
+    const result = await runBillingReconcile({
+      store: reconcileStore({
+        listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }, { tenant_id: TENANT_B, stripe_customer_id: "cus_B" }],
+        putState: async (scope, state) => void states.push([scope, state.lastResult]),
+      }),
+      event: h.deps,
+      alert: h.deps.alert,
+      now: () => NOW,
+    });
+    expect(h.alerts).toEqual([told("in_2", TENANT_B)]);
+    expect(result.failed).toBe(1);
+    expect(states).toEqual([[TENANT_A, "error"], [TENANT_B, "ok"], ["billing-reconcile-job", "partial"]]);
   });
 });
 
