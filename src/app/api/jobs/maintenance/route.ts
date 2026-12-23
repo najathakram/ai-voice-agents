@@ -7,8 +7,8 @@ import { serverEnv } from "@/server/env";
 import { createServiceClient } from "@/server/supabase-admin";
 
 /**
- * Housekeeping: removes usage signals older than 180 days, settles recordings still pending after 26 hours and removes Google connect states that expired more than a day ago. POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
- * GET for Vercel Cron (Bearer CRON_SECRET). Returns counts only.
+ * Housekeeping: removes usage signals older than 180 days, settles recordings still pending after 26 hours and removes Google connect states that expired more than a day ago. POST for our own schedulers (Bearer JOB_RUNNER_SECRET).
+ * Returns counts only.
  */
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
@@ -29,8 +29,4 @@ async function run(request: NextRequest, secret: string | undefined) {
 
 export async function POST(request: NextRequest) {
   return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }

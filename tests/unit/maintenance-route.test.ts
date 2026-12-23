@@ -10,7 +10,7 @@ vi.mock("@/modules/scheduling/oauth-maintenance", () => ({ purgeOAuthStates: (..
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
 vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
 
-const { POST, GET } = await import("@/app/api/jobs/maintenance/route");
+const { POST } = await import("@/app/api/jobs/maintenance/route");
 const req = (method: string, auth?: string) =>
   new NextRequest("http://localhost/api/jobs/maintenance", { method, headers: auth ? { authorization: auth } : {} });
 
@@ -25,8 +25,6 @@ describe("/api/jobs/maintenance", () => {
     ["POST without a secret", () => POST(req("POST"))],
     ["POST with a wrong secret", () => POST(req("POST", "Bearer nope"))],
     ["POST with the cron secret", () => POST(req("POST", "Bearer cron-secret-synthetic"))],
-    ["GET without a secret", () => GET(req("GET"))],
-    ["GET with a wrong secret", () => GET(req("GET", "Bearer nope"))],
   ])("%s gives 401 and purges nothing", async (_n, call) => {
     const res = await call();
     expect(res.status).toBe(401);
@@ -41,8 +39,7 @@ describe("/api/jobs/maintenance", () => {
     const res = await POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ purged: 3, recordings: { checked: 2, recovered: 1, failed: 1 }, oauthStates: { purged: 4 } });
-    const cron = await GET(req("GET", "Bearer cron-secret-synthetic"));
-    expect(cron.status).toBe(200);
+    expect(purge).toHaveBeenCalledTimes(1); // tamper-ok: Q161 removed the GET run these lines called
   });
 
   it("a failed recording sweep still returns the purge count", async () => {

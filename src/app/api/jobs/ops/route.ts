@@ -8,7 +8,7 @@ const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 /**
  * Ops job, every minute: recompute the Delayed snapshot once and purge processed inbox rows older than 30 days.
- * POST for our own schedulers (Bearer JOB_RUNNER_SECRET); GET for Vercel Cron (Bearer CRON_SECRET). Counts only.
+ * POST for our own schedulers (Bearer JOB_RUNNER_SECRET). Counts only.
  * One step failing never hides the other: the next run looks again.
  */
 async function run(request: NextRequest, secret: string | undefined) {
@@ -33,11 +33,11 @@ export async function POST(request: NextRequest) {
 }
 
 /**
- * GET with the cron secret is the cron run. GET `?metrics=1` is the metrics JSON for an outside monitor and needs
- * the job secret (the cron secret never reads metrics). Aggregates only, never cached.
+ * GET `?metrics=1` is the metrics JSON for an outside monitor and needs the job secret. Aggregates only, never cached.
+ * Any other GET is 405: the job runs by POST.
  */
 export async function GET(request: NextRequest) {
-  if (request.nextUrl.searchParams.get("metrics") !== "1") return run(request, serverEnv().CRON_SECRET);
+  if (request.nextUrl.searchParams.get("metrics") !== "1") return new NextResponse(null, { status: 405, headers: { Allow: "POST" } });
   if (!hasBearer(request.headers, serverEnv().JOB_RUNNER_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }

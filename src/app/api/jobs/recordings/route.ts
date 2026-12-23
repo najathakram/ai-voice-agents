@@ -20,8 +20,8 @@ const MAX_DURATION_SECONDS = 300;
 const LOOP_SECONDS = 45;
 
 /**
- * Copies recordings one at a time for about LOOP_SECONDS (the last copy may run on), or until the queue is empty (lane `job`). POST for our own schedulers (Bearer JOB_RUNNER_SECRET);
- * GET for Vercel Cron (Bearer CRON_SECRET). Returns counts only, never an id or a link.
+ * Copies recordings one at a time for about LOOP_SECONDS (the last copy may run on), or until the queue is empty (lane `job`). POST for our own schedulers (Bearer JOB_RUNNER_SECRET).
+ * Returns counts only, never an id or a link.
  */
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
@@ -39,8 +39,4 @@ async function run(request: NextRequest, secret: string | undefined) {
 
 export async function POST(request: NextRequest) {
   return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }
