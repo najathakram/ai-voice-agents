@@ -19,9 +19,9 @@ import type { PlatformEmailSummary } from "./platform-alerts";
 
 /**
  * The Stripe reconcile sweep (red team F1). A webhook can be lost outright: we ACK once the event is in the inbox, and a
- * dead row is never sent again. So per linked customer this lists subscriptions, the first invoice and refunds from
- * Stripe and feeds them through the SAME handlers and RPCs the webhooks use, so a second apply is a no-op. It also alerts
- * on dead Stripe inbox rows and on a stalled billing job, and writes its own heartbeat.
+ * dead row is never sent again. So per linked customer this lists subscriptions, the first invoice, refunds and a failed
+ * renewal from Stripe and feeds them through the SAME handlers and RPCs the webhooks use, so a second apply is a no-op.
+ * It also alerts on dead Stripe inbox rows and on a stalled billing job, and writes its own heartbeat.
  */
 
 /**
@@ -252,7 +252,7 @@ async function reconcileCustomer(
         failed = true;
       }
     } else if (
-      // past_due with no payment is a failed first charge (a trial's end): invoice.payment_failed already told staff, once.
+      // past_due with no payment is a failed first charge (a trial's end): the owner is told by invoice.payment_failed, or by step 5.
       sub.status === "active" &&
       // The wait starts when the first charge was due: for a trial that is its end, not the day the card was saved.
       startedAt - Math.max(created, due) > (due > created ? TRIAL_FIRST_PAYMENT_GRACE_MS : FIRST_PAYMENT_GRACE_MS)
@@ -271,14 +271,22 @@ async function reconcileCustomer(
 
   // 4. A run that recorded a first payment may have died before its alerts: raise them again (the keys dedupe), for payments
   // recorded in the last 7 days. The payment's own setup fee row must still read as the payment left it, so a person's
-  // decision raises no go-live alert: with no setup line that is only not_offered or held setup_line_missing. Last, so a
-  // failure here holds nothing else up.
+  // decision raises no go-live alert: with no setup line that is only not_offered or held setup_line_missing. After the passes
+  // above, so a failure here holds none of them up.
   for (const sub of summaries) {
     const pay = sub.payment;
     if (!pay || startedAt - Date.parse(pay.created_at) > ALERT_REPAIR_WINDOW_MS) continue;
     const state = pay.refund_state;
     const asLeft = !state || state === "not_offered" || (pay.setup_line_cents ? state === "eligible" || state === "held" : pay.hold_reason === "setup_line_missing");
     if (asLeft) await replayPaymentAlerts(event, customer.tenant_id, sub.stripe_subscription_id, pay);
+  }
+
+  // 5. A renewal that failed while the webhook was lost: the owner is told here, with the webhook's own key, so never twice.
+  for (const sub of summaries) {
+    if (sub.status !== "past_due") continue;
+    const invoices = await event.stripe.invoices.list({ customerId: customer.stripe_customer_id, subscriptionId: sub.stripe_subscription_id });
+    const open = invoices.filter((i) => i.status === "open").at(-1); // newest first: the oldest open one
+    if (open) await event.alert("payment_failed", { tenant_id: customer.tenant_id, invoice_id: open.id });
   }
   return { recorded, failed };
 }
