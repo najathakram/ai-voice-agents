@@ -68,9 +68,17 @@ describe("F1 callback tool: the customer comes from the caller id", () => {
     expect(named(SERVICE_RPC.callbackRequest)[0]!.args).toMatchObject({ p_callback_e164: "+15550100098" });
   });
 
-  it("no spoken number: the caller id is both the customer and the callback number", async () => {
+  it("no spoken number: the customer comes from the caller id, and the request row is given no number (Q148)", async () => {
     await post({ reason: "quote" }, CALLER);
     expect(named(SERVICE_RPC.leadUpsertForConversation)[0]!.args).toMatchObject({ p_caller_e164: CALLER, p_fields: { callback_e164: CALLER } });
+    expect(named(SERVICE_RPC.callbackRequest)[0]!.args).toMatchObject({ p_callback_e164: null });
+  });
+
+  it("a later request without a number sends none, so the database keeps the one asked for; a new number is sent (Q148)", async () => {
+    await post({ reason: "quote", callback_number: "(555) 010-0098" }, CALLER);
+    await post({ reason: "quote", best_time: "after 4" }, CALLER);
+    await post({ reason: "quote", callback_number: "(555) 010-0097" }, CALLER);
+    expect(named(SERVICE_RPC.callbackRequest).map((r) => r.args.p_callback_e164)).toEqual(["+15550100098", null, "+15550100097"]);
   });
 
   it("caller id withheld: the spoken number stands in, as before (no job made by the route)", async () => {

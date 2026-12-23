@@ -82,3 +82,55 @@ test("Opening hours (Q71): a reload with an unsaved change asks first; with noth
   await day.click();
   expect(await reload()).toEqual(["beforeunload"]);
 });
+
+const LEAVE = "Leave this page? What you typed is not saved.";
+
+/** Taps "Calls" in the app's own navigation and reports what was asked; `stay` says No to the question. */
+function linkTapper(page: Page) {
+  let asked: string[] = [];
+  let answer = false;
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    void (answer ? d.accept() : d.dismiss());
+  });
+  return async (choice: "stay" | "leave") => {
+    asked = [];
+    answer = choice === "leave";
+    await page.getByRole("link", { name: "Calls", exact: true }).filter({ visible: true }).first().click();
+    return asked;
+  };
+}
+
+test("Q160: a link to another page asks first, once, with a next step and job details typed", async ({ page }, info) => {
+  const tap = linkTapper(page);
+  const step = await openNextStep(page, customerOf(info));
+  const details = page.getByRole("region", { name: "Customer details" });
+  await step.click();
+  await step.press("End");
+  await step.pressSequentially(" and more");
+  await details.getByRole("button", { name: /^Edit what they want/ }).click();
+  const work = details.getByLabel("Work", { exact: true });
+  await work.fill("Typed work");
+  expect(await tap("stay")).toEqual([LEAVE]);
+  await expect(page).toHaveURL(/\/customers/);
+  await expect(step).toHaveValue(/ and more$/);
+  await expect(work).toHaveValue("Typed work");
+  expect(await tap("leave")).toEqual([LEAVE]);
+  await expect(page).toHaveURL(/\/calls$/);
+});
+
+test("Q160: Business: a link asks while a new name is unsaved, and not when nothing was typed", async ({ page }) => {
+  const tap = linkTapper(page);
+  await signIn(page, world.ownerA);
+  await page.goto("/settings/business");
+  const name = page.getByLabel("Business name");
+  await hydrated(page, name);
+  const saved = await name.inputValue();
+  await name.fill(`${saved} typed`);
+  expect(await tap("stay")).toEqual([LEAVE]);
+  await expect(name).toHaveValue(`${saved} typed`);
+  // Back to what is saved: nothing to lose, so no question.
+  await name.fill(saved);
+  expect(await tap("stay")).toEqual([]);
+  await expect(page).toHaveURL(/\/calls$/);
+});

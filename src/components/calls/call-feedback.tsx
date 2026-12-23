@@ -57,7 +57,7 @@ export function CallFeedback({ callId, mine }: { callId: string; mine: FeedbackR
     setBusy(false);
     if (!r.ok) {
       recordSignal("save_failed", area, "call.feedback");
-      notify?.(failureMessage(r.code));
+      notify?.(failureMessage(r.code), { failure: true });
       return;
     }
     setCurrent(next);

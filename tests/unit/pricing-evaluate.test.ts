@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluatePrice, localDate } from "@/modules/pricing/evaluate";
+import { priceSentence } from "@/modules/receptionist/say";
 import type { PriceRule } from "@/modules/receptionist/types";
 
 const LA = "America/Los_Angeles";
@@ -69,6 +70,12 @@ describe("evaluatePrice", () => {
     const rules = [rule({ unit: "sq_ft", minCents: 400, maxCents: 600, minQuantity: 1, maxQuantity: 5000 })];
     const r = evaluatePrice(rules, "drain", 800, at("2026-06-01T18:00:00Z"), LA);
     expect(r).toMatchObject({ ok: true, minCents: 400, maxCents: 600 });
+  });
+
+  // Heard by a caller who said "three of them": the words must not sound like the total for all three.
+  it("a per job price asked for a quantity of 3 is still said per job", () => {
+    const r = evaluatePrice([rule({ unit: "job", minCents: 120000, maxCents: 180000, maxQuantity: 10 })], "drain", 3, at("2026-06-01T18:00:00Z"), LA);
+    expect(r.ok && priceSentence("en", r.minCents, r.maxCents, r.unit, r.assumptions)).toBe("It's 1200 to 1800 dollars per job.");
   });
 
   it("the newest start date wins when two approved rules are valid", () => {

@@ -14,6 +14,8 @@ const REFUSALS = [
   /\b(don['’]?t|do\s+not|didn['’]?t)\s+(want|like)\s+(\w+\s+){0,4}?(?<!\b(an?|some|the|old|audio|video|cameras?|system|your(?!\s+recording\s+(me|us|of\s+(me|us|my|our|this))\b)|another)\s)record(ing\b(?!\s+(system|quality|wrong|equipment|gear|studio))|ed\b(?!\s+(system|quality|wrong|messages?|calls?)))/i,
   /\b(don['’]?t|do\s+not)\s+want\s+(you|anyone|anybody)\s+(guys\s+)?to\s+(record|keep|save)(\s+(me|us|it|this|that|(this|my|the|our)\s+(call|voice|conversation)))?(?=\s*([.,!?;:]|$|please\b))/i,
   /\b(not\s+(ok|okay|comfortable|happy|fine)\s+with\s+being|refuse\s+to\s+be)\s+recorded\b/i,
+  // The object is the call itself, and the clause ends there: anything more ("by the doorbell", "twice") is another subject.
+  /\bnot\s+(ok|okay|comfortable|happy|fine)\s+with\s+(this|(this|the|my|our)\s+(call|conversation))\s+being\s+recorded\b(?=\s*([.,!?;:]|$|(please|today|right\s+now|at\s+all|but|so\s+please|thank|thanks|sorry)\b))/i,
   /\b(rather|prefer)\s+(you\s+)?(not|didn['’]?t|don['’]?t)\s+(to\s+)?(be\s+)?record(ed|ing)?\b/i,
   /\b(can|could|would|will)\s+you\s+(please\s+)?not\s+record\b/i,
   /\b(don['’]?t|do\s+not)\s+(want\s+you\s+to\s+)?(keep|save|store)\s+(the|this|that|my|a|any)\s+(recording|transcript)\b/i,
@@ -28,7 +30,7 @@ export function refusesRecording(callerText: string): boolean {
 export type RefusalSource = "tool" | "words";
 
 /** Q88: what in a call event says the caller refused the recording: the listed tool call, else their words. */
-export function refusalSource(ev: { declineToolCalled: boolean; turns: ReadonlyArray<{ speaker: string; text: string }> }): RefusalSource | null {
+export function refusalSource(ev: { declineToolCalled: boolean; turns: ReadonlyArray<{ speaker: string; text: string }>; unread: ReadonlyArray<{ speaker: string; text: string }> }): RefusalSource | null {
   if (ev.declineToolCalled) return "tool";
-  return ev.turns.some((t) => t.speaker === "caller" && refusesRecording(t.text)) ? "words" : null;
+  return [...ev.turns, ...ev.unread].some((t) => t.speaker === "caller" && refusesRecording(t.text)) ? "words" : null;
 }

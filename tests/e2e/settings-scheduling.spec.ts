@@ -472,6 +472,22 @@ test.describe("owner", () => {
     await expect.poll(async () => closedRows()).toEqual([{ day, reason: "Team day" }]);
   });
 
+  test("Q160: closed days: an Undo that cannot reach the server leaves the day off the list and says so", async ({ page }) => {
+    const day = tenantDay(14);
+    await open(page, "owner");
+    await page.getByLabel("Day", { exact: true }).filter({ visible: true }).fill(day);
+    await page.getByRole("button", { name: "Add closed day" }).click();
+    const closed = page.getByTestId(`closed-${day}`).filter({ visible: true });
+    await closed.getByRole("button", { name: /^Remove/ }).click();
+    await expect(toast(page, `${label(day)} is no longer a closed day.`)).toBeVisible();
+    await expect(closed).toHaveCount(0);
+    await page.route("**/settings/scheduling", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "That did not save. Try again." })).toBeVisible();
+    await expect(closed).toHaveCount(0);
+    expect(await closedRows()).toHaveLength(0);
+  });
+
   test("closed days: Undo then re-adding the same day at once is not refused as already closed", async ({ page }) => {
     const day = tenantDay(13);
     await open(page, "owner");

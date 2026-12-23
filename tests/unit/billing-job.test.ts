@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { audienceFor, createBillingAlert, lapseAlertKey, createRecordingNotifier, notificationForAlert } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
+import type { StripeBilling } from "@/integrations/stripe/billing";
 import { runBillingJob, runLapseAlerts, type BillingJobDeps, type HeartbeatStore, type LapseStore } from "@/modules/billing/job";
 import {
   BILLING_JOB_HEARTBEAT_SCOPE,
@@ -72,7 +73,8 @@ function deps(over: Partial<BillingJobDeps> = {}) {
     emailPlatformAlerts: async () => ({ sent: 0, failed: 0, configured: false }),
     countUndelivered: async () => 0,
     heartbeat: hb.store,
-    stripe: null,
+    // Set up: the empty stores give it nothing to call.
+    stripe: {} as StripeBilling,
     getPlan: async () => plan(),
     notifier,
     now: () => NOW,
@@ -88,6 +90,15 @@ describe("the billing job", () => {
     expect(r.errors).toBe(0);
     expect(r.booking).toMatchObject({ tenants: 0 });
     expect(hb.writes).toEqual([{ scope: BILLING_JOB_HEARTBEAT_SCOPE, at: NOW, result: "ok" }]);
+  });
+
+  it("without Stripe the heartbeat says not_configured, never ok; a failed step still says errors (Q153)", async () => {
+    const off = deps({ stripe: null });
+    expect((await runBillingJob(off.d)).errors).toBe(0);
+    expect(off.hb.writes[0]?.result).toBe("not_configured");
+    const broken = deps({ stripe: null, countUndelivered: async () => 0, emailPlatformAlerts: async () => ({ sent: 0, failed: 1, configured: false }) });
+    await runBillingJob(broken.d);
+    expect(broken.hb.writes[0]?.result).toBe("errors:1");
   });
 
   it("one step failing does not stop the others, and the heartbeat says so", async () => {
@@ -352,8 +363,6 @@ describe("/api/jobs/billing", () => {
     ["POST without a secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST"))],
     ["POST with a wrong secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST", "Bearer nope"))],
     ["POST with the cron secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST", "Bearer cron-secret-synthetic"))],
-    ["GET without a secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.GET(req("GET"))],
-    ["GET with the job secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.GET(req("GET", "Bearer job-secret-synthetic"))],
   ])("%s gives 401 and runs nothing", async (_n, call) => {
     const route = await loadRoute();
     const res = await call(route);
@@ -367,8 +376,42 @@ describe("/api/jobs/billing", () => {
     const res = await route.POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ errors: 0, reconcileStale: false });
-    expect((await route.GET(req("GET", "Bearer cron-secret-synthetic"))).status).toBe(200);
-    expect(runJob).toHaveBeenCalledTimes(2);
+    expect(runJob).toHaveBeenCalledTimes(1); // tamper-ok: Q161 removed the GET run, so one run is left
+  });
+});
+
+describe("the reconcile sweep without Stripe (Q153)", () => {
+  async function sweep(mailFailed: number) {
+    vi.resetModules();
+    vi.doMock("@/integrations/stripe/client", () => ({ getStripeBilling: async () => ({ ok: false, reason: "not_configured" }) }));
+    const { runBillingReconcile } = await import("@/modules/billing/reconcile");
+    const beats: string[] = [];
+    const mail = vi.fn(async () => ({ sent: 1, failed: mailFailed, configured: true }));
+    const result = await runBillingReconcile({
+      store: {
+        listCustomers: async () => [],
+        putState: async (_scope, state) => void beats.push(state.lastResult),
+        listSubscriptionSummaries: async () => [],
+        deadStripeRows: async () => [],
+        heartbeatOf: async () => null,
+      },
+      alert: () => undefined,
+      emailPlatformAlerts: mail,
+      now: () => NOW.getTime(),
+    });
+    vi.doUnmock("@/integrations/stripe/client");
+    return { result, beats, mail };
+  }
+
+  it("says not_configured, never ok, and still emails the platform alerts", async () => {
+    const { result, beats, mail } = await sweep(0);
+    expect(result.skipped).toBe("not_configured");
+    expect(mail).toHaveBeenCalledOnce();
+    expect(beats).toEqual(["not_configured"]);
+  });
+
+  it("a failed alert email is still partial", async () => {
+    expect((await sweep(1)).beats).toEqual(["partial"]);
   });
 });
 

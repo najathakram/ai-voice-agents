@@ -9,7 +9,7 @@ export const maxDuration = 60;
 
 /**
  * Phonic reconciliation pass (ADR-005): finds conversations the webhook never delivered and queues them. POST for our
- * own schedulers (Bearer JOB_RUNNER_SECRET); GET for Vercel Cron (Bearer CRON_SECRET). Returns counts only.
+ * own schedulers (Bearer JOB_RUNNER_SECRET). Returns counts only.
  */
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
@@ -21,8 +21,4 @@ async function run(request: NextRequest, secret: string | undefined) {
 
 export async function POST(request: NextRequest) {
   return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }

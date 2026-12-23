@@ -169,8 +169,8 @@ describe("status, field lines and checklist", () => {
     expect(providerChecks({ ...status, tests: [{ provider: "stripe", ok: false, at: "2026-12-14T15:05:00Z" }] }, (n) => n === "STRIPE_WEBHOOK_SECRET").find((l) => l.label === "Stripe")?.state).toBe("todo");
   });
   it("hosting lines say what is missing", () => {
-    const h = { appEnv: "staging", textsLive: undefined, appBaseUrl: undefined, keyRootValid: false, cronSecretSet: true, jobSecretSet: false, alertEmailSet: true };
-    expect(hostingChecks(h).map((l) => `${l.label}:${l.state}`)).toEqual(["APP_BASE_URL:todo", "TOKEN_ENCRYPTION_KEY:todo", "CRON_SECRET:ok", "JOB_RUNNER_SECRET:todo", "PLATFORM_ALERT_EMAIL:ok"]);
+    const h = { appEnv: "staging", textsLive: undefined, appBaseUrl: undefined, keyRootValid: false, jobSecretSet: false, alertEmailSet: true };
+    expect(hostingChecks(h).map((l) => `${l.label}:${l.state}`)).toEqual(["APP_BASE_URL:todo", "TOKEN_ENCRYPTION_KEY:todo", "JOB_RUNNER_SECRET:todo", "PLATFORM_ALERT_EMAIL:ok"]);
   });
   it("the paste addresses come from APP_BASE_URL (no double slash), or are withheld", () => {
     expect(pasteUrls(undefined)).toBeNull();

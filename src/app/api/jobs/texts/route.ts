@@ -5,7 +5,7 @@ import { serverEnv } from "@/server/env";
 
 /**
  * Bounded worker for caller texts (confirmation, moved, cancelled). Every text goes through the one gate in
- * `sendText`. POST for our own schedulers (Bearer JOB_RUNNER_SECRET); GET for Vercel Cron (`$CRON_SECRET`).
+ * `sendText`. POST for our own schedulers (Bearer JOB_RUNNER_SECRET).
  */
 async function run(request: NextRequest, secret: string | undefined) {
   if (!hasBearer(request.headers, secret)) {
@@ -17,8 +17,4 @@ async function run(request: NextRequest, secret: string | undefined) {
 
 export async function POST(request: NextRequest) {
   return run(request, serverEnv().JOB_RUNNER_SECRET);
-}
-
-export async function GET(request: NextRequest) {
-  return run(request, serverEnv().CRON_SECRET);
 }

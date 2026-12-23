@@ -38,8 +38,6 @@ const ServerEnvSchema = z.object({
   /** Texts are sent only when this is exactly "on". Set at hosting time, after approval. */
   TEXTS_LIVE: z.string().optional(),
   JOB_RUNNER_SECRET: optionalSecret,
-  /** Vercel Cron sends `Authorization: Bearer $CRON_SECRET` on GET. */
-  CRON_SECRET: optionalSecret,
 });
 
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;

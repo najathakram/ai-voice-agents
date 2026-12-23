@@ -28,25 +28,24 @@ export const FIXED_LINES = {
     es: "Si alguien está en peligro, llame al 911 ahora. Voy a pedir que alguien le llame enseguida.",
   },
   fallback: {
-    en: "I don't have that confirmed. I can ask someone to call you back.",
-    es: "No tengo esa información confirmada. Puedo pedir que alguien le llame.",
+    en: "I can't confirm that right now, but I can ask someone to call you back.",
+    es: "No puedo confirmarlo ahora, pero puedo pedir que alguien le llame.",
   },
   price_range: {
-    en: "The approved price is {min} to {max} {unit}.",
-    es: "El precio aprobado es de {min} a {max} {unit}.",
+    en: "It's {min} to {max} {unit}.",
+    es: "Cuesta de {min} a {max} {unit}.",
   },
   price_single: {
-    en: "The approved price is {amount} {unit}.",
-    es: "El precio aprobado es {amount} {unit}.",
+    en: "It's {amount} {unit}.",
+    es: "Cuesta {amount} {unit}.",
   },
-  price_assumes: { en: "That assumes {text}.", es: "Eso supone {text}." },
   price_estimator: {
-    en: "Someone from the team will follow up with a price.",
-    es: "Alguien del equipo le llamará con un precio.",
+    en: "I can't set that price myself. I can ask someone from the team to call you back about it.",
+    es: "No puedo fijar ese precio. Puedo pedir que alguien del equipo le llame para hablarlo.",
   },
-  lead_saved: { en: "Thanks, I have noted that.", es: "Gracias, ya lo anoté." },
-  callback_saved: { en: "I have asked someone to call you back.", es: "Ya pedí que alguien le llame." },
-  need_number: { en: "What number should we call you back on?", es: "¿A qué número le podemos llamar?" },
+  lead_saved: { en: "Got it.", es: "Listo, ya lo anoté." },
+  callback_saved: { en: "Okay, I've asked someone to call you back.", es: "Bien, ya pedí que alguien le llame." },
+  need_number: { en: "What's the best number to call you back on?", es: "¿Cuál es el mejor número para llamarle?" },
   // Q88. The phone service records while the call runs and cannot be stopped, so both lines speak of keeping, never of not recording.
   recording_notice: {
     en: "This call is recorded. If you don't want us to keep the recording, just say so.",
@@ -60,22 +59,23 @@ export const FIXED_LINES = {
     en: "Sorry, I can't do that right now. I can ask someone to call you back.",
     es: "Lo siento, no puedo hacer eso ahora. Puedo pedir que alguien le llame.",
   },
-  hours_open: { en: "We are open {day} from {open} to {close}.", es: "Abrimos el {day} de {open} a {close}." },
-  hours_closed: { en: "We are closed on {day}.", es: "Cerramos el {day}." },
+  hours_open: { en: "We're open {day} from {open} to {close}.", es: "Abrimos el {day} de {open} a {close}." },
+  hours_closed: { en: "We're closed {day}.", es: "Cerramos el {day}." },
   // Q45 voice booking (docs/adr/ADR-q45-voice-booking.md). The Spanish is a draft like the rest and is covered by the Spanish review.
-  slots_offer: { en: "I can offer {list}. Which works best for you?", es: "Puedo ofrecerle {list}. ¿Cuál le conviene más?" },
+  slots_offer: { en: "I have {list}. Which works best for you?", es: "Tengo {list}. ¿Cuál le conviene más?" },
   slot_time: { en: "{day}, {month} {date} at {time}", es: "el {day} {date} de {month} a las {time}" },
+  slot_near: { en: "{day} the {date} at {time}", es: "el {day} {date} a las {time}" }, // an offered day in the current month
   or: { en: "or", es: "o bien" }, // not a bare "o": a one letter draft would match inside any English sentence
   which_visit: { en: "What kind of visit do you need: {list}?", es: "¿Qué tipo de visita necesita: {list}?" },
   no_slots: {
-    en: "I don't see an open time in the next two weeks. I can ask someone to call you to set one up.",
-    es: "No veo un horario libre en las próximas dos semanas. Puedo pedir que alguien le llame para acordar uno.",
+    en: "I don't see an open time that fits. I can ask someone to call you to set one up.",
+    es: "No veo un horario libre que le sirva. Puedo pedir que alguien le llame para acordar uno.",
   },
   confirm_first: {
     en: "Before I book it, let me check the open times again and read back the one you want.",
     es: "Antes de reservarla, voy a revisar de nuevo los horarios libres y le leo el que quiere.",
   },
-  need_name: { en: "May I have your name for the booking?", es: "¿Me da su nombre para la reserva?" },
+  need_name: { en: "What name should I put it under?", es: "¿A nombre de quién la pongo?" },
   booked: { en: "You're booked for {slot}.", es: "Su visita queda reservada para {slot}." },
   booking_pending: {
     en: "I've sent your request, but it isn't confirmed yet. If that time can't go ahead, someone will call you.",
@@ -92,10 +92,10 @@ export type FixedLineKey = keyof typeof FIXED_LINES;
 
 export const UNIT_PHRASE: Record<PriceUnit, Pair> = {
   job: { en: "per job", es: "por trabajo" },
-  visit: { en: "per visit", es: "por visita" },
-  hour: { en: "per hour", es: "por hora" },
-  sq_ft: { en: "per square foot", es: "por pie cuadrado" },
-  linear_ft: { en: "per linear foot", es: "por pie lineal" },
+  visit: { en: "a visit", es: "por visita" },
+  hour: { en: "an hour", es: "por hora" },
+  sq_ft: { en: "a square foot", es: "por pie cuadrado" },
+  linear_ft: { en: "a linear foot", es: "por pie lineal" },
 };
 
 /** Money wording. Never rounded, never a group separator: 150000 cents is "1500 dollars". */
@@ -119,7 +119,7 @@ export const MONTH_NAMES: Record<Lang, readonly string[]> = {
 /** Time wording: en "9:30 am" / "2 pm"; es "9:30 de la mañana" / "2 de la tarde" / "8 de la noche" (from 19:00). */
 export const TIME_SUFFIX = {
   en: { am: "am", pm: "pm" },
-  es: { morning: "de la mañana", afternoon: "de la tarde", evening: "de la noche" },
+  es: { morning: "de la mañana", noon: "del mediodía", afternoon: "de la tarde", evening: "de la noche" },
 } as const;
 
 /** System prompt instruction (not spoken). Always compiled in. */

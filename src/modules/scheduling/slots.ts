@@ -71,12 +71,6 @@ export interface SlotsReport {
   hoursProblems: HoursProblem[];
 }
 
-export interface NextSlotsReport {
-  slots: StaffSlot[];
-  externalUnavailable: boolean;
-  hoursProblems: HoursProblem[];
-}
-
 export type SlotsByStaff = Record<string, string[]>;
 export interface StaffSlot {
   staffId: string;
@@ -230,10 +224,6 @@ export function computeSlots(input: SlotInput): SlotsByStaff {
 
 export function computeSlotsReport(input: SlotInput): SlotsReport {
   return { slots: computeSlots(input), externalUnavailable: input.externalUnavailable === true, hoursProblems: hoursProblems(input.hours) };
-}
-
-export function nextFreeSlotsReport(input: SlotInput, count: number): NextSlotsReport {
-  return { slots: nextFreeSlots(input, count), externalUnavailable: input.externalUnavailable === true, hoursProblems: hoursProblems(input.hours) };
 }
 
 /** The earliest `count` free times across everyone, soonest first (ties in the order of `input.staff`). */
