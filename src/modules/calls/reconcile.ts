@@ -1,8 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PhonicClient, PhonicConversation } from "@/integrations/phonic/client";
+import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { RECONCILED_EVENT_TYPE, buildReconciledPayload } from "@/integrations/phonic/reconciled";
-import { holdCallIfOutOfService } from "./held";
+import { holdCallIfOutOfService, queuePhonicDelete } from "./held";
+import { scrubSecrets } from "./ingest";
+import { refusalSource, type RefusalSource } from "./refusal-words";
 
 /**
  * Phonic reconciliation (ADR-005): finds conversations the webhook never delivered and stores them in the one queue
@@ -74,8 +77,11 @@ export interface ReconcileStore {
   saveState(projectId: string, state: SyncState, result: string, unmapped?: number): Promise<void>;
   /** One call we already hold for this project's agents that started in the window, or null (a sanity check on a listing). */
   heldInSlice(projectId: string, from: Date, to: Date): Promise<string | null>;
-  /** True when there is nothing to store: we hold it, it was deleted, or its business is out of service (Q104: counted). */
-  hasFullCall(conversationId: string, providerAgentId?: string): Promise<boolean>;
+  /**
+   * True when there is nothing to store: we hold it, it was deleted, or it is an out of service business's holding-line call
+   * (Q104: counted). `read` is what the listed conversation shows, for a deleted one (Q135).
+   */
+  hasFullCall(conversationId: string, providerAgentId?: string, greeting?: string | null, read?: { refused: RefusalSource | null; settled: boolean }): Promise<boolean>;
   enqueueIfAbsent(row: QueueRow): Promise<"inserted" | "exists">;
   claimRechecks(limit: number, leaseSeconds: number): Promise<RecheckJob[]>;
   settleRecheck(job: RecheckJob, outcome: { done: true } | { done: false; error: string; permanent?: boolean }): Promise<void>;
@@ -174,11 +180,15 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
         result.unmapped += 1;
         return;
       }
-      if (await store.hasFullCall(conversation.id, conversation.agent?.id)) {
+      const read = {
+        refused: refusalSource(normalizePhonicEvent({ ...buildReconciledPayload(conversation), event_type: "conversation.ended" })),
+        settled: isSettled(conversation, now),
+      };
+      if (await store.hasFullCall(conversation.id, conversation.agent?.id, conversation.welcome_message, read)) {
         result.alreadyHave += 1;
         return;
       }
-      if (!isSettled(conversation, now)) {
+      if (!read.settled) {
         const parked = await store.enqueueIfAbsent({
           dedupeKey: `${RECHECK_KEY_PREFIX}${conversation.id}`,
           eventType: RECHECK_EVENT_TYPE,
@@ -454,16 +464,24 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
       );
       if (error) throw new Error("state_save_failed");
     },
-    async hasFullCall(conversationId, providerAgentId) {
-      // A conversation deleted on request counts as held: it is never read from the provider or queued again.
+    async hasFullCall(conversationId, providerAgentId, greeting, read) {
+      // A conversation deleted on request counts as held: nothing of it is queued or stored again.
       const { data: gone, error: goneError } = await db
         .from("deleted_conversations")
-        .select("provider_conversation_id")
+        .select("tenant_id")
         .eq("provider", "phonic")
         .eq("provider_conversation_id", conversationId)
         .maybeSingle();
       if (goneError) throw new Error("call_lookup_failed");
-      if (gone) return true;
+      if (gone) {
+        // Q135: the no may still come while the call is not settled, so that one is read again (its id is parked).
+        if (!read?.refused) return read?.settled ?? true;
+        // With no webhook this is the only reading of the no: Phonic's copy goes, when the business that deleted it is the agent's.
+        const { data: agent, error: agentError } = await db.from("agents").select("tenant_id").eq("provider", "phonic").eq("provider_agent_id", providerAgentId ?? "").maybeSingle();
+        if (agentError) throw new Error("agents_lookup_failed");
+        if (agent?.tenant_id === gone.tenant_id) await queuePhonicDelete(db, gone.tenant_id as string, conversationId, read.refused);
+        return true;
+      }
       const { data, error } = await db
         .from("calls")
         .select("id")
@@ -472,7 +490,7 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
         .eq("has_full_snapshot", true)
         .maybeSingle();
       if (error) throw new Error("call_lookup_failed");
-      return Boolean(data) || holdCallIfOutOfService(db, { conversationId, providerAgentId });
+      return Boolean(data) || holdCallIfOutOfService(db, { conversationId, providerAgentId, greeting });
     },
     async enqueueIfAbsent(row) {
       const { data, error } = await db.rpc("inbox_enqueue_if_absent", {
@@ -480,7 +498,7 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
         p_dedupe_key: row.dedupeKey,
         p_delivery_id: null,
         p_event_type: row.eventType,
-        p_payload: row.payload,
+        p_payload: scrubSecrets(row.payload) as Record<string, unknown>,
         p_lane: row.lane,
         p_delay_seconds: row.delaySeconds ?? 0,
       });

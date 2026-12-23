@@ -64,7 +64,7 @@ export function NotificationsScreen({
   async function dismiss(id: string) {
     setHidden((h) => new Set(h).add(id));
     focusHeading();
-    const r = await dismissNotification({ tenantId, id });
+    const r = await dismissNotification({ tenantId, id }).catch(() => ({ ok: false as const, code: "failed" as const }));
     if (!r.ok) {
       setHidden((h) => {
         const next = new Set(h);
@@ -92,20 +92,27 @@ export function NotificationsScreen({
   }
 
   async function readAll() {
-    setReadNow(new Set(shown.map((i) => i.id)));
-    const r = await markAllRead({ tenantId });
-    if (r.ok) notify("All alerts marked as read.");
-    else {
-      setReadNow(new Set());
+    // Only what this tap marks is taken back on failure: an alert opened and saved before stays read.
+    const marked = shown.filter((i) => !i.read && !readNow.has(i.id)).map((i) => i.id);
+    setReadNow((s) => new Set([...s, ...marked]));
+    const r = await markAllRead({ tenantId }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    if (r.ok) {
+      notify("All alerts marked as read.");
+      // Only after a save: a refresh while offline would replace the screen, and the message with it.
+      refresh();
+    } else {
+      setReadNow((s) => new Set([...s].filter((x) => !marked.includes(x))));
       notify(failureText(r.code), { failure: true });
     }
-    refresh();
   }
 
-  function opened(id: string, wasRead: boolean) {
+  async function opened(id: string, wasRead: boolean) {
     if (wasRead) return;
     setReadNow((s) => new Set(s).add(id));
-    void markRead({ tenantId, ids: [id] }).then(() => announceAlertsChanged());
+    const r = await markRead({ tenantId, ids: [id] }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    if (r.ok) return announceAlertsChanged();
+    setReadNow((s) => new Set([...s].filter((x) => x !== id)));
+    notify(failureText(r.code), { failure: true });
   }
 
   return (
@@ -164,7 +171,7 @@ export function NotificationsScreen({
                     <li key={n.id} data-testid="alert-row" className="flex min-w-0 flex-wrap items-center gap-x-1 border-b last:border-b-0">
                       <Link
                         href={subjectHref(n.subjectType, n.subjectId, { contactId: n.contactId, visitAt: n.visitAt, timeZone: timeZone }) ?? "/notifications"}
-                        onClick={() => opened(n.id, isRead)}
+                        onClick={() => void opened(n.id, isRead)}
                         className="flex min-h-14 min-w-0 flex-1 basis-0 items-start gap-3 px-4 py-3 hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                       >
                         <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full", isRead ? "bg-transparent" : n.urgent ? "bg-urgent" : "bg-primary")} />

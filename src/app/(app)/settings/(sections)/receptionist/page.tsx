@@ -34,6 +34,8 @@ async function ReceptionistContent() {
       hasDraft={knowledge?.hasDraft ?? false}
       isLive={knowledge?.isLive ?? false}
       knowledgeReadable={knowledge !== null}
+      wording={knowledge?.wording ?? null}
+      opening={knowledge?.opening ?? null}
       prices={prices}
       transfer={transfer}
       publish={publish}

@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { getConfig } from "@/server/config";
+import { readLines } from "./webhook-schema";
 
 /**
  * Phonic REST client: get, list and delete (a refused recording, Q88) conversations; and (P50) the writes a release push needs: create or update a
@@ -14,18 +15,6 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 
 export type PhonicAudioContainer = "wav" | "wav.gz";
 
-const Item = z
-  .object({
-    item_idx: z.number().int().nonnegative().optional(),
-    role: z.enum(["user", "assistant"]),
-    live_transcript: z.string().nullish(),
-    post_call_transcript: z.string().nullish(),
-    redacted_transcript: z.string().nullish(),
-    started_at: z.string().nullish(),
-    duration_ms: z.number().nonnegative().nullish(),
-  })
-  .passthrough();
-
 /** The fields we read from a Conversation (OpenAPI `Conversation`); everything else is tolerated and kept out. */
 export const PhonicConversation = z
   .object({
@@ -33,12 +22,14 @@ export const PhonicConversation = z
     agent: z.object({ id: z.string().min(1) }).passthrough().nullish(),
     project: z.object({ id: z.string().min(1), name: z.string().nullish() }).passthrough().nullish(),
     summary: z.string().nullish(),
-    duration_ms: z.number().nonnegative().nullish(),
+    /** The greeting the call was answered with (Q124). An odd value reads as none, never as a rejected conversation. */
+    welcome_message: z.string().nullish().catch(null),
+    duration_ms: z.number().nonnegative().nullish().catch(null),
     audio_url: z.string().nullish(),
     started_at: z.string().nullish(),
     ended_at: z.string().nullish(),
     ended_by: z.string().nullish(),
-    items: z.array(Item).default([]),
+    items: z.array(z.unknown()).default([]),
     call_info: z
       .object({ from_phone_number: z.string().nullish(), to_phone_number: z.string().nullish() })
       .passthrough()
@@ -51,7 +42,8 @@ export const PhonicConversation = z
       .passthrough()
       .nullish(),
   })
-  .passthrough();
+  .passthrough()
+  .transform((c) => ({ ...c, items: readLines(c.id, c.items) }));
 export type PhonicConversation = z.infer<typeof PhonicConversation>;
 
 export type PhonicFailure =
@@ -243,7 +235,9 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
 
     async deleteConversation(id) {
       const r = await request(`/conversations/${encodeURIComponent(id)}`, new URLSearchParams(), { method: "DELETE" });
-      return r.ok ? { ok: true, data: null } : r;
+      if (!r.ok) return r;
+      // Only `success: true` is a delete; anything else is retried.
+      return (r.data as { success?: unknown } | null)?.success === true ? { ok: true, data: null } : { ok: false, reason: "unavailable" };
     },
 
     async getConversation(id, opts = {}) {

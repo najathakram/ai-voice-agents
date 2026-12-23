@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(47);
+select plan(48);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-000000000401', 'owner-q56@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -177,8 +177,9 @@ select is((select count(*)::int from public.billing_alerts where dedupe_key like
 select is((select result from public.billing_alerts where dedupe_key like 'inbox_dead:phonic:q59_unmapped:%'), 'q59_unmapped', 'the alert carries the code');
 select is((select count(*)::int from public.billing_alerts where kind = 'billing_attention' and (result like '%+1555%' or result like '% %')), 0,
   'free text (a number, words) is never copied into an alert');
-select is((select count(*)::int from public.billing_alerts where dedupe_key like 'inbox_dead:%q59_stripe%' or dedupe_key like 'inbox_dead:%q59_tenant%'), 0,
-  'a Stripe row (its own alert) and a row that has a business (it delays that business) raise none here');
+select is((select count(*)::int from public.billing_alerts where dedupe_key like 'inbox_dead:%q59_stripe%'), 0, 'a Stripe row (its own alert) raises none here');
+select is((select count(*)::int from public.billing_alerts where dedupe_key like 'inbox_dead:phonic:q59_tenant:%' and tenant_id = '44444444-4444-4444-8444-444444444444'), 1,
+  'a row that has a business tells staff once, naming it');
 
 select * from finish();
 rollback;

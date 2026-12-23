@@ -90,6 +90,11 @@ export default async function globalSetup() {
   if (flagError) throw new Error(`could not flag evidence call: ${flagError.message}`);
   const { error: bookedError } = await db.from("calls").update({ disposition: "booked" }).eq("id", idFor(bookedConv));
   if (bookedError) throw new Error(`could not set booked call: ${bookedError.message}`);
+  // Q148: the booked call's caller asked to be rung on another number (read-only).
+  const { error: askedError } = await db.from("conversation_intents").insert({
+    tenant_id: alpha.tenantId, provider_conversation_id: bookedConv, call_id: idFor(bookedConv), kind: "callback", callback_e164: "+15550100142", best_time: "after 4",
+  });
+  if (askedError) throw new Error(`could not seed the call-back request: ${askedError.message}`);
   const { error: withheldError } = await db
     .from("calls")
     .update({ caller_withheld: true, caller_e164: null, disposition: "info_only" })

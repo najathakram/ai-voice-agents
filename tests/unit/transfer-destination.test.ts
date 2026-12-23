@@ -123,8 +123,11 @@ describe("compileTransfer and compileAgent", () => {
     expect(r.tools.at(-1)).toEqual(transferToolConfig("+15125550142"));
     expect(r.agent.tools).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording", "transfer_to_team"]);
     const prompt = r.agent.system_prompt;
-    expect(prompt).toContain("After the safety line, tell the caller you are connecting them to the team, then use transfer_to_team. If nobody answers, use the callback tool");
-    expect(prompt).toContain("When a caller asks for a person, tell them you are connecting them to the team, then use transfer_to_team. If nobody answers, offer a callback.");
+    // Q147a: only an urgent problem with nobody in danger is connected.
+    expect(prompt).toContain("nobody is in danger");
+    expect(prompt).toContain("Then tell the caller you are connecting them to the team, then use transfer_to_team. If nobody answers, use the callback tool");
+    expect(prompt).not.toContain("After the safety line, tell the caller you are connecting");
+    expect(prompt).toContain("When a caller asks for a person and nobody is in danger, tell them you are connecting them to the team, then use transfer_to_team. If nobody answers, offer a callback.");
     expect(prompt).not.toContain("ask whether the caller wants someone to call them back");
     expect(prompt).not.toContain("+15125550142"); // the number lives in the tool, never in the prompt
   });

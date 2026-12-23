@@ -61,6 +61,16 @@ describe("fixed lines", () => {
     for (const m of MONTH_NAMES.es) expect(spanishCanonical()).toContain(m);
   });
 
+  it("Q147i: with no price the line offers a call back and promises none", () => {
+    expect(FIXED_LINES.price_estimator.en).not.toMatch(/will follow up/);
+    expect(FIXED_LINES.price_estimator.en).toMatch(/I can ask someone/);
+  });
+
+  it("Q147o: the no-times line names no window, the caller may have asked about a later month", () => {
+    expect(FIXED_LINES.no_slots.en).not.toMatch(/two weeks/);
+    expect(FIXED_LINES.no_slots.es).not.toMatch(/dos semanas/);
+  });
+
   it("Q45: only booked says booked; the pending line never does", () => {
     expect(FIXED_LINES.booked.en).toContain("booked");
     for (const key of ["booking_pending", "confirm_first", "slot_gone", "no_slots"] as const) expect(FIXED_LINES[key].en, key).not.toMatch(/booked|confirmed\./i);

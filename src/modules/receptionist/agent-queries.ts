@@ -1,10 +1,23 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { KnowledgeContentSchema, type KnowledgeContent } from "./types";
+import type { Opening } from "./agent-screen";
+import { openingOf } from "./compile";
+import { wordingProblems, type WordingProblem } from "./notice";
+import { KnowledgeFactsSchema, type KnowledgeContent } from "./types";
+
+export interface StoredWording {
+  greeting: string;
+  recordingNotice: string;
+  problems: WordingProblem[];
+}
 
 export interface KnowledgeView {
   /** The working copy: the draft if there is one, else what is live, else null. */
   content: KnowledgeContent | null;
+  /** Q131: the stored greeting and notice, only when one of them is refused. */
+  wording: StoredWording | null;
+  /** Q143: null when there are no facts, or the stored words are refused (then `wording` shows them). */
+  opening: Opening | null;
   /** The draft's revision, or null when there is no draft. Sent back on save (L-035). */
   revision: number | null;
   /** The draft's id, sent back with the revision on publish (a new draft after a discard restarts at revision 1). */
@@ -44,8 +57,19 @@ export async function loadKnowledge(tenantId: string): Promise<KnowledgeView | n
   if (error) return null;
   const draft = data.find((r) => r.status === "draft");
   const live = data.find((r) => r.status === "published");
-  const parsed = KnowledgeContentSchema.safeParse((draft ?? live)?.content);
-  return { content: parsed.success ? parsed.data : null, revision: draft ? (draft.revision as number) : null, draftId: draft ? (draft.id as string) : null, hasDraft: !!draft, isLive: !!live };
+  const parsed = KnowledgeFactsSchema.safeParse((draft ?? live)?.content);
+  const content = parsed.success ? parsed.data : null;
+  const problems = wordingProblems(content);
+  const wording = content && problems.length ? { greeting: content.greeting, recordingNotice: content.recordingNotice ?? "", problems } : null;
+  const approved = KnowledgeFactsSchema.safeParse(live?.content);
+  let opening: Opening | null = null;
+  if (content && !problems.length) {
+    const text = openingOf(content);
+    // A draft that leaves the words as approved is not "draft words".
+    const changed = draft && (!approved.success || openingOf(approved.data) !== text);
+    opening = { text, state: changed ? "draft" : "approved", greeting: content.greeting, ownNotice: content.recordingNotice !== null };
+  }
+  return { content, wording, opening, revision: draft ? (draft.revision as number) : null, draftId: draft ? (draft.id as string) : null, hasDraft: !!draft, isLive: !!live };
 }
 
 export async function loadPriceRules(tenantId: string): Promise<PriceRow[] | null> {

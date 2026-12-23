@@ -13,10 +13,9 @@ import { SignedOutNotice } from "@/components/session/signed-out-notice";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
-import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer } from "@/modules/receptionist/agent-actions";
-import { formatCents } from "@/modules/billing/money";
-import { agentMessage, centsToDollars, slugId, UNIT_LABEL, type AgentResult } from "@/modules/receptionist/agent-screen";
-import type { PriceRow, TransferView } from "@/modules/receptionist/agent-queries";
+import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer, saveWording } from "@/modules/receptionist/agent-actions";
+import { agentMessage, centsToDollars, priceRange, slugId, UNIT_LABEL, type AgentResult, type Opening } from "@/modules/receptionist/agent-screen";
+import type { PriceRow, StoredWording, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
 import type { PublishView } from "@/modules/receptionist/publish-server";
 import { PublishSection } from "./publish-section";
@@ -31,6 +30,9 @@ export interface ReceptionistScreenProps {
   isLive: boolean;
   /** Null when the knowledge could not be read. */
   knowledgeReadable: boolean;
+  /** Q131: set only when the stored greeting or notice is refused. */
+  wording: StoredWording | null;
+  opening: Opening | null;
   prices: PriceRow[] | null;
   transfer: TransferView | null | undefined;
   today: string;
@@ -48,7 +50,6 @@ const badField = (fe: FieldError, field: string, id: string) => (fe?.field === f
 function FieldNote({ fe, field, id }: { fe: FieldError; field: string; id: string }) {
   return fe?.field === field ? <p id={id} role="alert" className="text-sm text-destructive">{fe.message}</p> : null;
 }
-const money = formatCents;
 
 type StatusLine = { text: string; error: boolean; ended?: boolean } | null;
 
@@ -108,6 +109,7 @@ function useEditing<T extends object>(onChange?: () => void) {
   const ask = (go: () => void) => (dirty ? setAsking(() => go) : go());
   return {
     editing,
+    dirty,
     setEditing,
     asking,
     begin,
@@ -155,6 +157,7 @@ function Status({ status, id, statusRef }: { status: StatusLine; id: string; sta
 }
 
 export function ReceptionistScreen(p: ReceptionistScreenProps) {
+  const [typing, setTyping] = useState(false);
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -164,10 +167,11 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
           {p.isOwner ? "" : " Managers can write drafts; an owner approves and publishes."}
         </p>
       </div>
-      <Faqs {...p} />
+      <Wording wording={p.wording} revision={p.revision} typing={typing} />
+      <Faqs {...p} onTyping={setTyping} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} />
-      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} />
+      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} opening={p.opening} revision={p.revision} typing={typing} />
       <section aria-labelledby="hours-heading" className={card}>
         <h2 id="hours-heading" className="text-lg font-semibold">Business hours</h2>
         <p className="text-sm text-muted-foreground">Your receptionist answers with your opening hours and books visits inside them.</p>
@@ -181,7 +185,54 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
   );
 }
 
-function Faqs(p: ReceptionistScreenProps) {
+/** Q131: shown only while the stored greeting or notice is refused; the fix is a draft like any other (Approve, then Publish). */
+export function Wording({ wording, revision, typing }: { wording: StoredWording | null; revision: number | null; typing: boolean }) {
+  const ids = useId();
+  const tenantId = useTenantStamp();
+  const { busy, status, run } = useRun();
+  const [typed, setTyped] = useState<{ greeting: string; recordingNotice: string } | null>(null);
+  useUnsavedGuard(typed !== null);
+  // The status line outlives the form: after a good save the form is gone and "Saved" is still said.
+  if (!wording && !status) return null;
+  const value = typed ?? { greeting: wording?.greeting ?? "", recordingNotice: wording?.recordingNotice ?? "" };
+  const refused = (field: "greeting" | "recordingNotice") => wording?.problems.find((x) => x.field === field);
+  return (
+    <section aria-labelledby="wording-heading" className={card} data-testid="wording-section">
+      <h2 id="wording-heading" className="text-lg font-semibold">What callers hear first</h2>
+      {wording ? (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => saveWording({ tenantId, ...value, revision }), "Saved as a draft. Approve it below, then publish.", () => setTyped(null));
+          }}
+        >
+          {refused("greeting") ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${ids}-g`}>Greeting</Label>
+              <Input id={`${ids}-g`} className="h-11" maxLength={300} required aria-describedby={`${ids}-gn`} value={value.greeting} onChange={(e) => setTyped({ ...value, greeting: e.target.value })} />
+              <p id={`${ids}-gn`} className="text-sm text-destructive">{refused("greeting")!.message}</p>
+            </div>
+          ) : null}
+          {refused("recordingNotice") ? (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${ids}-r`}>Recording notice (leave empty for the standard one)</Label>
+              <Textarea id={`${ids}-r`} maxLength={300} aria-describedby={`${ids}-rn`} value={value.recordingNotice} onChange={(e) => setTyped({ ...value, recordingNotice: e.target.value })} />
+              <p id={`${ids}-rn`} className="text-sm text-destructive">{refused("recordingNotice")!.message}</p>
+            </div>
+          ) : null}
+          <div>
+            <Button type="submit" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined}>Save draft</Button>
+          </div>
+          {typing ? <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p> : null}
+        </form>
+      ) : null}
+      <Status status={status} id={`${ids}-st`} />
+    </section>
+  );
+}
+
+function Faqs(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void }) {
   const ids = useId();
   const { busy, status, run } = useRun();
 
@@ -203,10 +254,20 @@ function Faqs(p: ReceptionistScreenProps) {
   );
 }
 
-function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
-  const { ids, busy, status, run } = p;
+function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void; ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
+  const { ids, busy, status, run, onTyping } = p;
   const tenantId = useTenantStamp();
-  const { editing, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  const { editing, dirty, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
+  useEffect(() => {
+    onTyping(dirty);
+    return () => onTyping(false);
+  }, [dirty, onTyping]);
+  // The form opens under the whole list: taking the focus also scrolls it into view.
+  const questionRef = useRef<HTMLInputElement>(null);
+  const formKey = editing ? (editing.id ?? "new") : null;
+  useEffect(() => {
+    if (formKey !== null) questionRef.current?.focus();
+  }, [formKey]);
   const canPublish = p.isOwner && p.hasDraft;
   return (
     <>
@@ -245,7 +306,7 @@ function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; stat
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-q`}>Question</Label>
-            <Input id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
+            <Input ref={questionRef} id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-a`}>Answer</Label>
@@ -338,7 +399,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
               <Badge variant={r.status === "approved" ? "default" : "outline"}>{r.status === "approved" ? "Approved: can be quoted" : "Draft: not quoted"}</Badge>
             </div>
             <p className="text-sm">
-              {money(r.minCents)} to {money(r.maxCents)} {UNIT_LABEL[r.unit as PriceUnit] ?? r.unit}, from {r.validFrom}
+              {priceRange(r.minCents, r.maxCents)} {UNIT_LABEL[r.unit as PriceUnit] ?? r.unit}, from {r.validFrom}
               {r.validTo ? ` to ${r.validTo}` : ""}
             </p>
             {r.assumptions ? <p className="text-sm text-muted-foreground break-words">{r.assumptions}</p> : null}
@@ -442,7 +503,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
                   Your receptionist stops quoting this price from the next call, with no publish needed.{" "}
                   {others.length === 0
                     ? "Callers asking about this service get a callback instead."
-                    : `Callers asking about this service will then hear ${others.map((o) => `"${o.label}", ${money(o.minCents)} to ${money(o.maxCents)} ${UNIT_LABEL[o.unit as PriceUnit] ?? o.unit}, from ${o.validFrom} (once that date has come)`).join(" and ")}. You can withdraw ${others.length === 1 ? "it" : "them"} too.`}
+                    : `Callers asking about this service will then hear ${others.map((o) => `"${o.label}", ${priceRange(o.minCents, o.maxCents)} ${UNIT_LABEL[o.unit as PriceUnit] ?? o.unit}, from ${o.validFrom} (once that date has come)`).join(" and ")}. You can withdraw ${others.length === 1 ? "it" : "them"} too.`}
                 </>
               ) : (
                 "This draft is deleted. It was never quoted, so callers hear no change."

@@ -21,13 +21,31 @@ function isKnownEventType(t: string): t is PhonicEventType {
 /** Keys that can carry a tool's bearer secret: a tool call records the headers it was sent with (P51), a tool or agent its template variables. */
 const SECRET_KEYS = new Set(["endpoint_headers", "template_variables"]);
 
-/** The body without those keys at any depth. Applied after the signature check and before anything is stored. */
+/** Our tool credential, `<agent id>.<secret>` (connect mints 43 base64url characters), with or without its scheme word. No nested repeats: linear. */
+const CREDENTIAL = /(?:Bearer\s+)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[\w-]{32,}/gi;
+
+/**
+ * The body without those keys at any depth, and with our credential masked in any string left (Q151: an echo under a key
+ * we do not know). Applied after the signature check and before anything is stored. Only the mask is logged: the keys
+ * arrive in ordinary calls.
+ */
 export function scrubSecrets(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(scrubSecrets);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).filter(([k]) => !SECRET_KEYS.has(k)).map(([k, v]) => [k, scrubSecrets(v)]));
-  }
-  return value;
+  let echoed = false;
+  const walk = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      const masked = v.replace(CREDENTIAL, "[removed]");
+      if (masked !== v) echoed = true;
+      return masked;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") {
+      return Object.fromEntries(Object.entries(v).filter(([k]) => !SECRET_KEYS.has(k)).map(([k, x]) => [k, walk(x)]));
+    }
+    return v;
+  };
+  const scrubbed = walk(value);
+  if (echoed) console.error("phonic_webhook_secret_echo"); // a fixed word only: docs/09-operations.md, first connection
+  return scrubbed;
 }
 
 /** Cheap rejections BEFORE the body is read (review F6): unsigned or oversized requests. */
@@ -68,7 +86,9 @@ export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Pr
 
   const db = createServiceClient();
   // Q104: a call of a suspended or lapsed business is counted and nothing of it is stored.
-  const info = verified.body as { data?: { conversation?: { agent?: { id?: unknown } | null }; call_info?: { to_phone_number?: unknown } | null } };
+  const info = verified.body as {
+    data?: { conversation?: { agent?: { id?: unknown } | null; welcome_message?: unknown }; call_info?: { to_phone_number?: unknown } | null };
+  };
   const agentId = info.data?.conversation?.agent?.id;
   const dialed = info.data?.call_info?.to_phone_number;
   try {
@@ -76,6 +96,7 @@ export async function ingestPhonicWebhook(rawBody: string, headers: Headers): Pr
       conversationId: data.conversation.id,
       providerAgentId: typeof agentId === "string" ? agentId : null,
       dialed: typeof dialed === "string" ? toE164(dialed) : null,
+      greeting: info.data?.conversation?.welcome_message,
     });
     if (held) return { status: 200, body: { received: true, ignored: true } };
   } catch {

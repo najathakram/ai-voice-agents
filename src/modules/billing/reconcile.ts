@@ -359,7 +359,7 @@ export async function runBillingReconcile(
 
   await store.putState(RECONCILE_HEARTBEAT_SCOPE, {
     lastRunAt: new Date(now()).toISOString(),
-    lastResult: result.failed > 0 || mailFailed ? "partial" : "ok",
+    lastResult: result.failed > 0 || mailFailed ? "partial" : event ? "ok" : "not_configured",
   });
   return result;
 }

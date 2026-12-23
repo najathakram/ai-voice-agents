@@ -4,6 +4,7 @@ import { useTenantStamp } from "@/components/app-shell/tenant-stamp";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { appointmentsHref } from "@/components/appointments/model";
+import { dayOf } from "@/components/appointments/range";
 import { cardWords, whenLabel } from "@/components/appointments/words";
 import { Button } from "@/components/ui/button";
 import { checkGoogleNow, disconnectGoogle } from "@/modules/scheduling/connect-actions";
@@ -139,7 +140,7 @@ export function GoogleRow({
         <ul className="flex flex-col gap-1 rounded-md border bg-background p-3" aria-label={`Visits that need a look for ${person.name}`} data-testid="google-leftovers">
           {cards.map(({ l, words }) => (
             <li key={l.appointmentId} className="text-sm">
-              <Link className="font-medium underline underline-offset-2" href={appointmentsHref({ view: "week", date: l.startsAt.slice(0, 10), visitId: l.appointmentId })}>
+              <Link className="font-medium underline underline-offset-2" href={appointmentsHref({ view: "week", date: dayOf(l.startsAt, timeZone), visitId: l.appointmentId })}>
                 {whenLabel(l.startsAt, timeZone)}
               </Link>
               <span className="text-muted-foreground">: {words.text}</span>

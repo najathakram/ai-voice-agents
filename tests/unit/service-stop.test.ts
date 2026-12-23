@@ -47,6 +47,11 @@ function world(tables: Record<string, Row[]> = {}) {
         not: (c: string, _op: string, v: unknown) => ((rows = rows.filter((r) => (r[c] ?? null) !== v)), q),
         maybeSingle: async () => answer(rows[0] ?? null),
         then: (ok: (v: unknown) => void) => ok(answer(rows)),
+        /** Q124: the queue row asking Phonic to delete a counted call. */
+        upsert: async (row: Row) => {
+          (tables[table] ??= []).push(row);
+          return { error: null };
+        },
       };
       return q;
     },
@@ -160,7 +165,7 @@ describe("the holding line words", () => {
     // The holding line takes nothing from the caller, so it plays no recording notice.
     expect(`${HOLDING_GREETING} ${HOLDING_PROMPT}`).not.toContain(FIXED_LINES.recording_notice.en);
     expect(HOLDING_PROMPT).not.toContain("decline_recording");
-    expect(currentFixedLinesSha256()).toBe("9e667018a73e99c98b3294386b7585a84dbf11b7e9d3203556f83b20c281eb5a");
+    expect(currentFixedLinesSha256()).toBe("dd53f789936c528880b542413fa0641b7d289649c80bfa9e75cd22553a9de53e");
   });
 });
 
@@ -208,7 +213,8 @@ describe("call ingest", () => {
     const body = JSON.stringify(payload);
     return ingestPhonicWebhook(body, signedHeaders(body, SECRET));
   };
-  const ended = (conv: string, agentId: string) => endedPayload({ conversationId: conv, agentId, projectId: "proj_1" });
+  /** A call the holding line answered. */
+  const ended = (conv: string, agentId: string) => endedPayload({ conversationId: conv, agentId, projectId: "proj_1", greeting: HOLDING_GREETING });
   const stored = () => db.rpcs.filter((r) => r.name === "inbox_enqueue");
 
   it("out of service: only a count, once per call however often it is delivered; the payload never reaches the inbox", async () => {
@@ -220,11 +226,11 @@ describe("call ingest", () => {
     expect(JSON.stringify(db.rpcs)).not.toContain("+15550100001");
   });
 
-  it("an event that names no agent is matched by the dialled number", async () => {
+  it("an ended event that names no agent is matched by the dialled number", async () => {
     db = lapsed();
     const conv = conversationId();
-    const { data } = ended(conv, "x");
-    await deliver({ event_type: "conversation.analysis", created_at: at(0), data: { conversation: { id: conv }, call_info: data.call_info } });
+    const payload = ended(conv, "x");
+    await deliver({ ...payload, data: { ...payload.data, conversation: { ...payload.data.conversation, agent: null } } });
     expect(stored()).toEqual([]);
     expect(db.tables.service_held_calls).toHaveLength(1);
   });
@@ -262,8 +268,8 @@ describe("customer 1: made by hand, hears the receptionist before paying", () =>
 describe("reconciliation", () => {
   it("a missed call of an out of service business is counted and treated as nothing to store", async () => {
     db = lapsed();
-    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-missed", "agent_out")).toBe(true);
-    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-other", "agent_other")).toBe(false);
+    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-missed", "agent_out", HOLDING_GREETING)).toBe(true);
+    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-other", "agent_other", HOLDING_GREETING)).toBe(false);
     expect(db.tables.service_held_calls).toEqual([{ tenant_id: OUT, provider_conversation_id: "conv-missed" }]);
   });
 });

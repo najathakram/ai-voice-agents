@@ -207,5 +207,5 @@ export function readOnlyLines(h: HostingFacts): { label: string; value: string }
 export const MANUAL_STEPS: readonly string[] = [
   "Apply all database migrations before deploying this code. Without the platform_secrets table every provider path fails.",
   "Supabase Auth, custom SMTP: set it on the hosted project so invitations and sign-in links reach people outside your team.",
-  "Vault job secrets: create job_runner_secret in the Supabase Vault with the same value as JOB_RUNNER_SECRET (see docs/09-operations.md).",
+  "Vault job secrets: in the Supabase Vault, create oiee_job_base_url (this app's https address, no path) and oiee_job_runner_secret (the same value as JOB_RUNNER_SECRET); the scheduled jobs need both (see docs/09-operations.md).",
 ];

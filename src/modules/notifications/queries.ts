@@ -50,6 +50,18 @@ interface EventRow {
   phone_e164: string | null;
 }
 
+/** Why each call alert was raised, by call id. One batched read, only when a call alert is on the page. A failed read keeps the general words. */
+async function readCallReasons(client: SupabaseClient, tenantId: string, events: { kind: string; subject_type: string; subject_id: string | null }[]): Promise<Map<string, CallAlertReason | null>> {
+  const callIds = [...new Set(events.filter((e) => e.kind === "call_needs_you" && e.subject_type === "call" && e.subject_id).map((e) => e.subject_id as string))];
+  const reasons = new Map<string, CallAlertReason | null>();
+  if (callIds.length === 0) return reasons;
+  const calls = await client.from("calls").select("id, status, disposition, follow_up_status").eq("tenant_id", tenantId).in("id", callIds);
+  for (const c of (calls.error ? [] : calls.data ?? []) as { id: string; status: string; disposition: string; follow_up_status: string }[]) {
+    reasons.set(c.id, callAlertReason({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status }));
+  }
+  return reasons;
+}
+
 async function withEvents(client: SupabaseClient, tenantId: string, notes: NoteRow[], lead: boolean): Promise<NotificationItem[]> {
   if (notes.length === 0) return [];
   const ids = [...new Set(notes.map((n) => n.event_id))];
@@ -60,15 +72,7 @@ async function withEvents(client: SupabaseClient, tenantId: string, notes: NoteR
     .in("id", ids);
   if (error) throw new Error("notification events lookup failed");
   const byId = new Map((data as EventRow[] | null ?? []).map((e) => [e.id, e]));
-  // One batched read, only when a call alert is on the page. A failed read keeps the general words.
-  const callIds = [...new Set([...byId.values()].filter((e) => e.kind === "call_needs_you" && e.subject_type === "call" && e.subject_id).map((e) => e.subject_id as string))];
-  const callReasons = new Map<string, CallAlertReason | null>();
-  if (callIds.length > 0) {
-    const calls = await client.from("calls").select("id, status, disposition, follow_up_status").eq("tenant_id", tenantId).in("id", callIds);
-    for (const c of (calls.error ? [] : calls.data ?? []) as { id: string; status: string; disposition: string; follow_up_status: string }[]) {
-      callReasons.set(c.id, callAlertReason({ status: c.status, disposition: c.disposition, followUpStatus: c.follow_up_status }));
-    }
-  }
+  const callReasons = await readCallReasons(client, tenantId, [...byId.values()]);
   // The same kind of batched read for the job and visit alerts: a failed read keeps the list pages as the link.
   const idsOf = (type: string) => [...new Set([...byId.values()].filter((e) => e.subject_type === type && e.subject_id).map((e) => e.subject_id as string))];
   const contactOf = new Map<string, string>();
@@ -155,6 +159,7 @@ export interface TroubleRow {
   skipReason: string | null;
   kind: NotificationKind | null;
   reason: UrgentReasonCode | null;
+  callReason: CallAlertReason | null;
   /** Caller texts: the call it was about and the number to call (owners and managers only). */
   callId: string | null;
   phoneE164: string | null;
@@ -193,19 +198,20 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
   if (mine.error || theirs.error) throw new Error("delivery lookup failed");
 
   const noteIds = [...new Set((mine.data ?? []).map((d) => d.notification_id as string).filter((x) => UUID.test(x)))];
-  const kindByNote = new Map<string, { kind: NotificationKind; reason: UrgentReasonCode | null; createdAt: string }>();
+  const kindByNote = new Map<string, { kind: NotificationKind; reason: UrgentReasonCode | null; callReason: CallAlertReason | null; createdAt: string }>();
   if (noteIds.length > 0) {
     const { data: notes, error: noteError } = await client.from("notifications").select("id, event_id, created_at").eq("tenant_id", tenantId).in("id", noteIds);
     if (noteError) throw new Error("notification lookup failed");
     const eventIds = [...new Set((notes ?? []).map((n) => n.event_id as string))];
     const { data: events, error: eventError } = eventIds.length
-      ? await client.from("notification_events").select("id, kind, reason").eq("tenant_id", tenantId).in("id", eventIds)
-      : { data: [] as { id: string; kind: string; reason: string | null }[], error: null };
+      ? await client.from("notification_events").select("id, kind, reason, subject_type, subject_id").eq("tenant_id", tenantId).in("id", eventIds)
+      : { data: [] as { id: string; kind: string; reason: string | null; subject_type: string; subject_id: string | null }[], error: null };
     if (eventError) throw new Error("notification lookup failed");
     const eventById = new Map((events ?? []).map((e) => [e.id as string, e]));
+    const callReasons = await readCallReasons(client, tenantId, (events ?? []) as { kind: string; subject_type: string; subject_id: string | null }[]);
     for (const n of notes ?? []) {
       const e = eventById.get(n.event_id as string);
-      if (e && isNotificationKind(e.kind as string)) kindByNote.set(n.id as string, { kind: e.kind as NotificationKind, reason: (e.reason as UrgentReasonCode | null) ?? null, createdAt: n.created_at as string });
+      if (e && isNotificationKind(e.kind as string)) kindByNote.set(n.id as string, { kind: e.kind as NotificationKind, reason: (e.reason as UrgentReasonCode | null) ?? null, callReason: callReasons.get(e.subject_id as string) ?? null, createdAt: n.created_at as string });
     }
   }
 
@@ -220,6 +226,7 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
       skipReason: (d.skip_reason as string | null) ?? null,
       kind: k?.kind ?? null,
       reason: k?.reason ?? null,
+      callReason: k?.callReason ?? null,
       callId: null,
       phoneE164: null,
       createdAt: d.created_at as string,
@@ -237,6 +244,7 @@ export async function listCouldNotDeliver(client: SupabaseClient, tenantId: stri
       skipReason: (t.skip_reason as string | null) ?? null,
       kind: null,
       reason: null,
+      callReason: null,
       callId: (t.call_id as string | null) ?? null,
       phoneE164: (t.to_e164 as string | null) ?? null,
       createdAt: t.created_at as string,

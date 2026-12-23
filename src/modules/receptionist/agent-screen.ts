@@ -2,6 +2,8 @@
  * P49: pure rules for the Receptionist settings screen (FAQ facts, price rules, transfer number). No I/O.
  * The database functions stay the authority (validation, roles); these only shape input and say errors in plain words.
  */
+import { formatCents } from "@/modules/billing/money";
+import { GREETING_REFUSED, RECORDING_NOTICE_REFUSED } from "./notice";
 import { normalizePhone } from "@/lib/format";
 import { STALE_TENANT_TEXT } from "@/modules/tenancy/model";
 import type { PublishView } from "./publish-server";
@@ -30,7 +32,9 @@ export type AgentCode =
   | "tool_conflict"
   | "tool_missing"
   | "braces"
-  | "price_changed";
+  | "price_changed"
+  | "recording_notice"
+  | "greeting_recording";
 
 /** A refusal may name the field and say, in one sentence, what to fix there. */
 export type AgentResult<T = object> = ({ ok: true } & T) | { ok: false; code: AgentCode; field?: string; message?: string };
@@ -41,6 +45,8 @@ const MESSAGES: Record<AgentCode, string> = {
   invalid: "Check the highlighted details and try again.",
   stale: "Someone else changed this while you were editing. Your text is still here: copy it, then reload the page to see the newer version.",
   changed: "This changed after the page loaded. Check the new version, then try again.",
+  recording_notice: RECORDING_NOTICE_REFUSED,
+  greeting_recording: GREETING_REFUSED,
   price_changed: "Someone approved that price just now. It is now live, so callers can hear it. Withdraw it if you want it gone.",
   no_draft: "There is nothing to approve. Save a change first.",
   not_found: "That item is gone. Reload the page.",
@@ -86,6 +92,21 @@ export function codeFromPublishReason(reason: string): AgentCode {
   return "publish_failed";
 }
 
+/** Q143: the opening the settings screen shows: the approved words, or a draft that changes them. */
+export interface Opening {
+  text: string;
+  state: "draft" | "approved";
+  greeting: string;
+  /** The business wrote its own notice (else the standard one is spoken). */
+  ownNotice: boolean;
+}
+
+/** "Live" only when the published release callers are answered from carries exactly these words. */
+export function openingLabel(o: Pick<Opening, "text" | "state">, liveOpening: string | undefined): string {
+  if (o.state === "draft") return "Opening (draft, not approved yet):";
+  return o.text === liveOpening ? "Opening (live):" : "Opening (approved):";
+}
+
 /** A new business has no knowledge yet: the first save starts from the business name. */
 export function emptyContent(companyName: string): KnowledgeContent {
   return {
@@ -123,6 +144,11 @@ const TOO_LARGE = "The most you can enter is $9,999,999.";
 
 export function centsToDollars(cents: number): string {
   return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+
+/** A price as the owner's screen shows it: one amount when both bounds are the same. */
+export function priceRange(minCents: number, maxCents: number): string {
+  return minCents === maxCents ? formatCents(minCents) : `${formatCents(minCents)} to ${formatCents(maxCents)}`;
 }
 
 export const UNIT_LABEL: Record<PriceUnit, string> = { job: "per job", visit: "per visit", hour: "per hour", sq_ft: "per sq ft", linear_ft: "per linear ft" };

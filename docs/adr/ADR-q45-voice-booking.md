@@ -7,7 +7,7 @@ Drafts that need the owner's approval: docs/agent/receptionist-prompt.v2.draft.m
 ## Context
 - The tool runtime exists: `toolRoute` (src/server/tool-handler.ts) gives every `/api/tools/*` route auth, body limits, language, a 4.5 s budget, `tool_calls` idempotency and an always-200 `{status, say, data}` envelope. `authenticateTool` (src/server/tool-auth.ts) takes `Authorization: Bearer <agentId>.<secret>`, compares sha256 digests with `timingSafeEqual` (dummy digest for unknown agents) and returns the tenant from the `tool_credentials` row.
 - The booking engine exists: `appointment_hold_service` (service role, `created_by_kind = 'receptionist'`, lead time enforced), `appointment_confirm` (members only: needs `auth.uid()`), `syncVisit` and the 1-minute reconcile job. A visit with a calendar becomes `confirmed` only inside `calendar_sync_record_service`, after Google answers. A visit without a calendar is confirmed at once (our calendar is the record).
-- `slotInputFor`/`nextFreeSlotsReport` compute free times from hours, closed days, our visits and Google free/busy; they take any client and filter by `tenant_id` themselves.
+- `slotInputFor`/`computeSlots` compute free times from hours, closed days, our visits and Google free/busy; they take any client and filter by `tenant_id` themselves.
 - The text and notification triggers already read `to_jsonb(appointments) ->> 'source_conversation_id'`; the column was never added.
 - Missing: a service path to confirm, a way to tie a visit to the call that is still in progress, the two routes, the prompt text.
 
@@ -75,7 +75,7 @@ UNVERIFIED (do not rely on them; the design covers each):
 - U1 Whether Phonic retries a tool call (on timeout, 5xx or cancel). Covered: three idempotency layers.
 - U2 What the agent does with a non-2xx, a timeout or a non-JSON body. Covered: we always answer 200 JSON inside 4.5 s; a 401 is a setup fault and is tested in staging (G4).
 - U3 Whether a cancelled sync call aborts our HTTP request. Covered: the work continues server-side; the retry replays.
-- U4 Whether `uninterruptible` and `can_run_during_user_speech` are accepted on `custom_webhook` (the flag-by-type table was not readable). Not sent in v1.
+- U4 Whether `can_run_during_user_speech` is accepted on `custom_webhook` (the flag-by-type table was not readable). Not sent. Since Q154 `uninterruptible` IS sent on every tool (the Phonic 0.33.12 request types allow it on a sync `custom_webhook`; not yet tried live): true for each tool that does something, `book_visit` included, false for the look-ups (knowledge, pricing, check_availability). `require_speech_before_tool_call` is sent too: false for emergency, decline_recording and lead.
 - U5 Whether `twilio_call_sid` appears in tool `call_info`. Not used.
 - U6 How array-form `boolean` parameters show up in the body (true/false JSON, or a string). Covered: the server accepts only JSON `true`. A string `"true"` is refused as `needs_info`, and G4 checks it on staging.
 

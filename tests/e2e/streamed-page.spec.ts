@@ -57,13 +57,17 @@ test("a tap on a customer page that has not hydrated yet still opens what was ta
     let paused = false;
     const held: unknown[] = [];
     const waiting: (() => void)[] = [];
-    // React runs its background work, hydration included, from a MessageChannel: pausing it leaves only the tap to hydrate.
+    // React runs its background work, hydration included, from its scheduler's MessageChannel (port1.onmessage). The pause is
+    // at delivery, not at postMessage: a message posted just before the pause still arrives after it, and runs whatever is queued.
     const Channel = window.MessageChannel;
+    const native = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage")!;
     window.MessageChannel = class extends Channel {
       constructor() {
         super();
-        const send = this.port2.postMessage.bind(this.port2);
-        this.port2.postMessage = (message: unknown) => (paused ? void waiting.push(() => send(message)) : send(message));
+        const port = this.port1;
+        Object.defineProperty(port, "onmessage", {
+          set: (run: (e: MessageEvent) => void) => native.set!.call(port, (e: MessageEvent) => (paused ? void waiting.push(() => run(e)) : run(e))),
+        });
       }
     };
     // Hold the [boundary, content] pair that carries the customer card; let every other one through.
