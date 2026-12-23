@@ -380,44 +380,49 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
 - Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).
 
-## L-062 security: a role rule held only by the screen or the action is not enforced
-- Symptom: review of the settings route group found a role rule that lived only in the action layer; the database function behind it did not state the same role set.
-- Root cause: the rule was written where the control lives; the function was reviewed for business membership only, never for the role set the action states.
-- Lesson: every role rule an action states is restated by the SECURITY DEFINER function it calls, with the same role set, and refused whole with a neutral error before any write or audit row; add a pgTAP case per role and one cross-business attempt in the same change. A rule found in one layer only gets its other layer in a forward migration.
-- Guard: supabase/tests/database/025_s4_pref_switch.test.sql (owner, manager, staff, member of another business, ended membership, no session). The role sets are the actions' LEAD and ANY.
+Archived 2026-12-23 (records through PR 199): L-093, L-095, L-096, L-098, L-100, L-102, L-105, each with 0 citations outside the register and guarded by the test its Guard line names, for L-108 to L-114.
 
-## L-044 testing: SQL that no one has run is not reviewed
-- Symptom: two migrations passed two read-only reviews, then failed to parse on the first real apply: `as $` and `$;` where `$$` was meant, and pgTAP expectations that no run had checked.
-- Root cause: the builders were told not to start a database stack (laptop load), so the only parse of the SQL was the reviewers' eyes; a lone `$` reads like a typo-free line.
-- Lesson: every new or changed migration and pgTAP file is applied and run once before review is called done, in CI or a throwaway Postgres container; a reviewer of SQL applies it rather than only reading it.
-- Guard: S4 review-db-2, review-final and review-fixes apply all migrations in a throwaway supabase/postgres container; CI runs pgTAP on every push.
+## L-093 domain: a serial batch on one lease checks the lease before each row
+- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
+- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
+- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
+- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
 
-## L-056 domain: a time written after waiting for a lock is never earlier than a time another writer committed
-- Symptom: CI on 0559d3c: under parallel pause, resume and schedule calls, pause_resume failed the check `ended_at >= started_at` (23514).
-- Root cause: now() is the transaction start. A resume began, waited on the business lock while a pause_now that began later committed its started_at, then wrote ended_at = its own earlier now().
-- Lesson: after a row lock, a time compared with rows other writers may have just committed is `greatest(now(), that committed time)` (or clock_timestamp() when same-transaction reads need not agree); prove it in pgTAP by seeding a row timed after now() and calling the function.
-- Guard: supabase/tests/database/009_s6_pause.test.sql (pause delta: resume and re-pause after a later-timed row); tests/integration/pause-routing.test.ts parallel rounds.
+## L-095 security: a member-callable write to a globally unique key lets one business squat on another's
+- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
+- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
+- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
+- Guard: supabase/tests/database/053_q80_public_number.test.sql (migration 20261218100000).
 
-## L-048 domain: a failed read stops the decision; missing data is never "nothing exists"
-- Symptom (P26 review 1): the calendar pass read the tenant's connections, dropped the error (`data ?? []`), so every listed live visit looked like it had no calendar and the planner deleted each one's Google event, reporting errors: 0.
-- Root cause: an error on a read the plan depends on became an empty answer, and an empty answer was read as "nothing is assigned".
-- Lesson: every read a destructive plan depends on fails closed: an error aborts that pass with zero writes and counts an error; a key missing from an answer is unknown (plan nothing for it), and only the row's own explicit null means "none". Prove it by injecting the error and asserting zero deletes.
-- Guard: tests/unit/scheduling-reconcile-errors.test.ts; `visitsFor` in src/modules/scheduling/sync.ts.
+## L-096 security: a switch that only guards a page or a route is not a gate
+- Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
+- Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
+- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
+- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts. The unaffected paths were invited, owner and replay.
+- Again (PR 158): a refusal can be saved before the call row exists. Guard: supabase/tests/database, pgTAP 056.
 
-## L-038 testing: a test that writes a field by hand hides that production never writes it
-- Symptom: the per-tenant "Delayed" rule passed its pgTAP test but could never fire: `inbox_fail` never wrote `webhook_inbox.tenant_id`, and the test inserted the dead row with the tenant already set.
-- Root cause: the fixture built the end state directly instead of driving the writer; the reader's filter (`tenant_id is not null`) then matched only test data.
-- Lesson: for every column a rule reads, at least one test must produce that column through the real write path, never by direct insert. An alert or message is tested through the real steps in the order the worker runs them, counting what each person gets: a passing status has already fired, and calling the notify function by hand does not show it.
-- Guard: tests/integration/ops-status.test.ts (a mapped event dies through the worker, then the tenant reads delayed); 022_s7_ops_status dead rows go through inbox_enqueue, inbox_claim and inbox_fail. The real write path means the RPC or worker production calls.
-- Again (PR 152): turning alerts on by default exposed a second, false email for a booked visit, raised by a status a later step overwrites. Guard: the email counts per real flow in tests/integration/voice-booking.test.ts.
+## L-098 integrations: list a provider flow's status values before wiring its event
+- Symptom: a Stripe trial Checkout completes with `payment_status: no_payment_required`, not `paid`; a handler that accepted only `paid` silently ignored every trial.
+- Root cause: the handler was written for the paid flow and never checked what the new flow reports.
+- Lesson: before wiring a provider event for a new flow, list the status values that flow can carry and prove the handler with each, including the one that looks like "nothing happened".
+- Guard: tests/unit/billing-events.test.ts "Q99 trial".
 
-## L-051 domain: a language or feature gate is one function, called at every output path, with a test per path
-- Symptom: review 1 of S3 found unreviewed Spanish fixed lines in the compiled agent prompt and in two tool routes, while the flag that said "Spanish off" was correct. A route test passed against a nonexistent column because the fixture never published the version it read.
-- Root cause: each path checked its own condition (a null review, a lang parameter), so a new path or a changed condition skipped the gate; the test asserted on a state its setup never reached.
-- Lesson: put the gate in one exported function that every output path calls (compile, each tool route, each fallback line), and test it per path with the gate off; every fixture first reaches the state it asserts on (published, reviewed) and checks that it got there.
-- Guard: spanishLinesReviewed() in src/modules/receptionist/fixed-lines.ts; tests/unit/tools-spanish-gate.test.ts (every route, gate off, no Spanish) and the compile snapshot.
+## L-100 domain: a cancel path's cleanup lists every state the object can reach
+- Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
+- Root cause: the cleanup covered only the pending state of the object.
+- Lesson: for every object a cancel path cleans, list the states it can reach and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
+- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice". The states were pending, attached to draft, attached to open and paid.
+- Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
 
-## L-018 testing: focus needs a visible target, and a dialog opened from code needs its own way back
-- Symptom: keyboard tests found focus on `<body>` after Escape in a dialog opened without a Radix Trigger, and (intermittently) after opening a customer on a phone while the pane was still `visibility: hidden` from `autoAlpha`.
-- Lesson: dialogs opened programmatically set `onCloseAutoFocus` to the control that opened them; anything that receives focus is animated with opacity and transform only, never `autoAlpha` or `visibility`.
-- Guard: tests/e2e/customers.spec.ts keyboard path asserts `document.activeElement` is never `<body>`.
+## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
+- Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
+- Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
+- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen. A setup text that repeats a name the code reads gets a test that takes the name from the code.
+- Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
+- Again (PR 176): a setup step and a doc named a Vault secret the scheduled jobs do not read, so following them gave jobs that did nothing. Guard: tests/unit/platform-keys.test.ts reads the names from the latest job_invoke migration.
+
+## L-105 domain: a new default that must spare existing rows differs from its backfill
+- Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
+- Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
+- Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
+- Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).
