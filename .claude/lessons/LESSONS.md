@@ -222,12 +222,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
 - Guard: the integration and pgTAP cases of PR 197.
 
-## L-111 security: a one-time link is used by a press
-- Symptom: a mail system that opened an invitation or reset link used it up.
-- Root cause: opening the link signed in.
-- Lesson: a one-time link is used by a press, never by opening it.
-- Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.
-
 ## L-112 domain: a rule kept in app and database is compared by one test
 - Symptom: the screen offered free times the database would refuse (PR 194).
 - Root cause: the same rule was written twice with different answers.
@@ -251,3 +245,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the undo followed only what the merge itself had recorded as moved.
 - Lesson: undoing a merge must also move back the history written after it for the records it returns, not only the rows the merge moved.
 - Guard: supabase/tests/database/058_q165_merge_moves_visits.test.sql.
+
+## L-116 tooling: ask the host for a new domain by its real name before switching DNS
+- Symptom: at the host, the new domain answered with another website (Q166).
+- Root cause: the proxy rewrote to an absolute URL, which the host fetched as an outside site; local runs and the app address did not show it.
+- Lesson: before a DNS switch, request every page of the new domain from the host with the real host name (curl --resolve) and read the body, not only the status.
+- Guard: tests/unit/site-host.test.ts for the rewrite; the curl check is a go-live step (process).

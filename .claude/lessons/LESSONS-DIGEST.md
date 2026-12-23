@@ -37,8 +37,8 @@
 - L-107 · integrations · check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
 - L-108 · integrations · a new tool field must join the publish comparison.
 - L-110 · domain · an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
-- L-111 · security · a one-time link is used by a press, never by opening it.
 - L-112 · domain · a rule kept in both app and database needs one test through the real write path comparing both answers.
 - L-113 · domain · a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
 - L-114 · domain · a check that decides about money belongs in the statement that writes the row.
 - L-115 · domain · undoing a merge must also move back the history written after it for the records it returns, not only the rows the merge moved.
+- L-116 · tooling · before a DNS switch, request every page of the new domain from the host with the real host name (curl --resolve) and read the body, not only the status.
