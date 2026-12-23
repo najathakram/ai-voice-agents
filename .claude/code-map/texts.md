@@ -2,7 +2,7 @@
 Ruling: factory/briefs/2026-12-11-s4/decision.md (O2 split outboxes). ADR: docs/adr/ADR-007-notifications.md.
 
 ## Server
-- modules/texts/types.ts: `CALLER_TEXT_KINDS`, `OWNER_TEXT_KINDS`, `URGENT_REASONS`, `TEXT_SKIP_REASONS`, `STATUS_RANK`, `SmsProvider`, `GateInput`, `GateDecision`
+- modules/texts/types.ts: `CALLER_TEXT_KINDS`, `OWNER_TEXT_KINDS`, `URGENT_REASONS`, `TEXT_SKIP_REASONS`, `SmsProvider`, `GateInput`, `GateDecision`
 - texts/gate.ts: `decideText(input)` the one ordered send gate (policy, current, recipient, consent, suppressed, quiet hours 8-21 tenant tz caller only, sender ready, transport); `quietHoursUntil`
 - texts/send.ts: `sendText` (only caller of sms.ts `messages.create`; census test), `processCallerTexts`, `sendOwnerDelivery`, `jobOptions`; Q104 `SendDeps.inService`: a suspended or lapsed business sends nothing (skipped `not_allowed`)
 - texts/templates.ts: `renderText`, `segmentCount`, `formatTextDate/Time`; consent-script.ts: `CONSENT_SCRIPT_VERSION` (consent-v1), `consentQuestion`
