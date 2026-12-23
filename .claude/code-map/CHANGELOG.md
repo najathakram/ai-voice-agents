@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-22** Q165 (fix/q165-merge-moves-visits): merging two customers moves the hidden one's visits to the kept one, and undo moves them back with their history lines. One migration, `20261223000000`. scheduling.md, core.md.
 - **2026-12-22** Q162 (chore/q162-unused-code-out): code nothing uses is gone (two lib helpers, screen parts, exports, the Stryker pilot); each job route's POST does its own check. No migration. INDEX, core.md and area rows.
 - **2026-12-22** Q163 (chore/q163-faster-checks): CI parts run side by side (checks, integration, browser in 2 shards per project); the required `verify` and `e2e (...)` only collect results. No migration. core.md.
 - **2026-12-22** Q161 (chore/q161-one-job-key): the job routes take POST with `JOB_RUNNER_SECRET` only; their GET run and `CRON_SECRET` are removed (`GET /api/jobs/ops?metrics=1` stays). pause.md, measurement.md, ops.md, google.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q88 (feat/q88-recording-consent): recording notice on by default, `decline_recording` tool, migration 20261221100000 keeps a refusal (no transcript, summary or audio; Phonic conversation deleted by a `recording.forget` job); unsaved refusal raises a staff alert; an after-call check saves a missed refusal at ingest; the notice cannot be switched off. receptionist.md, ops.md, core.md, billing.md. Review fixes: partial ended calls are deleted too, stuck provider delete alerts (`:delete`), tighter refusal words, `p_source` in the audit row, "No summary kept", pilot count leaves refused calls out. platform.md. Site How-it-works sentence on refused recordings. A refused call deletes both copies even when one fails; the notice check refuses more wordings.
 - **2026-12-22** Q117 (fix/q117-one-urgent-alert): migration 20261221130000 adds `conversation_intents.from_safety_check`, a per-call lock in `urgent_intent_service` (the receptionist's flag takes the check's over) and `urgent_intent_check_service` for calls/safety-words.ts. core.md, receptionist.md.
 - **2026-12-22** Q127 (fix/q127-team-removed-person): change role, remove and Undo remove answer `member_gone` for a proven owner on `not_found`; the remove confirmation says when the person stays bookable (`loadBookableUserIds`, `removeNotice`). No migration. team.md.
-- **2026-12-22** Q119 (fix/q119-setup-price-drift): `ensureSetupItem` charges only the amount the Checkout recorded; a setup Price that no longer equals it creates nothing and alerts `setup_item_late` (`reason=price_mismatch`); `setupPriceMatches` exported from checkout.ts. No migration. billing.md.
 
 Older entries: `git log -- .claude/code-map`
