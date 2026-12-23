@@ -426,3 +426,11 @@ Archived 2026-12-23 (records through PR 199): L-093, L-095, L-096, L-098, L-100,
 - Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
 - Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
 - Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).
+
+Archived 2026-12-23 (records through PR 204): L-109 (0 citations outside the register, guarded by tests/integration/reconcile.test.ts), for L-115.
+
+## L-109 domain: a last retry is not stricter than the normal path
+- Symptom: the last read of a call with no full snapshot could leave it without a transcript (PR 193).
+- Root cause: the repair look asked for more than the first read did.
+- Lesson: a last retry must not be stricter than the normal path.
+- Guard: tests/integration/reconcile.test.ts.
