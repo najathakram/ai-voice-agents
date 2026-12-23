@@ -12,16 +12,16 @@ import { renderEmail } from "./templates";
 import { isNotificationKind, type NotificationKind } from "./types";
 
 /**
- * The delivery worker for owner alerts (S4 brief P1 plus decision S4). It claims waiting deliveries (skip locked; a
- * `sending` row is never claimed again, SQL turns an expired lease into `unknown`), then:
+ * The delivery worker for owner alerts (S4 brief P1 plus decision S4). It claims waiting deliveries (skip locked; when a
+ * lease runs out SQL puts an email or push row back to `waiting` while tries are left, and turns a text into `unknown`), then:
  *  - `email` rows go to the email provider, with the delivery id as the idempotency key;
  *  - `sms` rows go to `sendOwnerDelivery`, which runs the single gate in front of Twilio;
  *  - `push` rows go to web push (push.ts). The claim names the channels this build can send, so an older build, which
  *    names none, never claims a push row.
  *
  * Honest by construction: with no key the delivery is reported `not_configured` (SQL puts it back to `waiting`, reason
- * `email_not_set_up`, and gives the attempt back); it is never marked sent. A retried worker run cannot send twice: the
- * claim is exclusive and the provider key is the delivery id. Waits between tries (1, 5, 30 minutes, 2 hours for
+ * `email_not_set_up`, and gives the attempt back); it is never marked sent. The claim is exclusive, and an email sent again
+ * carries the same provider key (the delivery id), so it arrives once. Waits between tries (1, 5, 30 minutes, 2 hours for
  * email) are decided in SQL when the outcome is `retryable`.
  *
  * SQL used (B1, header of 20261212020100_notifications.sql): `notification_deliveries_claim_service(p_limit)` returning
@@ -56,7 +56,7 @@ export interface DeliveryBatchResult {
   errors: number;
 }
 
-async function finish(db: SupabaseClient, id: string, outcome: "sent" | "retryable" | "rejected" | "not_configured" | "skipped", code: string | null, messageId: string | null): Promise<void> {
+async function finish(db: SupabaseClient, id: string, outcome: "sent" | "retryable" | "rejected" | "not_configured" | "skipped" | "unknown", code: string | null, messageId: string | null): Promise<void> {
   const { data, error } = await db.rpc("notification_delivery_finish_service", {
     p_delivery_id: id,
     p_outcome: outcome,
@@ -138,7 +138,7 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
     callbackE164: (event.phone_e164 as string | null) ?? null,
     callReason,
   });
-  // A provider that throws must not leave the row `sending` (it would turn `unknown`); the delivery id keeps a resend safe.
+  // A provider that throws must not leave the row `sending` until its lease runs out; the delivery id keeps a resend safe.
   const result = await deps.email.send({ to, ...mail, idempotencyKey: row.id }).catch((): EmailResult => ({ kind: "retryable", code: "send_failed" }));
   switch (result.kind) {
     case "sent":
@@ -150,7 +150,8 @@ async function deliverEmail(db: SupabaseClient, row: DeliveryRow, deps: DeliverD
       out.emailRetry += 1;
       return;
     case "rejected":
-      await finish(db, row.id, "rejected", result.code, null);
+      // 409 same key, other words: an earlier try used this key, so it may have arrived.
+      await finish(db, row.id, result.code === "invalid_idempotent_request" ? "unknown" : "rejected", result.code, null);
       out.emailFailed += 1;
       return;
     case "not_configured":
@@ -216,13 +217,14 @@ export async function deliverNotificationsBatch(
   deps?: DeliverDeps,
 ): Promise<DeliveryBatchResult> {
   deps ??= await defaultDeliverDeps(db);
+  // Read before the claim: a failed settings read must not leave claimed rows `sending`.
+  const opts = await jobOptions();
   const { data, error } = await db.rpc("notification_deliveries_claim_service", { p_limit: options.limit ?? 20, p_channels: ["email", "sms", "push"] });
   if (error) throw new Error("delivery_claim_failed");
   const parsed = z.array(DeliveryRow.passthrough()).safeParse(data ?? []);
   if (!parsed.success) throw new Error("delivery_claim_shape");
 
   const out: DeliveryBatchResult = { claimed: parsed.data.length, emailSent: 0, emailRetry: 0, emailFailed: 0, emailWaiting: 0, texts: 0, push: 0, errors: 0 };
-  const opts = await jobOptions();
   for (const row of parsed.data) {
     try {
       if (row.channel === "sms") {
@@ -234,7 +236,7 @@ export async function deliverNotificationsBatch(
         await deliverEmail(db, row, deps, out);
       }
     } catch {
-      // The row stays `sending`; SQL turns an expired lease into `unknown`. Nothing sends again from here.
+      // The row stays `sending`; when the lease runs out SQL sends an email or push again (same key, same topic) and turns a text into `unknown`.
       out.errors += 1;
     }
   }

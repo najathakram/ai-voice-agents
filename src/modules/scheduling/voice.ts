@@ -187,7 +187,8 @@ export async function bookOffered(deps: VoiceDeps, req: BookRequest): Promise<Bo
       startsAt: startIso,
       leadId: lead.data,
       siteAddress: req.siteAddress,
-      notes: req.notes,
+      // A number's saved name is never replaced, so this is where a different caller's name is kept.
+      notes: [`Caller: ${req.callerName}`, req.notes].filter(Boolean).join("\n"),
       idempotencyKey: key,
     });
     if (!held.ok) {

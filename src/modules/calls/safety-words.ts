@@ -53,7 +53,7 @@ export function safetyReason(turns: NormalizedCallEvent["turns"]): UrgentReason 
  * the AI's own flag arriving later takes ours over. Never swallowed: a failed write retries the inbox row.
  */
 export async function raiseSafetyWordUrgent(db: SupabaseClient, tenantId: string, ev: NormalizedCallEvent): Promise<void> {
-  const reason = safetyReason(ev.turns);
+  const reason = safetyReason([...ev.turns, ...ev.unread]);
   if (!reason) return;
   const { error } = await db.rpc(SERVICE_RPC.urgentIntentCheck, {
     p_tenant_id: tenantId,

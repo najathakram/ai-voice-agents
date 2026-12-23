@@ -127,7 +127,7 @@ test("a manager reads the team and is told only an owner can change it; staff ge
   await expect(page.getByRole("link", { name: /Team/ })).toHaveCount(0);
 });
 
-test("invite a new person, they follow the link, press Join, and land in the business", async ({ page, browser }) => {
+test("invite a new person, they follow the link, press Join, and land in the business", async ({ page, browser, request }) => {
   const email = `invitee-${world.suffix}-${test.info().project.name}@synthetic.test`;
   await open(page, "owner", "/settings/team");
   await page.getByRole("button", { name: "Invite someone" }).click();
@@ -151,7 +151,13 @@ test("invite a new person, they follow the link, press Join, and land in the bus
   const { data: inv } = await db().from("invitations").select("id").eq("tenant_id", world.tenantId).eq("email", email).single();
   const invitee = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const p = await invitee.newPage();
-  await p.goto(await confirmPath(db(), email, "magiclink", inv!.id as string));
+  const link = await confirmPath(db(), email, "magiclink", inv!.id as string);
+  // A mail scanner opens links before the person does (HEAD runs GET too): that must not use the link.
+  expect((await request.head(link)).status()).toBe(200);
+  expect((await request.get(link)).status()).toBe(200);
+  await p.goto(link);
+  await expectNoSeriousA11yViolations(p);
+  await p.getByRole("button", { name: "Continue" }).click();
   await expect(p).toHaveURL(/\/join$/);
   await expect(p.getByRole("heading", { level: 1, name: "Join a business" })).toBeVisible();
   await expect(p.getByTestId("join-invitations")).toContainText("You will join as a manager.");
