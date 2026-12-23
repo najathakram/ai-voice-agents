@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(17);
+select plan(19);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
   ('a0000000-0000-4000-8000-0000000058a1', 'owner-a-q165@synthetic.test', 'authenticated', 'authenticated', '{}'),
@@ -131,6 +131,11 @@ select is(public.contact_unmerge(pg_temp.ta(), pg_temp.c(1)), true, 'owner unmer
 reset role;
 select is(pg_temp.who(), 'v1=1 v2=1 v3=2 v4=2 v5=3',
   'only the moved visits still on the kept customer went back');
+select is((select contact_id from public.contact_events where tenant_id = pg_temp.ta() and kind = 'visit_cancelled'), pg_temp.c(1),
+  'the cancellation written after the merge went back with its visit');
+select is((select count(*)::int from public.contact_events where tenant_id = pg_temp.ta() and contact_id = pg_temp.c(2)
+    and meta ->> 'appointment_id' in (pg_temp.id('v3')::text, pg_temp.id('v4')::text)), 2,
+  'the lines of the visits booked on the kept customer stayed there');
 
 -- ------------------------------------------------------------ a merge record from before visits moved
 set local role authenticated;

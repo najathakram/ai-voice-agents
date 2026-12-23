@@ -25,7 +25,7 @@ Hold -> confirm (waits as `pending_external` when the person has a calendar) -> 
 - Writes carry private properties `{rcpt_tenant, rcpt_v}`, `sendUpdates=none`, no attendees. `listEvents` sends ONE `privateExtendedProperty` filter, no syncToken, timeMin now-24h, timeMax +400d, 250/page. `getEvent` maps a cancelled stub to `not_found{cancelled}`.
 
 ## supabase/migrations/20261223000000_merge_moves_visits.sql (Q165)
-- `contact_merge` and `contact_unmerge` re-created whole (latest definitions). A merge moves the hidden customer's visits to the kept one and keeps `appointment_ids` in the `merged` line's meta; unmerge moves back only those still on the kept customer (older records have none). No trigger bumps sync, alerts or texts on a changed `contact_id`.
+- `contact_merge` and `contact_unmerge` re-created whole (latest definitions). A merge moves the hidden customer's visits to the kept one and keeps `appointment_ids` in the `merged` line's meta; unmerge moves back only those still on the kept customer (older records have none), with their history lines. No trigger bumps sync, alerts or texts on a changed `contact_id`.
 - Lock order in both: contacts, the visits' people (`staff`, FOR NO KEY UPDATE), visits, calls, each by id. Tests: pgTAP 058, scheduling-contact-locks.test.ts (merge against cancel/move and against a calendar connection).
 
 ## supabase/migrations/20261222030000_visit_type_rule.sql (Q159)

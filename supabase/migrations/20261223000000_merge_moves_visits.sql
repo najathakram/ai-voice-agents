@@ -171,11 +171,14 @@ begin
       and (id = any (v_leads) or source_call_id = any (v_later_calls))
     returning id)
   select coalesce(array_agg(id), '{}'::uuid[]) into v_moved_leads from moved;
-  -- A job's later history (stage changes, notes written on the job) follows the job.
+  -- A job's later history (stage changes, notes written on the job) follows the job, and a visit's lines follow the visit.
   update public.contact_events set contact_id = p_from_id
   where tenant_id = p_tenant_id and contact_id = v_into.id
     and (id = any (v_events) or lead_id = any (v_moved_leads)
-         or (kind = 'call_linked' and meta ->> 'call_id' = any (array(select x::text from unnest(v_later_calls) x))));
+         or (kind = 'call_linked' and meta ->> 'call_id' = any (array(select x::text from unnest(v_later_calls) x)))
+         or (kind in ('visit_booked', 'visit_moved', 'visit_cancelled') and meta ->> 'appointment_id' in
+             (select a.id::text from public.appointments a
+              where a.tenant_id = p_tenant_id and a.contact_id = p_from_id and a.id = any (v_visits))));
 
   -- Clear only what the merge filled, and only if it still holds the value it was filled with.
   update public.contacts c
