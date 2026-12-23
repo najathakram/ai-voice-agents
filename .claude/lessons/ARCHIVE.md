@@ -379,3 +379,50 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
 - Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
 - Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).
+
+Archived 2026-12-23 (records through PR 199): L-093, L-095, L-096, L-098, L-100, L-102, L-105, each with 0 citations outside the register and guarded by the test its Guard line names, for L-108 to L-114.
+
+## L-093 domain: a serial batch on one lease checks the lease before each row
+- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
+- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
+- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
+- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
+
+## L-095 security: a member-callable write to a globally unique key lets one business squat on another's
+- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
+- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
+- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
+- Guard: supabase/tests/database/053_q80_public_number.test.sql (migration 20261218100000).
+
+## L-096 security: a switch that only guards a page or a route is not a gate
+- Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
+- Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
+- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
+- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts. The unaffected paths were invited, owner and replay.
+- Again (PR 158): a refusal can be saved before the call row exists. Guard: supabase/tests/database, pgTAP 056.
+
+## L-098 integrations: list a provider flow's status values before wiring its event
+- Symptom: a Stripe trial Checkout completes with `payment_status: no_payment_required`, not `paid`; a handler that accepted only `paid` silently ignored every trial.
+- Root cause: the handler was written for the paid flow and never checked what the new flow reports.
+- Lesson: before wiring a provider event for a new flow, list the status values that flow can carry and prove the handler with each, including the one that looks like "nothing happened".
+- Guard: tests/unit/billing-events.test.ts "Q99 trial".
+
+## L-100 domain: a cancel path's cleanup lists every state the object can reach
+- Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
+- Root cause: the cleanup covered only the pending state of the object.
+- Lesson: for every object a cancel path cleans, list the states it can reach and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
+- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice". The states were pending, attached to draft, attached to open and paid.
+- Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
+
+## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
+- Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
+- Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
+- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen. A setup text that repeats a name the code reads gets a test that takes the name from the code.
+- Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
+- Again (PR 176): a setup step and a doc named a Vault secret the scheduled jobs do not read, so following them gave jobs that did nothing. Guard: tests/unit/platform-keys.test.ts reads the names from the latest job_invoke migration.
+
+## L-105 domain: a new default that must spare existing rows differs from its backfill
+- Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
+- Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
+- Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
+- Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).

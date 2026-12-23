@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readPagesById } from "@/lib/read-pages";
 import type { CalendarResolver } from "./provider";
-import { type BusyBlock, computeSlotsReport, explainConflict, type SlotInput, type SlotsReport } from "./slots";
+import { type BusyBlock, computeSlotsReport, type SlotInput, type SlotsReport } from "./slots";
 import { isOpenItem, OPEN_ITEM_STATUSES } from "./status";
 import type {
   AppointmentRow,
@@ -309,19 +309,4 @@ export async function slotInputFor(
 /** Free times per person, plus `externalUnavailable` (an outside calendar could not be read) and any unusable hours rows. */
 export async function freeSlots(db: SupabaseClient, resolve: CalendarResolver, tenantId: string, q: SlotQuery): Promise<SlotsReport> {
   return computeSlotsReport(await slotInputFor(db, resolve, tenantId, q));
-}
-
-/** Why a requested time is taken and what to offer instead (for the "that time is taken" message). */
-export async function whyTaken(
-  db: SupabaseClient,
-  resolve: CalendarResolver,
-  tenantId: string,
-  q: Omit<SlotQuery, "from" | "to"> & { staffId: string; start: string },
-) {
-  // Everyone who does this visit, so other people count as alternatives too.
-  const everyone = await slotInputFor(db, resolve, tenantId, { ...q, staffId: undefined, from: q.start, to: q.start });
-  const { from: _from, to: _to, ...rest } = everyone;
-  void _from;
-  void _to;
-  return explainConflict(rest, { staffId: q.staffId, start: q.start });
 }

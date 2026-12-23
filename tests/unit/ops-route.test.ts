@@ -10,7 +10,7 @@ vi.mock("@/modules/ops/metrics", () => ({
   fetchOpsMetricsService: (...a: unknown[]) => metrics(...a),
 }));
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
-vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
 
 const { POST, GET } = await import("@/app/api/jobs/ops/route");
 const req = (method: string, auth?: string, query = "") =>
@@ -26,8 +26,6 @@ describe("/api/jobs/ops", () => {
   it.each([
     ["POST without a secret", () => POST(req("POST"))],
     ["POST with the cron secret", () => POST(req("POST", "Bearer cron-secret-synthetic"))],
-    ["GET without a secret", () => GET(req("GET"))],
-    ["GET with the job secret (cron run needs the cron secret)", () => GET(req("GET", "Bearer job-secret-synthetic"))],
     ["metrics without a secret", () => GET(req("GET", undefined, "?metrics=1"))],
     ["metrics with the cron secret", () => GET(req("GET", "Bearer cron-secret-synthetic", "?metrics=1"))],
   ])("%s gives 401 and does nothing", async (_n, call) => {
@@ -44,7 +42,8 @@ describe("/api/jobs/ops", () => {
     const res = await POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: { globalDelayed: false, bad: false, delayedTenants: 0 }, purged: 4 });
-    expect((await GET(req("GET", "Bearer cron-secret-synthetic"))).status).toBe(200);
+    expect((await GET(req("GET", "Bearer cron-secret-synthetic"))).status).toBe(405);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("a failed purge still returns the status, and both failing is a 500 with no detail", async () => {

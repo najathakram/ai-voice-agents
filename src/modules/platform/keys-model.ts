@@ -161,7 +161,6 @@ export interface HostingFacts {
   textsLive: string | undefined;
   appBaseUrl: string | undefined;
   keyRootValid: boolean;
-  cronSecretSet: boolean;
   jobSecretSet: boolean;
   alertEmailSet: boolean;
 }
@@ -190,7 +189,6 @@ export function hostingChecks(h: HostingFacts): CheckLine[] {
   return [
     yes(Boolean(h.appBaseUrl), "APP_BASE_URL", h.appBaseUrl ?? "", "Not set. Every address below is built from it, and Twilio signatures are checked against it."),
     yes(h.keyRootValid, "TOKEN_ENCRYPTION_KEY", "Valid (32 bytes)", "Missing or not 32 bytes of base64. Keys cannot be saved without it."),
-    yes(h.cronSecretSet, "CRON_SECRET", "Set", "Not set. The hosting scheduler cannot call the job routes."),
     yes(h.jobSecretSet, "JOB_RUNNER_SECRET", "Set", "Not set. Jobs run by the database cannot call the app."),
     yes(h.alertEmailSet, "PLATFORM_ALERT_EMAIL", "Set", "Not set. Billing alerts are not emailed."),
   ];

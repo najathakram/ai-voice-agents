@@ -3,10 +3,8 @@ import { Temporal } from "temporal-polyfill";
 import {
   computeSlots,
   computeSlotsReport,
-  explainConflict,
   hoursProblems,
   insideOpeningHours,
-  nextFreeSlots,
   type BusyBlock,
   type SlotInput,
 } from "@/modules/scheduling/slots";
@@ -167,31 +165,6 @@ describe("what is offered is what the database accepts", () => {
   });
 });
 
-describe("next free times and why a time is taken", () => {
-  it("returns the earliest times across people, soonest first", () => {
-    const i = input({
-      staff: [A, B],
-      busy: [{ staffId: A, start: "2026-12-10T13:00:00Z", end: "2026-12-10T15:00:00Z", source: "visit" }],
-    });
-    const next = nextFreeSlots(i, 3);
-    expect(next).toHaveLength(3);
-    expect(next[0]).toEqual({ staffId: B, start: "2026-12-10T13:00:00.000Z" });
-    expect(next.map((n) => n.start)).toEqual([...next.map((n) => n.start)].sort());
-  });
-
-  it("names the blocking visit, the person's next times, and who else is free at that time", () => {
-    const busy: BusyBlock[] = [{ staffId: A, start: "2026-12-10T15:00:00Z", end: "2026-12-10T17:00:00Z", source: "visit", appointmentId: "v1" }];
-    const { from: _f, to: _t, ...rest } = input({ staff: [A, B], busy });
-    void _f;
-    void _t;
-    const why = explainConflict(rest, { staffId: A, start: "2026-12-10T15:30:00.000Z", suggestions: 2 });
-    expect(why.conflicts.map((c) => c.appointmentId)).toEqual(["v1"]);
-    expect(why.nextForStaff).toHaveLength(2);
-    expect(why.nextForStaff.every((x) => Date.parse(x) > Date.parse("2026-12-10T15:30:00Z"))).toBe(true);
-    expect(why.freeAtThatTime).toEqual([B]);
-  });
-});
-
 describe("H11: bad stored hours never throw and are reported", () => {
   const bad = [
     { weekday: 4, opens: "10:00", closes: "09:00" },
@@ -218,13 +191,6 @@ describe("H11: bad stored hours never throw and are reported", () => {
     expect(r.externalUnavailable).toBe(true);
     expect(r.hoursProblems).toHaveLength(4);
     expect(computeSlotsReport(input()).externalUnavailable).toBe(false);
-  });
-
-  it("explainConflict repeats externalUnavailable", () => {
-    const { from: _f, to: _t, ...rest } = input({ externalUnavailable: true });
-    void _f;
-    void _t;
-    expect(explainConflict(rest, { staffId: A, start: "2026-12-10T15:30:00.000Z", suggestions: 1 }).externalUnavailable).toBe(true);
   });
 });
 

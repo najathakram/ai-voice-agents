@@ -17,12 +17,6 @@ export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   no_show: "No show",
 };
 
-/** A confirmed visit whose outside calendar is still catching up is "Not confirmed yet", not "Booked". */
-export function statusLabel(status: AppointmentStatus, calendarSyncing: boolean): string {
-  if (status === "confirmed" && calendarSyncing) return STATUS_LABEL.pending_external;
-  return STATUS_LABEL[status];
-}
-
 const OPEN_ITEM: ReadonlySet<AppointmentStatus> = new Set<AppointmentStatus>([
   "held",
   "pending_external",

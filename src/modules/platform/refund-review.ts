@@ -43,7 +43,6 @@ const Review = z.object({
   forwarding_set: z.boolean(),
 });
 export type RefundReview = z.infer<typeof Review>;
-export type RefundCandidate = z.infer<typeof Candidate>;
 
 /** The review, "absent" for a business with no refund row (nothing to show), null for anything unreadable (the card says so). */
 export function parseRefundReview(data: unknown): RefundReview | "absent" | null {

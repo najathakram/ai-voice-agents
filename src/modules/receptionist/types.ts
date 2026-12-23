@@ -64,9 +64,6 @@ export type KnowledgeContent = z.infer<typeof KnowledgeContentSchema>;
  */
 export type KnowledgePath = string;
 
-export const KNOWLEDGE_PATH_RE =
-  /^(about|serviceArea\.summary|emergency\.script|services\[[a-z0-9-]{1,40}\]\.(name|description)|faqs\[[a-z0-9-]{1,40}\]\.(question|answer)|policies\[[a-z0-9-]{1,40}\]\.text)$/;
-
 /** Every translatable path with its English text; empty strings are skipped. Order is stable. */
 export function pathsOf(content: KnowledgeContent): { path: KnowledgePath; en: string }[] {
   const out: { path: KnowledgePath; en: string }[] = [];
@@ -189,9 +186,6 @@ export const CallInfoSchema = z.object({
   from_phone_number: z.string().max(40).nullish(),
   to_phone_number: z.string().max(40).nullish(),
 });
-
-/** `lang` as the agent sends it; resolved by i18n.resolveLang (missing = en with lang_missing). */
-export const LangParam = z.string().max(10).optional();
 
 // ---------- Database contract (names only; Brief A builds them) ----------
 
