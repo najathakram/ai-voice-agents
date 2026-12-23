@@ -12,7 +12,7 @@ test("oiee.io serves the site and Sign in goes to the app", async ({ page }) => 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("oiee answers the calls you can’t pick up");
   await expect(page.getByText("$299").first()).toBeVisible();
   const signIn = page.getByRole("link", { name: "Sign in" }).first();
-  await expect(signIn).toHaveAttribute("href", "https://app.oiee.io/auth/login");
+  await expect(signIn).toHaveAttribute("href", "https://my.oiee.io/auth/login");
   // The header action follows the build flag: "Get started" (a link to /auth/sign-up) when it is on, otherwise "Talk to us" and no sign-up link.
   // CI builds with SITE_SIGNUP_OPEN=true; the flag-off state is proved on staging before the flip.
   if (process.env.SITE_SIGNUP_OPEN === "true") {
@@ -53,8 +53,8 @@ test("terms stay marked draft until the lawyer check; privacy is final", async (
   await expect(page.getByRole("heading", { name: "Google Calendar" })).toBeVisible();
 });
 
-test("a dashboard path on oiee.io redirects to app.oiee.io", async ({ request }) => {
+test("a dashboard path on oiee.io redirects to my.oiee.io", async ({ request }) => {
   const res = await request.get(`http://127.0.0.1:${PORT}/calls`, { headers: { host: "oiee.io" }, maxRedirects: 0 });
   expect(res.status()).toBe(307);
-  expect(res.headers().location).toBe("https://app.oiee.io/calls");
+  expect(res.headers().location).toBe("https://my.oiee.io/calls");
 });
