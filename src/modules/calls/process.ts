@@ -139,7 +139,7 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
 }
 
 /**
- * Q135: nobody is told of a dead row that has a business, so a refusal on one reaches staff here: the alert of a refusal
+ * Q135: the staff mail for a dead row with a business names no conversation, so a refusal reaches them here: the alert of a refusal
  * that may not be saved, one per conversation. Never throws. Ids only.
  */
 async function tellRefusal(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
