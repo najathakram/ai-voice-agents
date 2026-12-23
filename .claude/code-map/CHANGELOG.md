@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-23** Q166 (fix/q166-site-front-page): oiee.io pages are mapped by `next.config.ts` rewrites; the proxy's absolute rewrite was served by Vercel as an external site. core.md.
 - **2026-12-22** P70 (chore/p70-site-booking-in-test): the home page says booking visits on calls is being tested and promises no live transfer; revert its one commit when both pass on real calls. No map file changed.
 - **2026-12-22** Q157 C (fix/q157c-failed-renewal): the billing reconcile raises `payment_failed` for a `past_due` subscription's newest open invoice, under the webhook's key, so a lost webhook still reaches the owner. No migration. billing.md.
 - **2026-12-22** Q132 (fix/q132-first-payment-amount-in-db): migration 20261222000000 compares the setup amount inside `billing_record_first_payment` (new argument `p_setup_subtotal_cents`; a different amount is `held` `setup_mismatch` at once); the reconcile sweep raises a recorded first payment's alerts again for 7 days, never after a person's decision. billing.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q134 (fix/q134-vault-secret-names): the go-live step on /admin/keys and docs/09-operations.md name the Vault secrets `job_invoke` reads (`oiee_job_base_url`, `oiee_job_runner_secret`), pinned by a test in platform-keys.test.ts. No map file changed.
 - **2026-12-22** Q118 (fix/q118-add-dialog): the customers page follows a merged-away customer with `FollowMerge` (router.replace) instead of `redirect()`, which unmounted the screen and closed an open dialog; C1 e2e dismisses the first toast before the second save. core.md.
 - **2026-12-22** Q118 (fix/q118-scheduling-flake): scheduling concurrency guards (vi) (vii) (xi) put the id or row order they test in place instead of leaving it to chance, and (vii) (xi) require it every round. Test-only. Map: scheduling.md.
-- **2026-12-22** Q129/Q130 (fix/q129-first-payment-old-price): the first payment finds the setup line by what was agreed (subscription metadata `checkout_setup_price`, else our setup item, else the plan's Price) and moves a wrong amount to `held` `setup_mismatch`; a trial's setup item only for our own Checkout's subscription; new held text on Billing. No migration. billing.md.
 
 Older entries: `git log -- .claude/code-map`
