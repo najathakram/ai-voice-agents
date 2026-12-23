@@ -65,7 +65,7 @@ export function CallActions({
         return;
       }
       setSignedOut(false);
-      notify?.(r.message);
+      notify?.(r.message, { failure: !r.ok });
     });
   }
 

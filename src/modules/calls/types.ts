@@ -35,6 +35,8 @@ export interface NormalizedCallEvent {
   transferredToE164: string | null;
   recordingAvailableAtProvider: boolean;
   turns: NormalizedTurn[];
+  /** Lines we could not read: never stored, only checked for refusal and danger words. */
+  unread: NormalizedTurn[];
   /** The conversation lists a call to decline_recording: the caller refused the recording (Q88). */
   declineToolCalled: boolean;
 }

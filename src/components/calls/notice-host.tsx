@@ -5,7 +5,7 @@ import { recordSignal } from "@/lib/signals";
 import { useTodayActions } from "@/components/today/today-queue";
 import { QueueToast, type ToastState } from "@/components/today/queue-toast";
 
-export type Notify = (message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void }) => void;
+export type Notify = (message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void; failure?: boolean }) => void;
 
 const HostContext = createContext<Notify | null>(null);
 
@@ -23,15 +23,15 @@ export function CallNoticeHost({ children }: { children: React.ReactNode }) {
   const focusRef = useRef<(() => void) | undefined>(undefined);
   const undoRef = useRef<{ run: () => Promise<boolean>; focusAfter?: () => void } | null>(null);
 
-  const show = (message: string, undo: boolean) => {
+  const show = (message: string, undo: boolean, failure?: boolean) => {
     key.current += 1;
-    setToast({ key: key.current, message, undo });
+    setToast({ key: key.current, message, undo, kind: failure ? "failure" : "success" });
   };
 
   const notify: Notify = (message, opts) => {
     undoRef.current = opts?.undo ? { run: opts.undo, focusAfter: opts.focusAfter } : null;
     focusRef.current = opts?.focusAfter;
-    show(message, Boolean(opts?.undo));
+    show(message, Boolean(opts?.undo), opts?.failure);
   };
 
   function onUndo() {
@@ -53,7 +53,7 @@ export function CallNoticeHost({ children }: { children: React.ReactNode }) {
       } else {
         recordSignal("undo_refused", "calls", "call.undo");
         undoRef.current = u;
-        show(FAILED, true);
+        show(FAILED, true, true);
       }
     });
   }
