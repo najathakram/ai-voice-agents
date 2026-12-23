@@ -9,6 +9,7 @@ import {
   getBillingAlert,
   FIRST_PAYMENT_REASONS,
   recordFirstPaymentForInvoice,
+  replayPaymentAlerts,
   syncRefunds,
   syncSubscription,
   type BillingAlert,
@@ -42,6 +43,8 @@ const DAY_MS = 24 * HOUR_MS;
 const DEAD_ROW_WINDOW_MS = 7 * DAY_MS;
 /** A subscription this new may simply be waiting for its webhook: no "first payment missing" alert yet. */
 const FIRST_PAYMENT_GRACE_MS = HOUR_MS;
+/** How long after a payment is recorded the sweep still raises its alerts again. */
+const ALERT_REPAIR_WINDOW_MS = 7 * DAY_MS;
 /** After a trial's end the first invoice is drafted, finalized and charged: three hours before it counts as missing. */
 const TRIAL_FIRST_PAYMENT_GRACE_MS = 3 * HOUR_MS;
 
@@ -67,8 +70,11 @@ export interface SubscriptionSummary {
   created_at: string;
   /** Start of the current period: after a trial this is the trial end, when the first charge is due. */
   current_period_start?: string | null;
-  /** The first payment recorded for it, if any. */
-  payment: { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null } | null;
+  /** The first payment recorded for it, if any; `refund_state` and `hold_reason` are of its own setup fee row only. */
+  payment: {
+    id: string; invoice_id: string; currency: string; charge_id: string | null; payment_intent_id: string | null;
+    created_at: string; setup_line_cents: number | null; refund_state: string | null; hold_reason: string | null;
+  } | null;
 }
 
 export interface ReconcileStore {
@@ -111,12 +117,12 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
       if (error) throw new Error("billing_read_failed");
       const { data: pays, error: payError } = await db
         .from("billing_payments")
-        .select("id, subscription_id, charge_id, payment_intent_id")
+        .select("id, subscription_id, stripe_invoice_id, currency, charge_id, payment_intent_id, created_at, setup_line_cents")
         .eq("tenant_id", tenantId);
       if (payError) throw new Error("billing_read_failed");
       const { data: d4, error: d4Error } = await db
         .from("setup_fee_refunds")
-        .select("payment_id, state")
+        .select("payment_id, state, hold_reason")
         .eq("tenant_id", tenantId);
       if (d4Error) throw new Error("billing_read_failed");
       return ((subs ?? []) as Row[]).map((s) => {
@@ -130,9 +136,15 @@ export function createReconcileStore(db: SupabaseClient = createServiceClient())
           current_period_start: (s.current_period_start as string | null) ?? null,
           payment: pay
             ? {
+                id: String(pay.id),
+                invoice_id: String(pay.stripe_invoice_id),
+                currency: String(pay.currency),
                 charge_id: (pay.charge_id as string | null) ?? null,
                 payment_intent_id: (pay.payment_intent_id as string | null) ?? null,
+                created_at: String(pay.created_at),
+                setup_line_cents: (pay.setup_line_cents as number | null) ?? null,
                 refund_state: refund ? String(refund.state) : null,
+                hold_reason: (refund?.hold_reason as string | null) ?? null,
               }
             : null,
         };
@@ -255,6 +267,18 @@ async function reconcileCustomer(
     if (!pay || !pay.refund_state || !["approved", "submitted", "failed"].includes(pay.refund_state)) continue;
     if (!pay.charge_id && !pay.payment_intent_id) continue;
     await syncRefunds(event, { chargeId: pay.charge_id, paymentIntentId: pay.payment_intent_id, refundId: null });
+  }
+
+  // 4. A run that recorded a first payment may have died before its alerts: raise them again (the keys dedupe), for payments
+  // recorded in the last 7 days. The payment's own setup fee row must still read as the payment left it, so a person's
+  // decision raises no go-live alert: with no setup line that is only not_offered or held setup_line_missing. Last, so a
+  // failure here holds nothing else up.
+  for (const sub of summaries) {
+    const pay = sub.payment;
+    if (!pay || startedAt - Date.parse(pay.created_at) > ALERT_REPAIR_WINDOW_MS) continue;
+    const state = pay.refund_state;
+    const asLeft = !state || state === "not_offered" || (pay.setup_line_cents ? state === "eligible" || state === "held" : pay.hold_reason === "setup_line_missing");
+    if (asLeft) await replayPaymentAlerts(event, customer.tenant_id, sub.stripe_subscription_id, pay);
   }
   return { recorded, failed };
 }

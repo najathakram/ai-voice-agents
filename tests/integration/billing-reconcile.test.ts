@@ -135,9 +135,12 @@ describe("billing reconcile", () => {
     const paidAt = Date.parse((payments?.[0] as { paid_at: string }).paid_at);
     expect(Date.parse((d4?.[0] as { window_ends_at: string }).window_ends_at)).toBeGreaterThan(paidAt);
 
-    // A second run changes nothing and writes this tenant's state and the route's own heartbeat.
+    // A second run changes nothing and writes this tenant's state and the route's own heartbeat. It raises the recorded
+    // payment's alert again, from our own rows (Q132): the same key, so the database keeps one.
+    alerts.length = 0;
     const again = await runBillingReconcile({ event: await createEventContext({ stripe: fake.stripe, alert }), alert, store: scopedStore(tenant.tenantId) });
     expect(again.firstPaymentsRecorded).toBe(0);
+    expect(alerts.filter((a) => a.kind === "new_business_paid")).toEqual([{ kind: "new_business_paid", ids: { tenant_id: tenant.tenantId } }]);
     expect(await db.from("billing_payments").select("id").eq("tenant_id", tenant.tenantId).then((r) => r.data)).toHaveLength(1);
     const { data: cursor } = await db.from("provider_sync_state").select("last_result").eq("provider", "stripe").eq("scope", tenant.tenantId).single();
     expect(cursor).toMatchObject({ last_result: "ok" });
