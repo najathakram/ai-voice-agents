@@ -128,10 +128,6 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   },
 };
 
-export function kindName(kind: NotificationKind): string {
-  return KIND_INFO[kind].name;
-}
-
 /** Why a "call needs you" alert was raised: the same rule as the database trigger (`private.call_needs_person`). */
 export type CallAlertReason = "failed" | "callback" | "lead" | "booking_pending" | "transfer_check";
 

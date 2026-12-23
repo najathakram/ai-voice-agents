@@ -95,8 +95,6 @@ function toListItem(r: ListRow): CallListItem {
 }
 
 export interface CallFilters {
-  /** Calls that need the owner (the older way to ask; the same as outcome "needs"). */
-  needs?: boolean;
   /** One outcome chip. "needs" is the triage rule; any other value is one disposition. */
   outcome?: OutcomeFilter;
   /** "7d": only calls in the last 7 days. With no outcome chosen this means the answered calls (see `onlyAnswered`). */
@@ -172,7 +170,7 @@ async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filter
     .order("id", { ascending: false })
     .limit(pageSize + 1);
 
-  const outcome = filters.outcome ?? (filters.needs ? "needs" : "all");
+  const outcome = filters.outcome ?? "all";
   const cutoff = filters.since ? sinceCutoff(filters.now ?? Date.now()) : null;
   if (outcome === "needs") query = query.or(needsOwnerFilter(filters.now));
   else if (outcome === "done") query = query.or(HANDLED_FILTER);

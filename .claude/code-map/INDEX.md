@@ -22,7 +22,7 @@
 | PWA | src/app/manifest.ts, public/sw.js, src/components/pwa/ | installable app: manifest, static-only worker, /offline, install item, offline bar. Detail: .claude/code-map/pwa.md |
 | Appointments UI | src/app/(app)/appointments/, src/components/appointments/ | P2 calendar: FullCalendar v7 desktop, phone agenda, drawer, moves. Detail: .claude/code-map/appointments-ui.md |
 | Marketing site | src/app/site/, src/lib/site-host.ts | oiee.io pages; host decision in proxy. Detail: .claude/code-map/core.md |
-| Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, money (cents), redact-addresses, html-escape |
+| Lib | src/lib/ | signals (`recordSignal`), env.public, supabase clients + proxy, route-access, safe-redirect, format, html-escape |
 | UI | src/components/ | app-shell, today (queue, `motion.ts` only GSAP), ops (ops.md), calls (badges, detail, actions, call-feedback, notice-host), customers (screen, detail, dialogs), ui (shadcn) |
 | DB | supabase/migrations/ | 0100-0700 core (scheduling, measurement .md); 20261212xx receptionist, texts, ops, billing, db_followups; 20261216 self_signup (team.md) |
 | Tests | tests/ | unit, integration (local Supabase), e2e (Playwright + axe + screenshots), supabase/tests (pgTAP), fixtures/contracts (official provider examples, core.md) |

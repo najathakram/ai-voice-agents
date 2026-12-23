@@ -8,7 +8,7 @@ vi.mock("@/modules/measurement/maintenance", () => ({ purgeUsageSignals: (...a: 
 vi.mock("@/modules/calls/recording-sweep", () => ({ sweepStaleRecordings: (...a: unknown[]) => sweep(...a) }));
 vi.mock("@/modules/scheduling/oauth-maintenance", () => ({ purgeOAuthStates: (...a: unknown[]) => oauth(...a) }));
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
-vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
 
 const { POST } = await import("@/app/api/jobs/maintenance/route");
 const req = (method: string, auth?: string) =>

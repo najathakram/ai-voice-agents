@@ -11,8 +11,8 @@ const NO_STORE = { "Cache-Control": "no-store" } as const;
  * POST for our own schedulers (Bearer JOB_RUNNER_SECRET). Counts only.
  * One step failing never hides the other: the next run looks again.
  */
-async function run(request: NextRequest, secret: string | undefined) {
-  if (!hasBearer(request.headers, secret)) {
+export async function POST(request: NextRequest) {
+  if (!hasBearer(request.headers, serverEnv().JOB_RUNNER_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   try {
@@ -26,10 +26,6 @@ async function run(request: NextRequest, secret: string | undefined) {
   } catch {
     return NextResponse.json({ error: "failed" }, { status: 500, headers: NO_STORE });
   }
-}
-
-export async function POST(request: NextRequest) {
-  return run(request, serverEnv().JOB_RUNNER_SECRET);
 }
 
 /**

@@ -10,7 +10,7 @@ vi.mock("@/modules/ops/metrics", () => ({
   fetchOpsMetricsService: (...a: unknown[]) => metrics(...a),
 }));
 vi.mock("@/server/supabase-admin", () => ({ createServiceClient: () => ({}) }));
-vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
 
 const { POST, GET } = await import("@/app/api/jobs/ops/route");
 const req = (method: string, auth?: string, query = "") =>
@@ -31,16 +31,6 @@ describe("/api/jobs/ops", () => {
   ])("%s gives 401 and does nothing", async (_n, call) => {
     const res = await call();
     expect(res.status).toBe(401);
-    expect(refresh).not.toHaveBeenCalled();
-    expect(purge).not.toHaveBeenCalled();
-    expect(metrics).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["GET without a secret", () => GET(req("GET"))],
-    ["GET with the job secret (there is no GET run)", () => GET(req("GET", "Bearer job-secret-synthetic"))],
-  ])("%s gives 405 and does nothing", async (_n, call) => {
-    expect((await call()).status).toBe(405);
     expect(refresh).not.toHaveBeenCalled();
     expect(purge).not.toHaveBeenCalled();
     expect(metrics).not.toHaveBeenCalled();

@@ -72,10 +72,6 @@ export interface SlotsReport {
 }
 
 export type SlotsByStaff = Record<string, string[]>;
-export interface StaffSlot {
-  staffId: string;
-  start: string;
-}
 
 const MIN = 60_000;
 
@@ -157,13 +153,13 @@ function blockOf(startMs: number, type: SlotType): { start: number; end: number 
   };
 }
 
-function busyFor(busy: readonly BusyBlock[], staffId: string): Array<{ start: number; end: number; block: BusyBlock }> {
-  const out: Array<{ start: number; end: number; block: BusyBlock }> = [];
+function busyFor(busy: readonly BusyBlock[], staffId: string): Array<{ start: number; end: number }> {
+  const out: Array<{ start: number; end: number }> = [];
   for (const b of busy) {
     if (b.staffId !== staffId) continue;
     const s = Date.parse(b.start);
     const e = Date.parse(b.end);
-    if (Number.isFinite(s) && Number.isFinite(e) && e > s) out.push({ start: s, end: e, block: b });
+    if (Number.isFinite(s) && Number.isFinite(e) && e > s) out.push({ start: s, end: e });
   }
   return out;
 }
@@ -224,66 +220,6 @@ export function computeSlots(input: SlotInput): SlotsByStaff {
 
 export function computeSlotsReport(input: SlotInput): SlotsReport {
   return { slots: computeSlots(input), externalUnavailable: input.externalUnavailable === true, hoursProblems: hoursProblems(input.hours) };
-}
-
-/** The earliest `count` free times across everyone, soonest first (ties in the order of `input.staff`). */
-export function nextFreeSlots(input: SlotInput, count: number): StaffSlot[] {
-  const out: StaffSlot[] = [];
-  if (count <= 0) return out;
-  const perStaff = new Map<string, Array<{ start: number; end: number }>>();
-  for (const id of input.staff) perStaff.set(id, busyFor(input.busy, id));
-  for (const t of candidateStarts(input)) {
-    const block = blockOf(t, input.type);
-    for (const id of input.staff) {
-      if (isFree(perStaff.get(id)!, block)) {
-        out.push({ staffId: id, start: iso(t) });
-        if (out.length >= count) return out;
-      }
-    }
-  }
-  return out;
-}
-
-export interface ConflictExplanation {
-  /** The busy blocks that overlap the requested block, for naming the other visit or the outside event. */
-  conflicts: BusyBlock[];
-  /** The person's next free times after the requested start. */
-  nextForStaff: string[];
-  /** Other people who are free at exactly the requested start. */
-  freeAtThatTime: string[];
-  /** An outside calendar could not be read, so the suggestions come from our own records only. */
-  externalUnavailable: boolean;
-}
-
-/**
- * Why a time is taken and what to offer instead. `from`/`to` of the input are ignored: suggestions look forward
- * from `start` to the end of the horizon.
- */
-export function explainConflict(
-  input: Omit<SlotInput, "from" | "to">,
-  request: { staffId: string; start: string; suggestions?: number },
-): ConflictExplanation {
-  const startMs = Date.parse(request.start);
-  const block = blockOf(startMs, input.type);
-  const conflicts = busyFor(input.busy, request.staffId)
-    .filter((b) => b.start < block.end && block.start < b.end)
-    .map((b) => b.block);
-
-  const horizonEnd = ms(input.now) + input.type.horizonDays * 24 * 60 * MIN;
-  const forward: SlotInput = { ...input, staff: [request.staffId], from: iso(startMs + 1), to: iso(horizonEnd + 1) };
-  const nextForStaff = nextFreeSlots(forward, request.suggestions ?? 3).map((s) => s.start);
-
-  // Other people free at this very start: ask the time rules about that single minute, then check each person.
-  const freeAtThatTime: string[] = [];
-  const others = input.staff.filter((id) => id !== request.staffId);
-  const probe: SlotInput = { ...input, staff: others, from: iso(startMs), to: iso(startMs + 1), stepMinutes: 1 };
-  const first = candidateStarts(probe).next();
-  if (!first.done && first.value === startMs) {
-    for (const id of others) {
-      if (isFree(busyFor(input.busy, id), block)) freeAtThatTime.push(id);
-    }
-  }
-  return { conflicts, nextForStaff, freeAtThatTime, externalUnavailable: input.externalUnavailable === true };
 }
 
 /**

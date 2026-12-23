@@ -12,8 +12,8 @@ import { createServiceClient } from "@/server/supabase-admin";
  * pg_net, docs/09-operations.md "S6 hosting configuration"). Until S3/S8 build the provider lever the adapter answers
  * "not connected" and nothing is changed anywhere.
  */
-async function run(request: NextRequest, secret: string | undefined) {
-  if (!hasBearer(request.headers, secret)) {
+export async function POST(request: NextRequest) {
+  if (!hasBearer(request.headers, serverEnv().JOB_RUNNER_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   try {
@@ -22,8 +22,4 @@ async function run(request: NextRequest, secret: string | undefined) {
   } catch {
     return NextResponse.json({ error: "failed" }, { status: 500, headers: { "Cache-Control": "no-store" } });
   }
-}
-
-export async function POST(request: NextRequest) {
-  return run(request, serverEnv().JOB_RUNNER_SECRET);
 }

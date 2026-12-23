@@ -126,7 +126,7 @@ Reuse the shadcn primitives on `radix-ui`. No second component library. "New" be
 | **Button** | Kinds: `filled` (one per view), `tinted` (accent-soft fill, accent text: the second choice), `plain` (quiet fill), `ghost` (text only), `destructive` (tinted red; filled red only inside a confirm). Heights 44 on touch, 36 on desktop, 32 compact in tables. Label is a verb ("Call back", "Mark done"). Shows a spinner in place and keeps its width while it works. `outline` is retired from new work. |
 | **Row and Group** (new) | The basic unit. A Group is a white surface with hairlines between Rows. A Row: avatar or icon, `headline` (name), one `sub` line (why it matters), `meta` on the right (time), then a chevron or at most two actions. The whole row is the link. 60 px tall or more. |
 | **Status pill** | A dot and a word in `caption`. Tones: success, attention, danger, neutral. One per row at most, and never when the row's second line already says it. |
-| **Avatar** (exists) | Initials on a tint from section 3.1. A phone icon when there is no name. |
+| **Avatar** (new) | Initials on a tint from section 3.1. A phone icon when there is no name. |
 | **Segmented control** | Two to four views of the same list ("Needs you 4", "Handled", "All"). Full width on a phone. More than four choices become a Filter menu. |
 | **Search field** | One field with a search icon and a clear button. It searches as you type (300 ms pause) or on Enter. No separate Search button. Placeholder says what you can type ("Name or number"). |
 | **Field** | Label above, control 44 px, help text below in `meta`, error below in danger with an icon, and the typed value is kept. Selects use the styled select, switches use Switch (new, Radix) for on or off settings that apply at once. |

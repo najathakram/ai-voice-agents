@@ -70,5 +70,3 @@ export const SKILLS = {
   handoff: SKILL_HANDOFF,
   postCall: SKILL_POST_CALL,
 } as const;
-
-export type SkillKey = keyof typeof SKILLS;
