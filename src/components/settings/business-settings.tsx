@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { QueueToast, type ToastState } from "@/components/today/queue-toast";
+import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { saveBusinessSettings } from "@/modules/settings/actions";
 import {
   BUSINESS_NAME_MAX,
@@ -106,6 +107,7 @@ function Editor({ settings }: { settings: BusinessScreenSettings }) {
     !vm.ok ||
     !baseVm.ok ||
     vm.value !== baseVm.value;
+  useUnsavedGuard(dirty);
 
   // A newer version arrives from the server: adopt it when the form is clean, or when the person asked to load the latest.
   if (settings.updatedAt !== seen) {

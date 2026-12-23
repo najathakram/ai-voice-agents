@@ -67,7 +67,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       show(SETTINGS_SAVED.closedAdded(label), {
         undo: async () => {
           mark(added, true);
-          const back = await removeClosedDate({ tenantId, day: added });
+          const back = await removeClosedDate({ tenantId, day: added }).catch(() => ({ ok: false as const, code: "failed" as const }));
           if (!back.ok) mark(added, false);
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code), { failure: !back.ok });
         },
@@ -95,7 +95,7 @@ export function ClosedDaysSection({ closedDates, today, show }: { closedDates: C
       show(SETTINGS_SAVED.closedRemoved(label), {
         undo: async () => {
           mark(c.day, false);
-          const back = await addClosedDate({ tenantId, day: c.day, reason: kept });
+          const back = await addClosedDate({ tenantId, day: c.day, reason: kept }).catch(() => ({ ok: false as const, code: "failed" as const }));
           if (!back.ok) mark(c.day, true);
           show(back.ok ? SETTINGS_SAVED.undone : settingsMessage(back.code), { failure: !back.ok });
         },
