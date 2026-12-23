@@ -434,3 +434,11 @@ Archived 2026-12-23 (records through PR 204): L-109 (0 citations outside the reg
 - Root cause: the repair look asked for more than the first read did.
 - Lesson: a last retry must not be stricter than the normal path.
 - Guard: tests/integration/reconcile.test.ts.
+
+Archived 2026-12-23 (records through PR 206): L-111 (0 citations outside the register, guarded by tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts), for L-116.
+
+## L-111 security: a one-time link is used by a press
+- Symptom: a mail system that opened an invitation or reset link used it up.
+- Root cause: opening the link signed in.
+- Lesson: a one-time link is used by a press, never by opening it.
+- Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.
