@@ -216,12 +216,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: a new tool field must join the publish comparison.
 - Guard: none (process).
 
-## L-109 domain: a last retry is not stricter than the normal path
-- Symptom: the last read of a call with no full snapshot could leave it without a transcript (PR 193).
-- Root cause: the repair look asked for more than the first read did.
-- Lesson: a last retry must not be stricter than the normal path.
-- Guard: tests/integration/reconcile.test.ts.
-
 ## L-110 domain: an expired lease in a final state drops work silently
 - Symptom: an alert whose worker died was never sent again (PR 197).
 - Root cause: an expired lease ended in a final state that nobody reads.
@@ -251,3 +245,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the check and the write were two steps.
 - Lesson: a check that decides about money belongs in the statement that writes the row.
 - Guard: none until PR 174 merges, then tests/unit/billing-events.test.ts.
+
+## L-115 domain: an undo also moves back what was written after the act it undoes
+- Symptom: undoing a customer merge could move the visits back and leave history lines written after the merge on the kept customer (Q165, fixed before merge).
+- Root cause: the undo followed only what the merge itself had recorded as moved.
+- Lesson: undoing a merge must also move back the history written after it for the records it returns, not only the rows the merge moved.
+- Guard: supabase/tests/database/058_q165_merge_moves_visits.test.sql.
