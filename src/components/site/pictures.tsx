@@ -36,8 +36,8 @@ export function HeroPhone() {
       <div aria-hidden className="flex flex-col gap-3 px-3 pt-2">
         <span className="mx-auto h-5 w-24 rounded-full bg-[#0B1437]" />
         <p className="border-b border-border pb-2 text-center text-sm font-semibold">Demo Roofing Co.</p>
-        <p className="text-xl font-bold tracking-tight">1 caller needs you</p>
-        <p className="flex gap-1 self-start rounded-xl bg-card p-1 text-xs font-semibold text-muted-foreground ring-1 ring-border">
+        <p data-head className="text-xl font-bold tracking-tight">1 caller needs you</p>
+        <p data-head className="flex gap-1 self-start rounded-xl bg-card p-1 text-xs font-semibold text-muted-foreground ring-1 ring-border">
           {tabs.map(([t, c]) => <span key={t} className={`rounded-lg px-2.5 py-1.5 ${c}`}>{t}</span>)}
         </p>
       </div>

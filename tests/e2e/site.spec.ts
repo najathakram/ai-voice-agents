@@ -96,14 +96,50 @@ test.describe("with scripts off", () => {
   });
 });
 
+const HERO_PARTS = "[data-line], [data-head], [data-land]";
+
 test.describe("with motion", () => {
   test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  // The hero must never show itself finished and then take it away, whether the script is quick or very late.
+  for (const [name, delay] of [["after 1 s", 1000], ["after 3.5 s", 3500]] as const) {
+    test(`nothing in the hero is shown and then hidden, script arriving ${name}`, async ({ page }) => {
+      await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+        await new Promise((done) => setTimeout(done, delay));
+        await route.continue();
+      });
+      await page.addInitScript((parts) => {
+        const seen: number[][] = [];
+        Object.assign(window, { seen });
+        const sample = () => {
+          const found = [...document.querySelectorAll(parts)];
+          if (found.length) seen.push(found.map((el) => Number(getComputedStyle(el).opacity)));
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }, HERO_PARTS);
+      await page.goto("/", { waitUntil: "commit" });
+      await page.waitForTimeout(delay + 1500);
+      const seen = await page.evaluate(() => (window as unknown as { seen: number[][] }).seen);
+      expect(seen.length).toBeGreaterThan(10);
+      const drops = seen.slice(1).filter((now, i) => now.some((o, part) => o < seen[i]![part]! - 0.01));
+      expect(drops).toEqual([]);
+    });
+  }
+
+  test("with the script blocked the hero and every sentence show within 4 seconds", async ({ page }) => {
+    await page.route(/\/_next\/static\/.*\.js/, (route) => route.abort());
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(page.locator("[data-land]")).toBeAttached();
+    // The pinned layout's waiting step pictures are the one thing that needs the script; their sentences do not.
+    await expect.poll(() => unshown(page, "details, [data-step]:not([data-active]) [data-scene]"), { timeout: 4000, intervals: [200] }).toBe(0);
+  });
 
   test("the hero ends fully shown, the steps drive the pictures, and nothing scrolls sideways", async ({ page }) => {
     await page.goto("/", { waitUntil: "networkidle" });
     // On a phone the hero's picture is below the first screen and plays when it is scrolled to.
     await page.locator("[data-land]").scrollIntoViewIfNeeded();
-    for (const part of await page.locator("[data-line], [data-land]").all()) await expect(part).toHaveCSS("opacity", "1");
+    for (const part of await page.locator(HERO_PARTS).all()) await expect(part).toHaveCSS("opacity", "1");
     expect(await sideways(page)).toBe(0);
     const wide = page.viewportSize()!.width >= 1024;
     const active = page.locator("[data-step][data-active] [data-scene]");

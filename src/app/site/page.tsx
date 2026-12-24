@@ -51,7 +51,7 @@ export default function SiteHome() {
           <div className="flex flex-col gap-3 sm:flex-row"><a href={href} className={btnPrimary}>{CTA.label}</a></div>
           <p className="text-sm text-[#26305A]">No payment until you go live. Then $599 one-time setup and $299 a month with 1,000 minutes.</p>
         </div>
-        <div data-hero role="group" aria-label="A sample call: oiee answers and takes a message" className="flex min-w-0 flex-col">
+        <div data-hero role="group" aria-label="A sample call: oiee answers and takes a message" className={`${styles.hero} flex min-w-0 flex-col`}>
           <div className={`${card} flex flex-col gap-3 pb-8 md:mr-6`}>
             <div className="flex items-center gap-3"><PickupMark className="size-10 flex-none" /><p className="text-sm font-semibold text-muted-foreground">Sample call, Demo Roofing Co. (a made-up business)</p></div>
             <p data-line className="max-w-[88%] self-start rounded-2xl rounded-bl bg-accent px-3 py-2">Thanks for calling Demo Roofing Co. How can I help you today?</p>

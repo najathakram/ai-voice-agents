@@ -1,7 +1,7 @@
 "use client";
 
-// All motion of the home page (docs/28 section 7). The page is complete without it: nothing here hides anything before
-// it runs, and "reduce motion" skips every block. Only transform and opacity move.
+// All motion of the home page (docs/28 section 7). The page is complete without it (only the hero's picture is held back
+// for it, by CSS with its own fallback), and "reduce motion" skips every block. Only transform and opacity move.
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useRef } from "react";
 import { gsap, useGSAP } from "@/components/today/motion";
@@ -21,15 +21,20 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
       const mm = gsap.matchMedia();
 
       // 1. The hero plays once, when its picture is on screen (at once on a desktop, after a little scroll on a phone).
-      // A visitor who has already been looking at the finished picture keeps it (slow connection).
       mm.add(MOTION, () => {
         const hero = q<HTMLElement>("[data-hero]")[0];
-        if (!hero || (performance.now() > 2500 && hero.getBoundingClientRect().top < window.innerHeight)) return;
+        const [lines, head, land, arc] = ["[data-line]", "[data-head]", "[data-land]", "[data-hero] [data-arc]"].map((s) => q<HTMLElement>(s));
+        if (!hero || !lines?.[0]) return;
+        // CSS holds these back. If its 2.5 s fallback already showed them to someone looking, leave them (slow connection).
+        if (getComputedStyle(lines[0]).opacity !== "0" && hero.getBoundingClientRect().top < window.innerHeight) return;
+        gsap.set([lines, head, land, arc], { animation: "none", translate: "none" });
         gsap
           .timeline({ defaults: { ease: "power2.out" }, scrollTrigger: { trigger: hero, start: "center 70%", once: true } })
-          .from(q("[data-hero] [data-arc]"), { x: -6, y: 6, duration: 0.45, ease: "back.out(2.5)" }, 0.25)
-          .from(q("[data-line]"), { opacity: 0, y: 10, duration: 0.3, stagger: 0.5 }, ">-0.1")
-          .from(q("[data-land]"), { opacity: 0, y: -48, scale: 0.94, duration: 0.55, ease: "power3.out" }, ">0.1");
+          .fromTo(arc!, { x: -6, y: 6 }, { x: 0, y: 0, duration: 0.45, ease: "back.out(2.5)" }, 0.25)
+          .fromTo(lines, { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3, stagger: 0.5 }, ">-0.1")
+          .fromTo(land!, { opacity: 0, y: -48, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: "power3.out" }, ">0.1")
+          // The phone's "1 caller needs you" and its filter arrive with the card, never before it.
+          .fromTo(head!, { opacity: 0 }, { opacity: 1, duration: 0.3 }, "<");
       });
 
       // 2. The steps hold still while their pictures change. CSS reserves the scroll distance, so nothing moves on load.

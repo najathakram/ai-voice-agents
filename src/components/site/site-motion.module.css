@@ -1,3 +1,30 @@
+/* The hero's lines, the phone's heading and filter, and the callback card are held back from the first paint, so the
+   finished picture never shows and then vanishes. The script takes over from here; if it has not by 2.5 s, CSS shows them.
+   Scripts off and "reduce motion" never match, so all of it is simply there. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .hero :is([data-line], [data-head], [data-land]) {
+    opacity: 0;
+    animation: reveal 0.3s ease-out 2.5s forwards;
+  }
+
+  .hero [data-arc] {
+    translate: -6px 6px;
+    animation: lift 0.3s ease-out 2.5s forwards;
+  }
+
+  @keyframes reveal {
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes lift {
+    to {
+      translate: 0 0;
+    }
+  }
+}
+
 /* The pinned "What oiee does on a call" layout: steps on the right, one picture at a time on the left. It is chosen by
    CSS, not by script, so the page has its final height at first paint. Elsewhere each step keeps its own picture.
    Keep the query in step with PINNED in site-motion.tsx. */
