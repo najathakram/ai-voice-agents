@@ -15,6 +15,7 @@ Waits for the owner:
 - E01 acceptance; Q19 Phonic and Google test accounts; P13 skipped by the owner.
 - Unattended runs: scheduled task oiee-next-task (23 */4 * * *, Auto mode); pause the old voice-agents-next-task.
 - Unattended run 2026-12-23: Q99 (card at sign-up, 7-day trial) is BLOCKED_OWNER. Parts 1 and 2 are merged and switched off; part 3 waits for the owner to approve the trial wording. PR 208 (P59) changes nothing any more: main already has its row.
+- Unattended run 2026-12-24: P64 (opening sign-up) is BLOCKED_OWNER. PR 140 (Turnstile captcha) is level with main again and stays unmerged: it needs the Cloudflare site key in Vercel first, then the owner's yes. The steps are in the P64 row.
 
 Gap round (owner 2026-12-15: working end-to-end demo): rows P49-P59. Merged: P49 (PR 92), P52 (PR 94), P53 (PR 93), P54 and P56 (PR 91), P55 (PR 96), P57 (PR 97), P50 (PR 99), P59 part one (PR 103); staging has every migration up to 20261215040000. The synthetic business Demo Roofing is loaded on staging and was walked on 2026-12-14 (docs/demo-walk.md); nothing there is a live call. Publishing stays locked until P51 (PR 102, in progress) gives a tool credential; live transfer is off until a real test call (BLK-02). In review: P59 part one (PR 103). Next: P58 follow-ups. Do not save a Phonic key on staging before P51 is live: the demo seed names a made-up Phonic project that the reconcile job would ask about. After each merge with a migration, run `supabase db push --remote` for staging.
 

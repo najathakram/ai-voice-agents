@@ -641,7 +641,8 @@ test("Q96 POL09/POL10: Day, Week, Month and List are one segmented control befor
   const w = await worldFor(info);
   await open(page, w.owner, w, "view=week&date={day}");
   const range = page.locator("p[aria-live=polite]").filter(visible).first();
-  await expect(range).toHaveText(/^[A-Z][a-z]{2} \d{1,2}(-\d{1,2}| - [A-Z][a-z]{2} \d{1,2})(, \d{4})?$/);
+  // The week that crosses New Year names both years; the exact words are pinned in appointments-range.test.ts.
+  await expect(range).toHaveText(/^([A-Z][a-z]{2} \d{1,2}(-\d{1,2}| - [A-Z][a-z]{2} \d{1,2})(, \d{4})?|Dec \d{1,2}, \d{4} - Jan \d{1,2}, \d{4})$/);
   // One line: the text is not wrapped (a line is about 24px at this size).
   expect((await range.boundingBox())!.height).toBeLessThanOrEqual(28);
   const newVisit = page.getByRole("button", { name: "New visit" });
