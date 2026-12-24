@@ -101,7 +101,7 @@ select is((select count(*)::int
              'public.billing_link_customer(uuid, text)',
              'public.billing_record_checkout_terms(uuid, integer)',
              'public.billing_apply_subscription(text, text, text, text, boolean, boolean, timestamptz, timestamptz, timestamptz, timestamptz)',
-             'public.billing_record_first_payment(text, text, text, text, text, text, integer, integer, integer, integer, timestamptz)',
+             'public.billing_record_first_payment(text, text, text, text, text, text, integer, integer, integer, integer, timestamptz, integer)',
              'public.billing_record_refund_event(text, text, text, text, integer, uuid)',
              'public.billing_hold_for_dispute(text, text)',
              'public.usage_book_calls(uuid, integer)',

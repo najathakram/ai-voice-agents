@@ -14,6 +14,7 @@ import { createServiceClient } from "@/server/supabase-admin";
 import { createBillingNotifier } from "@/modules/billing/notifier";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
 import { queuePhonicDelete } from "./held";
+import { COPY_JOB_EVENT_TYPE, COPY_JOB_PREFIX } from "./recording-copy";
 import { REPAIR_KEY_PREFIX } from "./reconcile";
 import { refusalSource } from "./refusal-words";
 import { raiseSafetyWordUrgent } from "./safety-words";
@@ -52,9 +53,6 @@ export interface BatchResult {
 
 /** A row can run several Stripe calls (20 s timeout each); with less than this left on the lease, start no new row. */
 const ROW_MARGIN_MS = 30_000;
-
-/** Dedupe key prefix of a recording copy job (one per conversation). */
-const RECORDING_COPY_PREFIX = "recording.copy:";
 
 class PermanentError extends Error {}
 
@@ -270,9 +268,9 @@ async function enqueueRecordingCopy(db: SupabaseClient, tenantId: string, callId
   if (!call || call.recording_state !== "pending" || call.consent_state === "refused") return;
   const { error: enqueueError } = await db.rpc("inbox_enqueue_if_absent", {
     p_provider: "phonic",
-    p_dedupe_key: `${RECORDING_COPY_PREFIX}${conversationId}`,
+    p_dedupe_key: `${COPY_JOB_PREFIX}${conversationId}`,
     p_delivery_id: null,
-    p_event_type: "recording.copy",
+    p_event_type: COPY_JOB_EVENT_TYPE,
     p_payload: { tenant_id: tenantId, call_id: callId, conversation_id: conversationId },
     p_lane: "job",
   });

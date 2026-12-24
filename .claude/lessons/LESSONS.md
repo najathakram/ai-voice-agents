@@ -54,8 +54,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 
 ## L-025 domain: a form only trusts a version it loaded or wrote
 - Symptom: optimistic-concurrency forms adopted any newer version after the person changed something else on the screen, so a colleague's save was overwritten silently while the database check passed.
-- Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry (link renewal, save retry) is bounded the same way: once per input.
-- Guard: tests/e2e/customers-bugs1.spec.ts (Bob saves, Alice changes stage or presses Done, Alice saves: conflict shown); tests/unit/customers-loaded-version.test.ts; recording-player one renewal per link.
+- Lesson: the database check is only as good as the version the browser sends; a form adopts a new version from its own successful save (returned by the write) or from a refresh in which its own fields are unchanged, never from a screen-wide counter. Every self-limiting retry is bounded the same way: once per input. Before adding a button that saves, check which other half-typed form the save redraws.
+- Guard: tests/e2e/customers-bugs1.spec.ts (Bob saves, Alice changes stage or presses Done, Alice saves: conflict shown); tests/unit/customers-loaded-version.test.ts; recording-player one renewal per link. The self-limiting retries are link renewal and save retry.
+- Again (PR 183): a new save button redraws the screen, so another form there that is half typed has to be considered first. Guard: none (process).
 
 ## L-026 testing: specs that run in parallel own their data
 - Symptom: 8 browser tests failed only on the merged tree: two specs reset and edited the same seeded customers, and a list test lost its row to newer rows from other specs.
@@ -153,12 +154,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before removing a worktree or any tree, find reparse points (Get-ChildItem -Attributes ReparsePoint) and remove each link alone with [IO.Directory]::Delete(path) (non-recursive), then delete the tree; better, give each worktree its own install instead of a junction.
 - Guard: none (process); lead brief for builders says install per worktree (pnpm hard-links from the store), never junction node_modules.
 
-## L-093 domain: a serial batch on one lease checks the lease before each row
-- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
-- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
-- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
-- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
-
 ## L-094 domain: a failed save must reach a caller that can retry it
 - Symptom: Q100: when an alert could be neither delivered nor written down, the webhook went on as if the owner had been told, and nobody learned it was lost.
 - Root cause: the notifier port answered "failed" but never threw, the thin adapter dropped the answer, and a catch-all wrapper (safeAlert) swallowed any error to protect the money path.
@@ -166,19 +161,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
 - Again (PR 165): one answer meant both not delivered and not recorded, so every caller had to guess. Guard: tests/unit/billing-notifier.test.ts.
 - Again (PR 158): a caller's refusal to be recorded could not rest on the tool call alone, and a failed save of it had to reach a person.
-
-## L-095 security: a member-callable write to a globally unique key lets one business squat on another's
-- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
-- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
-- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
-- Guard: supabase/tests/database/053_q80_public_number.test.sql (migration 20261218100000).
-
-## L-096 security: a switch that only guards a page or a route is not a gate
-- Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
-- Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
-- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
-- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts. The unaffected paths were invited, owner and replay.
-- Again (PR 158): a refusal can be saved before the call row exists. Guard: supabase/tests/database, pgTAP 056.
 
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
 - Symptom: the voice tools said "already booked" for a visit only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price with no quantity. Setup showed "payment is in" because a subscription was `active`, though no invoice was paid yet.
@@ -188,24 +170,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Again (PR 163): a `not_found` shown as a permission refusal told an owner that only an owner could do it.
 - Again (PR 171): a removed person's `not_found` can also be reached from a paused Undo toast pressed after the database's window, so the wording must hold there too.
 
-## L-098 integrations: list a provider flow's status values before wiring its event
-- Symptom: a Stripe trial Checkout completes with `payment_status: no_payment_required`, not `paid`; a handler that accepted only `paid` silently ignored every trial.
-- Root cause: the handler was written for the paid flow and never checked what the new flow reports.
-- Lesson: before wiring a provider event for a new flow, list the status values that flow can carry and prove the handler with each, including the one that looks like "nothing happened".
-- Guard: tests/unit/billing-events.test.ts "Q99 trial".
-
 ## L-099 tooling: String.replace reads `$` in the replacement; never use it to edit SQL
 - Symptom: a scripted edit of SQL through `replace(a, b)` broke pgTAP 050 in CI because `$$` dollar-quotes became `$`.
 - Root cause: in a replacement string `$$`, `$&` and `$1` are patterns, not text.
 - Lesson: change SQL with the Edit tool or a replacer function (`replace(a, () => b)`); after any scripted edit of a file with dollar-quoting, diff it.
 - Guard: none (process); CI runs the migration and pgTAP.
-
-## L-100 domain: a cancel path's cleanup lists every state the object can reach
-- Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
-- Root cause: the cleanup covered only the pending state of the object.
-- Lesson: for every object a cancel path cleans, list the states it can reach and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
-- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice". The states were pending, attached to draft, attached to open and paid.
-- Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-101 domain: an amount owed is read from the terms recorded when the offer was made
 - Symptom: a handler charged the setup fee from the current plan row, which could differ from what the buyer was shown at Checkout.
@@ -214,13 +183,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/unit/billing-events.test.ts "owed by the recorded Checkout terms".
 - Again (PR 166): a charge made later than the offer was priced by a reference in a mutable config row, so it could differ from what the buyer saw. Guard: tests/unit/billing-events.test.ts "Q119: the setup Price changed after Checkout".
 - Again (PR 173): the recorded line was looked up by the current plan Price, and a stored amount owed let any subscription of the business be charged. Guard: tests/unit/billing-events.test.ts "Q129" and "Q130".
-
-## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
-- Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
-- Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
-- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen. A setup text that repeats a name the code reads gets a test that takes the name from the code.
-- Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
-- Again (PR 176): a setup step and a doc named a Vault secret the scheduled jobs do not read, so following them gave jobs that did nothing. Guard: tests/unit/platform-keys.test.ts reads the names from the latest job_invoke migration.
 
 ## L-103 domain: a stop rule gates every output, and a live provider agent is one of them
 - Symptom: a rule that stops service was first written for our own routes, while a live agent at the voice provider would have gone on saying what it said before (PR 157).
@@ -236,12 +198,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/unit/safety-words.test.ts.
 - Again (PR 180): a list of forbidden phrases accepted recording notices that said calls are not recorded and refused an ordinary one. Guard: the allow-list check on a business's own notice.
 
-## L-105 domain: a new default that must spare existing rows differs from its backfill
-- Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
-- Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
-- Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
-- Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).
-
 ## L-106 process: two PRs with no text conflict can still break each other's tests
 - Symptom: the review of PR 168 against the open PR 158 found tests that would break once both were in, with no merge conflict to show it.
 - Root cause: both changed the behaviour of the same function, and each was tested only against main without the other.
@@ -253,3 +209,45 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: only one of the two fields that mean "ending" was read, and a "no matching row" answer returned normally.
 - Lesson: check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
 - Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
+
+## L-108 integrations: a new tool field joins the publish comparison
+- Symptom: two new flags on the voice tools could differ at the provider with publish seeing no change (Q154).
+- Root cause: publish compares a listed set of fields.
+- Lesson: a new tool field must join the publish comparison.
+- Guard: none (process).
+
+## L-110 domain: an expired lease in a final state drops work silently
+- Symptom: an alert whose worker died was never sent again (PR 197).
+- Root cause: an expired lease ended in a final state that nobody reads.
+- Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
+- Guard: the integration and pgTAP cases of PR 197.
+
+## L-112 domain: a rule kept in app and database is compared by one test
+- Symptom: the screen offered free times the database would refuse (PR 194).
+- Root cause: the same rule was written twice with different answers.
+- Lesson: a rule kept in both app and database needs one test through the real write path comparing both answers.
+- Guard: the integration test comparing free times with what the database accepts, and pgTAP 005.
+
+## L-113 domain: a screen that changes before asking treats a throw like a no
+- Symptom: a change that never reached the server stayed on screen as saved (PR 195).
+- Root cause: only a refusal was handled, not a thrown request.
+- Lesson: a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
+- Guard: the "Q160" e2e tests (calls, measurement, settings-scheduling).
+
+## L-114 domain: a check that decides about money sits in the writing statement
+- Symptom: a wrong setup amount was recorded as eligible and held only by a second call (PR 173, PR 174).
+- Root cause: the check and the write were two steps.
+- Lesson: a check that decides about money belongs in the statement that writes the row.
+- Guard: none until PR 174 merges, then tests/unit/billing-events.test.ts.
+
+## L-115 domain: an undo also moves back what was written after the act it undoes
+- Symptom: undoing a customer merge could move the visits back and leave history lines written after the merge on the kept customer (Q165, fixed before merge).
+- Root cause: the undo followed only what the merge itself had recorded as moved.
+- Lesson: undoing a merge must also move back the history written after it for the records it returns, not only the rows the merge moved.
+- Guard: supabase/tests/database/058_q165_merge_moves_visits.test.sql.
+
+## L-116 tooling: ask the host for a new domain by its real name before switching DNS
+- Symptom: at the host, the new domain answered with another website (Q166).
+- Root cause: the proxy rewrote to an absolute URL, which the host fetched as an outside site; local runs and the app address did not show it.
+- Lesson: before a DNS switch, request every page of the new domain from the host with the real host name (curl --resolve) and read the body, not only the status.
+- Guard: tests/unit/site-host.test.ts for the rewrite; the curl check is a go-live step (process).
