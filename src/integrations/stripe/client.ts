@@ -21,7 +21,7 @@ import {
 /**
  * The only file that imports the stripe SDK (stripe@23.3.0, pinned to API 2026-11-18.endive). It maps between the SDK's
  * snake_case objects and the camelCase interface in billing.ts. Without STRIPE_SECRET_KEY it reports "not configured";
- * a live key (secret sk_live_ or restricted rk_live_) outside production is refused here. Every create carries an Idempotency-Key.
+ * a live key (secret sk_live_ or restricted rk_live_) outside production, or a test key in production, is refused here. Every create carries an Idempotency-Key.
  */
 export const STRIPE_API_VERSION = "2026-11-18.endive" as const;
 
@@ -360,11 +360,12 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
 }
 
 /**
- * Outside production only test keys are usable: sk_test_ (secret) or rk_test_ (restricted). Anything else, a live key of
- * either kind or an unknown shape, is treated as not configured, so staging and local runs can never charge a real card.
+ * Production takes live keys only: sk_live_ (secret) or rk_live_ (restricted), so test customers never sit on real
+ * businesses. Everywhere else takes test keys only, so staging and local runs can never charge a real card. Anything else
+ * is treated as not configured.
  */
 export function isUsableStripeKey(key: string, appEnv: string): boolean {
-  if (appEnv === "production") return /^(sk|rk)_(live|test)_/.test(key);
+  if (appEnv === "production") return /^(sk|rk)_live_/.test(key);
   return /^(sk|rk)_test_/.test(key);
 }
 

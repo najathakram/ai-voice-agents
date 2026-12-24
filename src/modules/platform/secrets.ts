@@ -14,7 +14,7 @@ import { serverEnv, type ServerEnv } from "@/server/env";
 export type SaveRefusal =
   | "unknown_name" // not one of the twelve
   | "empty"
-  | "stripe_key" // not a key this environment may use (a live key outside production, or an unknown shape)
+  | "stripe_key" // not a key this environment may use (a live key outside production, a test key in production, or an unknown shape)
   | "format" // a webhook secret must start whsec_, an Account SID AC, a Messaging Service id MG
   | "key_root" // TOKEN_ENCRYPTION_KEY is missing or invalid: set it in hosting first
   | "not_found" // the database refused (not an admin, or the session is too old)

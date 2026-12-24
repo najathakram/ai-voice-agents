@@ -58,7 +58,8 @@ One slice per lead session. Reports go to files; chat gets one message when some
 decision. Sonnet builds, Opus rules and reviews, Haiku does mechanics. One local database stack unless two
 builders truly need two. A new worktree installs with `pnpm install --frozen-lockfile`: packages link from the one
 store on this machine, with no download and no extra disk (`.npmrc`). Remove a worktree when its branch merges. Why the rules above: measured 2026-12-15, 11 of 14 first reviews failed, half of all builder tokens came after the first hand-back, 57 of 76 reminders came after the records were committed. Full suites run once per merge, never per builder. Check plan usage at session start
-and at each merge; at 85% context or 90% weekly: commit, update CURRENT.md, stop.
+and at each merge; at 85% context: commit, update CURRENT.md, stop.
+Owner, 2026-12-23, every lead: at 97% of weekly plan usage write the handoff and the next lead's prompt; at 99% stop safely.
 
 ## 6. Improve (automatic)
 `resume.mjs` reads `factory/metrics.jsonl`. After every 10 runs it prints PROCESS REVIEW DUE: the lead reads

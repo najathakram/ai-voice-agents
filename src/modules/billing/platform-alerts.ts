@@ -106,6 +106,12 @@ function attentionNote(row: PlatformAlertRow): { title: string; todo: string } |
       todo: "What to do: something happened that should have made an alert or a text, and that step failed. The change itself was saved. Send the step name and code in the Detail line to the developer today, and look at new calls and visits by hand until it is fixed.",
     };
   }
+  if (key.startsWith("billing_job_errors:")) {
+    return {
+      title: "The billing job had errors",
+      todo: "What to do: open /admin and read the billing lines. If the job ended well since then, it repaired itself and there is nothing to do. If not, a refund or a minute count may be stuck: check Stripe for refunds that did not go through and send this mail to the developer.",
+    };
+  }
   if (key.startsWith("phonic_lines_unread:")) {
     return {
       title: "Some lines of a call could not be read",

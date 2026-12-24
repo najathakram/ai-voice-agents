@@ -37,6 +37,25 @@ describe("Stripe test", () => {
     expect([r.ok, r.conclusive]).toEqual([ok, conclusive]);
     expect(r.message).toContain(words);
   });
+  it.each([
+    ["sk_test_fake1234", "production"],
+    ["rk_test_fake1234", "production"],
+    ["rk_live_fake1234", "staging"],
+  ])("%s on %s is refused with the save words, without a call", async (key, appEnv) => {
+    seen.length = 0;
+    const r = await runProviderTest("stripe", { STRIPE_SECRET_KEY: key, APP_ENV: appEnv }, recording(200));
+    expect(r).toEqual({ ok: false, conclusive: true, message: saveMessage("stripe_key") });
+    expect(seen).toEqual([]);
+  });
+  it.each([
+    ["sk_live_fake1234", "production"],
+    ["sk_test_fake1234", "staging"],
+    ["rk_test_fake1234", "local"],
+  ])("%s on %s is tried as before", async (key, appEnv) => {
+    seen.length = 0;
+    expect((await runProviderTest("stripe", { STRIPE_SECRET_KEY: key, APP_ENV: appEnv }, recording(200))).ok).toBe(true);
+    expect(seen).toHaveLength(1);
+  });
   it("a missing key fails without a call", async () => {
     expect((await runProviderTest("stripe", {}, throws)).message).toContain("not set");
   });
