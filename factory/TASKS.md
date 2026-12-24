@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-284 tasks: 7 in progress; 26 waiting on the owner; 21 queued; 0 waiting for the merge; 230 done.
+285 tasks: 8 in progress; 26 waiting on the owner; 21 queued; 0 waiting for the merge; 230 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (7)
+## In progress (8)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -18,6 +18,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 6 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
 | 7 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | IN_PROGRESS | nothing | 1h | 2026-12-24 | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers |
+| 8 | Q170 | The appointments browser test fails in the week that crosses New Year | The test accepts the two-year label the app is meant to show, CI is green again | IN_PROGRESS | nothing | 15m | 2026-12-24 | Added 2026-12-24; every pull request was red from 2026-12-24: the test wanted one year in the week label, the app correctly shows Dec 27, 2026 - Jan 2, 2027; fix is in PR 213 |
 
 ## Waiting on the owner (26)
 
