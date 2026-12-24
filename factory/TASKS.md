@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-285 tasks: 8 in progress; 26 waiting on the owner; 21 queued; 0 waiting for the merge; 230 done.
+285 tasks: 7 in progress; 26 waiting on the owner; 21 queued; 0 waiting for the merge; 231 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (8)
+## In progress (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -18,7 +18,6 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 6 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
 | 7 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | IN_PROGRESS | nothing | 1h | 2026-12-24 | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers |
-| 8 | Q170 | The appointments browser test fails in the week that crosses New Year | The test accepts the two-year label the app is meant to show, CI is green again | IN_PROGRESS | nothing | 15m | 2026-12-24 | Added 2026-12-24; every pull request was red from 2026-12-24: the test wanted one year in the week label, the app correctly shows Dec 27, 2026 - Jan 2, 2027; fix is in PR 213 |
 
 ## Waiting on the owner (26)
 
@@ -77,7 +76,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 20 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | NOT_STARTED | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
 | 21 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
 
-## Done (230)
+## Done (231)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -311,3 +310,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 228 | Q165 | Merging customers moves their visits, and undo moves them back | Visits and their history lines follow a merge, and an undo moves back what the merge moved | DONE | nothing | 4h | 2026-12-23 | Added 2026-12-23; PR 202 merged b67fe9b2 (2026-12-23); migration 20261223000000 is NOT on staging yet (owner yes needed) |
 | 229 | Q166 | The website's pages are served by our own app at its own domain | The host answers the site addresses with our pages | DONE | nothing | 2h | 2026-12-23 | Added 2026-12-23; PR 206 merged 7a90e9c4 (2026-12-23 06:47 UTC): the front page came from another website at the host because the proxy rewrote to an absolute URL; now next.config maps it; found by asking the host for oiee.io before the DNS change; https is... |
 | 230 | Q168 | Go-live kit for the production setup | A reviewed, ordered kit that builds production from main | DONE | nothing | 4h | 2026-12-24 | Added 2026-12-23; written (local), checked on a private database, second review closed 2026-12-24, every must-fix done; nothing hosted was run |
+| 231 | Q170 | The appointments browser test fails in the week that crosses New Year | The test accepts the two-year label the app is meant to show, CI is green again | DONE | nothing | 15m | 2026-12-24 | Added 2026-12-24; every pull request was red from 2026-12-24: the test wanted one year in the week label, the app correctly shows Dec 27, 2026 - Jan 2, 2027; fixed in PR 213 |
