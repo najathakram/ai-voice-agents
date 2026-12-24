@@ -301,7 +301,7 @@ describe("connectAgent on the real database", () => {
     phonic.control.failToolCreateAt = 0;
     expect((await connectAgent(await depsFor(t.tenantId, phonic), t.tenantId, number, { repair: true })).ok).toBe(true);
     expect(await hasToolCredential(t.tenantId, t.agentId!)).toBe(true);
-    expect(phonic.tools.size).toBe(8);
+    expect(phonic.tools.size).toBe(9);
     expect(bearersOf(phonic)).toHaveLength(1);
     expect(await authenticateTool(headers(bearersOf(phonic)[0]!))).toEqual({ tenantId: t.tenantId, agentId: t.agentId });
   });
