@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-285 tasks: 6 in progress; 27 waiting on the owner; 21 queued; 0 waiting for the merge; 231 done.
+285 tasks: 5 in progress; 28 waiting on the owner; 21 queued; 0 waiting for the merge; 231 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (5)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -16,9 +16,8 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 3 | P66 | Scored 60-call matrix on staging incl. booking (Q93) and transfer (P60) | 60 run, 0 critical failures; owner approves behaviour | IN_PROGRESS | P65 Q146 Q147 | 2d | 2026-12-29 | Launch plan 2026-12-18 (local); includes the recording checks from Q88: a caller who says not to record, a bare no after the notice, and the deletion seen at Phonic; builder started 2026-12-22, preparation only: call plan and score sheet; the calls themselv... |
 | 4 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 5 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
-| 6 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | IN_PROGRESS | nothing | 1h | 2026-12-24 | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers |
 
-## Waiting on the owner (27)
+## Waiting on the owner (28)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -49,6 +48,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 25 | Q146 | Pause does not stop the receptionist: call routing is not connected and its job is not scheduled | A design decision first, then the smallest change that makes Pause real, or the button goes until it is | BLOCKED_OWNER | nothing | 1d | 2026-12-27 | Evidence: src/integrations/voice-routing/not-connected.ts, src/modules/pause/present.ts:18 (the screen says so), migration 20261213010000 leaves /api/jobs/routing unscheduled on purpose. Added 2026-12-22; design done 2026-12-22 (Opus, local record); a text ... |
 | 26 | Q154 | Make the receptionist's phone conversation natural | New wording is reviewed, live on staging before the first call, and the owner has approved the booking words again | BLOCKED_OWNER | Q149 | 1d | 2026-12-27 | Source: the owner, 2026-12-22 ("I want the conversation to be more natural"); started 2026-12-22; PR 192 merged dcbc8463 (2026-12-22/23); reviewed, not tried on a real call. Left: the owner approves the booking words; date moved 2026-12-23: that approval is... |
 | 27 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | BLOCKED_OWNER | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 196 merged 4e9bb8c6 (2026-12-22/23); Continue page tried on staging with a made-up link. Left, each needs the owner's yes: the email template and link settings in docs/09; no real mail link tried |
+| 28 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | BLOCKED_OWNER | nothing | 1h | owner | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers; unattended run 2026-12-24: my.oiee.io does not exist in DNS yet (asked at 1.1.1.1 and 8.8.8.8), so the change stays local on branch chore/q167-live-app-address: pushed n... |
 
 ## Queue, in the order it will be done (21)
 
