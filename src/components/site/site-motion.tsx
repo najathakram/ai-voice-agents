@@ -1,0 +1,65 @@
+"use client";
+
+// All motion of the home page (docs/28 section 7). The page is complete without it: nothing here hides anything before
+// it runs, and "reduce motion" skips every block. Only transform and opacity move.
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useRef } from "react";
+import { gsap, useGSAP } from "@/components/today/motion";
+
+gsap.registerPlugin(ScrollTrigger);
+
+const MOTION = "(prefers-reduced-motion: no-preference)";
+/** Keep in step with the media query in site-motion.module.css. */
+const PINNED = `(min-width: 1024px) and (min-height: 640px) and ${MOTION} and (scripting: enabled)`;
+
+export function SiteMotion({ children }: { children: React.ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+
+  useGSAP(
+    () => {
+      const q = gsap.utils.selector(root);
+      const mm = gsap.matchMedia();
+
+      // 1. The hero plays once, when its picture is on screen (at once on a desktop, after a little scroll on a phone).
+      // A visitor who has already been looking at the finished picture keeps it (slow connection).
+      mm.add(MOTION, () => {
+        const hero = q<HTMLElement>("[data-hero]")[0];
+        if (!hero || (performance.now() > 2500 && hero.getBoundingClientRect().top < window.innerHeight)) return;
+        gsap
+          .timeline({ defaults: { ease: "power2.out" }, scrollTrigger: { trigger: hero, start: "center 70%", once: true } })
+          .from(q("[data-hero] [data-arc]"), { x: -6, y: 6, duration: 0.45, ease: "back.out(2.5)" }, 0.25)
+          .from(q("[data-line]"), { opacity: 0, y: 10, duration: 0.3, stagger: 0.5 }, ">-0.1")
+          .from(q("[data-land]"), { opacity: 0, y: -48, scale: 0.94, duration: 0.55, ease: "power3.out" }, ">0.1");
+      });
+
+      // 2. The steps hold still while their pictures change. CSS reserves the scroll distance, so nothing moves on load.
+      mm.add(PINNED, () => {
+        const [track, pin] = [q<HTMLElement>("[data-track]")[0], q<HTMLElement>("[data-pin]")[0]];
+        if (!track || !pin) return;
+        const steps = q<HTMLElement>("[data-step]");
+        const show = (n: number) => steps.forEach((s, i) => s.toggleAttribute("data-active", i === n));
+        ScrollTrigger.create({
+          trigger: pin,
+          pin,
+          pinSpacing: false,
+          start: "center center",
+          end: () => `+=${parseFloat(getComputedStyle(track).paddingBottom)}`,
+          onUpdate: (self) => show(Math.min(steps.length - 1, Math.floor(self.progress * steps.length))),
+        });
+      });
+
+      // 3. Everything else rises in once. What is already on screen is left alone.
+      mm.add({ motion: MOTION, pinned: PINNED }, (context) => {
+        const { motion, pinned } = context.conditions as { motion: boolean; pinned: boolean };
+        if (!motion) return;
+        for (const el of q<HTMLElement>(pinned ? '[data-reveal]:not([data-step])' : "[data-reveal]")) {
+          if (el.getBoundingClientRect().top < window.innerHeight) continue;
+          gsap.from(el, { opacity: 0, y: 12, duration: 0.35, ease: "power2.out", scrollTrigger: { trigger: el, start: "top 92%", once: true } });
+        }
+      });
+    },
+    { scope: root },
+  );
+
+  return <div ref={root}>{children}</div>;
+}

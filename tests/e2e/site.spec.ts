@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // oiee.io is mapped to this machine for the browser only; the server decides by the Host header.
 const PORT = Number(process.env.E2E_PORT ?? 3100);
@@ -42,6 +42,89 @@ test("the home page does not promise booking or transfer yet", async ({ page }) 
   await expect(body).toContainText("Not yet. Booking visits into your Google Calendar is being tested now. Until it’s ready, oiee takes the details and your team calls back.", { useInnerText: false });
   await expect(body).toContainText("It takes the details, saves a callback for your team, and alerts you about urgent calls.");
   await expect(body).not.toContainText(/books the visit|Booked|transfers urgent calls/, { useInnerText: false });
+});
+
+// Q169: the pictures and the motion (docs/28 section 7).
+/** How many elements of the page are not fully shown (faded or hidden); closed answers and `skip` aside. */
+const unshown = (page: Page, skip = "details") =>
+  page.evaluate(
+    (skipped) =>
+      [...document.querySelectorAll("main *")].filter((el) => !el.closest(skipped) && (getComputedStyle(el).opacity !== "1" || getComputedStyle(el).visibility !== "visible")).length,
+    `.hidden, ${skip}`,
+  );
+
+async function expectPictures(page: Page) {
+  await expect(page.getByRole("group", { name: "A sample call: oiee answers and takes a message" })).toContainText("123 Main Street, on your Today screen");
+  await expect(page.locator("[data-line]")).toHaveCount(3);
+  await expect(page.locator("[data-scene]")).toHaveCount(6);
+  for (const scene of await page.locator("[data-scene]").all()) await expect(scene).toBeVisible();
+  await expect(page.locator("#setup li svg")).toHaveCount(5);
+  await expect(page.locator("[aria-labelledby=rules-h] li svg")).toHaveCount(4);
+  await expect(page.getByRole("img", { name: /^The oiee app with example data/ })).toBeVisible();
+  await expect(page.getByText("Example data")).toBeVisible();
+}
+
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe("with reduced motion", () => {
+  test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+  test("nothing on the home page moves and all of it is shown", async ({ page }) => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    await expectPictures(page);
+    expect(await unshown(page)).toBe(0);
+    // Nothing is held still either: the steps scroll away like the rest of the page.
+    const heading = page.locator("#how-h");
+    await heading.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY));
+    const before = (await heading.boundingBox())!.y;
+    await page.mouse.wheel(0, 400);
+    await expect.poll(async () => (await heading.boundingBox())!.y).toBeLessThan(before - 300);
+    expect(await unshown(page)).toBe(0);
+    expect(await sideways(page)).toBe(0);
+  });
+});
+
+test.describe("with scripts off", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the whole home page and every picture is shown", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expectPictures(page);
+    expect(await unshown(page)).toBe(0);
+    expect(await sideways(page)).toBe(0);
+  });
+});
+
+test.describe("with motion", () => {
+  test.use({ contextOptions: { reducedMotion: "no-preference" } });
+
+  test("the hero ends fully shown, the steps drive the pictures, and nothing scrolls sideways", async ({ page }) => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    // On a phone the hero's picture is below the first screen and plays when it is scrolled to.
+    await page.locator("[data-land]").scrollIntoViewIfNeeded();
+    for (const part of await page.locator("[data-line], [data-land]").all()) await expect(part).toHaveCSS("opacity", "1");
+    expect(await sideways(page)).toBe(0);
+    const wide = page.viewportSize()!.width >= 1024;
+    const active = page.locator("[data-step][data-active] [data-scene]");
+    // Scroll the way a person does, to the end of the page: every section has risen in by then.
+    const seen = new Set<string>();
+    await expect
+      .poll(
+        async () => {
+          await page.mouse.wheel(0, 200);
+          seen.add((await active.textContent()) ?? "");
+          return page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2);
+        },
+        { intervals: [100], timeout: 30_000 },
+      )
+      .toBe(true);
+    // From 1024 px up one picture shows at a time and every one of the six had its turn; below, each step keeps its own.
+    expect(seen.size).toBe(wide ? 6 : 1);
+    // The pictures that wait their turn behind the active one are the only things left faded.
+    await expect.poll(() => unshown(page, wide ? "details, [data-step]:not([data-active]) [data-scene]" : "details")).toBe(0);
+    expect(await sideways(page)).toBe(0);
+  });
 });
 
 test("terms stay marked draft until the lawyer check; privacy is final", async ({ page }) => {

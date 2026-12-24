@@ -1,0 +1,52 @@
+/* The pinned "What oiee does on a call" layout: steps on the right, one picture at a time on the left. It is chosen by
+   CSS, not by script, so the page has its final height at first paint. Elsewhere each step keeps its own picture.
+   Keep the query in step with PINNED in site-motion.tsx. */
+@media (min-width: 1024px) and (min-height: 640px) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .track {
+    padding-bottom: 1500px; /* the scroll distance of the pin */
+  }
+
+  .steps {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 27rem;
+    padding-left: 52%;
+  }
+
+  .step {
+    background: transparent;
+  }
+
+  .step[data-active] {
+    background: var(--card);
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+
+  .scene {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 49%;
+    height: auto;
+    margin: 0;
+    background: var(--card);
+    box-shadow: 0 0 0 1px var(--border);
+    border-radius: 1.5rem;
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+      opacity 0.35s ease-out,
+      transform 0.35s ease-out;
+  }
+
+  .scene > * {
+    scale: 1.4;
+  }
+
+  .step[data-active] .scene {
+    opacity: 1;
+    transform: none;
+  }
+}

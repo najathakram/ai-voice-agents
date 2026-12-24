@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-284 tasks: 11 in progress; 24 waiting on the owner; 21 queued; 0 waiting for the merge; 228 done.
+285 tasks: 12 in progress; 24 waiting on the owner; 21 queued; 0 waiting for the merge; 228 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (11)
+## In progress (12)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -22,6 +22,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 9 | Q157 | Every failed call, alert, booking and billing job reaches a person | As ruled by the panel record 2026-12-22-nothing-fails-silently | IN_PROGRESS | nothing | 1d | 2026-12-26 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; first part: PR 197 merged ba5eff74 (2026-12-22/23); its migrations are not on staging yet. Part B (billing job mail, branch fix/q157b-billing-job-mail, dc1807de) and part C (failed renewal, fix/q1... |
 | 10 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | IN_PROGRESS | nothing | 1h | 2026-12-24 | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers |
 | 11 | Q168 | Go-live kit for the production setup | A reviewed, ordered kit that builds production from main | IN_PROGRESS | nothing | 4h | 2026-12-24 | Added 2026-12-23; written (local), checked on a private database, second review running; nothing hosted was run |
+| 12 | Q169 | Home page: more graphics and motion | The home page shows the product in pictures and motion | IN_PROGRESS | nothing | 3h | 2026-12-24 | Added 2026-12-23 (owner ask: the home page needs more graphics and animations); built and checked on this machine (local); not pushed, the owner sees it first |
 
 ## Waiting on the owner (24)
 
