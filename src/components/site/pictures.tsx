@@ -43,8 +43,8 @@ export function HeroPhone() {
       </div>
       <div className="p-3">
         <div data-land className={`${panel} flex flex-col gap-2`}>
-          <div className="flex items-center justify-between gap-2"><b>Roof leak</b><span className={`${pill} bg-accent text-[#1646B4]`}>Callback</span></div>
-          <p className="text-sm text-muted-foreground">123 Main Street, on your Today screen</p>
+          <div className="flex items-center justify-between gap-2"><b className="tabular">(512) 555-0142</b><span className={`${pill} bg-accent text-[#1646B4]`}>Callback</span></div>
+          <p className="text-sm text-muted-foreground"><b className="block text-foreground">Roof leak</b>123 Main Street, on your Today screen</p>
           <span aria-hidden className="flex justify-end gap-2"><span className={fakeButton("tinted")}>Call</span><span className={fakeButton("secondary")}>Done</span></span>
         </div>
       </div>
@@ -82,7 +82,7 @@ export const SCENES: React.ReactNode[] = [
     ))}
   </div>,
   <div key="callback" className={`${panel} flex w-full flex-col gap-2 text-sm`}>
-    <span className="flex items-start justify-between gap-2"><span><b className="block text-base">Roof leak</b><span className="tabular text-muted-foreground">(512) 555-0142</span></span><span className={`${pill} bg-accent text-[#1646B4]`}>Callback</span></span>
+    <span className="flex items-start justify-between gap-2"><span><b className="tabular block text-base">(512) 555-0142</b><span className="text-muted-foreground">Roof leak</span></span><span className={`${pill} bg-accent text-[#1646B4]`}>Callback</span></span>
     <span className="flex justify-end gap-2"><span className={fakeButton("tinted")}>Call</span><span className={fakeButton("secondary")}>Done</span></span>
   </div>,
   <div key="alert" className="flex w-full flex-col gap-2 text-sm">

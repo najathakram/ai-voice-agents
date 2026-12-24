@@ -5,16 +5,19 @@ import { FollowUpBadge, DispositionBadge, UrgentBadge } from "@/components/calls
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { NEED_REASON_LABEL } from "@/modules/calls/triage";
+import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 
 const NAV = [[House, "Today"], [PhoneIncoming, "Calls"], [Users, "Customers"], [Settings, "Settings"], [CreditCard, "Billing"], [Bell, "Alerts"]] as const;
 const CARDS = [
   { number: "(512) 555-0147", time: "Dec 22, 9:14 AM", reason: "urgent", summary: "Water is coming through the kitchen ceiling. Wants a call back right away." },
   { number: "(512) 555-0142", time: "Dec 22, 8:02 AM", reason: "callback", summary: "Roof leak at 123 Main Street. Wants a call back." },
 ] as const;
+// What a real call says here: the greeting with the recording notice, and the fixed line for an urgent call. A server
+// component, so fixed-lines (node:crypto) stays out of the browser.
 const TURNS = [
-  ["Receptionist", "Thanks for calling Demo Roofing Co. How can I help you today?"],
+  ["Receptionist", `Thanks for calling Demo Roofing Co. How can I help you today? ${FIXED_LINES.recording_notice.en}`],
   ["Caller", "Water is coming through my kitchen ceiling."],
-  ["Receptionist", "Sorry to hear that. What’s the address?"],
+  ["Receptionist", FIXED_LINES.safety_other.en],
 ];
 const button = (variant: "default" | "outline" | "secondary" | "tinted") => buttonVariants({ variant, className: "min-h-9" });
 const box = "flex flex-col gap-2 rounded-xl border border-border bg-card p-4 shadow-card";

@@ -26,11 +26,21 @@
 }
 
 /* The pinned "What oiee does on a call" layout: steps on the right, one picture at a time on the left. It is chosen by
-   CSS, not by script, so the page has its final height at first paint. Elsewhere each step keeps its own picture.
+   CSS, not by script, so what is on screen does not move when the script arrives. The scroll distance is the one part the
+   script turns on (data-live), so a blocked script leaves no empty page. The steps are held by position: sticky, not by
+   ScrollTrigger's pin, which puts its own scroll offset back after a resize and moved a reader further down the page.
+   In rem so that a larger browser text size gets the plain layout instead of a panel that overflows.
    Keep the query in step with PINNED in site-motion.tsx. */
-@media (min-width: 1024px) and (min-height: 640px) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
-  .track {
-    padding-bottom: 1500px; /* the scroll distance of the pin */
+@media (min-width: 64rem) and (min-height: 40rem) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .track[data-live]::after {
+    content: "";
+    display: block;
+    height: 1500px; /* the scroll distance the steps are held for */
+  }
+
+  .track[data-live] > [data-pin] {
+    position: sticky;
+    top: max(1rem, calc(50vh - 16rem)); /* about centred */
   }
 
   .steps {

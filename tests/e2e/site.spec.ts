@@ -130,9 +130,48 @@ test.describe("with motion", () => {
   test("with the script blocked the hero and every sentence show within 4 seconds", async ({ page }) => {
     await page.route(/\/_next\/static\/.*\.js/, (route) => route.abort());
     await page.goto("/", { waitUntil: "commit" });
-    await expect(page.locator("[data-land]")).toBeAttached();
+    // First the hold-back itself: before the stylesheet applies, a bare page would pass for a shown one.
+    await expect(page.locator("[data-land]")).toHaveCSS("opacity", "0");
     // The pinned layout's waiting step pictures are the one thing that needs the script; their sentences do not.
     await expect.poll(() => unshown(page, "details, [data-step]:not([data-active]) [data-scene]"), { timeout: 4000, intervals: [200] }).toBe(0);
+    // No script, no scroll distance: nothing but the steps themselves in their part of the page.
+    expect(await page.locator("[data-track]").evaluate((el) => el.clientHeight - el.firstElementChild!.clientHeight)).toBe(0);
+  });
+
+  test("a script that arrives after 4 seconds moves nothing for someone reading further down", async ({ page }) => {
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      await new Promise((done) => setTimeout(done, 4500));
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    await expect(page.locator("[data-land]")).toHaveCSS("opacity", "0");
+    // Without the browser's scroll anchoring (Safari has none), anything added above the reader shows as a jump.
+    await page.addStyleTag({ content: "* { overflow-anchor: none !important; }" });
+    const price = page.locator("#price-h");
+    await price.evaluate(async (el) => {
+      await document.fonts.ready;
+      el.scrollIntoView();
+    });
+    const before = (await price.boundingBox())!.y;
+    // React has taken the page over once its elements carry its properties.
+    await page.waitForFunction(() => Object.keys(document.querySelector("details")!).some((k) => k.startsWith("__react")));
+    await page.waitForTimeout(1000);
+    expect(Math.abs((await price.boundingBox())!.y - before)).toBeLessThan(2);
+  });
+
+  test("from 1024 px up the steps are held in place while you scroll through them", async ({ page }) => {
+    test.skip(page.viewportSize()!.width < 1024, "pinned from 1024 px up only");
+    await page.goto("/", { waitUntil: "networkidle" });
+    const pin = page.locator("[data-pin]");
+    // The script has added the scroll distance; scrolling before it runs is the late-script case above.
+    await expect(page.locator("[data-track]")).toHaveAttribute("data-live", "");
+    await pin.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY + 600));
+    await page.waitForTimeout(500);
+    const [top, scrolled] = [(await pin.boundingBox())!.y, await page.evaluate(() => window.scrollY)];
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrolled + 250);
+    await page.waitForTimeout(500);
+    expect(Math.abs((await pin.boundingBox())!.y - top)).toBeLessThan(2);
   });
 
   test("the hero ends fully shown, the steps drive the pictures, and nothing scrolls sideways", async ({ page }) => {
@@ -148,11 +187,13 @@ test.describe("with motion", () => {
     await expect
       .poll(
         async () => {
-          await page.mouse.wheel(0, 200);
+          // Small steps, read after the next two frames: a bigger jump can pass a picture by.
+          await page.mouse.wheel(0, 100);
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
           seen.add((await active.textContent()) ?? "");
           return page.evaluate(() => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2);
         },
-        { intervals: [100], timeout: 30_000 },
+        { intervals: [50], timeout: 45_000 },
       )
       .toBe(true);
     // From 1024 px up one picture shows at a time and every one of the six had its turn; below, each step keeps its own.

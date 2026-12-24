@@ -10,7 +10,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 const MOTION = "(prefers-reduced-motion: no-preference)";
 /** Keep in step with the media query in site-motion.module.css. */
-const PINNED = `(min-width: 1024px) and (min-height: 640px) and ${MOTION} and (scripting: enabled)`;
+const PINNED = `(min-width: 64rem) and (min-height: 40rem) and ${MOTION} and (scripting: enabled)`;
 
 export function SiteMotion({ children }: { children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -37,20 +37,27 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
           .fromTo(head!, { opacity: 0 }, { opacity: 1, duration: 0.3 }, "<");
       });
 
-      // 2. The steps hold still while their pictures change. CSS reserves the scroll distance, so nothing moves on load.
+      // 2. The steps hold still while their pictures change.
       mm.add(PINNED, () => {
         const [track, pin] = [q<HTMLElement>("[data-track]")[0], q<HTMLElement>("[data-pin]")[0]];
         if (!track || !pin) return;
         const steps = q<HTMLElement>("[data-step]");
         const show = (n: number) => steps.forEach((s, i) => s.toggleAttribute("data-active", i === n));
+        // The scroll distance goes in only while all that follows the steps is below the screen, so nothing a reader can
+        // see moves. Once in, it stays (back navigation returns to the same page).
+        if (pin.getBoundingClientRect().bottom >= window.innerHeight) track.setAttribute("data-live", "");
+        // Held: from the moment the steps stick until the added distance has gone by.
+        const hold = { trigger: track, start: () => `top ${parseFloat(getComputedStyle(pin).top)}px`, end: () => `+=${track.offsetHeight - pin.offsetHeight}` };
+        // Already past them (a late script, a link to #how): no holding, the pictures change as the steps scroll by.
+        const pass = { trigger: pin, start: "top 10%", end: "+=360" };
         ScrollTrigger.create({
-          trigger: pin,
-          pin,
-          pinSpacing: false,
-          start: "center center",
-          end: () => `+=${parseFloat(getComputedStyle(track).paddingBottom)}`,
+          ...(track.hasAttribute("data-live") ? hold : pass),
           onUpdate: (self) => show(Math.min(steps.length - 1, Math.floor(self.progress * steps.length))),
         });
+        // Narrowed below the query: decide again if it is widened. Leaving the page does not count.
+        return () => {
+          if (!window.matchMedia(PINNED).matches) track.removeAttribute("data-live");
+        };
       });
 
       // 3. Everything else rises in once. What is already on screen is left alone.
