@@ -21,6 +21,7 @@ import (no route yet), so its assertions were not seen failing one by one.
 
 ## To check
 - Lead, after the build: the prompt size limit was put back to 6907 characters and 1275 words; the instruction to wait and then
+  call the tool moved from the skill (brief 3g) into the tool description (3f).
 - If book_visit runs past the 4.5 s budget, the caller hears "pending" but the stored answer still carries the question mark.
   A retry replays the question; a text_consent call made without that retry would be accepted.
 - A connected business needs the connect repair to get the new tool before a release with booking on can publish
