@@ -1,13 +1,11 @@
 import "server-only";
-import { createClient } from "@supabase/supabase-js";
-import { publicEnv } from "@/lib/env.public";
 import { createServiceClient } from "@/server/supabase-admin";
 import type { SendErrorCode } from "./model";
 
 /**
  * The two ways an invitation email leaves the app, both through Supabase Auth (its mailer, our SMTP, our templates):
  *  - a new address gets an invite (`auth.admin.inviteUserByEmail`, service role);
- *  - an address with a confirmed account gets a sign-in link (`signInWithOtp`, `shouldCreateUser: false`).
+ *  - an address with a confirmed account gets a sign-in link (`signInWithOtp`, `shouldCreateUser: false`, called with the service-role client).
  * Contract: docs/contracts/provider-contracts.md section 17. The caller picks one from a fact read in SQL; nothing here
  * decides by looking at an error.
  * A thrown error means the outcome is UNKNOWN (L-027): the caller does not record it as a failure.
@@ -42,12 +40,9 @@ class SupabaseInviteMailer implements InviteMailer {
   }
 
   async signInExisting(email: string, redirectTo: string): Promise<MailOutcome> {
-    const env = publicEnv();
-    // signInWithOtp is a public endpoint: it is called with the publishable key, never the service role.
-    const client = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    });
-    const { error } = await client.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: redirectTo } });
+    // GoTrue checks captcha on /otp for public keys, and a server has no token to send. Admin credentials skip that
+    // check, so this goes through the service-role client (this module is server-only; nothing is returned to a browser).
+    const { error } = await createServiceClient().auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: redirectTo } });
     return error ? { ok: false, code: mailErrorCode(error as AuthErrorLike) } : { ok: true };
   }
 }

@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-18** C2 PR-2 (feat/c2-pr2-turnstile): Cloudflare Turnstile through Supabase Auth's native captcha. `src/components/auth/captcha.tsx` `useCaptcha()` (widget only when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is set); `src/lib/auth-captcha.ts` (`signUpWithCaptcha`, `resendSignUpWithCaptcha`, `signInWithCaptcha`, `resetPasswordWithCaptcha`, `NEEDS_TOKEN`: no Auth call without a token, widget reset after every call) used by the sign-up, reset and login forms; `src/lib/turnstile-config.ts` (`TURNSTILE_ORIGIN`, production build guard called from next.config.ts; CSP script-src + frame-src); `mailer.ts` `signInExisting` now uses `createServiceClient()` (admin credentials skip captcha; probe P3); docs/09 key steps, provider-contracts s17, reuse-register row. No new user-visible string. No migration.
 - **2026-12-23** Q157 B (fix/q157b-billing-job-mail): a failed billing job step raises one `billing_job_errors:<day>` staff alert per UTC day; production takes live Stripe keys only. No migration. billing.md, platform.md.
 - **2026-12-23** Q166 (fix/q166-site-front-page): oiee.io pages are mapped by `next.config.ts` rewrites; the proxy's absolute rewrite was served by Vercel as an external site. core.md.
 - **2026-12-22** P70 (chore/p70-site-booking-in-test): the home page says booking visits on calls is being tested and promises no live transfer; revert its one commit when both pass on real calls. No map file changed.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q135 (fix/q135-refused-call-of-deleted-customer): a refused call whose customer is deleted before the call is processed gets a Phonic delete (webhook and reconcile; the job carries the proof and deletes no call that has a row); a refusal event that ends dead raises the staff alert. No migration. ops.md.
 - **2026-12-22** Q124 (fix/q124-phonic-copy-of-unstored-calls): Phonic is asked to delete its copy of a holding-line call (greeting = `HOLDING_GREETING`), which we count and do not store; any other late call is stored; delete done only on `success: true`; stuck-delete alert named as such. No migration. ops.md.
 - **2026-12-22** Q134 (fix/q134-vault-secret-names): the go-live step on /admin/keys and docs/09-operations.md name the Vault secrets `job_invoke` reads (`oiee_job_base_url`, `oiee_job_runner_secret`), pinned by a test in platform-keys.test.ts. No map file changed.
-- **2026-12-22** Q118 (fix/q118-add-dialog): the customers page follows a merged-away customer with `FollowMerge` (router.replace) instead of `redirect()`, which unmounted the screen and closed an open dialog; C1 e2e dismisses the first toast before the second save. core.md.
 
 Older entries: `git log -- .claude/code-map`

@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 import { SITE_REWRITES } from "./src/lib/site-host";
+import { TURNSTILE_ORIGIN, assertTurnstileKeyForProduction } from "./src/lib/turnstile-config";
+
+assertTurnstileKeyForProduction(process.env);
 
 /**
  * CSP as a second layer behind React escaping (review F7). Scripts keep 'unsafe-inline' because
@@ -16,8 +19,9 @@ const supabaseOrigin = (() => {
 const isDev = process.env.NODE_ENV !== "production";
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' ${TURNSTILE_ORIGIN}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
+  `frame-src ${TURNSTILE_ORIGIN}`,
   "worker-src 'self'",
   "manifest-src 'self'",
   "img-src 'self' data: blob:",
