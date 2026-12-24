@@ -13,7 +13,7 @@ export const providerToolName = (tool: ToolName | string, agentId: string): stri
 export function providerPrompt(text: string, agentId: string): string {
   return text
     .replace(/\b(knowledge|pricing|lead|callback|emergency) tool\b/g, (_m, n: string) => `${providerToolName(n, agentId)} tool`)
-    .replace(/\b(check_availability|book_visit|decline_recording|transfer_to_team)\b/g, (_m, n: string) => providerToolName(n, agentId));
+    .replace(/\b(check_availability|book_visit|decline_recording|text_consent|transfer_to_team)\b/g, (_m, n: string) => providerToolName(n, agentId));
 }
 
 /** One tool for one agent: the provider name, and the tool names its descriptions mention. The URL keeps the plain route. */
