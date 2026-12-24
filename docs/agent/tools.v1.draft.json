@@ -1,5 +1,5 @@
 {
-  "_status": "CHANGED 2026-12-22 (time_from, callback_number wording, check_availability description, the two speech flags), WAITING FOR THE OWNER; approved before on 2026-12-14 (G1)",
+  "_status": "CHANGED 2026-12-24 (Q54: the text_consent tool added), WAITING FOR THE OWNER; earlier CHANGED 2026-12-22 (time_from, callback_number wording, check_availability description, the two speech flags), WAITING FOR THE OWNER; approved before on 2026-12-14 (G1)",
   "_version": "booking-tools.v1",
   "_drafted": "2026-12-14",
   "_decision": "docs/adr/ADR-q45-voice-booking.md",
@@ -41,10 +41,26 @@
         { "name": "caller_confirmed", "type": "boolean", "description": "True only after you read back the day, time and name and the caller clearly said yes.", "is_required": true, "location": "request_body" },
         { "name": "lang", "type": "enum", "description": "The language the caller is speaking now: en or es.", "is_required": true, "location": "request_body", "enum_values": ["en", "es"] }
       ]
+    },
+    {
+      "name": "text_consent",
+      "description": "Record the caller's answer to the text message question. When the book_visit answer ends with that question, say it, wait for the caller's reply, then call this. Never call it otherwise. Say the answer exactly.",
+      "type": "custom_webhook",
+      "execution_mode": "sync",
+      "endpoint_method": "POST",
+      "endpoint_url": "https://app.example.test/api/tools/text_consent",
+      "endpoint_timeout_ms": 5000,
+      "require_speech_before_tool_call": false,
+      "uninterruptible": true,
+      "parameters": [
+        { "name": "agreed", "type": "boolean", "description": "True only if the caller clearly said yes. False for no, silence or an unclear answer.", "is_required": true, "location": "request_body" },
+        { "name": "lang", "type": "enum", "description": "The language the caller is speaking now: en or es.", "is_required": true, "location": "request_body", "enum_values": ["en", "es"] }
+      ]
     }
   ],
   "server_limits": {
     "check_availability": { "visit_type": "trimmed, max 80, matched case-insensitively to an active type name", "date_from": "YYYY-MM-DD, today or later in the business time zone, at most the type's booking horizon", "time_from": "HH:MM, 24 hour, business time zone; anything else is ignored", "returns": "at most 3 slots within 14 days, none before time_from; data.slots[] = {start ISO-8601 UTC, say}, data.visit_type_id; data.today = business-local date and weekday, also on which_visit and no_slots" },
-    "book_visit": { "start": "ISO-8601, must equal a slot offered on this call in the last 30 minutes", "caller_name": "trimmed, 1..120", "callback_number": "max 40, spokenToE164", "site_address": "max 240", "notes": "max 300", "caller_confirmed": "must be JSON true; anything else is needs_info with no write" }
+    "book_visit": { "start": "ISO-8601, must equal a slot offered on this call in the last 30 minutes", "caller_name": "trimmed, 1..120", "callback_number": "max 40, spokenToE164", "site_address": "max 240", "notes": "max 300", "caller_confirmed": "must be JSON true; anything else is needs_info with no write" },
+    "text_consent": { "agreed": "only JSON true is a yes; anything else is recorded as a no", "number": "always the caller id", "when": "records only after a book_visit answer on this call asked the question; otherwise unavailable with no write" }
   }
 }

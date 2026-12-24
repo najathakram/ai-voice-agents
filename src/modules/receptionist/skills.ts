@@ -36,7 +36,7 @@ export const SKILL_BOOKING_V2 = [
   "Before booking, read back the day and time, the caller's name, and the address if the visit is at their place, and ask \"Want me to book it?\" Only after a clear yes, call book_visit.",
   "Say the book_visit answer exactly. Until it says booked, never say booked, held, confirmed or all set.",
   "If a booking tool says a time is gone, offer to check again. If it cannot help, offer a callback with the callback tool.",
-  "Never book two visits on one call. Never cancel or move a visit; take a callback instead. Never promise a text message.",
+  "Never book two visits on one call. Never cancel or move a visit; take a callback instead. Never promise texts yourself.",
 ].join("\n");
 
 /**

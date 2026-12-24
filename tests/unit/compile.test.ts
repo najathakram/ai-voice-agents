@@ -432,6 +432,7 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
     ["lead", false, true],
     ["emergency", false, true],
     ["decline_recording", false, true],
+    ["text_consent", false, true],
   ] as const)("%s: speaks first %s, uninterruptible %s", (name, speaks, uninterruptible) => {
     expect(tool(name)).toMatchObject({ require_speech_before_tool_call: speaks, uninterruptible });
   });
@@ -494,13 +495,14 @@ describe("compileAgent: booking gate (Q45)", () => {
     expect(out.agent.tools).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording"]);
     expect(out.agent.system_prompt).toContain("online booking is not available yet");
     expect(out.agent.system_prompt).not.toContain("check_availability");
+    expect(out.agent.system_prompt).not.toContain("text_consent");
   });
 
-  it("approved with a matching hash: both tools (deep-equal to the owner's draft) and the v2 skill", () => {
+  it("approved with a matching hash: the three tools (deep-equal to the owner's draft) and the v2 skill", () => {
     approve();
     expect(bookingApproved()).toBe(true);
     const out = compileAgent(input());
-    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording", "check_availability", "book_visit"]);
+    expect(out.tools.map((t) => t.name)).toEqual(["knowledge", "pricing", "lead", "callback", "emergency", "decline_recording", "check_availability", "book_visit", "text_consent"]);
     expect(out.agent.tools).toEqual(out.tools.map((t) => t.name));
     expect(out.tools.slice(6)).toEqual(drafted);
     expect(out.agent.system_prompt).toContain(SKILL_BOOKING_V2);
@@ -529,7 +531,7 @@ describe("compileAgent: booking gate (Q45)", () => {
     expect(bookingApproved()).toBe(false);
   });
 
-  it("the booking tools pass the same shape rules: no header, lang, no reserved names, boolean only on caller_confirmed", () => {
+  it("the booking tools pass the same shape rules: no header, lang, no reserved names, boolean only on caller_confirmed and agreed", () => {
     approve();
     for (const t of hooks(compileAgent(input()).tools).slice(6)) {
       expect(t).not.toHaveProperty("endpoint_headers"); // the secret is written by connect, never compiled
@@ -538,5 +540,7 @@ describe("compileAgent: booking gate (Q45)", () => {
     }
     const book = hooks(compileAgent(input()).tools).find((t) => t.name === "book_visit");
     expect(book?.parameters.filter((p) => p.type === "boolean").map((p) => p.name)).toEqual(["caller_confirmed"]);
+    const consent = hooks(compileAgent(input()).tools).find((t) => t.name === "text_consent");
+    expect(consent?.parameters.map((p) => [p.name, p.type, p.is_required])).toEqual([["agreed", "boolean", true], ["lang", "enum", true]]);
   });
 });

@@ -13,6 +13,7 @@ import { sha256Hex } from "@/modules/receptionist/i18n";
 import { offerText } from "@/modules/receptionist/say";
 import { BOOKING_REVIEW } from "@/modules/receptionist/skills";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { consentQuestion } from "@/modules/texts/consent-script";
 import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
 import { endedPayload, signedHeaders } from "../support/phonic-fixtures";
@@ -30,6 +31,7 @@ const { POST: book } = await import("@/app/api/tools/book_visit/route");
 const { POST: callbackTool } = await import("@/app/api/tools/callback/route");
 const { POST: leadTool } = await import("@/app/api/tools/lead/route");
 const { POST: emergencyTool } = await import("@/app/api/tools/emergency/route");
+const { POST: consentTool } = await import("@/app/api/tools/text_consent/route");
 
 const w = defineWorld("voice-booking");
 const CALLER = "+15550100061";
@@ -472,6 +474,48 @@ describe("review fixes (caller id, lead before the recheck)", () => {
     expect(await visitsOf(c)).toEqual([]);
     const lead = await db.from("leads").select("id").eq("tenant_id", w.tenantId).eq("source_conversation_id", c);
     expect(lead.data ?? []).toHaveLength(1);
+  }, T);
+});
+
+describe("the text question (Q54)", () => {
+  beforeAll(() => {
+    ownerSql(`insert into public.text_senders (scope, tenant_id, messaging_service_sid, phone_e164, state, spanish_keywords_set) values ('tenant', '${w.tenantId}', 'MGq54synthetic01', '+15550100199', 'ready', true)`);
+  });
+  afterAll(() => {
+    // Nothing waiting is left for the send job, and no other test gets the question.
+    ownerSql(`delete from public.caller_texts where tenant_id = '${w.tenantId}'`);
+    ownerSql(`delete from public.text_senders where tenant_id = '${w.tenantId}'`);
+  });
+
+  async function bookedAndAsked() {
+    const { day } = await scene(false);
+    const c = conv();
+    const { starts } = await offered(c, day);
+    const r = await post(book, c, bookParams(starts[0]!));
+    const name = (await db.from("tenants").select("name").eq("id", w.tenantId).single()).data!.name as string;
+    expect(r.body?.say.endsWith(` ${consentQuestion("en", name, CALLER.slice(-4))}`)).toBe(true);
+    expect(r.body?.data).toEqual({ text_consent: "consent-v1" });
+    await settled(c);
+    const [v] = await visitsOf(c);
+    return { c, visitId: v!.id as string };
+  }
+  const consentsOf = async (c: string) => (await db.from("text_consents").select("tenant_id, phone_e164, granted, language, script_version").eq("provider_conversation_id", c)).data;
+  const textsOf = async (visitId: string) => (await db.from("caller_texts").select("kind, status, to_e164").eq("appointment_id", visitId)).data;
+
+  it("a yes records one granted consent and queues one confirmation for the caller id; another tenant's key records nothing", async () => {
+    const { c, visitId } = await bookedAndAsked();
+    expect((await post(consentTool, c, { agreed: true }, { tenant: other })).body?.status).toBe("unavailable");
+    expect(await consentsOf(c)).toEqual([]);
+    expect((await post(consentTool, c, { agreed: true })).body).toMatchObject({ status: "ok", say: "Great, thanks." });
+    expect(await consentsOf(c)).toEqual([{ tenant_id: w.tenantId, phone_e164: CALLER, granted: true, language: "en", script_version: "consent-v1" }]);
+    expect(await textsOf(visitId)).toEqual([{ kind: "caller_confirmation", status: "waiting", to_e164: CALLER }]);
+  }, T);
+
+  it("a no is recorded and queues nothing", async () => {
+    const { c, visitId } = await bookedAndAsked();
+    expect((await post(consentTool, c, { agreed: false })).body?.status).toBe("ok");
+    expect((await consentsOf(c))!.map((r) => r.granted)).toEqual([false]);
+    expect(await textsOf(visitId)).toEqual([]);
   }, T);
 });
 

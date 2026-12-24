@@ -4,6 +4,7 @@
  * Spanish stays off unless the gate (review hash, core coverage, eval) passes.
  */
 import type { Phonic } from "phonic";
+import { CONSENT_REPLIES, consentQuestion } from "@/modules/texts/consent-script";
 import { DAY_NAMES, FIXED_LINES, MONTH_NAMES, PROMPT_SAFETY, PROMPT_SWITCH, fixedLinesSnapshot, spanishLinesReviewed } from "./fixed-lines";
 import { pickSpanish, sha256Hex } from "./i18n";
 import { BOOKING_REVIEW, SKILLS, SKILL_BOOKING_V2 } from "./skills";
@@ -132,7 +133,7 @@ const OTHER_NUMBER = "If the caller wants to be called back on another number, u
 const LANG = choice("lang", "The language the caller is speaking now: en or es.", ["en", "es"], true);
 
 // Phonic makes the agent speak before every tool unless told not to: nothing may come before a safety or recording line, and a save needs no announcement.
-const QUIET_TOOLS: readonly ToolName[] = ["emergency", "decline_recording", "lead"];
+const QUIET_TOOLS: readonly ToolName[] = ["emergency", "decline_recording", "lead", "text_consent"];
 // Caller speech during a tool call cancels it, so only a look-up may be interrupted: every tool that does something runs to the end.
 const LOOKUP_TOOLS: readonly ToolName[] = ["knowledge", "pricing", "check_availability"];
 
@@ -151,7 +152,7 @@ const toolDef =
     parameters: [...parameters, LANG],
   });
 
-/** Q45: the two booking tools, exactly as docs/agent/tools.v1.draft.json (a unit test deep-equals them). Emitted only while `bookingApproved()`. */
+/** Q45 booking tools and the Q54 consent answer, exactly as docs/agent/tools.v1.draft.json (a unit test deep-equals them). Emitted only while `bookingApproved()`. */
 export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
   const def = toolDef(baseUrl.replace(/\/+$/, ""));
   return [
@@ -168,15 +169,18 @@ export function bookingToolDefinitions(baseUrl: string): ToolDefinition[] {
       str("notes", "What the visit is for, in a few words."),
       flag("caller_confirmed", "True only after you read back the day, time and name and the caller clearly said yes.", true),
     ]),
+    def("text_consent", "Record the caller's answer to the text message question. When the book_visit answer ends with that question, say it, wait for the caller's reply, then call this. Never call it otherwise. Say the answer exactly.", [
+      flag("agreed", "True only if the caller clearly said yes. False for no, silence or an unclear answer.", true),
+    ]),
   ];
 }
 
 const BOOKING_LINE_KEYS = ["slots_offer", "slot_time", "slot_near", "or", "which_visit", "no_slots", "confirm_first", "need_name", "booked", "booking_pending", "slot_gone", "already_booked"] as const;
 
 /**
- * The text the owner approves for booking (BOOKING_REVIEW.sha256 is its sha256): the v2 skill, the two tool definitions
- * (without a host) and the English booking lines with the day and month names they use. The Spanish drafts are covered by
- * the Spanish review, not here.
+ * The text the owner approves for booking (BOOKING_REVIEW.sha256 is its sha256): the v2 skill, the booking tool definitions
+ * (without a host), the English booking lines with the day and month names they use, and the text message question with its
+ * two answers. The Spanish drafts are covered by the Spanish review, not here.
  */
 export function bookingCanonical(): string {
   return JSON.stringify({
@@ -185,6 +189,7 @@ export function bookingCanonical(): string {
     lines: Object.fromEntries(BOOKING_LINE_KEYS.map((k) => [k, FIXED_LINES[k].en])),
     days: DAY_NAMES.en,
     months: MONTH_NAMES.en,
+    consent: { question: consentQuestion("en", "{business}", "{last4}"), replies: CONSENT_REPLIES },
   });
 }
 

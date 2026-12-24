@@ -130,9 +130,9 @@ describe("connectAgent on the real database", () => {
     const agentBody = phonic.agents.get(agentSlug(t.tenantId))!.body;
     expect(agentBody).toMatchObject({ generate_welcome_message: false, welcome_message: HOLDING_GREETING, tools: [] });
     expect(agentBody).not.toHaveProperty("template_variables");
-    // The tools: eight, named for this agent, each with the one bearer. No unnamed plain tool exists.
+    // The tools: nine, named for this agent, each with the one bearer. No unnamed plain tool exists.
     const suffix = t.agentId!.replace(/-/g, "").slice(0, 12);
-    expect([...phonic.tools.keys()].sort()).toEqual(["book_visit", "callback", "check_availability", "decline_recording", "emergency", "knowledge", "lead", "pricing"].map((n) => `${n}_${suffix}`).sort());
+    expect([...phonic.tools.keys()].sort()).toEqual(["book_visit", "callback", "check_availability", "decline_recording", "emergency", "knowledge", "lead", "pricing", "text_consent"].map((n) => `${n}_${suffix}`).sort());
     const [token] = bearersOf(phonic);
     expect(bearersOf(phonic)).toHaveLength(1);
     expect(token!.startsWith(`${t.agentId}.`)).toBe(true);
@@ -272,7 +272,7 @@ describe("connectAgent on the real database", () => {
     const agentWrites = calls.filter((c) => c.path.startsWith("/agents") && c.method !== "GET");
     expect(agentWrites).toHaveLength(1);
     expect(Object.keys(agentWrites[0]!.body as object).sort()).toEqual(["custom_phone_numbers", "phone_number"]);
-    expect(calls.filter((c) => c.method === "PATCH" && c.path.startsWith("/tools/"))).toHaveLength(8);
+    expect(calls.filter((c) => c.method === "PATCH" && c.path.startsWith("/tools/"))).toHaveLength(9);
     for (const c of calls.filter((c) => c.method === "PATCH")) expect(c.body).not.toHaveProperty("type");
     expect(bearersOf(phonic)).toHaveLength(1);
     const [newToken] = bearersOf(phonic);

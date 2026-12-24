@@ -130,7 +130,7 @@ export interface PriceRule {
 
 // ---------- Tools ----------
 
-export const TOOL_NAMES = ["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit", "decline_recording"] as const;
+export const TOOL_NAMES = ["knowledge", "pricing", "lead", "callback", "emergency", "check_availability", "book_visit", "decline_recording", "text_consent"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 export const TOOL_STATUSES = ["ok", "unavailable", "needs_info", "pending", "error"] as const;
@@ -232,6 +232,8 @@ export const SERVICE_RPC = {
   appointmentHoldVoice: "appointment_hold_voice_service", // (p_tenant_id, p_conversation_id, p_staff_id, p_appointment_type_id, p_starts_at, p_lead_id, p_site_address, p_notes, p_idempotency_key) -> jsonb (Q45)
   appointmentConfirmVoice: "appointment_confirm_voice_service", // (p_tenant_id, p_conversation_id, p_id) -> jsonb; only a visit this conversation made (Q45)
   appointmentLinkConversation: "appointment_link_conversation_service", // (p_tenant_id, p_call_id) -> boolean; ties the conversation's visits to the call row (Q45)
+  textConsentRecord: "text_consent_record_service", // (p_tenant_id, p_provider_conversation_id, p_phone_e164, p_granted, p_language, p_script_version) -> jsonb {id, created} | {error}; append only, a yes queues the confirmation (Q54)
+  textPromiseAllowed: "caller_text_promise_allowed", // (p_tenant_id, p_phone_e164) -> boolean: the sender is ready and the number is not opted out (Q54)
 } as const;
 
 /** The 4.5 s overall budget for one tool call (contracts: endpoint_timeout_ms default 5000). */

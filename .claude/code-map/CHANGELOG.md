@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-24** Q54 (task/q54): a booked call asks the text message question and the new text_consent tool saves the caller's answer; dark until booking is approved. Migration `20261224000000`. receptionist.md, texts.md.
 - **2026-12-23** Q157 B (fix/q157b-billing-job-mail): a failed billing job step raises one `billing_job_errors:<day>` staff alert per UTC day; production takes live Stripe keys only. No migration. billing.md, platform.md.
 - **2026-12-23** Q166 (fix/q166-site-front-page): oiee.io pages are mapped by `next.config.ts` rewrites; the proxy's absolute rewrite was served by Vercel as an external site. core.md.
 - **2026-12-22** P70 (chore/p70-site-booking-in-test): the home page says booking visits on calls is being tested and promises no live transfer; revert its one commit when both pass on real calls. No map file changed.
@@ -29,6 +30,3 @@
 - **2026-12-22** Q135 (fix/q135-refused-call-of-deleted-customer): a refused call whose customer is deleted before the call is processed gets a Phonic delete (webhook and reconcile; the job carries the proof and deletes no call that has a row); a refusal event that ends dead raises the staff alert. No migration. ops.md.
 - **2026-12-22** Q124 (fix/q124-phonic-copy-of-unstored-calls): Phonic is asked to delete its copy of a holding-line call (greeting = `HOLDING_GREETING`), which we count and do not store; any other late call is stored; delete done only on `success: true`; stuck-delete alert named as such. No migration. ops.md.
 - **2026-12-22** Q134 (fix/q134-vault-secret-names): the go-live step on /admin/keys and docs/09-operations.md name the Vault secrets `job_invoke` reads (`oiee_job_base_url`, `oiee_job_runner_secret`), pinned by a test in platform-keys.test.ts. No map file changed.
-- **2026-12-22** Q118 (fix/q118-add-dialog): the customers page follows a merged-away customer with `FollowMerge` (router.replace) instead of `redirect()`, which unmounted the screen and closed an open dialog; C1 e2e dismisses the first toast before the second save. core.md.
-
-Older entries: `git log -- .claude/code-map`
