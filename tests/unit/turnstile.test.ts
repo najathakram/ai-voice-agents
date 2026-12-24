@@ -1,8 +1,10 @@
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import nextConfig from "../../next.config";
 import { TURNSTILE_ORIGIN, assertTurnstileKeyForProduction } from "@/lib/turnstile-config";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 
 // Synthetic placeholder, not a real key.
 const FAKE_KEY = "test-site-key";
@@ -56,5 +58,25 @@ describe("useCaptcha", () => {
     const { html, seen } = await probe();
     expect(html).not.toBe("<div></div>");
     expect(seen).toEqual({ needsToken: true, token: undefined });
+  });
+});
+
+// A form that drops the widget would never get a token, so nobody could sign in once a key is set.
+describe("public auth forms", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+  const forms: [string, () => Promise<ReactElement>][] = [
+    ["sign-in", async () => createElement((await import("@/components/login-form")).LoginForm, { signUpOpen: false })],
+    ["sign-up", async () => createElement((await import("@/components/sign-up-form")).SignUpForm)],
+    ["reset", async () => createElement((await import("@/components/forgot-password-form")).ForgotPasswordForm)],
+  ];
+  it.each(forms)("%s shows the widget only when a site key is set", async (_name, form) => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
+    expect(renderToStaticMarkup(await form())).not.toContain("cf-turnstile");
+    vi.resetModules();
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", FAKE_KEY);
+    expect(renderToStaticMarkup(await form())).toContain("cf-turnstile");
   });
 });
