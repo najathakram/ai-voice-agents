@@ -16,7 +16,7 @@ import type {
 export class FakePhonic implements PhonicClient {
   private readonly conversations = new Map<string, PhonicConversation>();
   /** Every call, in order, for assertions. Ids only. */
-  readonly calls: Array<{ op: "get" | "list"; id?: string; after?: string | null; limit?: number; project?: string; audioContainer?: PhonicAudioContainer }> = [];
+  readonly calls: Array<{ op: "get" | "list" | "delete"; id?: string; after?: string | null; limit?: number; project?: string; audioContainer?: PhonicAudioContainer }> = [];
   private failures: PhonicFailure[] = [];
 
   add(conversation: PhonicConversation): this {
@@ -44,6 +44,13 @@ export class FakePhonic implements PhonicClient {
     if (failure) return { ok: false, reason: failure };
     const found = this.conversations.get(id);
     return found ? { ok: true, data: found } : { ok: false, reason: "not_found" };
+  }
+
+  async deleteConversation(id: string): Promise<PhonicResult<null>> {
+    this.calls.push({ op: "delete", id });
+    const failure = this.failures.shift();
+    if (failure) return { ok: false, reason: failure };
+    return this.conversations.delete(id) ? { ok: true, data: null } : { ok: false, reason: "not_found" };
   }
 
   async listConversations(query: ListConversationsQuery): Promise<PhonicResult<ConversationPage>> {
@@ -83,6 +90,7 @@ export function fakeConversation(opts: {
   postCall?: boolean;
   from?: string | null;
   audio?: boolean;
+  greeting?: string;
 }): PhonicConversation {
   counter += 1;
   const id = opts.id ?? `conv_00000000-0000-4000-8000-${String(counter).padStart(12, "0")}`;
@@ -99,6 +107,7 @@ export function fakeConversation(opts: {
     started_at: opts.startedAt.toISOString(),
     ended_at: ended ? ended.toISOString() : null,
     ended_by: ended ? "user" : null,
+    welcome_message: opts.greeting,
     items: [
       { item_idx: 0, role: "assistant", live_transcript: "Thanks for calling.", started_at: opts.startedAt.toISOString(), duration_ms: 2000 },
       {

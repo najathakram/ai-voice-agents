@@ -54,6 +54,14 @@ describe("queryToday names the linked customers", () => {
     expect(items[0]!.customerName).toBeNull();
   });
 
+  it("Q88: a refused call is marked, so no screen promises a summary for it", async () => {
+    const seen: Call[] = [];
+    const rows = [{ ...row(1, null), consent_state: "refused" }, { ...row(2, null), consent_state: "unknown" }];
+    const { items } = await queryToday(fake({ calls: rows, contacts: [] }, seen), "tenant-1", { tab: "all" });
+    expect(items.map((i) => i.refused)).toEqual([true, false]);
+    expect(seen.find(([t, m]) => t === "calls" && m === "select")![2][0]).toContain("consent_state");
+  });
+
   it("no linked call means no contacts read at all", async () => {
     const seen: Call[] = [];
     await queryToday(fake({ calls: [row(1, null)], contacts: [] }, seen), "tenant-1", { tab: "needs" });

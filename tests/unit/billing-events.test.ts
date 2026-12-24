@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { StripeCharge, StripeInvoice, StripeSubscription } from "@/integrations/stripe/billing";
+import type { StripeCharge, StripeInvoice, StripePrice, StripeSubscription } from "@/integrations/stripe/billing";
 import { StripeApiError } from "@/integrations/stripe/billing";
 import { createStrictStripeFake, StrictFakeError } from "@/integrations/stripe/fake";
 import {
@@ -138,6 +138,8 @@ function harness(opts: {
   clock?: () => number;
   refundResult?: { applied: boolean; d4Id?: string; d4State?: string };
   firstPayment?: FirstPaymentAnswer | ((call: number) => FirstPaymentAnswer);
+  /** What the database answers to holdForDispute; `unknown_payment` when no payment row has the charge. */
+  disputeResult?: { applied: boolean; held: boolean; reason?: string };
   /** What the business's setup fee row reads as (null: none); an Error makes the read fail. */
   setupFee?: SetupFeeRow | null | Error;
   /** The plan the subscription is on (default: the test plan with a setup fee). */
@@ -186,7 +188,7 @@ function harness(opts: {
     },
     holdForDispute: async (c, ch) => {
       record("holdForDispute", { c, ch });
-      return { applied: true, held: true };
+      return opts.disputeResult ?? { applied: true, held: true };
     },
     periodsAwaitingOverage: async () => opts.periods ?? [],
     overageToFinalReview: async (id, from) => {
@@ -536,7 +538,7 @@ describe("invoice.paid (first payment)", () => {
     const store = createBillingEventStore({ rpc } as unknown as SupabaseClient);
     const out = await store.recordFirstPayment({
       customerId: "cus_A", subscriptionId: "sub_1", invoiceId: "in_1", paymentIntentId: null, chargeId: null, currency: "usd",
-      setupLineCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
+      setupLineCents: null, setupSubtotalCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
     });
     expect(out).toMatchObject({ d4State: "held", d4HoldReason: "setup_line_missing" });
   });
@@ -688,7 +690,7 @@ describe("Q98 a replay of a recorded first payment raises the alerts a crash may
     const store = createBillingEventStore({ rpc, from: () => query } as unknown as SupabaseClient);
     const out = await store.recordFirstPayment({
       customerId: "cus_A", subscriptionId: "sub_1", invoiceId: "in_1", paymentIntentId: null, chargeId: null, currency: "usd",
-      setupLineCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
+      setupLineCents: null, setupSubtotalCents: null, setupTaxCents: 0, capturedCents: 100, refundedCents: 0, paidAt: "2026-12-11T00:00:00.000Z",
     });
     expect(out).toMatchObject({ recorded: false, reason: "duplicate", paymentId: "pay-1" });
     expect(await store.setupFeeRow(TENANT_A)).toEqual({ id: "d4-1", state: "held", holdReason: "setup_mismatch", paymentId: "pay-1" });
@@ -698,15 +700,24 @@ describe("Q98 a replay of a recorded first payment raises the alerts a crash may
 
 describe("Q99 trial: the setup item and the trial's ends", () => {
   const trialEnd = Math.floor(NOW / 1000) + 7 * 86_400;
-  const trialing = (over: Partial<StripeSubscription> = {}) => sub({ status: "trialing", trialEnd, ...over });
+  const trialing = (over: Partial<StripeSubscription> = {}) => sub({ status: "trialing", trialEnd, metadata: { checkout_setup_price: "price_setup1" }, ...over });
   const session = (over: Partial<StripeInboxPayload> = {}) =>
     payload({ event_type: "checkout.session.completed", object_id: "cs_test_1", subscription_id: "sub_1", client_reference_id: TENANT_A, payment_status: "no_payment_required", ...over });
   const ours = { id: "ii_setup", customerId: "cus_A", amountCents: 45_600, currency: "usd", invoiceId: null, metadata: { setup_for_subscription: "sub_1" } };
+
+  // Q119: the Checkout recorded 45_600; the plan row and its Price may have moved on since.
+  const prices: Record<string, StripePrice> = {
+    price_setup1: { id: "price_setup1", active: true, currency: "usd", unitAmountCents: 45_600, type: "one_time", recurringInterval: null, recurringIntervalCount: null },
+    price_setup2: { id: "price_setup2", active: true, currency: "usd", unitAmountCents: 60_000, type: "one_time", recurringInterval: null, recurringIntervalCount: null },
+  };
+  const setupPrice = async () => prices.price_setup1!;
+  const repriced = { ...plan, setupPriceId: "price_setup2", setupCents: 60_000 };
 
   it("a trial session (no_payment_required) applies the trialing subscription and makes ONE setup item priced by the plan's setup Price", async () => {
     const h = harness({
       stripe: {
         subscriptions: { retrieve: async () => trialing() },
+        prices: { retrieve: setupPrice },
         invoiceItems: { list: async () => [], createForPrice: async () => ours },
       },
     });
@@ -736,7 +747,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const other = { ...ours, id: "ii_o", metadata: { setup_for_subscription: "sub_other" } };
     const overage = { ...ours, id: "ii_p", metadata: { period_id: PERIOD } };
     const h = harness({
-      stripe: { subscriptions: { retrieve: async () => trialing() }, invoiceItems: { list: async () => [other, overage], createForPrice: async () => ours } },
+      stripe: { subscriptions: { retrieve: async () => trialing() }, prices: { retrieve: setupPrice }, invoiceItems: { list: async () => [other, overage], createForPrice: async () => ours } },
     });
     await handleStripeInboxRow({ payload: session() }, h.deps);
     expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(1);
@@ -753,7 +764,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
   });
 
   it("under an hour left, or no longer trialing: no item, one setup_item_late alert", async () => {
-    for (const late of [trialing({ trialEnd: Math.floor(NOW / 1000) + 1_800 }), sub({ status: "active", trialEnd })]) {
+    for (const late of [trialing({ trialEnd: Math.floor(NOW / 1000) + 1_800 }), trialing({ status: "active" })]) {
       const h = harness({ stripe: { subscriptions: { retrieve: async () => late }, invoiceItems: { list: async () => [] } } });
       await handleStripeInboxRow({ payload: session() }, h.deps);
       expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(0);
@@ -773,6 +784,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const h = harness({
       stripe: {
         subscriptions: { retrieve: async () => trialing() },
+        prices: { retrieve: setupPrice },
         invoiceItems: { list: async () => [], createForPrice: async () => { throw new StripeApiError("api_connection_error", 500); } },
       },
     });
@@ -907,7 +919,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
   it("the setup item is owed by the recorded Checkout terms, not by the plan alone", async () => {
     const run = async (checkoutSetupCents: number, setupCents: number) => {
       const p = parsePlanRow({ ...plan, code: "test_plan", currency: "usd", monthly_price_id: "price_monthly1", setup_price_id: "price_setup1", portal_configuration_id: null, monthly_cents: 12_300, setup_cents: setupCents, allowance_minutes: 100, overage_cents_per_minute: 10, alert_thresholds: [80, 100], grace_days: 7, rounding: "period_ceil", min_real_call_seconds: 10, refund_window_hours: 336, settle_hours: 2, refund_mode: "approve", auto_approve_after_hours: 72, overage_mode: "off", cancel_after_refund: false, second_setup_fee: false, excluded_dispositions: [] });
-      const h = harness({ plan: p, checkoutSetupCents, stripe: { subscriptions: { retrieve: async () => trialing() }, invoiceItems: { list: async () => [], createForPrice: async () => ours } } });
+      const h = harness({ plan: p, checkoutSetupCents, stripe: { subscriptions: { retrieve: async () => trialing() }, prices: { retrieve: setupPrice }, invoiceItems: { list: async () => [], createForPrice: async () => ours } } });
       await handleStripeInboxRow({ payload: session() }, h.deps);
       return h.fake.callsOf("invoiceItems.createForPrice").length;
     };
@@ -936,12 +948,89 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
       stripe: {
         subscriptions: { list: async () => [trialing()], retrieve: async () => trialing() },
         invoices: { list: async () => [] },
+        prices: { retrieve: setupPrice },
         invoiceItems: { list: async () => [], createForPrice: async () => ours },
       },
     });
     const result = await runBillingReconcile({ store: reconcileStore("trialing", new Date(NOW).toISOString()), event: h.deps, alert: h.deps.alert, now: () => NOW });
     expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(1);
     expect(result.failed).toBe(0);
+  });
+
+  /** A lost checkout event: only the sweep runs. `charged` is the amount of every setup item Stripe was asked for. */
+  function lostCheckout(row: typeof plan, price: (id: string) => StripePrice = (id) => prices[id]!) {
+    const charged: Array<number | null> = [];
+    const items: Array<typeof ours> = [];
+    const h = harness({
+      plan: row,
+      checkoutSetupCents: 45_600,
+      stripe: {
+        subscriptions: { list: async () => [trialing()], retrieve: async () => trialing() },
+        invoices: { list: async () => [] },
+        prices: { retrieve: async (id: string) => price(id) },
+        invoiceItems: {
+          list: async () => [...items],
+          createForPrice: async (p: { priceId: string }) => {
+            charged.push(price(p.priceId).unitAmountCents);
+            items.push(ours);
+            return ours;
+          },
+        },
+      },
+    });
+    const sweep = () => runBillingReconcile({ store: reconcileStore("trialing", new Date(NOW).toISOString()), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    return { h, charged, sweep };
+  }
+  const mismatch = { kind: "setup_item_late", ids: { tenant_id: TENANT_A, subscription_id: "sub_1", reason: "price_mismatch" } };
+
+  it("Q119: the setup Price changed after Checkout and the event was lost: the new amount is never charged, staff are told", async () => {
+    const w = lostCheckout(repriced);
+    expect((await w.sweep()).failed).toBe(0);
+    await w.sweep();
+    expect(w.charged).toEqual([]);
+    // The same ids every time: one alert row per key.
+    expect(w.h.alerts).toEqual([mismatch, mismatch]);
+  });
+
+  it("Q119: a lost or delayed checkout event at the same price charges the recorded amount once, and a later price change adds nothing", async () => {
+    const w = lostCheckout(plan);
+    await w.sweep();
+    await w.sweep();
+    await handleStripeInboxRow({ payload: session() }, w.h.deps);
+    w.h.deps.store.planForSubscription = async () => repriced;
+    await w.sweep();
+    expect(w.charged).toEqual([45_600]);
+    expect(w.h.fake.callsOf("prices.retrieve")).toHaveLength(1);
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it("Q119: once the plan row names the agreed price again, the next sweep makes the item", async () => {
+    const w = lostCheckout(repriced);
+    await w.sweep();
+    w.h.deps.store.planForSubscription = async () => plan;
+    await w.sweep();
+    expect(w.charged).toEqual([45_600]);
+  });
+
+  it("Q119: a lower amount, another currency, an archived or recurring Price, or no setup Price at all: nothing is charged", async () => {
+    const agreed = prices.price_setup1!;
+    const wrong: Array<Partial<StripePrice>> = [{ unitAmountCents: 100 }, { currency: "eur" }, { active: false }, { type: "recurring" }, { unitAmountCents: null }];
+    const worlds = [...wrong.map((over) => lostCheckout(plan, () => ({ ...agreed, ...over }))), lostCheckout({ ...plan, setupPriceId: null, setupCents: 0 })];
+    for (const w of worlds) {
+      await w.sweep();
+      expect(w.charged).toEqual([]);
+      expect(w.h.alerts).toEqual([mismatch]);
+    }
+  });
+
+  it("Q119: no recorded amount (null in the database) charges nothing and reads no Price", async () => {
+    const w = lostCheckout(repriced);
+    const query = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: { checkout_setup_cents: null }, error: null }) };
+    w.h.deps.store.checkoutSetupCents = createBillingEventStore({ from: () => query } as unknown as SupabaseClient).checkoutSetupCents;
+    await w.sweep();
+    expect(w.charged).toEqual([]);
+    expect(w.h.fake.callsOf("prices.retrieve")).toHaveLength(0);
+    expect(w.h.alerts).toEqual([]);
   });
 
   it("trial_days 0: the sweep never reads setup terms or items for an active subscription", async () => {
@@ -973,7 +1062,7 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
   });
 
-  it("trialing to past_due: the webhook raises exactly one payment_failed, and the sweep then adds nothing", async () => {
+  it("trialing to past_due: the webhook and then the sweep raise payment_failed under one dedupe key", async () => {
     const failed = invoice({ id: "in_7", status: "open", billingReason: "subscription_cycle", amountPaidCents: 0, paidAt: null, payments: null });
     const h = harness({
       stripe: {
@@ -986,7 +1075,8 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const summary = { id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status: "past_due", created_at: "2026-12-01T00:00:00.000Z", current_period_start: "2026-12-08T00:00:00.000Z", payment: null };
     const store = { listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }], putState: async () => undefined, listSubscriptionSummaries: async () => [summary], deadStripeRows: async () => [], heartbeatOf: async () => new Date(NOW).toISOString() };
     await runBillingReconcile({ store, event: h.deps, alert: h.deps.alert, now: () => NOW });
-    expect(h.alerts.map((a) => a.kind)).toEqual(["payment_failed"]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["payment_failed", "payment_failed"]);
+    expect(new Set(h.alerts.map((a) => notificationForAlert(a.kind, a.ids).dedupeKey)).size).toBe(1);
   });
 
   it("an active subscription whose trial just ended is not 'first payment missing' within three hours, and is after them", async () => {
@@ -1017,6 +1107,131 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
   });
 });
 
+describe("Q129 the setup line is the one this customer agreed to, not the plan row of today", () => {
+  const paid = payload({ event_type: "invoice.paid", object_id: "in_1" });
+  const repriced = { ...plan, setupPriceId: "price_setup2", setupCents: 60_000 };
+  const agreed = { checkout_setup_price: "price_setup1" };
+  const monthly = invoice().lines[0]!;
+  const setup = (over: Partial<StripeInvoice["lines"][number]> = {}) => ({ ...invoice().lines[1]!, ...over });
+  const item = (id: string, forSub = "sub_1") => ({ id, customerId: "cus_A", amountCents: 45_600, currency: "usd", invoiceId: "in_1", metadata: { setup_for_subscription: forSub } });
+  const world = (inv: StripeInvoice, over: Parameters<typeof harness>[0] = {}, items: ReturnType<typeof item>[] = []) =>
+    harness({
+      plan: repriced,
+      checkoutSetupCents: 45_600,
+      stripe: {
+        invoices: { retrieve: async () => inv },
+        subscriptions: { retrieve: async () => sub() },
+        charges: { retrieve: async () => charge({ amountCapturedCents: inv.amountPaidCents }) },
+        invoiceItems: { list: async () => items },
+      },
+      ...over,
+    });
+
+  it.each([
+    ["the item was made from the agreed Price", "price_setup1", agreed],
+    ["the item was made from another Price of the same amount", "price_setup_between", agreed],
+    ["the trial's Checkout recorded no Price", "price_setup1", null],
+  ])("price changed during a trial and the old Price billed: %s", async (_name, priceId, subscriptionMetadata) => {
+    const inv = invoice({ billingReason: "subscription_cycle", subscriptionMetadata, lines: [monthly, setup({ priceId, invoiceItemId: "ii_setup" })] });
+    const h = world(inv, {}, [item("ii_setup")]);
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: 45_600, capturedCents: 57_900 });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+  });
+
+  it("price changed between a Checkout without a trial and its first payment: the old Price is the setup line, with no item list", async () => {
+    const h = world(invoice({ subscriptionMetadata: agreed }));
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: 45_600 });
+    expect(h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+  });
+
+  it("an unrelated one-time line is not taken for the setup fee, whatever its amount or whose item it is", async () => {
+    const inv = invoice({
+      subscriptionMetadata: agreed,
+      lines: [monthly, setup({ id: "il_x", priceId: "price_other", invoiceItemId: "ii_plain" }), setup({ id: "il_y", priceId: "price_other2", invoiceItemId: "ii_elsewhere" })],
+    });
+    const h = world(inv, { firstPayment: { recorded: true, d4: "created", d4Id: "d4-1", d4State: "held", d4HoldReason: "setup_line_missing" } }, [
+      { ...item("ii_plain"), metadata: {} as { setup_for_subscription: string } },
+      item("ii_elsewhere", "sub_other"),
+    ]);
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: null });
+    expect(h.alerts.map((a) => a.kind)).toEqual(["setup_fee_held", "setup_line_missing"]);
+  });
+
+  const wrong = invoice({ subscriptionMetadata: agreed, amountPaidCents: 72_300, lines: [monthly, setup({ amountCents: 60_000, subtotalCents: 60_000 })] });
+
+  it("hands the database the line before discount and tax, which it compares with the Checkout's amount (Q132)", async () => {
+    const h = world(wrong);
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: 60_000, setupSubtotalCents: 60_000 });
+
+    const discounted = world(invoice({ subscriptionMetadata: agreed, amountPaidCents: 47_900, lines: [monthly, setup({ discountCents: 10_000 })] }));
+    await handleStripeInboxRow({ payload: paid }, discounted.deps);
+    expect(discounted.writes.recordFirstPayment?.[0]).toMatchObject({ setupLineCents: 35_600, setupSubtotalCents: 45_600 });
+  });
+
+  it("a replay takes the row as recorded, whatever a later Checkout has since written as the business's amount (Q132)", async () => {
+    const h = world(invoice({ subscriptionMetadata: agreed }), {
+      checkoutSetupCents: 60_000,
+      firstPayment: { recorded: false, reason: "duplicate", paymentId: "pay-1" },
+      setupFee: { id: "d4-1", state: "eligible", holdReason: null, paymentId: "pay-1" },
+    });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+    expect(h.writes.checkoutSetupCents).toBeUndefined();
+  });
+
+  it("the old-Price event delivered twice records through the same path and raises the same alert, holding nothing", async () => {
+    const h = world(invoice({ subscriptionMetadata: agreed }), {
+      firstPayment: (n) => (n === 0 ? { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "eligible" } : { recorded: false, reason: "duplicate", paymentId: "pay-1" }),
+      setupFee: { id: "d4-1", state: "eligible", holdReason: null, paymentId: "pay-1" },
+    });
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    await handleStripeInboxRow({ payload: paid }, h.deps);
+    expect(h.writes.recordFirstPayment).toMatchObject([{ setupLineCents: 45_600 }, { setupLineCents: 45_600 }]);
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "new_business_paid"]);
+  });
+
+  it("the store passes the line before discount to the database function (Q132)", async () => {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const store = createBillingEventStore({ rpc: async (name: string, args: Record<string, unknown>) => (calls.push([name, args]), { data: { recorded: true }, error: null }) } as unknown as SupabaseClient);
+    await store.recordFirstPayment({ customerId: "cus_A", subscriptionId: "sub_1", invoiceId: "in_1", paymentIntentId: null, chargeId: null, currency: "usd", setupLineCents: 35_600, setupSubtotalCents: 45_600, setupTaxCents: 0, capturedCents: 47_900, refundedCents: 0, paidAt: new Date(NOW).toISOString() });
+    expect(calls[0]).toMatchObject(["billing_record_first_payment", { p_setup_line_cents: 35_600, p_setup_subtotal_cents: 45_600 }]);
+  });
+});
+
+describe("Q130 the trial's setup item is made only for a subscription our Checkout made", () => {
+  const trialEnd = Math.floor(NOW / 1000) + 7 * 86_400;
+  const handMade = sub({ id: "sub_hand", status: "trialing", trialEnd, metadata: {} });
+  const summary = (id: string, status: string, payment: null | { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null }) => ({
+    id, stripe_subscription_id: id, status, created_at: "2026-12-01T00:00:00.000Z", current_period_start: new Date(NOW).toISOString(),
+    payment: payment && { id: "pay-old", invoice_id: "in_old", currency: "usd", created_at: new Date(NOW).toISOString(), setup_line_cents: 45_600, hold_reason: null, ...payment },
+  });
+
+  it.each([
+    ["after the fee was paid on another subscription", [summary("sub_old", "canceled", { charge_id: "ch_old", payment_intent_id: null, refund_state: "succeeded" }), summary("sub_hand", "trialing", null)]],
+    ["after a Checkout that was never finished", [summary("sub_hand", "trialing", null)]],
+  ])("a trial made by hand in Stripe %s is charged no setup fee", async (_name, summaries) => {
+    const h = harness({
+      checkoutSetupCents: 45_600,
+      stripe: { subscriptions: { list: async () => [handMade], retrieve: async () => handMade }, invoices: { list: async () => [] } },
+    });
+    const result = await runBillingReconcile({
+      store: { listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }], putState: async () => undefined, listSubscriptionSummaries: async () => summaries, deadStripeRows: async () => [], heartbeatOf: async () => new Date(NOW).toISOString() },
+      event: h.deps,
+      alert: h.deps.alert,
+      now: () => NOW,
+    });
+    expect(h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(0);
+    expect(h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+    expect(result.failed).toBe(0);
+    expect(h.alerts).toEqual([]);
+  });
+});
+
 describe("invoice.payment_failed", () => {
   it("alerts payment_failed once the subscription is synced", async () => {
     const h = harness({
@@ -1039,6 +1254,84 @@ describe("invoice.payment_failed", () => {
     });
     await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
     expect(h.alerts).toHaveLength(0);
+  });
+});
+
+describe("the sweep tells the owner of a failed renewal when the webhook was lost", () => {
+  // Recorded long ago, so the alert repair step has nothing to do.
+  const paid = { id: "pay_1", invoice_id: "in_1", currency: "usd", charge_id: null, payment_intent_id: null, created_at: "2026-10-01T00:00:00.000Z", setup_line_cents: null, refund_state: null, hold_reason: null };
+  const summary = (status: string) => ({ id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status, created_at: "2026-10-01T00:00:00.000Z", current_period_start: "2026-12-01T00:00:00.000Z", payment: paid });
+  const open = (id: string) => invoice({ id, status: "open", billingReason: "subscription_cycle", amountPaidCents: 0, paidAt: null, payments: null });
+  const told = (invoiceId: string, tenantId = TENANT_A) => ({ kind: "payment_failed", ids: { tenant_id: tenantId, invoice_id: invoiceId } });
+  const reconcileStore = (over: Partial<ReconcileStore> = {}): ReconcileStore => ({
+    listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }],
+    putState: async () => undefined,
+    listSubscriptionSummaries: async () => [summary("past_due")],
+    deadStripeRows: async () => [],
+    heartbeatOf: async () => new Date(NOW).toISOString(),
+    ...over,
+  });
+  async function sweep(invoices: StripeInvoice[], status = "past_due") {
+    const h = harness({ stripe: { subscriptions: { list: async () => [] }, invoices: { list: async () => invoices } } });
+    await runBillingReconcile({ store: reconcileStore({ listSubscriptionSummaries: async () => [summary(status)] }), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    return h;
+  }
+
+  it("the sweep alone tells the owner, from that subscription's open invoice", async () => {
+    const h = await sweep([open("in_2"), invoice({ id: "in_1" })]);
+    expect(h.alerts).toEqual([told("in_2")]);
+    expect(h.fake.callsOf("invoices.list").map((c) => c.args)).toEqual([[{ customerId: "cus_A", subscriptionId: "sub_1" }]]);
+  });
+
+  it("past_due with no open invoice raises nothing", async () => {
+    expect((await sweep([invoice({ id: "in_1" })])).alerts).toEqual([]);
+  });
+
+  it("an active subscription costs no invoice list", async () => {
+    const h = await sweep([open("in_2")], "active");
+    expect(h.fake.callsOf("invoices.list")).toHaveLength(0);
+    expect(h.alerts).toEqual([]);
+  });
+
+  it("an older invoice still open and already reported: the sweep names the newer failed renewal", async () => {
+    const invoices = [open("in_3"), open("in_2")]; // newest first
+    const h = harness({
+      stripe: {
+        invoices: { retrieve: async () => open("in_2"), list: async () => invoices },
+        subscriptions: { retrieve: async () => sub({ status: "past_due" }), list: async () => [] },
+      },
+    });
+    await handleStripeInboxRow({ payload: payload({ event_type: "invoice.payment_failed", object_id: "in_2" }) }, h.deps);
+    await runBillingReconcile({ store: reconcileStore(), event: h.deps, alert: h.deps.alert, now: () => NOW });
+    expect(h.alerts).toEqual([told("in_2"), told("in_3")]);
+  });
+
+  it("a failed invoice list counts against that business only", async () => {
+    const h = harness({
+      customers: { cus_A: TENANT_A, cus_B: TENANT_B },
+      stripe: {
+        subscriptions: { list: async () => [] },
+        invoices: {
+          list: async ({ customerId }: { customerId: string }) => {
+            if (customerId === "cus_A") throw new StripeApiError("api_error", 500);
+            return [open("in_2")];
+          },
+        },
+      },
+    });
+    const states: Array<[string, string]> = [];
+    const result = await runBillingReconcile({
+      store: reconcileStore({
+        listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }, { tenant_id: TENANT_B, stripe_customer_id: "cus_B" }],
+        putState: async (scope, state) => void states.push([scope, state.lastResult]),
+      }),
+      event: h.deps,
+      alert: h.deps.alert,
+      now: () => NOW,
+    });
+    expect(h.alerts).toEqual([told("in_2", TENANT_B)]);
+    expect(result.failed).toBe(1);
+    expect(states).toEqual([[TENANT_A, "error"], [TENANT_B, "ok"], ["billing-reconcile-job", "partial"]]);
   });
 });
 
@@ -1122,6 +1415,32 @@ describe("refund and dispute events", () => {
     );
     expect(h.writes.holdForDispute?.[0]).toEqual({ c: "cus_A", ch: "ch_1" });
     expect(h.alerts.map((a) => a.kind)).toEqual(["dispute_opened"]);
+  });
+
+  // Q141: a dispute has an answer deadline, so a person hears of every one, placed or not.
+  const disputed = payload({ event_type: "charge.dispute.created", object_id: "dp_1", charge_id: "ch_1", customer_id: null });
+  const disputeWorld = { charges: { retrieve: async () => charge({ disputed: true }) } };
+  const noPaymentRow = { applied: false, held: false, reason: "unknown_payment" };
+
+  it("a dispute with no payment row (a renewal, or before the first payment is saved) still alerts, under the same key", async () => {
+    const early = harness({ stripe: disputeWorld, disputeResult: noPaymentRow });
+    await handleStripeInboxRow({ payload: disputed }, early.deps);
+    expect(early.alerts).toEqual([{ kind: "dispute_opened", ids: { tenant_id: TENANT_A, charge_id: "ch_1", dispute_id: "dp_1" } }]);
+    // Handled again after the payment was saved (a retry): the row is marked, and it is the same message, not a second one.
+    const late = harness({ stripe: disputeWorld });
+    await handleStripeInboxRow({ payload: disputed }, late.deps);
+    const key = (a: (typeof late.alerts)[number]) => notificationForAlert(a.kind, a.ids).dedupeKey;
+    expect(key(late.alerts[0]!)).toBe(key(early.alerts[0]!));
+  });
+
+  it("a dispute on a charge we cannot place (no customer, or one not linked) alerts with no business and writes nothing", async () => {
+    for (const customerId of ["cus_unlinked", null]) {
+      const h = harness({ stripe: { charges: { retrieve: async () => charge({ disputed: true, customerId }) } } });
+      expect(await handleStripeInboxRow({ payload: disputed }, h.deps)).toBeNull();
+      expect(h.alerts).toEqual([{ kind: "dispute_opened", ids: { charge_id: "ch_1", dispute_id: "dp_1" } }]);
+      expect(h.writes.holdForDispute).toBeUndefined();
+      expect(notificationForAlert(h.alerts[0]!.kind, h.alerts[0]!.ids)).toMatchObject({ kind: "billing_attention", tenantId: null });
+    }
   });
 });
 
@@ -1436,7 +1755,8 @@ describe("alert keys name their episode", () => {
 
       it("a refusal for one subscription does not hide the customer's other subscription or the refund step", async () => {
         const mk = (n: number, status = "active", payment: null | { charge_id: string | null; payment_intent_id: string | null; refund_state: string | null } = null) => ({
-          id: `4444444${n}-4444-4444-8444-444444444444`, stripe_subscription_id: `sub_${n}`, status, created_at: "2026-12-01T00:00:00.000Z", payment,
+          id: `4444444${n}-4444-4444-8444-444444444444`, stripe_subscription_id: `sub_${n}`, status, created_at: "2026-12-01T00:00:00.000Z",
+          payment: payment && { id: `pay-${n}`, invoice_id: `in_${n}`, currency: "usd", created_at: new Date(NOW).toISOString(), setup_line_cents: 45_600, hold_reason: null, ...payment },
         });
         const invoices: Record<string, StripeInvoice> = {
           sub_1: invoice({ id: "in_1", subscriptionId: "sub_1", payments: [{ paymentIntentId: "pi_1", chargeId: "ch_1", status: "paid" }] }),
@@ -1573,5 +1893,67 @@ describe("alert keys name their episode", () => {
       expect(k(d1)).toBe(k(d1b));
       expect(k(d2)).not.toBe(k(d1));
     });
+  });
+});
+
+describe("Q132 the sweep raises the alerts of a recorded first payment again", () => {
+  type Own = { state: string; holdReason: string | null } | null;
+  /** `own`: this payment's setup fee row. `other`: the business's row belongs to an earlier payment (or, null, there is none). */
+  const run = async (own: Own, over: { line?: number | null; ageDays?: number; currency?: string; other?: Own } = {}) => {
+    const row = own ? { id: "d4-1", paymentId: "pay-1", ...own } : over.other ? { id: "d4-0", paymentId: "pay-0", ...over.other } : null;
+    const h = harness({ setupFee: row, stripe: { subscriptions: { list: async () => [], retrieve: async () => sub() } } });
+    const summary = {
+      id: "44444444-4444-4444-8444-444444444444", stripe_subscription_id: "sub_1", status: "active", created_at: "2026-12-01T00:00:00.000Z", current_period_start: null,
+      payment: {
+        id: "pay-1", invoice_id: "in_1", currency: over.currency ?? "usd", charge_id: null, payment_intent_id: null,
+        created_at: new Date(NOW - (over.ageDays ?? 0) * 86_400_000 - 60_000).toISOString(),
+        setup_line_cents: over.line === undefined ? 45_600 : over.line,
+        refund_state: own?.state ?? null, hold_reason: own?.holdReason ?? null,
+      },
+    };
+    const result = await runBillingReconcile({
+      store: { listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }], putState: async () => undefined, listSubscriptionSummaries: async () => [summary], deadStripeRows: async () => [], heartbeatOf: async () => new Date(NOW).toISOString() },
+      event: h.deps,
+      alert: h.deps.alert,
+      now: () => NOW,
+    });
+    expect(result).toMatchObject({ failed: 0, firstPaymentsRecorded: 0 });
+    return h.alerts.map((a) => a.kind);
+  };
+
+  it.each([
+    ["eligible", null, 45_600, ["new_business_paid"]],
+    ["not_offered", null, null, ["new_business_paid"]],
+    ["held", "setup_mismatch", 60_000, ["setup_fee_held", "new_business_paid"]],
+    ["held", "setup_line_missing", null, ["setup_fee_held", "setup_line_missing"]],
+    ["held", "setup_line_missing", 0, ["setup_fee_held", "setup_line_missing"]],
+  ])("a %s row (%s), setup line %s", async (state, holdReason, line, kinds) => {
+    expect(await run({ state, holdReason }, { line })).toEqual(kinds);
+  });
+
+  it.each(["proposed", "approved", "canceled", "succeeded"])("a %s row is a person's or the job's by now: the sweep stays quiet", async (state) => {
+    expect(await run({ state, holdReason: null })).toEqual([]);
+  });
+
+  it.each([
+    ["closed without refund, then checked again: held manual", { state: "held", holdReason: "manual" }, null],
+    ["released with an amount, declined, then checked again: eligible", { state: "eligible", holdReason: null }, null],
+    ["the same with a setup line of 0", { state: "eligible", holdReason: null }, 0],
+  ])("a payment with no setup line raises no go-live alert after %s", async (_name, own, line) => {
+    expect(await run(own, { line })).toEqual([]);
+  });
+
+  it("only payments recorded in the last 7 days are looked at", async () => {
+    const own = { state: "eligible", holdReason: null };
+    expect(await run(own, { ageDays: 6 })).toEqual(["new_business_paid"]);
+    expect(await run(own, { ageDays: 7 })).toEqual([]);
+  });
+
+  it("a payment with no row because the currencies differed gets its currency alert again", async () => {
+    expect(await run(null, { currency: "eur" })).toEqual(["currency_mismatch", "new_business_paid"]);
+  });
+
+  it("a returning business's payment does not take the hold of the earlier payment's row for its own", async () => {
+    expect(await run(null, { line: null, other: { state: "held", holdReason: "setup_mismatch" } })).toEqual(["new_business_paid"]);
   });
 });

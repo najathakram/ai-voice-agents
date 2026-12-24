@@ -228,7 +228,7 @@ describe("an owner alert that was raised once and failed once (a failed payment,
     const notified: string[] = [];
     const r = await runOwnerAlertRetry({
       store: { ...w.store, markDelivered: async (key: string) => void closed.push(key) } as never,
-      notifier: { notify: async (n) => (notified.push(n.kind), n.kind === "billing_attention" ? "failed" : "sent") },
+      notifier: { notify: async (n) => (notified.push(n.kind), n.kind === "billing_attention" ? "not_stored" : "sent") },
       now: w.clock.now,
     });
     expect(notified).toEqual(["billing_attention"]);

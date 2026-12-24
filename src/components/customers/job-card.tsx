@@ -314,6 +314,9 @@ function DetailsForm({ job, onDone }: { job: JobVM; onDone: () => void }) {
   const [conflict, setConflict] = useState(false);
   const saved = JSON.stringify([job.scope ?? "", job.siteAddress ?? "", job.timeline ?? "", job.budgetNote ?? ""]);
   const version = useLoadedVersion(job.version, saved, job.id);
+  const typed = JSON.stringify([scope, site, timeline, budget].map((v) => v.trim()));
+  const [opened] = useState(typed);
+  useUnsavedGuard(typed !== opened);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();

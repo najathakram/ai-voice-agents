@@ -136,6 +136,20 @@ describe("hoursTargets", () => {
     expect(hoursTargets("are you open Saturday?", now, tz)).toEqual([{ date: "2026-12-12", weekday: 6 }]);
     expect(hoursTargets("open on wednesday", now, tz)).toEqual([{ date: "2026-12-09", weekday: 3 }]);
   });
+  it("Q147j: the weekend is Saturday and Sunday, in English and Spanish", () => {
+    const weekend = [
+      { date: "2026-12-12", weekday: 6 },
+      { date: "2026-12-13", weekday: 0 },
+    ];
+    expect(hoursTargets("are you open this weekend", now, tz)).toEqual(weekend);
+    expect(hoursTargets("¿abren el fin de semana?", now, tz)).toEqual(weekend);
+  });
+  it("Q147j: asked on a Sunday, the weekend is next Saturday and today", () => {
+    expect(hoursTargets("are you open this weekend", new Date("2026-12-27T12:00:00Z"), tz)).toEqual([
+      { date: "2027-01-02", weekday: 6 },
+      { date: "2026-12-27", weekday: 0 },
+    ]);
+  });
   it("Spanish day names and accents", () => {
     expect(hoursTargets("¿abren el miércoles?", now, tz)).toEqual([{ date: "2026-12-09", weekday: 3 }]);
     expect(hoursTargets("abren el sabado", now, tz)).toEqual([{ date: "2026-12-12", weekday: 6 }]);

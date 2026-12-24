@@ -8,14 +8,15 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Temporal } from "temporal-polyfill";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { bookingCanonical } from "@/modules/receptionist/compile";
-import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
+import { DAY_NAMES, FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
+import { offerText } from "@/modules/receptionist/say";
 import { BOOKING_REVIEW } from "@/modules/receptionist/skills";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { ingestPhonicWebhook } from "@/modules/calls/ingest";
 import { processInboxBatch } from "@/modules/calls/process";
 import { endedPayload, signedHeaders } from "../support/phonic-fixtures";
-import { createTenant, deleteTenant, type SyntheticTenant } from "../support/local-db";
+import { createMemberSession, createTenant, deleteTenant, type SyntheticTenant } from "../support/local-db";
 import { ownerSql } from "../support/owner-sql";
 import { db, defineWorld, type Env } from "../support/scheduling-world";
 
@@ -26,6 +27,9 @@ vi.mock("@/modules/scheduling/voice-deps", () => ({
 
 const { POST: check } = await import("@/app/api/tools/check_availability/route");
 const { POST: book } = await import("@/app/api/tools/book_visit/route");
+const { POST: callbackTool } = await import("@/app/api/tools/callback/route");
+const { POST: leadTool } = await import("@/app/api/tools/lead/route");
+const { POST: emergencyTool } = await import("@/app/api/tools/emergency/route");
 
 const w = defineWorld("voice-booking");
 const CALLER = "+15550100061";
@@ -154,8 +158,12 @@ describe("auth (1) and the gate (2)", () => {
 describe("the offer (3, 4, 5)", () => {
   it("3: up to 3 distinct future starts, none over a visit or an outside busy time; the words are the fixed line", async () => {
     const { env, staff, day } = await scene(true);
-    const first = (await offered(conv(), day)).starts;
+    const { body: opening, starts: first } = await offered(conv(), day);
     expect(first.length).toBe(3);
+    // Several starts on one day are said as one phrase: the day once, not a list of full dates.
+    expect(new Set(first.slice(0, 2).map(dayOf))).toEqual(new Set([day]));
+    expect(opening.say.split(DAY_NAMES.en[Temporal.PlainDate.from(day).dayOfWeek % 7]!)).toHaveLength(2);
+    expect(opening.say).toBe(`I have ${offerText(first, "America/New_York", opening.data!.today as string, "en")}. Which works best for you?`);
     // A visit on the first start and a busy block on the second: neither is offered again.
     await hold(env, staff, first[0]!);
     env.fake.busy.set(env.calOf(staff), [{ start: first[1]!, end: new Date(Date.parse(first[1]!) + 3600_000).toISOString() }]);
@@ -168,7 +176,7 @@ describe("the offer (3, 4, 5)", () => {
       expect(s).not.toBe(first[1]);
     }
     expect(body.status).toBe("ok");
-    expect(body.say.startsWith("I can offer ")).toBe(true);
+    expect(body.say.startsWith("I have ")).toBe(true);
   }, T);
 
   it("3b: the same check again on the same call, after a slot was taken and a minute has passed: the taken time is not offered again (never replayed)", async () => {
@@ -186,6 +194,25 @@ describe("the offer (3, 4, 5)", () => {
     expect(await toolRows(c)).toHaveLength(1); // one row, opened again, not a second one
   }, T);
 
+  it("3c: time_from offers only starts at or after it, one of them books, and the answer says today's date", async () => {
+    const { day } = await scene(false);
+    const c = conv();
+    const { body, starts } = await offered(c, day, { time_from: "14:00" });
+    expect(starts.length).toBeGreaterThan(0);
+    for (const s of starts) expect(Temporal.Instant.from(s).toZonedDateTimeISO("America/New_York").hour).toBeGreaterThanOrEqual(14);
+    const today = Temporal.Now.zonedDateTimeISO("America/New_York").toPlainDate();
+    expect(body.data?.today).toBe(`${today}, ${DAY_NAMES.en[today.dayOfWeek % 7]}`);
+    expect((await post(book, c, bookParams(starts[0]!))).body?.status).toBe("ok");
+  }, T);
+
+  it("3d: a day past the booking horizon: no_slots, and the answer still says today's date", async () => {
+    await scene(false);
+    const today = Temporal.Now.zonedDateTimeISO("America/New_York").toPlainDate();
+    const { body } = await offered(conv(), today.add({ days: 400 }).toString());
+    expect(body.status).toBe("unavailable");
+    expect(body.data).toMatchObject({ reason: "no_slots", today: `${today}, ${DAY_NAMES.en[today.dayOfWeek % 7]}` });
+  }, T);
+
   it("4: two active visit types and none named (or a wrong name): needs_info with both names", async () => {
     const { day } = await scene(false);
     const t = await w.owner.client.rpc("appointment_type_save", { p_tenant_id: w.tenantId, p_type_id: null, p_name: "Repair", p_duration_minutes: 30, p_buffer_before_minutes: 0, p_buffer_after_minutes: 0, p_min_lead_minutes: 0, p_horizon_days: 150 });
@@ -194,7 +221,7 @@ describe("the offer (3, 4, 5)", () => {
       for (const params of [{}, { visit_type: "Nonsense" }]) {
         const { body } = await offered(conv(), day, params);
         expect(body.status).toBe("needs_info");
-        expect(body.data).toMatchObject({ reason: "which_visit", visit_types: expect.arrayContaining(["Estimate", "Repair"]) });
+        expect(body.data).toMatchObject({ reason: "which_visit", visit_types: expect.arrayContaining(["Estimate", "Repair"]), today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}, \w+day$/) });
       }
       expect((await offered(conv(), day, { visit_type: "repair" })).body.status).toBe("ok");
     } finally {
@@ -468,6 +495,96 @@ describe("after the call (19) and the logs (18)", () => {
     for (const secret of secrets.values()) expect(all).not.toContain(secret);
     for (const needle of [CALLER, CALLER.slice(2), NAME, "Patricia Example", ADDRESS]) expect(all).not.toContain(needle);
   });
+});
+
+describe("after the call: one owner email per alert (X6, protective emails on)", () => {
+  const extraUsers: string[] = [];
+  let owners: string[] = [];
+  let otherOwner = "";
+
+  beforeAll(async () => {
+    const second = await createMemberSession(db, w.tenantId, "owner");
+    otherOwner = (await createMemberSession(db, other.tenantId, "owner")).userId;
+    owners = [w.owner.userId, second.userId];
+    extraUsers.push(second.userId, otherOwner);
+  });
+  afterAll(async () => {
+    for (const id of extraUsers) await db.auth.admin.deleteUser(id);
+  });
+
+  const emailIds = async (userId: string) =>
+    (await db.from("notification_deliveries").select("notification_id").eq("user_id", userId).eq("channel", "email")).data!.map((d) => d.notification_id as string);
+  /** The alert kinds this person has been emailed since `before`. */
+  async function emailedSince(userId: string, before: string[]) {
+    const fresh = (await emailIds(userId)).filter((id) => !before.includes(id));
+    if (fresh.length === 0) return [];
+    const notes = await db.from("notifications").select("event_id").in("id", fresh);
+    const events = await db.from("notification_events").select("id, kind").in("id", notes.data!.map((n) => n.event_id));
+    return notes.data!.map((n) => events.data!.find((e) => e.id === n.event_id)!.kind as string).sort();
+  }
+  const snapshot = async () => ({ first: await emailIds(owners[0]!), second: await emailIds(owners[1]!), other: await emailIds(otherOwner) });
+
+  /** The real post-call path: webhook, inbox, then every link function in the worker's order. */
+  async function endCall(c: string, tenant: SyntheticTenant = w.tenant, callerSays?: string) {
+    const payload = endedPayload({ conversationId: c, agentId: tenant.providerAgentId, projectId: tenant.providerProjectId, from: CALLER });
+    if (callerSays) {
+      payload.data.conversation.items[1]!.live_transcript = callerSays;
+      delete (payload.data.conversation.items[1] as { post_call_transcript?: string }).post_call_transcript;
+    }
+    const raw = JSON.stringify(payload);
+    expect((await ingestPhonicWebhook(raw, signedHeaders(raw, process.env.PHONIC_WEBHOOK_SECRET!))).status).toBe(200);
+    for (let i = 0; i < 10; i += 1) if ((await processInboxBatch({ batch: 50 }, db)).claimed === 0) break;
+    const call = await db.from("calls").select("id").eq("tenant_id", tenant.tenantId).eq("provider_conversation_id", c).single();
+    expect(call.error).toBeNull();
+  }
+  async function bookedOn(c: string) {
+    const { day } = await scene(false);
+    const { starts } = await offered(c, day);
+    expect((await post(book, c, bookParams(starts[0]!))).body?.status).toBe("ok");
+    await settled(c);
+  }
+  const askCallback = async (c: string) => expect((await post(callbackTool, c, { reason: "a question about the estimate" })).body?.status).toBe("ok");
+  const takeJob = async (c: string, tenant: SyntheticTenant = w.tenant) =>
+    expect((await post(leadTool, c, { caller_name: NAME, scope: "synthetic job" }, { tenant })).body?.status).toBe("ok");
+
+  it.each([
+    ["a booked call", [bookedOn], ["visit_booked"]],
+    ["a callback only", [askCallback], ["call_needs_you"]],
+    ["a job only", [takeJob], ["call_needs_you"]],
+    ["a booking and a callback", [bookedOn, askCallback], ["call_needs_you", "visit_booked"]],
+  ] as const)("%s: each owner is emailed exactly %s", async (_label, steps, kinds) => {
+    const c = conv();
+    const before = await snapshot();
+    for (const step of steps) await step(c);
+    await endCall(c);
+    expect(await emailedSince(owners[0]!, before.first)).toEqual(kinds);
+    expect(await emailedSince(owners[1]!, before.second)).toEqual(kinds);
+    expect(await emailedSince(otherOwner, before.other)).toEqual([]);
+  }, T);
+
+  it.each([
+    ["the receptionist flagged it and the caller also said a safety word", true],
+    ["only the check after the call caught it", false],
+  ])("a booking and an emergency (%s): one urgent email and the booking email", async (_label, toolFlagged) => {
+    const c = conv();
+    const before = await snapshot();
+    await bookedOn(c);
+    if (toolFlagged) expect((await post(emergencyTool, c, { kind: "other" })).body?.status).toBe("ok");
+    await endCall(c, w.tenant, "i smell gas in my basement");
+    expect(await emailedSince(owners[0]!, before.first)).toEqual(["urgent_call", "visit_booked"]);
+    expect(await emailedSince(owners[1]!, before.second)).toEqual(["urgent_call", "visit_booked"]);
+    expect(await emailedSince(otherOwner, before.other)).toEqual([]);
+  }, T);
+
+  it("another business's booked visit under the same conversation id does not hide this business's job", async () => {
+    const c = conv();
+    await bookedOn(c);
+    const before = await snapshot();
+    await takeJob(c, other);
+    await endCall(c, other);
+    expect(await emailedSince(otherOwner, before.other)).toEqual(["call_needs_you"]);
+    expect(await emailedSince(owners[0]!, before.first)).toEqual([]);
+  }, T);
 });
 
 // Local helper: a hold through the engine for a member (a visit taken by a person), as the calendar screen does.

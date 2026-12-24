@@ -3,7 +3,7 @@ import { createPhonicClient, type PhonicAgentReadBack, type PhonicResult, type P
 import { allToolDefinitions } from "@/modules/receptionist/compile";
 import { agentIdOf, agentSlug, connectAgent, secretHash, type AgentRow, type ConnectDeps } from "@/modules/receptionist/connect";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
-import { providerToolName } from "@/modules/receptionist/tool-names";
+import { providerTool, providerToolName } from "@/modules/receptionist/tool-names";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 
 const TENANT = "00000000-0000-4000-8000-000000000051";
@@ -155,11 +155,11 @@ describe("connectAgent: a business that has not paid", () => {
 });
 
 describe("connectAgent", () => {
-  it("fresh: lease, look by slug (none), create the holding agent, read the project id, revoke nothing, write all seven tools with the bearer, one database call with only the hash", async () => {
+  it("fresh: lease, look by slug (none), create the holding agent, read the project id, revoke nothing, write all eight tools with the bearer, one database call with only the hash", async () => {
     const w = world();
     const out = await connectAgent(w.deps, TENANT, NUMBER);
     expect(out).toEqual({ ok: true, value: { state: "connected", agentId: NEW_ID } });
-    expect(ops(w)).toEqual(["getAgent", "createAgent", "getAgent", ...TOOLS.flatMap(() => ["getTool", "createTool"])]);
+    expect(ops(w)).toEqual(["getAgent", "createAgent", "getAgent", ...TOOLS.map(() => "getTool"), ...TOOLS.map(() => "createTool")]);
     expect(fns(w)).toEqual([SERVICE_RPC.tenantMaySpend, SERVICE_RPC.jobLeaseAcquire, SERVICE_RPC.agentConnect, SERVICE_RPC.jobLeaseRelease]); // no row yet: nothing to revoke
     expect(argOf<{ nameOrId: string; project: string }>(w, "getAgent")).toEqual({ nameOrId: agentSlug(TENANT), project: "main" });
     expect(agentSlug(TENANT)).toBe(`oiee-${TENANT}`);
@@ -237,19 +237,53 @@ describe("connectAgent", () => {
     expect(connectArgs(w).p_provider_project).toBe(PROJECT_ID);
   });
 
+  it("Q154: connect creates, and a later connect of the same tools updates, each tool with both speech flags", async () => {
+    const fresh = world();
+    expect(await connectAgent(fresh.deps, TENANT, NUMBER)).toMatchObject({ ok: true });
+    const held = world({ existingTools: Object.fromEntries(TOOLS.map((n) => [providerToolName(n, NEW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }])) });
+    expect(await connectAgent(held.deps, TENANT, NUMBER)).toMatchObject({ ok: true });
+    for (const [w, op] of [[fresh, "createTool"], [held, "updateTool"]] as const) {
+      const written = w.calls.filter((c) => c.op === op).map((c) => (c.arg as { tool: Record<string, unknown> }).tool);
+      expect(written).toHaveLength(TOOLS.length);
+      for (const t of written) expect([typeof t.require_speech_before_tool_call, typeof t.uninterruptible]).toEqual(["boolean", "boolean"]);
+    }
+  });
+
   it("an existing tool of this business is updated by id with the new header and no type; one on another origin is a conflict", async () => {
     const name = providerToolName("knowledge", NEW_ID);
-    const mine = world({ existingTools: { [name]: { endpoint_url: `${BASE}/api/tools/knowledge` } } });
+    const mine = world({ existingTools: { [name]: { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/knowledge` } } });
     expect(await connectAgent(mine.deps, TENANT, NUMBER)).toMatchObject({ ok: true });
     const update = argOf<{ id: string; tool: Record<string, unknown> }>(mine, "updateTool");
     expect(update.id).toBe(`tool_${name}`);
     expect(update.tool).not.toHaveProperty("type");
     expect(update.tool.endpoint_headers).toEqual({ Authorization: `Bearer ${NEW_ID}.${SECRET}` });
-    const other = world({ existingTools: { [name]: { endpoint_url: "https://elsewhere.example.test/api/tools/knowledge" } } });
+    const other = world({ existingTools: { [name]: { type: "custom_webhook", endpoint_url: "https://elsewhere.example.test/api/tools/knowledge" } } });
     expect(await connectAgent(other.deps, TENANT, NUMBER)).toEqual({ ok: false, reason: "tool_conflict", changed: true });
     expect(ops(other)).not.toContain("updateTool");
     expect(fns(other)).not.toContain(SERVICE_RPC.agentConnect);
     expect(await connectAgent(world({ createTool: { ok: false, reason: "conflict" } }).deps, TENANT, NUMBER)).toMatchObject({ ok: false, reason: "tool_conflict" });
+  });
+
+  it.each([
+    ["of another type at our own address", { type: "custom_websocket", endpoint_url: `${BASE}/api/tools/book_visit` }],
+    ["at another address", { type: "custom_webhook", endpoint_url: "https://elsewhere.example.test/api/tools/book_visit" }],
+  ])("a LAST tool %s refuses repair and connect before the revoke and before any tool write (Q94)", async (_what, held) => {
+    expect(TOOLS.at(-1)).toBe("book_visit");
+    const existingTools: Record<string, Record<string, unknown>> = Object.fromEntries(
+      TOOLS.map((n) => [providerToolName(n, ROW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }]),
+    );
+    existingTools[providerToolName("book_visit", ROW_ID)] = held;
+    const repair = world({ row: ACTIVE, existingTools });
+    const repaired = await connectAgent(repair.deps, TENANT, null, { repair: true });
+    const draft = world({ row: { ...ACTIVE, status: "draft" }, existingTools });
+    const connected = await connectAgent(draft.deps, TENANT, NUMBER);
+    for (const w of [repair, draft]) {
+      expect(fns(w)).not.toContain(SERVICE_RPC.agentConnectRevoke);
+      expect(ops(w)).not.toContain("updateTool");
+      expect(ops(w)).not.toContain("createTool");
+    }
+    expect(repaired).toEqual({ ok: false, reason: "tool_conflict", changed: true, numberOnly: true });
+    expect(connected).toEqual({ ok: false, reason: "tool_conflict", changed: true });
   });
 
   it("a slug whose agent another business holds is never touched: no write anywhere", async () => {
@@ -331,6 +365,16 @@ describe("connectAgent", () => {
     // A repair of an agent that does not exist or is a draft is refused.
     expect(await connectAgent(world({ row: null }).deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
     expect(await connectAgent(world({ row: { ...ACTIVE, status: "draft" } }).deps, TENANT, null, { repair: true })).toEqual({ ok: false, reason: "no_agent", changed: false });
+  });
+
+  it.each([false, true])("Q88: repair passes the foreign tool check for decline_recording (Phonic already holds it: %s)", async (holds) => {
+    const decline = providerToolName("decline_recording", ROW_ID);
+    const ours = allToolDefinitions(BASE).map((d) => providerTool(d, ROW_ID));
+    // A business connected before Q88 has every tool but this one.
+    const w = world({ row: ACTIVE, existingTools: Object.fromEntries(ours.filter((t) => holds || t.name !== decline).map((t) => [t.name, t as unknown as Record<string, unknown>])) });
+    expect(await connectAgent(w.deps, TENANT, NUMBER, { repair: true })).toMatchObject({ ok: true });
+    expect(w.calls.filter((c) => c.op === "createTool").map((c) => (c.arg as { tool: { name: string } }).tool.name)).toEqual(holds ? [] : [decline]);
+    expect(w.calls.filter((c) => c.op === "updateTool")).toHaveLength(TOOLS.length - (holds ? 0 : 1));
   });
 
   it("repair takes the number from the row read AFTER the lease: none is no_number, one another admin just set is the one written", async () => {

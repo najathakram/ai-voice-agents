@@ -13,7 +13,7 @@ import { RecordingPlayer } from "@/components/calls/recording-player";
 import { recordingPanel } from "@/modules/calls/recording";
 import { cn } from "@/lib/utils";
 import { feedbackNeedLine } from "@/modules/calls/feedback";
-import { paneReason } from "@/modules/calls/group";
+import { paneReason, shownCallback } from "@/modules/calls/group";
 import { NEED_REASON_LABEL, needReason } from "@/modules/calls/triage";
 
 function Recording({ call }: { call: CallDetail }) {
@@ -49,11 +49,13 @@ export function CallDetailView({
   others?: OtherCall[];
 }) {
   const Heading = headingLevel;
+  const refused = call.consentState === "refused";
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
   const reason = needReason(call);
   // The pane shows the newest call but gives the caller's most urgent reason, the same one the card shows (T1).
   const why = paneReason(reason, others);
   const number = formatPhone(call.callerE164, call.callerWithheld);
+  const asked = shownCallback(call.callback, call.callerE164);
   // Same as Calls and Today: the customer's name leads, the number comes second; with no name the number leads.
   const name = call.customer?.name?.trim() || null;
 
@@ -112,6 +114,7 @@ export function CallDetailView({
           callerE164={call.callerE164}
           withheld={call.callerWithheld}
           label={number}
+          callBack={asked && { other: asked.number ? { e164: asked.number, display: formatPhone(asked.number) } : null, bestTime: asked.bestTime }}
         />
         <CallFeedback callId={call.id} mine={feedback.mine} />
       </div>
@@ -121,7 +124,7 @@ export function CallDetailView({
           <Card className="gap-3">
             <CardHeader><CardTitle as={sectionLevel} className="text-base">Summary</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-sm leading-relaxed break-words">{call.summary ?? "No summary was produced for this call."}</p>
+              <p className="text-sm leading-relaxed break-words">{call.summary ?? (refused ? "No summary is kept because the caller declined recording." : "No summary was produced for this call.")}</p>
             </CardContent>
           </Card>
 
@@ -135,7 +138,9 @@ export function CallDetailView({
             <CardContent>
               {call.turns.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {call.hasFullSnapshot ? "The provider returned no transcript for this call." : "The transcript arrives when the call finishes processing."}
+                  {refused
+                    ? "No transcript is kept because the caller declined recording."
+                    : call.hasFullSnapshot ? "The provider returned no transcript for this call." : "The transcript arrives when the call finishes processing."}
                 </p>
               ) : (
                 <ol className="flex flex-col gap-4" aria-label="Transcript">

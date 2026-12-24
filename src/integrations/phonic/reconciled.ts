@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ConversationEndedPayload } from "./webhook-schema";
+import { ConversationEndedPayload, ToolCalls } from "./webhook-schema";
 import type { PhonicConversation } from "./client";
 
 /**
@@ -44,6 +44,7 @@ export function buildReconciledPayload(conversation: PhonicConversation): Conver
           redacted_transcript: item.redacted_transcript ?? null,
           started_at: item.started_at ?? null,
           duration_ms: item.duration_ms ?? null,
+          tool_calls: ToolCalls.parse(item.tool_calls), // tool names only
         })),
       },
       call_info: conversation.call_info
@@ -59,7 +60,8 @@ export function buildReconciledPayload(conversation: PhonicConversation): Conver
 /**
  * Full snapshot only when the post-call pass is done: the call ended and every caller turn has its post-call
  * transcript. Anything less lands as a partial snapshot (turns kept, nothing replaced) and the repair pass looks
- * again once. Assistant turns have no post-call pass in the contract (UNVERIFIED, provider-contracts.md 1.5).
+ * again once, with a looser rule (process.ts parseEvent). Assistant turns have no post-call pass in the contract
+ * (UNVERIFIED, provider-contracts.md 1.5).
  */
 export function isFullReconciledSnapshot(payload: ConversationReconciledPayload): boolean {
   const c = payload.data.conversation;

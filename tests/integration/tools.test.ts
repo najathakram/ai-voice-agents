@@ -286,7 +286,7 @@ describe("knowledge", () => {
   it("hours come from business_hours in the asked language", async () => {
     reviewSpanish();
     const en = await call(knowledge, a, conv(), { topic: "hours", question: "are you open Monday", lang: "en" });
-    expect(en.body).toMatchObject({ status: "ok", say: "We are open Monday from 8 am to 5 pm." });
+    expect(en.body).toMatchObject({ status: "ok", say: "We're open Monday from 8 am to 5 pm." });
     const sunday = await call(knowledge, a, conv(), { topic: "hours", question: "open on Sunday", lang: "es" });
     expect(sunday.body?.say).toBe("Cerramos el domingo.");
   });
@@ -324,7 +324,7 @@ describe("pricing", () => {
     try {
       await rule(org, { min_cents: 19999, max_cents: 45000 }, true);
       const en = await call(pricing, org, conv(), { service_key: "Drain cleaning", lang: "en" });
-      expect(en.body?.say).toBe("The approved price is 199 dollars and 99 cents to 450 dollars per visit.");
+      expect(en.body?.say).toBe("It's 199 dollars and 99 cents to 450 dollars a visit.");
       const none = await call(pricing, org, conv(), { service_key: "roof", lang: "en" });
       expect(none.body?.data?.reason).toBe("no_rule");
     } finally {
@@ -353,7 +353,7 @@ describe("pricing", () => {
       await rule(org, { service_key: "old", label: "Old service", valid_from: "2020-01-01", valid_to: "2020-12-31" }, true);
       expect((await call(pricing, org, conv(), { service_key: "Slab work", quantity: 500, lang: "en" })).body?.data?.reason).toBe("out_of_bounds");
       const ok = await call(pricing, org, conv(), { service_key: "Slab work", quantity: 50, lang: "en" });
-      expect(ok.body?.say).toBe("The approved price is 4 to 6 dollars per square foot.");
+      expect(ok.body?.say).toBe("It's 4 to 6 dollars a square foot.");
       expect((await call(pricing, org, conv(), { service_key: "Old service", lang: "en" })).body?.data?.reason).toBe("no_rule") // an expired rule is not read;
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
@@ -371,7 +371,7 @@ describe("pricing", () => {
       expect(r.text).not.toContain("standard drain");
       await rule(org, { service_key: "pipe", label: "Pipe repair", label_es: "Tubería", assumptions: "a standard pipe", assumptions_es: "una tubería estándar" }, true);
       const ok = await call(pricing, org, conv(), { service_key: "Pipe repair", lang: "es" });
-      expect(ok.body?.say).toBe("El precio aprobado es de 150 a 450 dólares por visita. Eso supone una tubería estándar.");
+      expect(ok.body?.say).toBe("Cuesta de 150 a 450 dólares por visita. Una tubería estándar.");
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
     }
@@ -507,7 +507,8 @@ describe("lead and callback", () => {
     const r = await call(callback, a, id, { reason: "wants a quote", best_time: "after 3", lang: "es" });
     expect(r.body).toMatchObject({ status: "ok", say: FIXED_LINES.callback_saved.en });
     const { data } = await db.from("conversation_intents").select("reason, best_time, callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback");
-    expect(data).toEqual([{ reason: "wants a quote", best_time: "after 3", callback_e164: CALLER }]);
+    // Only a number the caller spoke is stored on the request (Q148); the customer is still the caller id's.
+    expect(data).toEqual([{ reason: "wants a quote", best_time: "after 3", callback_e164: null }]);
 
     const other = conv();
     const withheld = await call(callback, a, other, { reason: "call me", lang: "en" }, { from: "anonymous" });
@@ -530,6 +531,17 @@ describe("lead and callback", () => {
     expect(owner?.name).not.toBe("Other Customer");
     const { data } = await db.from("conversation_intents").select("callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback");
     expect(data).toEqual([{ callback_e164: spoken }]);
+  });
+
+  it("callback: a later request without a number keeps the one asked for, and a new number wins (Q148)", async () => {
+    const id = conv();
+    const request = async () =>
+      (await db.from("conversation_intents").select("best_time, callback_e164").eq("tenant_id", a.tenant.tenantId).eq("provider_conversation_id", id).eq("kind", "callback").single()).data;
+    expect((await call(callback, a, id, { reason: "quote", callback_number: "(555) 010-0098" })).body?.status).toBe("ok");
+    expect((await call(callback, a, id, { reason: "quote", best_time: "after 4" })).body?.status).toBe("ok");
+    expect(await request()).toEqual({ best_time: "after 4", callback_e164: "+15550100098" });
+    expect((await call(callback, a, id, { reason: "quote", callback_number: "(555) 010-0097" })).body?.status).toBe("ok");
+    expect(await request()).toEqual({ best_time: "after 4", callback_e164: "+15550100097" });
   });
 
   it("tenant B's intents and leads for the same conversation id stay in tenant B", async () => {

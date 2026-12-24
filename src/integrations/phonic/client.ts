@@ -1,9 +1,10 @@
 import "server-only";
 import { z } from "zod";
 import { getConfig } from "@/server/config";
+import { readLines } from "./webhook-schema";
 
 /**
- * Phonic REST client: get one conversation, list conversations; and (P50) the writes a release push needs: create or update a
+ * Phonic REST client: get, list and delete (a refused recording, Q88) conversations; and (P50) the writes a release push needs: create or update a
  * tool, update an agent, read an agent. Plain fetch against docs/contracts/provider-contracts.md sections 1.5, 1.6, 1.8 (no SDK).
  * Never logs a URL, a body or a key; the audio link in a conversation is a bearer link to caller audio and is passed on to the
  * one caller that needs it, nothing else. A write body may hold the tool secret: it goes to Phonic and nowhere else.
@@ -14,18 +15,6 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 
 export type PhonicAudioContainer = "wav" | "wav.gz";
 
-const Item = z
-  .object({
-    item_idx: z.number().int().nonnegative().optional(),
-    role: z.enum(["user", "assistant"]),
-    live_transcript: z.string().nullish(),
-    post_call_transcript: z.string().nullish(),
-    redacted_transcript: z.string().nullish(),
-    started_at: z.string().nullish(),
-    duration_ms: z.number().nonnegative().nullish(),
-  })
-  .passthrough();
-
 /** The fields we read from a Conversation (OpenAPI `Conversation`); everything else is tolerated and kept out. */
 export const PhonicConversation = z
   .object({
@@ -33,12 +22,14 @@ export const PhonicConversation = z
     agent: z.object({ id: z.string().min(1) }).passthrough().nullish(),
     project: z.object({ id: z.string().min(1), name: z.string().nullish() }).passthrough().nullish(),
     summary: z.string().nullish(),
-    duration_ms: z.number().nonnegative().nullish(),
+    /** The greeting the call was answered with (Q124). An odd value reads as none, never as a rejected conversation. */
+    welcome_message: z.string().nullish().catch(null),
+    duration_ms: z.number().nonnegative().nullish().catch(null),
     audio_url: z.string().nullish(),
     started_at: z.string().nullish(),
     ended_at: z.string().nullish(),
     ended_by: z.string().nullish(),
-    items: z.array(Item).default([]),
+    items: z.array(z.unknown()).default([]),
     call_info: z
       .object({ from_phone_number: z.string().nullish(), to_phone_number: z.string().nullish() })
       .passthrough()
@@ -51,7 +42,8 @@ export const PhonicConversation = z
       .passthrough()
       .nullish(),
   })
-  .passthrough();
+  .passthrough()
+  .transform((c) => ({ ...c, items: readLines(c.id, c.items) }));
 export type PhonicConversation = z.infer<typeof PhonicConversation>;
 
 export type PhonicFailure =
@@ -120,6 +112,8 @@ export interface PhonicWriter {
 export interface PhonicClient {
   getConversation(id: string, options?: { audioContainer?: PhonicAudioContainer }): Promise<PhonicResult<PhonicConversation>>;
   listConversations(query: ListConversationsQuery): Promise<PhonicResult<ConversationPage>>;
+  /** DELETE /conversations/{id}: the transcripts and audio are deleted, irreversibly. `conflict` while the call still runs. */
+  deleteConversation(id: string): Promise<PhonicResult<null>>;
 }
 
 const ListResponse = z.object({
@@ -149,7 +143,7 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const doFetch = options.fetch ?? fetch;
 
-  async function request(path: string, params: URLSearchParams, write?: { method: "POST" | "PATCH"; body: unknown }): Promise<PhonicResult<unknown>> {
+  async function request(path: string, params: URLSearchParams, write?: { method: "POST" | "PATCH" | "DELETE"; body?: unknown }): Promise<PhonicResult<unknown>> {
     // Read per request, so a key saved on the dashboard takes effect without a restart.
     const cfg = options.apiKey === undefined ? await getConfig() : null;
     const apiKey = options.apiKey ?? cfg?.PHONIC_API_KEY;
@@ -160,7 +154,7 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
     try {
       const response = await doFetch(`${baseUrl}${path}${query ? `?${query}` : ""}`, {
         ...(write ? { method: write.method, body: JSON.stringify(write.body) } : {}),
-        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write ? { "Content-Type": "application/json" } : {}) },
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json", ...(write?.body === undefined ? {} : { "Content-Type": "application/json" }) },
         signal: AbortSignal.timeout(timeoutMs),
         cache: "no-store",
       });
@@ -237,6 +231,13 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
           tools: a.tools,
         },
       };
+    },
+
+    async deleteConversation(id) {
+      const r = await request(`/conversations/${encodeURIComponent(id)}`, new URLSearchParams(), { method: "DELETE" });
+      if (!r.ok) return r;
+      // Only `success: true` is a delete; anything else is retried.
+      return (r.data as { success?: unknown } | null)?.success === true ? { ok: true, data: null } : { ok: false, reason: "unavailable" };
     },
 
     async getConversation(id, opts = {}) {

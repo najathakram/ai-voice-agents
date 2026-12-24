@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(38);
+select plan(42);
 
 insert into auth.users (id, email, aud, role) values
   ('a0000000-0000-4000-8000-0000000000f1', 'owner-ops-a@synthetic.test', 'authenticated', 'authenticated'),
@@ -100,6 +100,9 @@ select public.ops_status_refresh_service();
 select public.ops_status_refresh_service();
 select is((select delayed from public.ops_status where tenant_id = 'f1111111-1111-4111-8111-111111111111'), true, 'a tenant with a dead event row is Delayed after two evaluations');
 select is((select count(*)::integer from public.ops_status where tenant_id = 'f2222222-2222-4222-8222-222222222222'), 0, 'the other tenant is not');
+select is((select count(*)::integer from public.billing_alerts where tenant_id = 'f1111111-1111-4111-8111-111111111111'
+           and dedupe_key = 'inbox_dead:phonic:snapshot_rejected_23514:' || to_char(now() at time zone 'UTC', 'YYYY-MM-DD') || ':f1111111-1111-4111-8111-111111111111'),
+  1, 'a lost call of a business tells staff once');
 
 -- ------------------------------------------------------------ purge
 insert into public.webhook_inbox (provider, dedupe_key, event_type, payload, lane, state, received_at, processed_at)
@@ -143,6 +146,21 @@ select is((select delayed from public.ops_status where scope = 'global'), false,
 insert into public.provider_sync_state (provider, scope, cursor_at, last_run_at, last_unmapped)
 values ('phonic', 'conversations:proj_ops', now(), now(), 3);
 select is((select (p ->> 'unmapped')::integer from jsonb_array_elements(public.ops_metrics_service() -> 'reconcile' -> 'projects') p where p ->> 'scope' = 'conversations:proj_ops'), 3, 'staff metrics show the unmapped count per project');
+
+-- ------------------------------------------------------------ flood control, and an alert trigger that failed
+insert into public.tenants (id, slug, name, status)
+select ('f9999999-9999-4999-8999-99999999999' || g)::uuid, 'ops-many-' || g, 'Ops Many ' || g || ' (synthetic)', 'active' from generate_series(1, 6) g;
+insert into public.webhook_inbox (provider, dedupe_key, event_type, payload, lane, state, tenant_id, last_error)
+select 'phonic', 'ops-many-' || g, 'conversation.ended', '{"scrubbed":true}', 'event', 'dead', ('f9999999-9999-4999-8999-99999999999' || g)::uuid, 'ops_many'
+from generate_series(1, 6) g;
+select private.trigger_failed('ops_test', '22000');
+select private.trigger_failed('ops_test', '22000');
+select public.ops_status_refresh_service();
+select public.ops_status_refresh_service();
+select is((select string_agg(coalesce(tenant_id::text, 'none') || ' ' || split_part(dedupe_key, ':', 5), ',') from public.billing_alerts where dedupe_key like 'inbox_dead:phonic:ops_many:%'),
+  'none many', '6 businesses, one code: one :many row, none named');
+select is((select count(*)::integer from public.billing_alerts where dedupe_key like 'trigger_failed:ops_test:22000:%'), 1, 'trigger_failed twice, two refreshes: one alert');
+select has_index('public', 'webhook_inbox', 'webhook_inbox_dead_idx', 'index for the dead rows the refresh reads');
 
 select * from finish();
 rollback;

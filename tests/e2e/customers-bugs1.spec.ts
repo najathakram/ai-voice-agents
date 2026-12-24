@@ -124,6 +124,9 @@ test("C1: two saves in a row from one form both succeed, also after a change to 
   await step.fill("First save");
   await details(page).getByRole("button", { name: "Save next step" }).click();
   await expect(toast(page)).toContainText("Next step saved.");
+  // Gone before the second save, so the next check can only see the second save's own toast. Without this it matched the first
+  // one, and a second toast that arrived after a later Dismiss sat under the pointer, which holds it open (Q118).
+  await dismissToast(page);
   await step.fill("Second save");
   await details(page).getByRole("button", { name: "Save next step" }).click();
   await expect(toast(page)).toContainText("Next step saved.");

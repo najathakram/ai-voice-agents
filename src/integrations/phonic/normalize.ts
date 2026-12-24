@@ -43,7 +43,7 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
   switch (payload.event_type) {
     case "conversation.ended": {
       const c = payload.data.conversation;
-      const turns: NormalizedTurn[] = c.items.map((item, index) => ({
+      const all: NormalizedTurn[] = c.items.map((item, index) => ({
         seq: item.item_idx ?? index,
         speaker: item.role === "user" ? "caller" : "assistant",
         startedAt: iso(item.started_at),
@@ -63,7 +63,10 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         summary: c.summary?.trim() || null,
         transferredToE164: null,
         recordingAvailableAtProvider: Boolean(c.audio_url),
-        turns: turns.filter((t) => t.text.length > 0),
+        turns: all.filter((t, i) => t.text.length > 0 && c.items[i]!.role !== "unread"),
+        unread: all.filter((_, i) => c.items[i]!.role === "unread").map((t) => ({ ...t, speaker: "caller" as const })),
+        // Tool names carry a per-agent suffix; the result does not matter, the caller still said no (Q88).
+        declineToolCalled: c.items.some((item) => item.tool_calls?.some((call) => call?.tool.name.startsWith("decline_recording"))),
       };
     }
     case "conversation.transferred":
@@ -79,6 +82,8 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         transferredToE164: toE164(payload.data.transferred_to ?? null),
         recordingAvailableAtProvider: false,
         turns: [],
+        unread: [],
+        declineToolCalled: false,
       };
     case "conversation.analysis":
       return {
@@ -93,6 +98,8 @@ export function normalizePhonicEvent(payload: PhonicWebhookPayload): NormalizedC
         transferredToE164: null,
         recordingAvailableAtProvider: false,
         turns: [],
+        unread: [],
+        declineToolCalled: false,
       };
   }
 }

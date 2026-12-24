@@ -14,12 +14,17 @@ export function parseBillingHealth(data: unknown): BillingHealth | null {
   return r.success ? r.data : null;
 }
 
+/** The /admin name for a `recording_refusal_not_saved` row whose key ends ":delete" (Q124). Not a database kind. */
+export const STUCK_DELETE_KIND = "recording_delete_stuck";
+
 /** A billing alert still waiting: its kind and the business it is about (null for none). Never the dedupe key or any Stripe id. */
 export type WaitingAlert = { kind: string; tenantId: string | null };
 
 /** "platform_payment_failed" reads "Payment failed". */
 export function alertKindLabel(kind: string): string {
   if (kind === "service_after_lapse") return "Lapsed or suspended, still taking calls";
+  if (kind === "recording_refusal_not_saved") return "Recording refusal may not be saved";
+  if (kind === STUCK_DELETE_KIND) return "A recording delete has not gone through";
   if (kind === "service_held") return "Out of service: holding line on, follow the runbook";
   if (kind === "service_switch_failed") return "Receptionist could not be switched or restored";
   const words = kind.replace(/^platform_/, "").replaceAll("_", " ").trim();
@@ -32,6 +37,9 @@ function jobLine(name: string, beat: z.infer<typeof Beat>, intervalMinutes: numb
   if (isHeartbeatStale(beat.last_run_at, intervalMinutes, nowMs)) {
     return { text: `${name} last ran ${when}. It should run every ${intervalMinutes} minutes, so it may have stopped.`, well: false };
   }
+  if (beat.last_result === "not_configured") {
+    return { text: `${name} last ran ${when} and skipped its Stripe work because Stripe was not set up.`, well: false };
+  }
   return beat.last_result === "ok"
     ? { text: `${name} last ran ${when} and ended well.`, well: true }
     : { text: `${name} last ran ${when} and ended with problems.`, well: false };
@@ -39,7 +47,7 @@ function jobLine(name: string, beat: z.infer<typeof Beat>, intervalMinutes: numb
 
 /**
  * `set.alerts` is whether the server has the alert address, the email key and the sender address (never the address itself); `set.stripe`
- * whether Stripe is usable. Both jobs write "ok" when Stripe is missing because they skipped, so that is said apart and is never quiet.
+ * whether Stripe is usable now. A heartbeat can be older than a change to the key, so a missing Stripe is said apart and is never quiet.
  */
 export function billingHealthLines(health: BillingHealth, set: { alerts: boolean; stripe: boolean }, nowMs: number): { quiet: boolean; lines: string[] } {
   const jobs = [
@@ -60,7 +68,7 @@ export function billingHealthLines(health: BillingHealth, set: { alerts: boolean
     lines.push("The alert address, email key or sender address is not set, so billing alerts cannot be emailed. Set them in hosting.");
   }
   if (!set.stripe) {
-    lines.push("Stripe is not set up here, so the billing jobs skip their Stripe work even when they report ok. Set the Stripe key in hosting.");
+    lines.push("Stripe is not set up here, so the billing jobs skip their Stripe work. Set the Stripe key in hosting.");
   }
   return { quiet: false, lines: [...lines, ...jobs.map((j) => j.text)] };
 }

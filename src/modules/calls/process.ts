@@ -11,15 +11,31 @@ import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
+import { createBillingNotifier } from "@/modules/billing/notifier";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
+import { queuePhonicDelete } from "./held";
+import { COPY_JOB_EVENT_TYPE, COPY_JOB_PREFIX } from "./recording-copy";
+import { REPAIR_KEY_PREFIX } from "./reconcile";
+import { refusalSource } from "./refusal-words";
+import { raiseSafetyWordUrgent } from "./safety-words";
 import type { NormalizedCallEvent } from "./types";
 
 interface InboxRow {
   id: number;
   provider: string;
+  dedupe_key: string;
   event_type: string;
   payload: unknown;
   claim_token: string;
+  attempts: number;
+  max_attempts: number;
+}
+
+/** What a failed row is settled and reported with, filled in as the handler learns it. */
+interface RowContext {
+  tenantId: string | null;
+  /** Set for a call event that carries the caller's refusal. */
+  refusedConversation?: string;
 }
 
 export interface BatchResult {
@@ -37,9 +53,6 @@ export interface BatchResult {
 
 /** A row can run several Stripe calls (20 s timeout each); with less than this left on the lease, start no new row. */
 const ROW_MARGIN_MS = 30_000;
-
-/** Dedupe key prefix of a recording copy job (one per conversation). */
-const RECORDING_COPY_PREFIX = "recording.copy:";
 
 class PermanentError extends Error {}
 
@@ -67,6 +80,10 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
         .maybeSingle();
       if (goneError) throw new Error("call_lookup_failed");
       if (gone) return { agentId: null, tenantId: gone.tenant_id as string, deleted: true };
+      // Q124: nor after a holding-line call: it was counted and no row is written for it.
+      const { data: held, error: heldError } = await db.from("service_held_calls").select("tenant_id").eq("provider_conversation_id", ev.providerConversationId).maybeSingle();
+      if (heldError) throw new Error("call_lookup_failed");
+      if (held) return { agentId: null, tenantId: held.tenant_id as string, deleted: true };
       throw new Error("call_not_yet_known");
     }
     return { agentId: data.agent_id as string | null, tenantId: data.tenant_id as string, deleted: false };
@@ -88,7 +105,7 @@ async function resolveAgent(db: SupabaseClient, ev: NormalizedCallEvent) {
 }
 
 /** Applies a Stripe row through the billing handlers; returns the tenant (or null for an event that is not ours). */
-async function applyStripeEvent(_db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
+async function applyStripeEvent(_db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string | null> {
   try {
     const tenantId = await handleStripeInboxRow(row);
     ctx.tenantId = tenantId;
@@ -102,15 +119,18 @@ async function applyStripeEvent(_db: SupabaseClient, row: InboxRow, ctx: { tenan
 /**
  * A wire event normalizes as it is. A `conversation.reconciled` row (our own read of the conversation) normalizes as an
  * ended conversation, but lands as a FULL snapshot only when the post-call pass is done (isFullReconciledSnapshot);
- * otherwise it is partial and never replaces transcript turns.
+ * otherwise it is partial and never replaces transcript turns. The repair row is the last look: it is also full when the
+ * call has ended and has words.
  */
 function parseEvent(row: InboxRow): NormalizedCallEvent {
   if (row.event_type === RECONCILED_EVENT_TYPE) {
     const parsed = ConversationReconciledPayload.safeParse(row.payload);
     if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
     const ev = normalizePhonicEvent({ ...parsed.data, event_type: "conversation.ended" });
+    // The repair look keeps what there is (live words where the better ones are missing), so the transcript and audio are saved.
+    const lastLook = row.dedupe_key.startsWith(REPAIR_KEY_PREFIX) && Boolean(ev.endedAt) && ev.turns.length > 0;
     // Full also needs the project named; with no agent, resolveAgent takes the tenant from the existing calls row instead.
-    const full = isFullReconciledSnapshot(parsed.data) && Boolean(parsed.data.data.conversation.project?.id);
+    const full = (lastLook || isFullReconciledSnapshot(parsed.data)) && Boolean(parsed.data.data.conversation.project?.id);
     return { ...ev, eventType: RECONCILED_EVENT_TYPE, full };
   }
   const parsed = PhonicWebhookPayload.safeParse(row.payload);
@@ -118,11 +138,42 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
   return normalizePhonicEvent(parsed.data);
 }
 
-async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string> {
+/**
+ * Q135: the staff mail for a dead row with a business names no conversation, so a refusal reaches them here: the alert of a refusal
+ * that may not be saved, one per conversation. Never throws. Ids only.
+ */
+async function tellRefusal(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
+  const result = await createBillingNotifier(db).notify({
+    kind: "recording_refusal_not_saved",
+    tenantId,
+    subjectId: null,
+    dedupeKey: `recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 200),
+  });
+  if (result === "not_stored") console.error("recording_refusal_alert_failed", tenantId, conversationId);
+}
+
+async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string> {
   const ev = parseEvent(row);
   const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
   if (deleted) return tenantId;
+  if (ev.unread.length > 0) await createBillingNotifier(db).notify({ kind: "billing_attention", tenantId: null, subjectId: null, dedupeKey: `phonic_lines_unread:${new Date().toISOString().slice(0, 10)}` });
+
+  // Q88, after-call check: a refusal the tool did not save (it failed, or was never called) is saved before anything is
+  // stored. A failure here retries the row with nothing written.
+  const refused = refusalSource(ev);
+  if (refused) {
+    ctx.refusedConversation = ev.providerConversationId;
+    // Told before the last try: a crash or timeout in it dead-letters the row inside the database, where no code of ours runs.
+    if (row.attempts >= row.max_attempts) await tellRefusal(db, tenantId, ev.providerConversationId);
+    const { error: refuseError } = await db.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: tenantId, p_conversation_id: ev.providerConversationId, p_source: refused });
+    // Q135: the database takes no row for a conversation this owner deleted (P0005). Nothing is stored; Phonic's copy goes.
+    if (refuseError?.code === "P0005") {
+      await queuePhonicDelete(db, tenantId, ev.providerConversationId, refused);
+      return tenantId;
+    }
+    if (refuseError) throw new Error("recording_refuse_failed");
+  }
 
   const { data: callId, error } = await db.rpc("apply_call_snapshot", {
     p_tenant_id: tenantId,
@@ -159,11 +210,17 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
   }
 
   // No id back: the conversation was deleted on request (apply_call_snapshot wrote nothing). The event is finished.
-  if (callId === null) return tenantId;
+  if (callId === null) {
+    // Q135: deleted after the refusal was saved above, and the delete took that record with it.
+    if (refused) await queuePhonicDelete(db, tenantId, ev.providerConversationId, refused);
+    return tenantId;
+  }
 
   // Link the call to a customer (and open a job for a lead or callback). A failure here is transient:
   // the inbox row is retried, and the snapshot above is idempotent, so no call is lost.
   const linkedCallId = callId as string;
+  // X6: a safety word the caller said on a call the receptionist did not flag becomes an urgent intent, so the link below marks it urgent.
+  await raiseSafetyWordUrgent(db, tenantId, ev);
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
@@ -182,14 +239,14 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: { tenant
 }
 
 /** One handler per provider. A provider not named here is a PermanentError (dead-lettered, never retried). */
-type ProviderHandler = (db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }) => Promise<string | null>;
+type ProviderHandler = (db: SupabaseClient, row: InboxRow, ctx: RowContext) => Promise<string | null>;
 const PROVIDER_HANDLERS: Record<string, ProviderHandler> = {
   phonic: applyPhonicEvent,
   stripe: applyStripeEvent,
   twilio: (db, row) => applyTwilioInboxRow(db, row),
 };
 
-async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: { tenantId: string | null }): Promise<string | null> {
+async function applyEvent(db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string | null> {
   const handler = Object.hasOwn(PROVIDER_HANDLERS, row.provider) ? PROVIDER_HANDLERS[row.provider] : undefined;
   if (!handler) throw new PermanentError("unsupported_provider");
   return handler(db, row, ctx);
@@ -211,9 +268,9 @@ async function enqueueRecordingCopy(db: SupabaseClient, tenantId: string, callId
   if (!call || call.recording_state !== "pending" || call.consent_state === "refused") return;
   const { error: enqueueError } = await db.rpc("inbox_enqueue_if_absent", {
     p_provider: "phonic",
-    p_dedupe_key: `${RECORDING_COPY_PREFIX}${conversationId}`,
+    p_dedupe_key: `${COPY_JOB_PREFIX}${conversationId}`,
     p_delivery_id: null,
-    p_event_type: "recording.copy",
+    p_event_type: COPY_JOB_EVENT_TYPE,
     p_payload: { tenant_id: tenantId, call_id: callId, conversation_id: conversationId },
     p_lane: "job",
   });
@@ -252,7 +309,7 @@ export async function processInboxBatch(
       result.deferred = rows.length - i;
       break;
     }
-    const ctx = { tenantId: null as string | null };
+    const ctx: RowContext = { tenantId: null };
     try {
       const tenantId = await applyEvent(db, row, ctx);
       const { data: settled, error: doneError } = await db.rpc("inbox_complete", {
@@ -266,6 +323,8 @@ export async function processInboxBatch(
     } catch (err) {
       const permanent = err instanceof PermanentError || err instanceof InboundPermanentError;
       const message = err instanceof Error ? err.message : "unknown_error";
+      // Before the row is settled dead at once; a row that runs out of tries was told on its last one.
+      if (permanent && ctx.tenantId && ctx.refusedConversation) await tellRefusal(db, ctx.tenantId, ctx.refusedConversation);
       const { data: state, error: failError } = await db.rpc("inbox_fail", {
         p_id: row.id,
         p_error: message,

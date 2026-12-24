@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { audienceFor, createBillingAlert, lapseAlertKey, createRecordingNotifier, notificationForAlert } from "@/modules/billing/notifier";
 import { parsePlanRow } from "@/modules/billing/plan";
+import type { StripeBilling } from "@/integrations/stripe/billing";
+import { createStrictStripeFake } from "@/integrations/stripe/fake";
 import { runBillingJob, runLapseAlerts, type BillingJobDeps, type HeartbeatStore, type LapseStore } from "@/modules/billing/job";
 import {
   BILLING_JOB_HEARTBEAT_SCOPE,
@@ -11,7 +13,7 @@ import {
 
 const RECONCILE_INTERVAL_MS = BILLING_RECONCILE_INTERVAL_MINUTES * 60_000;
 import type { OverageStore } from "@/modules/billing/overage";
-import type { RefundStore } from "@/modules/billing/refund";
+import type { RefundRow, RefundStore } from "@/modules/billing/refund";
 import type { UsageStore } from "@/modules/billing/usage";
 import type { LapsedServiceStore } from "@/modules/billing/lapsed-service";
 
@@ -72,7 +74,8 @@ function deps(over: Partial<BillingJobDeps> = {}) {
     emailPlatformAlerts: async () => ({ sent: 0, failed: 0, configured: false }),
     countUndelivered: async () => 0,
     heartbeat: hb.store,
-    stripe: null,
+    // Set up: the empty stores give it nothing to call.
+    stripe: {} as StripeBilling,
     getPlan: async () => plan(),
     notifier,
     now: () => NOW,
@@ -88,6 +91,15 @@ describe("the billing job", () => {
     expect(r.errors).toBe(0);
     expect(r.booking).toMatchObject({ tenants: 0 });
     expect(hb.writes).toEqual([{ scope: BILLING_JOB_HEARTBEAT_SCOPE, at: NOW, result: "ok" }]);
+  });
+
+  it("without Stripe the heartbeat says not_configured, never ok; a failed step still says errors (Q153)", async () => {
+    const off = deps({ stripe: null });
+    expect((await runBillingJob(off.d)).errors).toBe(0);
+    expect(off.hb.writes[0]?.result).toBe("not_configured");
+    const broken = deps({ stripe: null, countUndelivered: async () => 0, emailPlatformAlerts: async () => ({ sent: 0, failed: 1, configured: false }) });
+    await runBillingJob(broken.d);
+    expect(broken.hb.writes[0]?.result).toBe("errors:1");
   });
 
   it("one step failing does not stop the others, and the heartbeat says so", async () => {
@@ -161,9 +173,9 @@ describe("the billing job", () => {
     expect(r.errors).toBe(3);
   });
 
-  it("a notification that comes back failed (not delivered and not written down) counts as an error in the job", async () => {
+  it.each(["failed", "not_stored"] as const)("a notification that comes back %s counts as an error in the job", async (answer) => {
     const { d } = deps({
-      notifier: createRecordingNotifier("failed"),
+      notifier: createRecordingNotifier(answer),
       lapse: { listGraceOver: async () => [{ subscriptionId: "33333333-3333-4333-8333-333333333333", tenantId: "11111111-1111-4111-8111-111111111111", pastDueSince: "2026-12-01T00:00:00.000Z" }] },
     });
     const r = await runBillingJob(d);
@@ -261,6 +273,75 @@ describe("the billing job", () => {
   });
 });
 
+describe("a failed step inside a step's own summary is seen", () => {
+  const TEN = "11111111-1111-4111-8111-111111111111";
+  const boom = async (): Promise<never> => {
+    throw new Error("down");
+  };
+  const ALERT = { kind: "billing_attention", tenantId: null, subjectId: null, dedupeKey: "billing_job_errors:2026-12-20" };
+  const approved: RefundRow = {
+    id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", tenantId: TEN, state: "approved", windowEndsAt: "2026-12-15T10:00:00.000Z",
+    proposedAt: null, decidedAt: null, amountCents: 100, amountSource: "setup_line", holdReason: null, stripeRefundId: null,
+    updatedAt: "2026-12-16T00:00:00.000Z",
+    payment: { paymentIntentId: "pi_one", chargeId: "ch_one", currency: "usd", setupLineCents: 100, setupTaxCents: 0, amountCapturedCents: 100, amountRefundedCents: 0, paidAt: "2026-12-01T10:00:00.000Z", disputed: false },
+  };
+  const ended = {
+    id: "p1", tenantId: TEN, periodStart: "2026-11-01T00:00:00Z", periodEnd: "2026-12-01T00:00:00Z", usedSeconds: 60, allowanceMinutes: 100,
+    overageCentsPerMinute: 10, overageMinutes: null, overageCents: null, overageState: "open", stripeInvoiceItemId: null, stripeInvoiceId: null,
+    stripeCustomerId: null, stripeSubscriptionId: null, subscriptionStatus: "active",
+  } as unknown as Awaited<ReturnType<OverageStore["listClosable"]>>[number];
+
+  it.each<[string, () => Partial<BillingJobDeps>]>([
+    [
+      "an approved refund whose Stripe call throws",
+      () => ({
+        refund: { ...emptyRefund, listRows: async (states) => (states.includes("approved") ? [approved] : []) },
+        stripe: createStrictStripeFake({ charges: { retrieve: boom } }).stripe,
+      }),
+    ],
+    ["usage booking that fails for a business", () => ({ usage: { ...emptyUsage, listTenantsToBook: async () => [TEN], bookCalls: boom } })],
+    ["a period that cannot be closed", () => ({ overage: { ...emptyOverage, listClosable: async () => [ended], closePeriod: boom } })],
+  ])("%s: the heartbeat says errors:1 and a person is told once that day", async (_n, over) => {
+    const { d, notifier, hb } = deps(over());
+    expect((await runBillingJob(d)).errors).toBe(1);
+    expect(hb.writes[0]?.result).toBe("errors:1");
+    expect(notifier.sent).toEqual([ALERT]);
+  });
+
+  it("a failing step records billing_job_errors:<day> before the mail step", async () => {
+    const order: string[] = [];
+    const { d } = deps({
+      lapse: { listGraceOver: boom },
+      notifier: { notify: async (n) => (order.push(n.dedupeKey), "not_connected") },
+      emailPlatformAlerts: async () => (order.push("email"), { sent: 1, failed: 0, configured: true }),
+    });
+    await runBillingJob(d);
+    expect(order).toEqual(["billing_job_errors:2026-12-20", "email"]);
+  });
+
+  it("no Stripe key and no work: not_configured, no alert; mail trouble alone raises none either", async () => {
+    const off = deps({ stripe: null });
+    await runBillingJob(off.d);
+    expect(off.hb.writes[0]?.result).toBe("not_configured");
+    expect(off.notifier.sent).toEqual([]);
+    const mail = deps({ emailPlatformAlerts: async () => ({ sent: 0, failed: 1, configured: true }), countUndelivered: boom });
+    await runBillingJob(mail.d);
+    expect(mail.notifier.sent).toEqual([]);
+  });
+
+  it("an overage alert that cannot be saved is one error, not two", async () => {
+    const billing = { ...ended, overageState: "billing" as const, stripeCustomerId: "cus_one", stripeInvoiceItemId: "ii_one", stripeInvoiceId: "in_one" };
+    const { d } = deps({
+      overage: { ...emptyOverage, listInStates: async (states) => (states.length === 1 ? [billing] : []) },
+      stripe: createStrictStripeFake({ invoices: { retrieve: async () => ({ status: "void" }) as never } }).stripe,
+      notifier: createRecordingNotifier("not_stored"),
+    });
+    const r = await runBillingJob(d);
+    expect(r.overage).toMatchObject({ errors: 1 });
+    expect(r.errors).toBe(1);
+  });
+});
+
 describe("grace over: the owner and the platform admin are told once", () => {
   const SUB = "33333333-3333-4333-8333-333333333333";
   const TEN = "11111111-1111-4111-8111-111111111111";
@@ -342,7 +423,7 @@ describe("/api/jobs/billing", () => {
     vi.doMock("@/integrations/stripe/client", () => ({ getStripeBilling: () => ({ ok: false, reason: "not_configured" }) }));
     vi.doMock("@/modules/billing/plan", () => ({ getActivePlan: async () => plan() }));
     vi.doMock("@/server/config", () => ({ getConfig: async () => ({}) })); // no stored values
-    vi.doMock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+    vi.doMock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
     return import("@/app/api/jobs/billing/route");
   }
   const req = (method: string, auth?: string) =>
@@ -352,8 +433,6 @@ describe("/api/jobs/billing", () => {
     ["POST without a secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST"))],
     ["POST with a wrong secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST", "Bearer nope"))],
     ["POST with the cron secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.POST(req("POST", "Bearer cron-secret-synthetic"))],
-    ["GET without a secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.GET(req("GET"))],
-    ["GET with the job secret", (r: Awaited<ReturnType<typeof loadRoute>>) => r.GET(req("GET", "Bearer job-secret-synthetic"))],
   ])("%s gives 401 and runs nothing", async (_n, call) => {
     const route = await loadRoute();
     const res = await call(route);
@@ -367,8 +446,42 @@ describe("/api/jobs/billing", () => {
     const res = await route.POST(req("POST", "Bearer job-secret-synthetic"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ errors: 0, reconcileStale: false });
-    expect((await route.GET(req("GET", "Bearer cron-secret-synthetic"))).status).toBe(200);
-    expect(runJob).toHaveBeenCalledTimes(2);
+    expect(runJob).toHaveBeenCalledTimes(1); // tamper-ok: Q161 removed the GET run, so one run is left
+  });
+});
+
+describe("the reconcile sweep without Stripe (Q153)", () => {
+  async function sweep(mailFailed: number) {
+    vi.resetModules();
+    vi.doMock("@/integrations/stripe/client", () => ({ getStripeBilling: async () => ({ ok: false, reason: "not_configured" }) }));
+    const { runBillingReconcile } = await import("@/modules/billing/reconcile");
+    const beats: string[] = [];
+    const mail = vi.fn(async () => ({ sent: 1, failed: mailFailed, configured: true }));
+    const result = await runBillingReconcile({
+      store: {
+        listCustomers: async () => [],
+        putState: async (_scope, state) => void beats.push(state.lastResult),
+        listSubscriptionSummaries: async () => [],
+        deadStripeRows: async () => [],
+        heartbeatOf: async () => null,
+      },
+      alert: () => undefined,
+      emailPlatformAlerts: mail,
+      now: () => NOW.getTime(),
+    });
+    vi.doUnmock("@/integrations/stripe/client");
+    return { result, beats, mail };
+  }
+
+  it("says not_configured, never ok, and still emails the platform alerts", async () => {
+    const { result, beats, mail } = await sweep(0);
+    expect(result.skipped).toBe("not_configured");
+    expect(mail).toHaveBeenCalledOnce();
+    expect(beats).toEqual(["not_configured"]);
+  });
+
+  it("a failed alert email is still partial", async () => {
+    expect((await sweep(1)).beats).toEqual(["partial"]);
   });
 });
 
@@ -394,6 +507,6 @@ describe("the alert function for the webhook and reconcile code", () => {
     await createBillingAlert(rec)("refund_failed", { tenant_id: T, d4_id: "22222222-2222-4222-8222-222222222222" });
     expect(rec.sent).toHaveLength(1);
     expect(rec.sent[0]).toMatchObject({ kind: "refund_failed", subjectId: "22222222-2222-4222-8222-222222222222" });
-    await expect(createBillingAlert(createRecordingNotifier("failed"))("billing_job_stale", { job: "billing-job" })).rejects.toThrow("billing_alert_failed");
+    await expect(createBillingAlert(createRecordingNotifier("not_stored"))("billing_job_stale", { job: "billing-job" })).rejects.toThrow("billing_alert_failed");
   });
 });

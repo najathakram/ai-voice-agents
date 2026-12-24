@@ -161,6 +161,7 @@ describe("createCheckoutSession: the happy path is pinned", () => {
       ],
       clientReferenceId: TENANT,
       metadata: { tenant_id: TENANT, plan_code: "test_plan" },
+      subscriptionMetadata: { checkout_setup_price: "price_setup1" },
       successUrl: input.successUrl,
       cancelUrl: input.cancelUrl,
       allowPromotionCodes: false,
@@ -203,6 +204,8 @@ describe("createCheckoutSession: Q99 trial (plan.trial_days)", () => {
     ],
     clientReferenceId: TENANT,
     metadata: { tenant_id: TENANT, plan_code: "test_plan" },
+    // Q129/Q130: with and without a trial, the subscription carries the setup Price that was agreed.
+    subscriptionMetadata: { checkout_setup_price: "price_setup1" },
     successUrl: input.successUrl,
     cancelUrl: input.cancelUrl,
     allowPromotionCodes: false,
@@ -512,6 +515,11 @@ describe("which Stripe keys are usable", () => {
     expect(isUsableStripeKey("rk_live_abc123", "production")).toBe(true);
     expect(isUsableStripeKey("sk_live_abc123", "production")).toBe(true);
     expect(isUsableStripeKey("pk_live_abc123", "production")).toBe(false);
+  });
+
+  it("production refuses a test key", () => {
+    expect(isUsableStripeKey("sk_test_abc123", "production")).toBe(false);
+    expect(isUsableStripeKey("rk_test_abc123", "production")).toBe(false);
   });
 });
 

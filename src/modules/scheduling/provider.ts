@@ -30,8 +30,6 @@ export type ProviderOutcome<T> =
   | { kind: "unknown"; timedOut?: true; denied?: true }
   | { kind: "failed"; status?: number; reason?: string };
 
-export type ProviderKind = ProviderOutcome<never>["kind"];
-
 /**
  * What we stamp on every event we write (Google `extendedProperties.private`, provider-contracts.md section 15):
  * `rcpt_tenant` is the tenant that owns the event, `rcpt_v` the visit's `sync_version` the write was made for.

@@ -359,9 +359,9 @@ export function TodayQueue(props: TodayQueueProps) {
     });
   }
 
-  function notify(message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void }) {
+  function notify(message: string, opts?: { undo?: () => Promise<boolean>; focusAfter?: () => void; failure?: boolean }) {
     undoRef.current = opts?.undo ? { run: opts.undo, focusAfter: opts.focusAfter } : null;
-    showToast(message, Boolean(opts?.undo));
+    showToast(message, Boolean(opts?.undo), opts?.failure ? "failure" : "success");
   }
 
   function dismissToast() {
@@ -473,7 +473,8 @@ export function TodayQueue(props: TodayQueueProps) {
                   <p className="font-medium">No handled calls in the last 7 days.</p>
                 ) : (
                   <>
-                    <p className="font-medium">No calls yet.</p>
+                    {/* A stopped business's callers hear the holding line and are not stored, so "yet" would not be true. */}
+                    <p className="font-medium">{state === "stopped" ? "No calls to show." : "No calls yet."}</p>
                     {state !== "stopped" && <p className="text-sm text-muted-foreground">They appear here a few seconds after each call ends.</p>}
                   </>
                 )}

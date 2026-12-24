@@ -13,6 +13,7 @@ import {
   bellAnnouncement,
   bellButtonName,
   bellCountLabel,
+  failureText,
   notificationLine,
   relativeTime,
   showsCallBack,
@@ -59,26 +60,34 @@ function BellStatus({ loaded, unread }: { loaded: boolean; unread: number }) {
 export function NotificationBell() {
   const bell = useBell();
   const [open, setOpen] = useState(false);
+  // What a save that did not happen says, in the popover (the next time it is open, for a row that closed it).
+  const [failure, setFailure] = useState<string | null>(null);
   const now = new Date();
 
   async function openRow(id: string, wasRead: boolean) {
     setOpen(false);
     if (wasRead) return;
+    setFailure(null);
     bell.patch((s) => ({ ...s, unread: Math.max(0, s.unread - 1), items: s.items.map((i) => (i.id === id ? { ...i, read: true } : i)) }));
-    try {
-      await markRead({ tenantId: bell.tenantId, ids: [id] });
-    } finally {
-      announceAlertsChanged();
-    }
+    const r = await markRead({ tenantId: bell.tenantId, ids: [id] }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    if (!r.ok) unmark([id], r.code);
+    announceAlertsChanged();
   }
 
   async function readAll() {
+    const count = bell.unread;
+    const ids = bell.items.filter((i) => !i.read).map((i) => i.id);
+    setFailure(null);
     bell.patch((s) => ({ ...s, unread: 0, items: s.items.map((i) => ({ ...i, read: true })) }));
-    try {
-      await markAllRead({ tenantId: bell.tenantId });
-    } finally {
-      announceAlertsChanged();
-    }
+    const r = await markAllRead({ tenantId: bell.tenantId }).catch(() => ({ ok: false as const, code: "failed" as const }));
+    if (!r.ok) unmark(ids, r.code, count);
+    announceAlertsChanged();
+  }
+
+  /** The save did not happen: those alerts are unread again (a refresh that cannot reach the server keeps what is shown). */
+  function unmark(ids: string[], code: string, count = ids.length) {
+    bell.patch((s) => ({ ...s, unread: s.unread + count, items: s.items.map((i) => (ids.includes(i.id) ? { ...i, read: false } : i)) }));
+    setFailure(failureText(code));
   }
 
   return (
@@ -88,6 +97,7 @@ export function NotificationBell() {
         onOpenChange={(next) => {
           setOpen(next);
           if (next) void bell.refresh();
+          else setFailure(null);
         }}
       >
         <Popover.Trigger asChild>
@@ -120,6 +130,11 @@ export function NotificationBell() {
                 <span className="text-sm text-muted-foreground">Nothing new</span>
               )}
             </div>
+            {failure && (
+              <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">
+                {failure}
+              </p>
+            )}
             {bell.items.length === 0 ? (
               <p className="px-4 py-6 text-center text-sm text-muted-foreground">
                 {bell.loaded ? "No alerts yet. New ones show up here." : "Loading alerts"}

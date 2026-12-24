@@ -31,7 +31,7 @@ function restoreStep(reason: string): string {
   if (reason === "transfer_changed" || reason === "transfer_not_allowed") return "The transfer number is not the one last published: the owner publishes the receptionist from the app.";
   if (reason === "invalid_config") return "The stored receptionist no longer matches the current tools: the owner publishes it from the app.";
   if (reason === "tool_missing" || reason === "not_connected") return "Press Repair connection first on the business under /admin; if it still fails, the owner publishes from the app.";
-  if (reason === "tool_conflict") return "A tool at Phonic points to another address. First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press Repair connection.";
+  if (reason === "tool_conflict") return "A tool at Phonic with one of our names is of another type or points to another address. First check that no other environment (staging or production) uses the same Phonic organization, because it may need that tool. If none does, correct or delete the tool in the Phonic dashboard, then press Repair connection.";
   return "It is retried every 15 minutes; check the Phonic key on /admin/keys and the agent in the Phonic dashboard.";
 }
 
@@ -42,6 +42,10 @@ function serviceLines(kind: string, dedupeKey: string): string[] {
   }
   if (kind === "service_switch_failed") {
     if (!dedupeKey.startsWith("service_switch_failed:restore:")) {
+      // The agent was not seen off the holding line: it may have been switched by an earlier run.
+      if (dedupeKey.endsWith(":unchecked")) {
+        return [`What to do: the live agent could not be checked. If it was already switched, callers still hear the holding line; if not, it may still answer as before (its tools and texts are refused). This is retried every 15 minutes. Follow ${RUNBOOK}.`];
+      }
       return [`What to do: the live agent could not be switched to the holding line, so it may still answer as before (its tools and texts are refused). Follow ${RUNBOOK}.`];
     }
     const reason = dedupeKey.split(":")[4] ?? "unexpected";
@@ -62,6 +66,59 @@ function serviceLines(kind: string, dedupeKey: string): string[] {
     `Step 3: not before ${release}, and only once forwarding is confirmed off, release the phone number by hand. It is never released automatically.`,
     `Details: ${RUNBOOK}.`,
   ];
+}
+
+const RECORDING_REFUSAL_LINE =
+  "What to do: a caller refused the recording and it may not have been saved. Follow docs/09-operations.md, section 'A refused recording was not saved'.";
+
+/** The recording job's key for a delete still failing (Q88), or one it will not make because it cannot tell (Q124). */
+const STUCK_DELETE_LINE =
+  "What to do: a recording delete has not gone through. Follow docs/09-operations.md, section 'A refused recording was not saved', the ':delete' paragraph.";
+
+/** Q141: a dispute has an answer deadline, so the mail says where to answer it. */
+const DISPUTE_LINE =
+  "What to do: a customer disputed a payment. Open it in Stripe under Disputes (an inquiry shows under Transactions) and answer before the date shown there.";
+
+/** Alerts that say in plain words what happened and what to do, told apart by the start of the key. */
+function attentionNote(row: PlatformAlertRow): { title: string; todo: string } | null {
+  const key = row.dedupeKey;
+  if (key.startsWith("inbox_dead:")) {
+    if (key.endsWith(":many")) {
+      return {
+        title: "Calls or texts could not be saved for many businesses",
+        todo: "What to do: more than 5 businesses have the same problem today, so the cause is probably ours or the provider's. Check the provider in the Detail line first (phonic means calls, twilio means texts). The query in docs/09-operations.md, section 'Calls and texts that could not be saved', lists the businesses. No more mails come for this cause today.",
+      };
+    }
+    if (row.tenantId) {
+      return {
+        title: "A call or text could not be saved",
+        todo: "What to do: oiee stopped trying to save something for this business. In the Detail line, phonic means a call and twilio means a text. Look it up in the Phonic or Twilio dashboard for that day. If it is missing in oiee, tell the owner who called or wrote. There may be more than one: you get one mail for each business, cause and day.",
+      };
+    }
+    return {
+      title: "A call or text matches no business",
+      todo: "What to do: in the Detail line, phonic means a call and twilio means a text. Check that the number or agent belongs to a business under /admin.",
+    };
+  }
+  if (key.startsWith("trigger_failed:")) {
+    return {
+      title: "An alert could not be created",
+      todo: "What to do: something happened that should have made an alert or a text, and that step failed. The change itself was saved. Send the step name and code in the Detail line to the developer today, and look at new calls and visits by hand until it is fixed.",
+    };
+  }
+  if (key.startsWith("billing_job_errors:")) {
+    return {
+      title: "The billing job had errors",
+      todo: "What to do: open /admin and read the billing lines. If the job ended well since then, it repaired itself and there is nothing to do. If not, a refund or a minute count may be stuck: check Stripe for refunds that did not go through and send this mail to the developer.",
+    };
+  }
+  if (key.startsWith("phonic_lines_unread:")) {
+    return {
+      title: "Some lines of a call could not be read",
+      todo: "What to do: the call was saved, but one or more lines are missing from its transcript. Phonic may have changed its format. Send this mail to the developer today, and look at today's calls by hand until it is fixed. You get one mail a day for this.",
+    };
+  }
+  return null;
 }
 
 export interface PlatformAlertRow {
@@ -115,16 +172,24 @@ export async function runPlatformAlertEmails(deps: {
   const summary: PlatformEmailSummary = { sent: 0, failed: 0, configured: true };
   for (const row of rows) {
     const kind = row.kind.replace(/^platform_/, "");
+    // Q124: the delete alert shares the refusal's kind; its key ends ":delete" and it says what it is.
+    const stuckDelete = kind === "recording_refusal_not_saved" && row.dedupeKey.endsWith(":delete");
+    const note = attentionNote(row);
+    const title = note?.title ?? (stuckDelete ? "a recording delete has not gone through" : kind);
+    const head = note ? "Alert" : "Billing alert";
     const lines = [
-      `Billing alert: ${kind}`,
+      `${head}: ${title}`,
       `Business: ${row.tenantId ?? "none (platform-wide)"}`,
       `Detail: ${row.dedupeKey}`,
       `Recorded: ${row.createdAt}`,
       ...serviceLines(kind, row.dedupeKey),
+      ...(row.dedupeKey.startsWith("alert:dispute_opened:") ? [DISPUTE_LINE] : []),
+      ...(kind === "recording_refusal_not_saved" ? [stuckDelete ? STUCK_DELETE_LINE : RECORDING_REFUSAL_LINE] : []),
+      ...(note ? [note.todo] : []),
     ];
     const result = await deps.email.send({
       to: deps.to,
-      subject: `oiee billing alert: ${kind}`,
+      subject: `oiee ${head.toLowerCase()}: ${title}`,
       text: lines.join("\n"),
       html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join(""),
       idempotencyKey: row.id,

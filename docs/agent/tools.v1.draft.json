@@ -1,5 +1,5 @@
 {
-  "_status": "APPROVED BY OWNER 2026-12-14 (G1); release waits for staging keys",
+  "_status": "CHANGED 2026-12-22 (time_from, callback_number wording, check_availability description, the two speech flags), WAITING FOR THE OWNER; approved before on 2026-12-14 (G1)",
   "_version": "booking-tools.v1",
   "_drafted": "2026-12-14",
   "_decision": "docs/adr/ADR-q45-voice-booking.md",
@@ -7,15 +7,18 @@
   "tools": [
     {
       "name": "check_availability",
-      "description": "Find open visit times. Say the answer exactly. Never offer a time this tool did not give you.",
+      "description": "Find open visit times. When you called only to read the today value, say nothing from the answer, unless it asks what kind of visit. Never offer a time this tool did not give you.",
       "type": "custom_webhook",
       "execution_mode": "sync",
       "endpoint_method": "POST",
       "endpoint_url": "https://app.example.test/api/tools/check_availability",
       "endpoint_timeout_ms": 5000,
+      "require_speech_before_tool_call": true,
+      "uninterruptible": false,
       "parameters": [
         { "name": "visit_type", "type": "string", "description": "The kind of visit, using a name this tool gave you. Leave empty if the caller has not said.", "is_required": false, "location": "request_body" },
         { "name": "date_from", "type": "string", "description": "The first day the caller can do, as YYYY-MM-DD. Leave empty for the soonest times.", "is_required": false, "location": "request_body" },
+        { "name": "time_from", "type": "string", "description": "The earliest time of day the caller can do, as HH:MM in 24 hour time. Use 12:00 for the afternoon. Leave empty for any time.", "is_required": false, "location": "request_body" },
         { "name": "lang", "type": "enum", "description": "The language the caller is speaking now: en or es.", "is_required": true, "location": "request_body", "enum_values": ["en", "es"] }
       ]
     },
@@ -27,10 +30,12 @@
       "endpoint_method": "POST",
       "endpoint_url": "https://app.example.test/api/tools/book_visit",
       "endpoint_timeout_ms": 5000,
+      "require_speech_before_tool_call": true,
+      "uninterruptible": true,
       "parameters": [
         { "name": "start", "type": "string", "description": "The start of the chosen time, copied exactly from the check_availability answer.", "is_required": true, "location": "request_body" },
         { "name": "caller_name", "type": "string", "description": "The caller's name.", "is_required": true, "location": "request_body" },
-        { "name": "callback_number", "type": "string", "description": "A number to reach the caller, as they said it. Leave empty to use the number they are calling from.", "is_required": false, "location": "request_body" },
+        { "name": "callback_number", "type": "string", "description": "A number to reach the caller, as they said it. Leave empty to use the number they are calling from. If the caller wants to be called back on another number, use the callback tool with that number.", "is_required": false, "location": "request_body" },
         { "name": "site_address", "type": "string", "description": "Where the visit is, if it is at the caller's place.", "is_required": false, "location": "request_body" },
         { "name": "notes", "type": "string", "description": "What the visit is for, in a few words.", "is_required": false, "location": "request_body" },
         { "name": "caller_confirmed", "type": "boolean", "description": "True only after you read back the day, time and name and the caller clearly said yes.", "is_required": true, "location": "request_body" },
@@ -39,7 +44,7 @@
     }
   ],
   "server_limits": {
-    "check_availability": { "visit_type": "trimmed, max 80, matched case-insensitively to an active type name", "date_from": "YYYY-MM-DD, today or later in the business time zone, at most the type's booking horizon", "returns": "at most 3 slots within 14 days; data.slots[] = {start ISO-8601 UTC, say}, data.visit_type_id" },
+    "check_availability": { "visit_type": "trimmed, max 80, matched case-insensitively to an active type name", "date_from": "YYYY-MM-DD, today or later in the business time zone, at most the type's booking horizon", "time_from": "HH:MM, 24 hour, business time zone; anything else is ignored", "returns": "at most 3 slots within 14 days, none before time_from; data.slots[] = {start ISO-8601 UTC, say}, data.visit_type_id; data.today = business-local date and weekday, also on which_visit and no_slots" },
     "book_visit": { "start": "ISO-8601, must equal a slot offered on this call in the last 30 minutes", "caller_name": "trimmed, 1..120", "callback_number": "max 40, spokenToE164", "site_address": "max 240", "notes": "max 300", "caller_confirmed": "must be JSON true; anything else is needs_info with no write" }
   }
 }

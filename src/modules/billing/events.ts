@@ -10,6 +10,7 @@ import {
 } from "@/integrations/stripe/billing";
 import { getStripeBilling } from "@/integrations/stripe/client";
 import { createServiceClient } from "@/server/supabase-admin";
+import { SETUP_PRICE_METADATA, setupPriceMatches } from "./checkout";
 import { StripeInboxPayload } from "./ingest";
 import { parsePlanRow } from "./plan";
 import { deriveBillingState } from "./state";
@@ -99,6 +100,8 @@ export interface FirstPaymentArgs {
   chargeId: string | null;
   currency: string;
   setupLineCents: number | null;
+  /** The setup line before discount and tax: the database compares it with the amount the Checkout recorded. */
+  setupSubtotalCents: number | null;
   setupTaxCents: number;
   capturedCents: number;
   refundedCents: number;
@@ -257,6 +260,7 @@ export function createBillingEventStore(db: SupabaseClient = createServiceClient
         p_amount_captured_cents: a.capturedCents,
         p_amount_refunded_cents: a.refundedCents,
         p_paid_at: a.paidAt,
+        p_setup_subtotal_cents: a.setupSubtotalCents,
       });
       if (error) rpcFailure(error);
       const r = rowOf(data);
@@ -501,6 +505,9 @@ const SETUP_ITEM_MIN_LEAD_MS = 3 * 60 * 60_000;
  * therefore rides on the trial-end invoice as a subscription item, made once here (Q99). Items are read back by our own
  * metadata, so a redelivery, a retry after the idempotency key expired and a concurrent run all find the first one.
  * Too late (trial nearly over, or no longer trialing): nothing is created and staff are told, never a charge on month 2.
+ * Only for a subscription our Checkout made (Q130): one made by hand in Stripe is charged nothing.
+ * Only the amount the Checkout recorded is ever charged (Q119): a plan row whose setup Price no longer equals it creates
+ * nothing and tells staff; a later run makes the item if the Price is put back while the trial still runs.
  */
 export async function ensureSetupItem(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<string> {
   const sub = await fetched(() => ctx.stripe.subscriptions.retrieve(subscriptionId));
@@ -508,9 +515,12 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
   const plan = await ctx.store.planForSubscription(sub.id);
   if (!plan) throw new Error("subscription_not_applied");
   // Owed by what this business's Checkout recorded (set from hasPaymentHistory), never by the plan alone.
-  if (!plan.setupPriceId || (await ctx.store.checkoutSetupCents(tenantId)) <= 0) return "no_setup_fee";
+  const owed = await ctx.store.checkoutSetupCents(tenantId);
+  if (owed <= 0) return "no_setup_fee";
   // No trial on this subscription (trial_days 0): nothing to add and nothing late.
   if (sub.trialEnd == null) return "no_trial";
+  // The recorded cents are the business's, not this subscription's: only our Checkout's own subscription owes them.
+  if (!sub.metadata?.[SETUP_PRICE_METADATA]) return "not_from_checkout";
 
   // Every item, pending or already invoiced: one that was billed already means this is a late redelivery, not a gap.
   const items = await ctx.stripe.invoiceItems.list({ customerId });
@@ -521,8 +531,15 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
     await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id });
     return "setup_item_late";
   }
+  // A Stripe Price's amount and currency cannot be edited, so what is checked here is what gets billed.
+  const price = plan.setupPriceId ? await ctx.stripe.prices.retrieve(plan.setupPriceId) : null;
+  if (!price || !setupPriceMatches(price, { ...plan, setupCents: owed })) {
+    // The reason keeps this alert's key apart from a plain late one.
+    await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id, reason: "price_mismatch" });
+    return "setup_price_mismatch";
+  }
   await ctx.stripe.invoiceItems.createForPrice(
-    { customerId, subscriptionId: sub.id, priceId: plan.setupPriceId, metadata: { [SETUP_ITEM_KEY]: sub.id } },
+    { customerId, subscriptionId: sub.id, priceId: price.id, metadata: { [SETUP_ITEM_KEY]: sub.id } },
     { idempotencyKey: `setupitem:${sub.id}` },
   );
   return "setup_item_created";
@@ -584,6 +601,24 @@ async function chargeForPayment(
 /** Invoice reasons that can carry the first real charge: sign-up, a trial ending (new period), staff ending a trial early. */
 export const FIRST_PAYMENT_REASONS: readonly string[] = ["subscription_create", "subscription_cycle", "subscription_update"];
 
+/**
+ * The invoice line that is this customer's setup fee, recognised by what they agreed to, never by amount (Q129): the
+ * setup Price our Checkout put on the subscription; else the line made from our trial's setup item (its Price is the plan's
+ * of the day the item was made); else the plan's setup Price of today (a Checkout from before the metadata).
+ */
+async function findSetupLine(ctx: EventContext, invoice: StripeInvoice, customerId: string, plan: BillingPlan): Promise<StripeInvoiceLine | undefined> {
+  const priced = (priceId: string | null | undefined) => (priceId ? invoice.lines.find((l) => l.priceId === priceId) : undefined);
+  const agreed = priced(invoice.subscriptionMetadata?.[SETUP_PRICE_METADATA]);
+  if (agreed) return agreed;
+  if (invoice.lines.some((l) => l.invoiceItemId)) {
+    const items = await ctx.stripe.invoiceItems.list({ customerId });
+    const ours = new Set(items.filter((i) => i.metadata[SETUP_ITEM_KEY] === invoice.subscriptionId).map((i) => i.id));
+    const line = invoice.lines.find((l) => l.invoiceItemId && ours.has(l.invoiceItemId));
+    if (line) return line;
+  }
+  return priced(plan.setupPriceId);
+}
+
 /** Records the first payment of a subscription from its invoice. Safe to call any number of times (the RPC dedupes). */
 export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId: string): Promise<HandlerResult> {
   const invoice: StripeInvoice = await fetched(() => ctx.stripe.invoices.retrieve(invoiceId, { expandPayments: true }));
@@ -604,7 +639,7 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   const plan = await ctx.store.planForSubscription(invoice.subscriptionId);
   if (!plan) throw new Error("subscription_not_applied");
 
-  const setupLine = plan.setupPriceId ? invoice.lines.find((l) => l.priceId === plan.setupPriceId) : undefined;
+  const setupLine = await findSetupLine(ctx, invoice, invoice.customerId, plan);
   let setupLineCents: number | null = null;
   let setupTaxCents = 0;
   if (setupLine) {
@@ -633,6 +668,7 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
     chargeId: charge?.id ?? payment?.chargeId ?? null,
     currency: invoice.currency,
     setupLineCents,
+    setupSubtotalCents: setupLine?.subtotalCents ?? null,
     setupTaxCents,
     capturedCents,
     refundedCents,
@@ -652,10 +688,8 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
     }
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
-  await raisePaymentAlerts(ctx, tenantId, invoice.id, {
-    currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch",
-    held: result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null,
-  });
+  const held = result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null;
+  await raisePaymentAlerts(ctx, tenantId, invoice.id, { currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch", held });
   return { tenantId, outcome: "first_payment_recorded" };
 }
 
@@ -691,6 +725,13 @@ async function replayFacts(ctx: EventContext, tenantId: string, invoiceCurrency:
   }
   const heldNow = row.paymentId === paymentId && row.state === "held" && (row.holdReason === "setup_mismatch" || row.holdReason === "setup_line_missing");
   return { currencyMismatch: false, held: heldNow ? { d4Id: row.id, lineMissing: row.holdReason === "setup_line_missing" } : null };
+}
+
+/** The sweep's repair: the alerts of a payment recorded earlier, from our own rows. The keys dedupe, so this is repeatable. */
+export async function replayPaymentAlerts(ctx: EventContext, tenantId: string, subscriptionId: string, payment: { id: string; invoice_id: string; currency: string }): Promise<void> {
+  const plan = await ctx.store.planForSubscription(subscriptionId);
+  if (!plan) throw new Error("subscription_not_applied");
+  await raisePaymentAlerts(ctx, tenantId, payment.invoice_id, await replayFacts(ctx, tenantId, payment.currency, plan.currency, payment.id));
 }
 
 // ---------------------------------------------------------------- refunds and disputes
@@ -751,13 +792,19 @@ export async function syncRefunds(
   return { tenantId, outcome };
 }
 
+/**
+ * Marks and holds what the disputed charge paid for, then tells a person whatever the database found (Q141): a renewal
+ * charge has no payment row, a dispute can arrive before the first payment is saved, and a charge we cannot place still
+ * has Stripe's answer deadline. An early dispute leaves `billing_payments.disputed` false; stepSubmit (refund.ts) re-reads
+ * the charge and holds when Stripe reports it disputed. For an inquiry (`warning_needs_response`) Stripe's docs do not say
+ * that it does, and an inquiry can still be refunded, so a person looks at the payment before approving (docs/09).
+ */
 async function holdForDispute(ctx: EventContext, chargeId: string, disputeId: string): Promise<HandlerResult> {
   const charge = await fetched(() => ctx.stripe.charges.retrieve(chargeId));
-  if (!charge.customerId) return { tenantId: null, outcome: "no_customer" };
-  const tenantId = await ctx.store.tenantForCustomer(charge.customerId);
-  if (!tenantId) return { tenantId: null, outcome: "unknown_customer" };
-  const result = await ctx.store.holdForDispute(charge.customerId, charge.id);
-  if (result.applied) await ctx.alert("dispute_opened", { tenant_id: tenantId, charge_id: charge.id, dispute_id: disputeId });
+  const tenantId = charge.customerId ? await ctx.store.tenantForCustomer(charge.customerId) : null;
+  const result = charge.customerId && tenantId ? await ctx.store.holdForDispute(charge.customerId, charge.id) : null;
+  await ctx.alert("dispute_opened", { ...(tenantId ? { tenant_id: tenantId } : {}), charge_id: charge.id, dispute_id: disputeId });
+  if (!result) return { tenantId: null, outcome: charge.customerId ? "unknown_customer" : "no_customer" };
   return { tenantId, outcome: result.applied ? (result.held ? "held" : "disputed") : (result.reason ?? "not_applied") };
 }
 

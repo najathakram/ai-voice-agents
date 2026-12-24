@@ -1,6 +1,7 @@
-import { createECDH } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { generateVAPIDKeys } from "web-push";
 import { describe, expect, it } from "vitest";
-import { PROVIDERS, fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
+import { MANUAL_STEPS, PROVIDERS, fieldState, fieldStateText, hostingChecks, parseKeysStatus, providerChecks, saveMessage } from "@/modules/platform/keys-model";
 import { pasteUrls } from "@/modules/platform/keys-urls";
 import { runProviderTest, senderDomain, type Doer } from "@/modules/platform/secret-tests";
 
@@ -35,6 +36,25 @@ describe("Stripe test", () => {
     const r = await runProviderTest("stripe", c, reply(status));
     expect([r.ok, r.conclusive]).toEqual([ok, conclusive]);
     expect(r.message).toContain(words);
+  });
+  it.each([
+    ["sk_test_fake1234", "production"],
+    ["rk_test_fake1234", "production"],
+    ["rk_live_fake1234", "staging"],
+  ])("%s on %s is refused with the save words, without a call", async (key, appEnv) => {
+    seen.length = 0;
+    const r = await runProviderTest("stripe", { STRIPE_SECRET_KEY: key, APP_ENV: appEnv }, recording(200));
+    expect(r).toEqual({ ok: false, conclusive: true, message: saveMessage("stripe_key") });
+    expect(seen).toEqual([]);
+  });
+  it.each([
+    ["sk_live_fake1234", "production"],
+    ["sk_test_fake1234", "staging"],
+    ["rk_test_fake1234", "local"],
+  ])("%s on %s is tried as before", async (key, appEnv) => {
+    seen.length = 0;
+    expect((await runProviderTest("stripe", { STRIPE_SECRET_KEY: key, APP_ENV: appEnv }, recording(200))).ok).toBe(true);
+    expect(seen).toHaveLength(1);
   });
   it("a missing key fails without a call", async () => {
     expect((await runProviderTest("stripe", {}, throws)).message).toContain("not set");
@@ -115,9 +135,7 @@ describe("Resend test", () => {
 });
 
 describe("Push alerts card (webpush, no network)", () => {
-  const e = createECDH("prime256v1");
-  e.generateKeys();
-  const good = e.getPrivateKey().toString("base64url");
+  const good = generateVAPIDKeys().privateKey;
   const throwing: Doer = async () => {
     throw new Error("the test must not call out");
   };
@@ -170,8 +188,8 @@ describe("status, field lines and checklist", () => {
     expect(providerChecks({ ...status, tests: [{ provider: "stripe", ok: false, at: "2026-12-14T15:05:00Z" }] }, (n) => n === "STRIPE_WEBHOOK_SECRET").find((l) => l.label === "Stripe")?.state).toBe("todo");
   });
   it("hosting lines say what is missing", () => {
-    const h = { appEnv: "staging", textsLive: undefined, appBaseUrl: undefined, keyRootValid: false, cronSecretSet: true, jobSecretSet: false, alertEmailSet: true };
-    expect(hostingChecks(h).map((l) => `${l.label}:${l.state}`)).toEqual(["APP_BASE_URL:todo", "TOKEN_ENCRYPTION_KEY:todo", "CRON_SECRET:ok", "JOB_RUNNER_SECRET:todo", "PLATFORM_ALERT_EMAIL:ok"]);
+    const h = { appEnv: "staging", textsLive: undefined, appBaseUrl: undefined, keyRootValid: false, jobSecretSet: false, alertEmailSet: true };
+    expect(hostingChecks(h).map((l) => `${l.label}:${l.state}`)).toEqual(["APP_BASE_URL:todo", "TOKEN_ENCRYPTION_KEY:todo", "JOB_RUNNER_SECRET:todo", "PLATFORM_ALERT_EMAIL:ok"]);
   });
   it("the paste addresses come from APP_BASE_URL (no double slash), or are withheld", () => {
     expect(pasteUrls(undefined)).toBeNull();
@@ -186,4 +204,14 @@ describe("status, field lines and checklist", () => {
   it("refusal words never carry a value", () => {
     for (const r of ["empty", "stripe_key", "format", "key_root", "not_found", "failed"] as const) expect(saveMessage(r)).not.toMatch(/sk_(test|live)_[a-z0-9]{4}/);
   });
+});
+
+// Q134: the screen once named a secret the scheduled jobs never read, so following it left every job doing nothing.
+it("the Vault step names the two secrets the latest job_invoke reads", () => {
+  const dir = "supabase/migrations";
+  const jobInvoke = readdirSync(dir).sort().map((f) => readFileSync(`${dir}/${f}`, "utf8")).filter((sql) => sql.includes("function public.job_invoke")).at(-1)!;
+  const names = [...new Set(jobInvoke.match(/\boiee_job_[a-z_]+/g))].sort();
+  expect(names).toEqual(["oiee_job_base_url", "oiee_job_runner_secret"]);
+  const step = MANUAL_STEPS.find((s) => s.startsWith("Vault job secrets"))!;
+  for (const name of names) expect(step).toContain(name);
 });

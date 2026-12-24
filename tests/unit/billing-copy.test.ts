@@ -130,6 +130,13 @@ describe("refund wording by state (Q51 words)", () => {
     expect(text(copy("held"))).toBe("Our team needs to check your setup fee refund. You do not need to do anything. We will email you the result. ");
   });
 
+  it("held because no setup line was found and nothing is recorded to refund: no refund is mentioned", () => {
+    expect(text(copy("held", { holdReason: "setup_line_missing", refundCents: 0 }))).toBe("Our team is checking your setup fee. You don't need to do anything. ");
+    for (const over of [{ holdReason: "setup_line_missing", refundCents: 100 }, { holdReason: "setup_mismatch", refundCents: 0 }, { holdReason: null, refundCents: 0 }]) {
+      expect(text(copy("held", over)), JSON.stringify(over)).toContain("Our team needs to check your setup fee refund.");
+    }
+  });
+
   it("no setup fee paid: nothing to show", () => {
     expect(copy("not_offered")).toBeNull();
   });

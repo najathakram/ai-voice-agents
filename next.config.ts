@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { SITE_REWRITES } from "./src/lib/site-host";
 import { TURNSTILE_ORIGIN, assertTurnstileKeyForProduction } from "./src/lib/turnstile-config";
 
 assertTurnstileKeyForProduction(process.env);
@@ -45,6 +46,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   poweredByHeader: false,
+  async rewrites() {
+    return { beforeFiles: SITE_REWRITES, afterFiles: [], fallback: [] };
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

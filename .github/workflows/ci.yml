@@ -13,34 +13,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  # The required checks are `verify`, `e2e (desktop)` and `e2e (mobile)`: the small jobs at the end carry those
+  # names and pass only when every part succeeded. The parts run side by side, each with its own database.
+  checks:
+    name: checks (static, build, pgTAP)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
+    env: &env
       CI: "true"
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
       - name: Static checks
         run: |
           pnpm lint
           pnpm typecheck
           pnpm test
           pnpm check:docs
-      - name: Keep the Supabase ports out of the range used for outgoing connections
+      - &ports
+        name: Keep the Supabase ports out of the range used for outgoing connections
         run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
-      - name: Start local Supabase (synthetic data only)
+      - &supabase
+        name: Start local Supabase (synthetic data only)
         run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
-      - name: Write .env.local for the local stack
+      - &localenv
+        name: Write .env.local for the local stack
         run: node scripts/write-local-env.mjs
       - name: Build and env exposure
         run: |
@@ -48,6 +58,20 @@ jobs:
           pnpm check:env-exposure
       - name: Database isolation (pgTAP)
         run: pnpm test:rls
+
+  integration:
+    name: integration (local Supabase)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: *env
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *ports
+      - *supabase
+      - *localenv
       - name: Integration (local Supabase)
         run: pnpm test:integration
 
@@ -62,12 +86,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - *pnpm
+      - *node
+      - *install
       - name: Dependency audit (production, high and above)
         run: pnpm audit:gate
       - name: Applied migrations are never edited
@@ -77,14 +98,15 @@ jobs:
         if: github.event_name == 'pull_request'
         run: node scripts/test-tamper-check.mjs --base origin/${{ github.base_ref }}
 
-  e2e:
-    name: e2e (${{ matrix.project }})
+  browser:
+    name: browser (${{ matrix.project }}, shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         project: [desktop, mobile]
+        shard: [1, 2]
     env:
       CI: "true"
       # The browser suite runs the sign-up screens, so the build and the server both see the sign-up flag on.
@@ -92,21 +114,13 @@ jobs:
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Keep the Supabase ports out of the range used for outgoing connections
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
-      - name: Start local Supabase (synthetic data only)
-        run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
-      - name: Write .env.local for the local stack
-        run: node scripts/write-local-env.mjs
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *ports
+      - *supabase
+      - *localenv
       - name: Build
         run: pnpm build
       - name: Cache Playwright browsers
@@ -122,13 +136,48 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
       - name: E2E + accessibility (${{ matrix.project }})
-        run: pnpm exec playwright test --project=${{ matrix.project }} --trace off
+        run: pnpm exec playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2 --trace off
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report-${{ matrix.project }}
+          name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
+
+  # `if: always()` so these are never skipped: GitHub counts a skipped required check as passed. A part that failed,
+  # was cancelled, timed out or was skipped is not `success`, so the check goes red.
+  # After a failure use "Re-run failed jobs", never one shard alone: GitHub does not document what these jobs then see.
+  verify:
+    needs: [checks, integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ needs.checks.result }} ${{ needs.integration.result }}
+        run: |
+          echo "checks, integration: $RESULTS"
+          [ "$RESULTS" = "success success" ]
+
+  e2e:
+    name: e2e (${{ matrix.project }})
+    needs: browser
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, mobile]
+    steps:
+      # `needs` cannot pick one matrix leg: any failed shard, of either project, turns both e2e checks red.
+      - name: Every browser shard succeeded
+        env:
+          RESULT: ${{ needs.browser.result }}
+        run: |
+          echo "browser shards: $RESULT"
+          [ "$RESULT" = success ]

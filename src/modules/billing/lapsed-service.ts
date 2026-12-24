@@ -112,7 +112,7 @@ export async function runLapsedServiceAlerts(deps: { store: LapsedServiceStore; 
       subjectId: null,
       dedupeKey: `service_after_lapse:${business.tenantId}:${day}`,
     });
-    if (result !== "failed") summary.alerted += 1;
+    if (result !== "not_stored") summary.alerted += 1;
   }
   return summary;
 }

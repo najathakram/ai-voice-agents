@@ -216,6 +216,7 @@ describe("publishRelease", () => {
       `rpc:${SERVICE_RPC.jobLeaseRelease}`,
     ]);
     expect(names.every((n) => n.endsWith(`_${AGENT.replace(/-/g, "").slice(0, 12)}`))).toBe(true); // this business's own tools
+    expect(names.some((n) => n.startsWith("decline_recording_"))).toBe(true); // Q88: it passes the foreign tool check like the rest
     const agent = w.calls.find((c) => c.op === "agent")!.arg as { id: string; body: Record<string, unknown> };
     expect(agent.id).toBe("agent_phonic_1");
     // Publishing never touches the tool secret: PATCH is partial, so template_variables is left out entirely.
@@ -271,6 +272,20 @@ describe("publishRelease", () => {
     const w = world({ existing: { [pn("knowledge")]: { id: "k", type: "custom_context" } } });
     expect(await publishRelease(w.deps, TENANT, REL)).toEqual({ ok: false, reason: "tool_conflict" });
     expect(ops(w).some((o) => o.startsWith("create:"))).toBe(false);
+  });
+
+  it("a same-named tool of another type is a conflict before any write: never PATCHed into ours (Q94)", async () => {
+    const cases: [ReturnType<typeof storedConfig>, string, string | null][] = [
+      [liveConfig(N1), pn(TRANSFER_TOOL_NAME), N1], // a webhook tool under the transfer tool's name
+      [storedConfig(), pn("pricing"), null], // another type under one of our names, even at our own address
+    ];
+    for (const [config, name, transferTo] of cases) {
+      const ours = config.tools.find((t) => t.name === name)!;
+      const w = world({ config, transferTo, existing: { [name]: { ...ours, type: "custom_websocket", endpoint_url: `${BASE}/api/tools/pricing` } } });
+      expect(await publishRelease(w.deps, TENANT, REL, ACTOR)).toEqual({ ok: false, reason: "tool_conflict" });
+      expect(ops(w).filter((o) => o === "agent" || o.startsWith("update:") || o.startsWith("create:"))).toEqual([]);
+      expect(fns(w)).not.toContain(SERVICE_RPC.agentReleasePublishBegin);
+    }
   });
 
   it("tools are read in the project NAME the agent reports; a conflict answer on a tool write is a tool conflict, audited as push_conflict", async () => {
@@ -530,6 +545,37 @@ describe("Phonic client writes (fetch seam)", () => {
     // an empty key is "not configured" through the same path as a missing one
     expect(await c.getAgent("a")).toEqual({ ok: false, reason: "not_configured" });
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("Q154: the two speech flags reach Phonic on create and on update", () => {
+  const FLAGS = ["require_speech_before_tool_call", "uninterruptible"] as const;
+  const stored = () => storedConfig().tools as unknown as Record<string, unknown>[];
+  const updates = (w: ReturnType<typeof world>) => w.calls.filter((c) => c.op.startsWith("update:")).map((c) => (c.arg as { tool: Record<string, unknown> }).tool);
+
+  it("a publish writes again every tool Phonic holds without the flags", async () => {
+    const existing = Object.fromEntries(stored().map((t) => [t.name as string, Object.fromEntries(Object.entries(t).filter(([k]) => !(FLAGS as readonly string[]).includes(k)))]));
+    const w = world({ existing });
+    expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
+    expect(updates(w)).toEqual(stored());
+    for (const t of updates(w)) for (const f of FLAGS) expect(typeof t[f], `${t.name as string}.${f}`).toBe("boolean");
+  });
+
+  it.each(FLAGS)("a publish writes the one tool whose %s differs", async (flag) => {
+    const lead = stored().find((t) => t.name === pn("lead"))!;
+    const w = world({ existing: { [pn("lead")]: { ...lead, [flag]: !lead[flag] } } });
+    expect((await publishRelease(w.deps, TENANT, REL)).ok).toBe(true);
+    expect(updates(w)).toEqual([lead]);
+  });
+
+  it("the client sends both flags in the create body and in the update body", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const client = createPhonicClient({ apiKey: "k", fetch: (async (_url: string, init?: RequestInit) => (bodies.push(JSON.parse(String(init?.body))), Response.json({}))) as unknown as typeof fetch });
+    const emergency = allToolDefinitions(BASE).find((t) => t.name === "emergency")!;
+    await client.createTool("main", { ...emergency });
+    await client.updateTool("tool_1", { ...emergency });
+    expect(bodies).toHaveLength(2);
+    for (const body of bodies) expect(body).toMatchObject({ require_speech_before_tool_call: false, uninterruptible: true });
   });
 });
 

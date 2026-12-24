@@ -2,7 +2,7 @@
  * P61 web push, against the LOCAL Supabase stack with a FAKE push service (nothing leaves the machine): the worker
  * claims the push channel, sends, finishes the row, drops dead endpoints, and an old build never claims a push row.
  */
-import { createECDH } from "node:crypto";
+import { generateVAPIDKeys } from "web-push";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { deliverNotificationsBatch } from "@/modules/notifications/deliver";
 import { listCouldNotDeliver } from "@/modules/notifications/queries";
@@ -19,9 +19,7 @@ let owner: Awaited<ReturnType<typeof createMemberSession>>;
 let n = 0;
 const EP = (name: string) => `https://fcm.googleapis.com/fcm/send/synthetic-${name}-${process.pid}`;
 
-const ecdh = createECDH("prime256v1");
-ecdh.generateKeys();
-const vapid = { publicKey: ecdh.getPublicKey().toString("base64url"), privateKey: ecdh.getPrivateKey().toString("base64url"), subject: "https://app.example.test" };
+const vapid = { ...generateVAPIDKeys(), subject: "https://app.example.test" };
 
 const deps = (push: FakePush | null) => ({
   email: new FakeEmail(),
@@ -55,9 +53,15 @@ describe("push deliveries", () => {
     expect((await subscribe(EP("old"))).data).toMatchObject({ ok: true });
     await urgent();
     // What a build from before P61 sends: no channel list.
-    const claimed = await db.rpc("notification_deliveries_claim_service", { p_limit: 100 });
-    expect(claimed.error).toBeNull();
-    const mine = (claimed.data as { tenant_id: string; channel: string }[]).filter((d) => d.tenant_id === t.tenantId);
+    // At most 100 rows per claim across every business, oldest first: claim until ours comes back.
+    let mine: { tenant_id: string; channel: string }[] = [];
+    for (let i = 0; i < 30 && mine.length === 0; i += 1) {
+      const claimed = await db.rpc("notification_deliveries_claim_service", { p_limit: 100 });
+      expect(claimed.error).toBeNull();
+      const rows = claimed.data as { tenant_id: string; channel: string }[];
+      mine = rows.filter((d) => d.tenant_id === t.tenantId);
+      if (rows.length === 0) break;
+    }
     expect(mine.map((d) => d.channel)).toEqual(["email"]);
     expect(await pushRows()).toMatchObject([{ status: "waiting" }]);
   });

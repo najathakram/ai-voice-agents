@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EmailMessage, EmailProvider, EmailResult } from "@/integrations/email/provider";
+import { notificationForAlert } from "@/modules/billing/notifier";
 import { PLATFORM_ALERT_EMAIL_LIMIT, runPlatformAlertEmails, type PlatformAlertRow, type PlatformAlertStore } from "@/modules/billing/platform-alerts";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -80,6 +81,61 @@ describe("platform billing alert emails", () => {
     expect(mail.subject).toBe("oiee billing alert: billing_attention");
     expect(mail.text).toBe(`Billing alert: billing_attention\nBusiness: ${TENANT}\nDetail: alert:duplicate_payment:1\nRecorded: 2026-12-20T10:00:00+00:00`);
     expect(mail.html).toContain(TENANT);
+  });
+
+  it("a dispute mail says what to do, since there is a deadline", async () => {
+    const { dedupeKey } = notificationForAlert("dispute_opened", { tenant_id: TENANT, charge_id: "ch_1", dispute_id: "dp_1" });
+    const s = fakeStore([row(1, { dedupeKey })]);
+    const m = fakeEmail(SENT);
+    await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO });
+    expect(m.sent[0]!.text).toContain(
+      "\nWhat to do: a customer disputed a payment. Open it in Stripe under Disputes (an inquiry shows under Transactions) and answer before the date shown there.",
+    );
+  });
+
+  it.each<[string, string | null, string, string]>([
+    [
+      `inbox_dead:phonic:snapshot_rejected_23514:2026-12-20:${TENANT}`,
+      TENANT,
+      "A call or text could not be saved",
+      "What to do: oiee stopped trying to save something for this business. In the Detail line, phonic means a call and twilio means a text. Look it up in the Phonic or Twilio dashboard for that day. If it is missing in oiee, tell the owner who called or wrote. There may be more than one: you get one mail for each business, cause and day.",
+    ],
+    [
+      "inbox_dead:phonic:snapshot_rejected_23514:2026-12-20:many",
+      null,
+      "Calls or texts could not be saved for many businesses",
+      "What to do: more than 5 businesses have the same problem today, so the cause is probably ours or the provider's. Check the provider in the Detail line first (phonic means calls, twilio means texts). The query in docs/09-operations.md, section 'Calls and texts that could not be saved', lists the businesses. No more mails come for this cause today.",
+    ],
+    [
+      "inbox_dead:twilio:dead:2026-12-20",
+      null,
+      "A call or text matches no business",
+      "What to do: in the Detail line, phonic means a call and twilio means a text. Check that the number or agent belongs to a business under /admin.",
+    ],
+    [
+      "trigger_failed:calls_notify:42P01:2026-12-20",
+      null,
+      "An alert could not be created",
+      "What to do: something happened that should have made an alert or a text, and that step failed. The change itself was saved. Send the step name and code in the Detail line to the developer today, and look at new calls and visits by hand until it is fixed.",
+    ],
+    [
+      "phonic_lines_unread:2026-12-20",
+      null,
+      "Some lines of a call could not be read",
+      "What to do: the call was saved, but one or more lines are missing from its transcript. Phonic may have changed its format. Send this mail to the developer today, and look at today's calls by hand until it is fixed. You get one mail a day for this.",
+    ],
+    [
+      "billing_job_errors:2026-12-20",
+      null,
+      "The billing job had errors",
+      "What to do: open /admin and read the billing lines. If the job ended well since then, it repaired itself and there is nothing to do. If not, a refund or a minute count may be stuck: check Stripe for refunds that did not go through and send this mail to the developer.",
+    ],
+  ])("a %s alert says in plain words what happened and what to do", async (dedupeKey, tenantId, title, todo) => {
+    const s = fakeStore([row(1, { dedupeKey, tenantId })]);
+    const m = fakeEmail(SENT);
+    await runPlatformAlertEmails({ store: s.store, email: m.email, to: TO });
+    expect(m.sent[0]!.subject).toBe(`oiee alert: ${title}`);
+    expect(m.sent[0]!.text).toBe(`Alert: ${title}\nBusiness: ${tenantId ?? "none (platform-wide)"}\nDetail: ${dedupeKey}\nRecorded: 2026-12-20T10:00:00+00:00\n${todo}`);
   });
 
   it("asks only for kinds the platform admin is an audience for, never the owner-only ones", async () => {

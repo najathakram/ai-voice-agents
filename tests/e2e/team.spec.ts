@@ -79,6 +79,35 @@ test("the owner sees the team, changes a role with Undo, and removes someone wit
   await expect.poll(async () => (await db().from("memberships").select("active").eq("user_id", extra.userId).single()).data?.active).toBe(true);
 });
 
+test("Q127: the remove confirmation warns that a person in Scheduling stays bookable, and a person already removed gets an honest message", async ({ page }) => {
+  const booked = await createMemberSessionCreds(db(), world.tenantId, "staff", `Booked ${world.suffix}`);
+  const plain = await createMemberSessionCreds(db(), world.tenantId, "staff", `Plain ${world.suffix}`);
+  const { error } = await db().from("staff").insert({ tenant_id: world.tenantId, user_id: booked.userId, name: `Booked ${world.suffix}` });
+  expect(error).toBeNull();
+  await open(page, "owner", "/settings/team");
+  const dialog = page.getByRole("dialog");
+  const bookable = "They can still be booked for visits until you make them inactive in Scheduling.";
+
+  await memberRow(page, `Plain ${world.suffix}`).getByRole("button", { name: /^Remove/ }).click();
+  await expect(dialog).toContainText("loses access");
+  await expect(dialog).not.toContainText("booked for visits");
+  await dialog.getByRole("button", { name: /^Keep/ }).click();
+
+  await memberRow(page, `Booked ${world.suffix}`).getByRole("button", { name: /^Remove/ }).click();
+  await expect(dialog).toContainText(bookable);
+  await expect(dialog.getByRole("button", { name: "Remove", exact: true })).toBeInViewport({ ratio: 1 });
+  await expectNoSeriousA11yViolations(page);
+  await test.info().attach("remove-confirmation", { body: await page.screenshot(), contentType: "image/png" });
+  await dialog.getByRole("button", { name: /^Keep/ }).click();
+
+  // Someone else removes Plain while this page is open.
+  expect((await db().from("memberships").update({ active: false }).eq("tenant_id", world.tenantId).eq("user_id", plain.userId)).error).toBeNull();
+  await memberRow(page, `Plain ${world.suffix}`).getByRole("button", { name: /^Remove/ }).click();
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("alert").getByText("This person is no longer on the team, or your own access changed. The list now shows the latest.")).toBeVisible();
+  await expect(memberRow(page, `Plain ${world.suffix}`)).toHaveCount(0);
+});
+
 test("the only owner cannot be demoted or removed, and the page says why", async ({ page }) => {
   await open(page, "owner", "/settings/team");
   const row = memberRow(page, `owner ${world.suffix}`);
@@ -98,7 +127,7 @@ test("a manager reads the team and is told only an owner can change it; staff ge
   await expect(page.getByRole("link", { name: /Team/ })).toHaveCount(0);
 });
 
-test("invite a new person, they follow the link, press Join, and land in the business", async ({ page, browser }) => {
+test("invite a new person, they follow the link, press Join, and land in the business", async ({ page, browser, request }) => {
   const email = `invitee-${world.suffix}-${test.info().project.name}@synthetic.test`;
   await open(page, "owner", "/settings/team");
   await page.getByRole("button", { name: "Invite someone" }).click();
@@ -122,7 +151,13 @@ test("invite a new person, they follow the link, press Join, and land in the bus
   const { data: inv } = await db().from("invitations").select("id").eq("tenant_id", world.tenantId).eq("email", email).single();
   const invitee = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const p = await invitee.newPage();
-  await p.goto(await confirmPath(db(), email, "magiclink", inv!.id as string));
+  const link = await confirmPath(db(), email, "magiclink", inv!.id as string);
+  // A mail scanner opens links before the person does (HEAD runs GET too): that must not use the link.
+  expect((await request.head(link)).status()).toBe(200);
+  expect((await request.get(link)).status()).toBe(200);
+  await p.goto(link);
+  await expectNoSeriousA11yViolations(p);
+  await p.getByRole("button", { name: "Continue" }).click();
   await expect(p).toHaveURL(/\/join$/);
   await expect(p.getByRole("heading", { level: 1, name: "Join a business" })).toBeVisible();
   await expect(p.getByTestId("join-invitations")).toContainText("You will join as a manager.");

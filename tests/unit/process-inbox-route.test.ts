@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 const processInboxBatch = vi.fn((options: { batch?: number; leaseSeconds?: number }) => Promise.resolve(options && { claimed: 0 }));
 vi.mock("@/modules/calls/process", () => ({ processInboxBatch: (o: { batch?: number; leaseSeconds?: number }) => processInboxBatch(o) }));
-vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic", CRON_SECRET: "cron-secret-synthetic" }) }));
+vi.mock("@/server/env", () => ({ serverEnv: () => ({ JOB_RUNNER_SECRET: "job-secret-synthetic" }) }));
 
 const route = await import("@/app/api/jobs/process-inbox/route");
 

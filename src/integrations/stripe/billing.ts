@@ -51,6 +51,8 @@ export interface CheckoutSessionParams {
   allowPromotionCodes: false;
   /** A Stripe subscription trial (`subscription_data.trial_period_days`, 1 or more). Absent: no trial and no `subscription_data`. */
   trialPeriodDays?: number;
+  /** Metadata for the Subscription this session creates (`subscription_data.metadata`); the session's own `metadata` is not copied to it. */
+  subscriptionMetadata?: Record<string, string>;
 }
 
 export interface StripeCheckoutSession {
@@ -70,6 +72,7 @@ export interface StripeSubscription {
   customerId: string;
   status: string;
   pauseCollection: boolean;
+  /** Ends when the current period does: Stripe's flag, or a cancel_at not later than that (Q140). */
   cancelAtPeriodEnd: boolean;
   /** Unix seconds. */
   canceledAt: number | null;
@@ -78,6 +81,7 @@ export interface StripeSubscription {
   currentPeriodEnd: number | null;
   /** Unix seconds; null when the subscription has no trial. */
   trialEnd?: number | null;
+  metadata?: Record<string, string>;
   priceIds: string[];
   created: number;
 }
@@ -85,6 +89,8 @@ export interface StripeSubscription {
 export interface StripeInvoiceLine {
   id: string;
   priceId: string | null;
+  /** The invoice item that generated the line (`parent.invoice_item_details.invoice_item`); null for a subscription line. */
+  invoiceItemId?: string | null;
   /** The line's amount as Stripe reports it (`amount`). */
   amountCents: number;
   /** Before discounts and taxes. */
@@ -105,6 +111,8 @@ export interface StripeInvoice {
   id: string;
   customerId: string | null;
   subscriptionId: string | null;
+  /** The subscription's metadata as it was when the invoice was made (Stripe's snapshot). */
+  subscriptionMetadata?: Record<string, string> | null;
   status: string | null;
   billingReason: string | null;
   currency: string;

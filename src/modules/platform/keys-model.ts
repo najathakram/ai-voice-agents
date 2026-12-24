@@ -34,7 +34,7 @@ export const PROVIDERS: readonly ProviderDef[] = [
     required: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     testNote: "Reads the account the key belongs to. The webhook secret is proved by the first real event.",
     fields: [
-      { name: "STRIPE_SECRET_KEY", label: "Secret key", hint: "Starts sk_test_ (rk_test_ for a restricted key). A live key is accepted in production only.", secret: true },
+      { name: "STRIPE_SECRET_KEY", label: "Secret key", hint: "Production takes a live key only (starts sk_live_ or rk_live_). Everywhere else takes a test key only (starts sk_test_ or rk_test_).", secret: true },
       { name: "STRIPE_WEBHOOK_SECRET", label: "Webhook signing secret", hint: "Starts whsec_. Shown once when you add the endpoint in Stripe.", secret: true },
     ],
   },
@@ -139,7 +139,7 @@ export function saveMessage(reason: SaveRefusal | "forbidden"): string {
     case "empty":
       return "Type a value first.";
     case "stripe_key":
-      return "That is not a Stripe key this environment may use. Outside production only test keys (sk_test_ or rk_test_) are accepted.";
+      return "This key cannot be used here. Production needs a live key (starts sk_live_ or rk_live_). Everywhere else needs a test key (starts sk_test_ or rk_test_). Nothing was saved.";
     case "format":
       return "That value does not look right for this field. Check the hint under it.";
     case "key_root":
@@ -161,7 +161,6 @@ export interface HostingFacts {
   textsLive: string | undefined;
   appBaseUrl: string | undefined;
   keyRootValid: boolean;
-  cronSecretSet: boolean;
   jobSecretSet: boolean;
   alertEmailSet: boolean;
 }
@@ -190,7 +189,6 @@ export function hostingChecks(h: HostingFacts): CheckLine[] {
   return [
     yes(Boolean(h.appBaseUrl), "APP_BASE_URL", h.appBaseUrl ?? "", "Not set. Every address below is built from it, and Twilio signatures are checked against it."),
     yes(h.keyRootValid, "TOKEN_ENCRYPTION_KEY", "Valid (32 bytes)", "Missing or not 32 bytes of base64. Keys cannot be saved without it."),
-    yes(h.cronSecretSet, "CRON_SECRET", "Set", "Not set. The hosting scheduler cannot call the job routes."),
     yes(h.jobSecretSet, "JOB_RUNNER_SECRET", "Set", "Not set. Jobs run by the database cannot call the app."),
     yes(h.alertEmailSet, "PLATFORM_ALERT_EMAIL", "Set", "Not set. Billing alerts are not emailed."),
   ];
@@ -207,5 +205,5 @@ export function readOnlyLines(h: HostingFacts): { label: string; value: string }
 export const MANUAL_STEPS: readonly string[] = [
   "Apply all database migrations before deploying this code. Without the platform_secrets table every provider path fails.",
   "Supabase Auth, custom SMTP: set it on the hosted project so invitations and sign-in links reach people outside your team.",
-  "Vault job secrets: create job_runner_secret in the Supabase Vault with the same value as JOB_RUNNER_SECRET (see docs/09-operations.md).",
+  "Vault job secrets: in the Supabase Vault, create oiee_job_base_url (this app's https address, no path) and oiee_job_runner_secret (the same value as JOB_RUNNER_SECRET); the scheduled jobs need both (see docs/09-operations.md).",
 ];

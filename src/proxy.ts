@@ -5,9 +5,9 @@ import { NextResponse, type NextRequest } from "next/server";
 export async function proxy(request: NextRequest) {
   // The oiee.io marketing site needs no session: serve it before any Supabase call.
   const site = decideSiteRoute(request.headers.get("host"), request.nextUrl.pathname, request.nextUrl.search);
-  if (site.kind === "rewrite") return NextResponse.rewrite(new URL(site.pathname, request.url));
   if (site.kind === "redirect") return NextResponse.redirect(site.url);
-  if (site.kind === "pass") return NextResponse.next();
+  // Site pages pass too: next.config's rewrites() maps them (SITE_REWRITES).
+  if (site.kind === "rewrite" || site.kind === "pass") return NextResponse.next();
   return await updateSession(request);
 }
 

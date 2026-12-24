@@ -35,7 +35,6 @@ export async function loadKeysPage(): Promise<KeysPage | null> {
     textsLive: env.TEXTS_LIVE,
     appBaseUrl: env.APP_BASE_URL,
     keyRootValid: keyRootValid(env.TOKEN_ENCRYPTION_KEY),
-    cronSecretSet: Boolean(env.CRON_SECRET),
     jobSecretSet: Boolean(env.JOB_RUNNER_SECRET),
     alertEmailSet: Boolean(env.PLATFORM_ALERT_EMAIL),
   };

@@ -1,6 +1,7 @@
+import { isUsableStripeKey } from "@/integrations/stripe/client";
 import type { PlatformSecretName } from "@/server/config";
 import { vapidPublicKey } from "@/modules/notifications/vapid";
-import type { ProviderId } from "./keys-model";
+import { saveMessage, type ProviderId } from "./keys-model";
 
 /**
  * Test connection: ONE harmless authenticated read per provider, never a charge, a text, a call or an email. Plain fetch
@@ -17,7 +18,7 @@ export interface TestResult {
   conclusive: boolean;
   message: string;
 }
-export type Creds = Partial<Record<PlatformSecretName, string>> & { keyRootValid?: boolean };
+export type Creds = Partial<Record<PlatformSecretName, string>> & { keyRootValid?: boolean; APP_ENV?: string };
 export type Doer = (url: string, init: { headers: Record<string, string> }) => Promise<{ status: number; json: () => Promise<unknown> }>;
 
 /** The default: real fetch with a timeout and no caching. */
@@ -38,6 +39,8 @@ const body = async (r: { json: () => Promise<unknown> }): Promise<Record<string,
 
 async function stripe(c: Creds, doer: Doer): Promise<TestResult> {
   if (!c.STRIPE_SECRET_KEY) return fail("The Stripe secret key is not set.");
+  // The app would not use this key, so it cannot pass: the same rule and words as Save.
+  if (!isUsableStripeKey(c.STRIPE_SECRET_KEY, c.APP_ENV ?? "local")) return fail(saveMessage("stripe_key"));
   const r = await doer("https://api.stripe.com/v1/account", { headers: { Authorization: `Bearer ${c.STRIPE_SECRET_KEY}` } });
   if (r.status === 200) return pass("Stripe accepted the secret key. The webhook secret is proved by the first real event.");
   if (r.status === 401) return fail("Stripe refused the secret key. Check it was copied whole.");

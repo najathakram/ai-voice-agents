@@ -39,7 +39,7 @@ interface Paid {
 }
 
 /** A business that paid `paidAgoHours` ago: customer, checkout terms, subscription and first payment, all through the RPCs. */
-async function paid(label: string, o: { paidAgoHours: number; terms: number; line: number | null; tax?: number }): Promise<Paid> {
+async function paid(label: string, o: { paidAgoHours: number; terms: number; line: number | null; tax?: number; subtotal?: number }): Promise<Paid> {
   const tenant = await createTenant(db, label);
   tenants.push(tenant);
   const n = `${label}${run}${tenants.length}`;
@@ -66,7 +66,7 @@ async function paid(label: string, o: { paidAgoHours: number; terms: number; lin
     p_stripe_customer_id: `cus_${n}`, p_stripe_subscription_id: `sub_${n}`, p_stripe_invoice_id: `in_${n}`,
     p_payment_intent_id: `pi_${n}`, p_charge_id: `ch_${n}`, p_currency: "usd", p_setup_line_cents: o.line,
     p_setup_tax_cents: o.tax ?? 0, p_amount_captured_cents: (o.line ?? 0) + (o.tax ?? 0) + 29_900, p_amount_refunded_cents: 0,
-    p_paid_at: paidAt.toISOString(),
+    p_paid_at: paidAt.toISOString(), ...(o.subtotal === undefined ? {} : { p_setup_subtotal_cents: o.subtotal }),
   });
   expect(error).toBeNull();
   return { tenant, n, refundId: (data as { d4_id: string }).d4_id, paidAt };
@@ -154,7 +154,7 @@ describe("approved -> submitted", () => {
 
   async function approved(label: string) {
     // A recorded setup line after a discount (29,950) plus its tax (1,500); the plan row says 45,600 and 59,900 was never paid.
-    const p = await paid(label, { paidAgoHours: 336 + 24, terms: 59_900, line: 29_950, tax: 1_500 });
+    const p = await paid(label, { paidAgoHours: 336 + 24, terms: 59_900, line: 29_950, tax: 1_500, subtotal: 59_900 });
     // Fixture: the person's approval (billing_approve_refund needs a platform admin session) is a direct service write.
     const { error } = await db.from("setup_fee_refunds").update({ state: "approved" }).eq("id", p.refundId);
     expect(error).toBeNull();
@@ -249,6 +249,17 @@ describe("what Checkout recorded decides the D4 row, not today's plan row (prici
     await db.from("billing_plans").update({ setup_cents: 0 }).eq("active", true);
     expect((await refundRow(a.refundId)).state).toBe("eligible");
     expect((await refundRow(b.refundId)).state).toBe("not_offered");
+  });
+
+  it("Q132: a setup line of another amount is recorded held setup_mismatch, and no job step proposes or refunds it", async () => {
+    const p = await paid("d4m", { paidAgoHours: 336 + 24, terms: 59_900, line: 60_000 }); // window over: eligible would be proposed
+    expect(await refundRow(p.refundId)).toMatchObject({ state: "held", hold_reason: "setup_mismatch" });
+    const fake = createStrictStripeFake();
+    const { d } = deps({ stripe: fake.stripe });
+    await stepEligible(d, emptyRefundSummary());
+    await stepSubmit(d, emptyRefundSummary());
+    expect((await refundRow(p.refundId)).state).toBe("held");
+    expect(fake.callsOf("refunds.create")).toHaveLength(0);
   });
 });
 

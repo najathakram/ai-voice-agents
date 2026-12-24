@@ -1,6 +1,6 @@
 # Lessons archive
 
-Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053. Archived 2026-12-12: L-028 (0 citations, guarded by the repo's Node-only helpers), L-054 (1 citation, guarded by tests/integration/measurement.test.ts), L-039 (3 citations, guarded by `heldInSlice` and `slice_matched` tests) and L-043 (3 citations, guarded by tests/e2e/helpers-title.spec.ts), for the launch rounds' L-068 to L-071. Archived 2026-12-18: L-086 (2 citations, guarded by tests/e2e/appointments.spec.ts) and L-073 (2 citations, guarded by tests/unit/release-check.test.ts), both suggested by PRs 147 and 148, L-087 and L-088 and L-089 and L-091 (0 citations each, guarded by their named tests), for PR 145 to 149's L-094 to L-099. Archived 2026-12-21: L-067 (2 citations, guarded by supabase/tests/database/026_launch_c_claim_skips.test.sql), for PR 151's L-102. L-074 (3 citations, guarded by tests/integration/calls-export.test.ts), for PR 157's L-103.
+Entries moved out of LESSONS.md whole and verbatim when the register hits its cap. Archived 2026-12-11: L-002 (0 citations outside the register, guarded by tests/unit/route-access.test.ts); L-024 (0 citations, guarded by tests/e2e/refresh.spec.ts); L-030 (0 citations, guarded by scripts/test-process-gate.sh); L-004 (1 citation, guarded by tests/e2e/screenshots.spec.ts) and L-009 (1 citation, guarded by tests/unit/safe-redirect.test.ts), for S5's L-046 and L-047 (L-044 and L-045 are S4's); L-029 (guarded by the .npmrc comment and PROCESS.md section 5), for P26's L-048; L-035 (0 citations, guarded by pgTAP 004c and tests/e2e/customers-bugs1.spec.ts) and L-031 (1 citation, guarded by playwright.config.ts and tests/e2e/helpers.ts), for S4's L-044 and L-045; L-023 (0 citations, guarded by the SWARM.md gates), for S4's L-049; L-011 (0 citations, guarded by git status before every commit) and L-007 (1 citation, guarded by the scoped pgTAP counts in 001/002), for S3's L-051 and L-052; L-001 (2 citations, guarded by typecheck and the package.json diff), for P2's L-057. L-045 (1 citation, guarded by randomUUID ids in tests/support/fake-email.ts and fake-sms.ts), for P32's L-058. L-022 (2 citations, guarded by tests/e2e/today-race.spec.ts), for S7's L-053. Archived 2026-12-12: L-028 (0 citations, guarded by the repo's Node-only helpers), L-054 (1 citation, guarded by tests/integration/measurement.test.ts), L-039 (3 citations, guarded by `heldInSlice` and `slice_matched` tests) and L-043 (3 citations, guarded by tests/e2e/helpers-title.spec.ts), for the launch rounds' L-068 to L-071. Archived 2026-12-18: L-086 (2 citations, guarded by tests/e2e/appointments.spec.ts) and L-073 (2 citations, guarded by tests/unit/release-check.test.ts), both suggested by PRs 147 and 148, L-087 and L-088 and L-089 and L-091 (0 citations each, guarded by their named tests), for PR 145 to 149's L-094 to L-099. Archived 2026-12-21: L-067 (2 citations, guarded by supabase/tests/database/026_launch_c_claim_skips.test.sql), for PR 151's L-102. L-074 (3 citations, guarded by tests/integration/calls-export.test.ts), for PR 157's L-103. Archived 2026-12-22: L-084 (3 citations, guarded by supabase/tests/database/036_p55_contact_delete_records.test.sql and tests/integration/customers-delete.test.ts) and L-075 (4 citations, guarded by pgTAP 032), for PR 152's L-104 and L-105. L-069 (5 citations, guarded by tests/integration/scheduling-contact-locks.test.ts), for PR 168's L-106.
 
 ## L-002 security: route prefixes must end at a path boundary
 - Symptom: public `/api/health` also matched `/api/healthz-admin`.
@@ -355,3 +355,90 @@ Archived 2026-12-17 (Q95/Q96 PR): L-049 (guarded by the networkidle wait in test
 - Root cause: the list (25 rows) and the export (500 rows) share fetchCallsPage; the new lookup was sized for the list only.
 - Lesson: before adding a join or lookup to a shared reader, list every caller and its page size; keep the extra read with the caller that shows it, or batch an `in()` list to 200 ids or fewer; test the largest caller.
 - Guard: tests/integration/calls-export.test.ts "520 calls linked to 520 different customers"; queryCallsPage vs fetchCallsPage(withNames=false) in src/modules/calls/queries.ts.
+
+## L-075 domain: a time shown as when something happened must be written by the thing that happened
+- Symptom: PR 51 review: /admin showed "Paused, since Nov 13" for a sender the breaker paused that day; the page showed `text_senders.updated_at`.
+- Root cause: `private.text_breaker_check` sets state and reason but not updated_at, and no trigger maintains it; the column meant "last configured", not "paused at".
+- Lesson: before showing a timestamp as the time of an event, find every writer of that event and confirm each one sets that column (or a trigger does); otherwise show no time. Test it through the real writer, not a direct UPDATE.
+- Guard: pgTAP 032 asserts the exact four-key set of platform_paused_senders (no time); the reviewer repro ran the real breaker.
+
+## L-084 domain: a delete by owner checks the owner at both ends of every link, listed from the database
+- Symptom: PR 96 failed review twice: deleting one customer removed another customer's visit, then (after the fix) another customer's call records and safety alerts, and one shape could never be deleted because a surviving note pointed at a deleted job.
+- Root cause: rows were collected by following links (call, job, conversation id, phone number) without asking whose row was at the other end; merge followed by unmerge leaves such mixed links. Each fix closed the case that was found, not the class.
+- Lesson: before writing or fixing a delete, list every foreign key into each deleted table from pg_constraint, plus every match on something other than the owner id, and give each a verdict: taken by owner, link cleared, parent kept blank, or cascade. Test merge, act, unmerge, delete in both directions.
+- Guard: supabase/tests/database/036_p55_contact_delete_records.test.sql; tests/integration/customers-delete.test.ts; the per-key list in the PR 96 description.
+
+## L-069 domain: a transaction that updates a row twice locks that row's parents first
+- Symptom: PR 36 review: two Google sync writers deadlocked with confirm, move and hold on the same customer (40P01), in forced-overlap runs on a scratch stack.
+- Root cause: the second update of a visit in one transaction re-checks its foreign keys and takes KEY SHARE on the customer after the visit, the reverse of the house order (L-017).
+- Lesson: count the implicit foreign-key locks too: a function that touches a row twice, or inserts a child, locks the parents first through the shared ordered lock, and a forced-overlap test with a session holding each row proves the order.
+- Guard: tests/integration/scheduling-contact-locks.test.ts (confirm against hold and merge); the two sync writers are task Q33.
+
+## L-065 tooling: a GET route whose catch answers everything must go dynamic before its try
+- Symptom (PR 22 CI e2e): the Google callback answered 500 "Internal Server Error" to every request; the build listed it as `○` (static) and the server logged "couldn't be rendered statically because it used IO that was not cached".
+- Root cause: with cacheComponents, Next runs a GET route at build time and marks it dynamic by throwing from the first dynamic call (cookies(), connection(), a request read). The handler wrapped everything in `try { ... } catch { return done(...) }`, so the catch swallowed that signal and the build saved a static answer that then failed at runtime. Unit and integration tests call the handler directly and never see the build.
+- Lesson: in a GET route handler, `await connection()` (or read the request) BEFORE any try whose catch answers every error; check `next build`'s route list shows `ƒ` for every route that reads cookies or a session.
+- Guard: tests/unit/dynamic-get-routes.test.ts (every GET route with a `catch {` touches connection() or the request before that try; red on the B8 callback before the fix).
+
+Archived 2026-12-23 (records through PR 199): L-093, L-095, L-096, L-098, L-100, L-102, L-105, each with 0 citations outside the register and guarded by the test its Guard line names, for L-108 to L-114.
+
+## L-093 domain: a serial batch on one lease checks the lease before each row
+- Symptom: the inbox worker claimed 25 rows on a 60 s lease and ran them one after another; with slow Stripe calls, late rows outlived the lease, were reclaimed by the next tick and ran twice (a lost dispute could not be healed by the hourly reconcile). A failed fail-mark was also counted as a harmless fence.
+- Root cause: the lease was sized for one row, the batch for twenty-five, and nothing connected the two. The settle call's own error was never read.
+- Lesson: when rows share one lease, start no row without time left on it (leave the rest to be reclaimed), size the route's lease to the function's lifetime, and read the error of every settle call; a failed settle is its own count, never a fence.
+- Guard: tests/unit/process-dispatch.test.ts (lease and settle failures); tests/unit/process-inbox-route.test.ts.
+
+## L-095 security: a member-callable write to a globally unique key lets one business squat on another's
+- Symptom: Q80: any owner or manager could save another business's public number first, and the real business was then told "taken".
+- Root cause: a member RPC for a value the business never types (no screen called it) wrote into a table with a global unique index.
+- Lesson: if no screen needs a member to write a globally unique identifier, remove the member function and give staff a service-only one; a "taken" answer to a member is itself a lookup on other businesses.
+- Guard: supabase/tests/database/053_q80_public_number.test.sql (migration 20261218100000).
+
+## L-096 security: a switch that only guards a page or a route is not a gate
+- Symptom: audit F3: sign-up was "closed" by SITE_SIGNUP_OPEN, but that flag only hid the screens; anyone hosted Auth let sign up could call `signup_create_business()` through the Data API (or open /welcome) and get a business.
+- Root cause: the rule lived in the page layer while the database function it protects is callable by every signed-in client.
+- Lesson: put the refusal in the SECURITY DEFINER function, fed by something only the server can write (a service-only ticket row the route writes while the switch is on); answer the unaffected paths before the new check; call the function as the client with the switch off and watch that fail on the old code. A choice that can arrive before its row exists is a marker keyed on the conversation, enforced by triggers on every later write.
+- Guard: supabase/tests/database/051_self_signup.test.sql (no ticket, old ticket, grants); tests/integration/signup.test.ts "sign-up closed"; tests/unit/welcome-signup-gate.test.ts. The unaffected paths were invited, owner and replay.
+- Again (PR 158): a refusal can be saved before the call row exists. Guard: supabase/tests/database, pgTAP 056.
+
+## L-098 integrations: list a provider flow's status values before wiring its event
+- Symptom: a Stripe trial Checkout completes with `payment_status: no_payment_required`, not `paid`; a handler that accepted only `paid` silently ignored every trial.
+- Root cause: the handler was written for the paid flow and never checked what the new flow reports.
+- Lesson: before wiring a provider event for a new flow, list the status values that flow can carry and prove the handler with each, including the one that looks like "nothing happened".
+- Guard: tests/unit/billing-events.test.ts "Q99 trial".
+
+## L-100 domain: a cancel path's cleanup lists every state the object can reach
+- Symptom: a cancel deleted only the pending setup item; once Stripe attached it to a draft or open trial-end invoice, the customer was still billed the setup fee.
+- Root cause: the cleanup covered only the pending state of the object.
+- Lesson: for every object a cancel path cleans, list the states it can reach and give each a verdict, then test each. A delete carries forward any fact a later step needs from the rows it removes.
+- Guard: tests/unit/billing-events.test.ts "voids the open trial-end invoice". The states were pending, attached to draft, attached to open and paid.
+- Again (PR 178): a customer's delete removed the records a later step would have read to see a refusal. Guard: tests/unit/unkept-call-delete.test.ts.
+
+## L-102 domain: a status word on a screen comes from the fact that makes it true, and one word means one thing there
+- Symptom: Today said all caught up for a business that was not live, and "Published" meant saved as the next version on one card and heard by callers on another (PR 151).
+- Root cause: the status was read from an empty list and not from the business being live; one word named two different steps.
+- Lesson: derive each status word from the fact that makes it true, never from an empty list or a step order, and use one word for one thing on a screen. A setup text that repeats a name the code reads gets a test that takes the name from the code.
+- Guard: a unit test per state in tests/unit/count-headline.test.ts and tests/unit/setup-steps.test.ts.
+- Again (PR 176): a setup step and a doc named a Vault secret the scheduled jobs do not read, so following them gave jobs that did nothing. Guard: tests/unit/platform-keys.test.ts reads the names from the latest job_invoke migration.
+
+## L-105 domain: a new default that must spare existing rows differs from its backfill
+- Symptom: PR 152 had to turn alerts on for new businesses without changing any existing one.
+- Root cause: a shared default function answers for old and new rows alike, so changing it changes existing businesses.
+- Lesson: make it a column whose default differs from its backfill, plus a trigger that seeds saved rows; never change a shared default function.
+- Guard: supabase/tests/database/054_x6_protective_alert_defaults.test.sql (an existing business gets none).
+
+Archived 2026-12-23 (records through PR 204): L-109 (0 citations outside the register, guarded by tests/integration/reconcile.test.ts), for L-115.
+
+## L-109 domain: a last retry is not stricter than the normal path
+- Symptom: the last read of a call with no full snapshot could leave it without a transcript (PR 193).
+- Root cause: the repair look asked for more than the first read did.
+- Lesson: a last retry must not be stricter than the normal path.
+- Guard: tests/integration/reconcile.test.ts.
+
+Archived 2026-12-23 (records through PR 206): L-111 (0 citations outside the register, guarded by tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts), for L-116.
+
+## L-111 security: a one-time link is used by a press
+- Symptom: a mail system that opened an invitation or reset link used it up.
+- Root cause: opening the link signed in.
+- Lesson: a one-time link is used by a press, never by opening it.
+- Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.

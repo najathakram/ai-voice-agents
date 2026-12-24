@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
-import { agentMessage, centsToDollars, codeFromDbError, codeFromPublishReason, transferNote, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
+import { agentMessage, centsToDollars, codeFromDbError, codeFromPublishReason, transferNote, dollarsToCents, emptyContent, isTransferNumber, isUsCanadaPlainNumber, parsePriceForm, priceRange, parseTransferForm, slugId } from "@/modules/receptionist/agent-screen";
 
 describe("agent screen model", () => {
   it("an empty knowledge document passes the same schema the database mirrors", () => {
@@ -19,6 +19,10 @@ describe("agent screen model", () => {
     expect(parsePriceForm({ ...ok, minDollars: "0,125" })).toMatchObject({ field: "min", message: expect.stringContaining("lowest price in dollars") });
     expect(parsePriceForm({ ...ok, minDollars: "1200", maxDollars: "$1,500.00" })).toMatchObject({ ok: true });
     expect(parsePriceForm({ ...ok, minDollars: "abc" })).toMatchObject({ field: "min", message: expect.stringContaining("lowest price in dollars") });
+  });
+  it("a price with equal bounds reads as one amount (P59)", () => {
+    expect(priceRange(8900, 8900)).toBe("$89.00");
+    expect(priceRange(10000, 25000)).toBe("$100.00 to $250.00");
   });
   it("dollars become integer cents, nothing else passes", () => {
     expect(dollarsToCents("125")).toBe(12500);

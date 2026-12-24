@@ -7,7 +7,8 @@ import { runPlatformAlertEmails } from "@/modules/billing/platform-alerts";
 import { currentFixedLinesSha256 } from "@/modules/receptionist/compile";
 import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { HOLDING_GREETING, HOLDING_PROMPT } from "@/modules/receptionist/holding-lines";
-import { compileForAgent } from "@/modules/receptionist/releases";
+import { compileForAgent, publishRelease } from "@/modules/receptionist/releases";
+import { providerToolName } from "@/modules/receptionist/tool-names";
 import { KnowledgeContentSchema, SERVICE_RPC } from "@/modules/receptionist/types";
 import { conversationId, endedPayload, signedHeaders } from "../support/phonic-fixtures";
 import { FakeSms, makeCallerJob, makeOwnerJob, NOON } from "../support/fake-sms";
@@ -22,6 +23,8 @@ const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const OUT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const DANGER = "If anyone is in danger, get to a safe place and call 911.";
+/** The fixed lines hash before the recording notice (Q88): releases already published carry it. */
+const BEFORE_Q88 = "fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4";
 const GREETING = `Thanks for calling. ${DANGER} We cannot take your call right now. Please try again later. Goodbye.`;
 
 type Row = Record<string, unknown>;
@@ -44,6 +47,11 @@ function world(tables: Record<string, Row[]> = {}) {
         not: (c: string, _op: string, v: unknown) => ((rows = rows.filter((r) => (r[c] ?? null) !== v)), q),
         maybeSingle: async () => answer(rows[0] ?? null),
         then: (ok: (v: unknown) => void) => ok(answer(rows)),
+        /** Q124: the queue row asking Phonic to delete a counted call. */
+        upsert: async (row: Row) => {
+          (tables[table] ??= []).push(row);
+          return { error: null };
+        },
       };
       return q;
     },
@@ -154,7 +162,10 @@ describe("the holding line words", () => {
     expect(HOLDING_PROMPT).toContain(`For any other emergency, say only this: ${DANGER} `);
     expect(HOLDING_PROMPT).toContain(`say once: ${DANGER} We cannot take your call right now. Please try again later. Goodbye. `);
     expect(HOLDING_PROMPT).not.toContain("I will ask someone");
-    expect(currentFixedLinesSha256()).toBe("fd60d82301f4621eb0cf3b54b997f2d6e3b603d75a55e00abc6306c2554632a4");
+    // The holding line takes nothing from the caller, so it plays no recording notice.
+    expect(`${HOLDING_GREETING} ${HOLDING_PROMPT}`).not.toContain(FIXED_LINES.recording_notice.en);
+    expect(HOLDING_PROMPT).not.toContain("decline_recording");
+    expect(currentFixedLinesSha256()).toBe("dd53f789936c528880b542413fa0641b7d289649c80bfa9e75cd22553a9de53e");
   });
 });
 
@@ -202,7 +213,8 @@ describe("call ingest", () => {
     const body = JSON.stringify(payload);
     return ingestPhonicWebhook(body, signedHeaders(body, SECRET));
   };
-  const ended = (conv: string, agentId: string) => endedPayload({ conversationId: conv, agentId, projectId: "proj_1" });
+  /** A call the holding line answered. */
+  const ended = (conv: string, agentId: string) => endedPayload({ conversationId: conv, agentId, projectId: "proj_1", greeting: HOLDING_GREETING });
   const stored = () => db.rpcs.filter((r) => r.name === "inbox_enqueue");
 
   it("out of service: only a count, once per call however often it is delivered; the payload never reaches the inbox", async () => {
@@ -214,11 +226,11 @@ describe("call ingest", () => {
     expect(JSON.stringify(db.rpcs)).not.toContain("+15550100001");
   });
 
-  it("an event that names no agent is matched by the dialled number", async () => {
+  it("an ended event that names no agent is matched by the dialled number", async () => {
     db = lapsed();
     const conv = conversationId();
-    const { data } = ended(conv, "x");
-    await deliver({ event_type: "conversation.analysis", created_at: at(0), data: { conversation: { id: conv }, call_info: data.call_info } });
+    const payload = ended(conv, "x");
+    await deliver({ ...payload, data: { ...payload.data, conversation: { ...payload.data.conversation, agent: null } } });
     expect(stored()).toEqual([]);
     expect(db.tables.service_held_calls).toHaveLength(1);
   });
@@ -256,8 +268,8 @@ describe("customer 1: made by hand, hears the receptionist before paying", () =>
 describe("reconciliation", () => {
   it("a missed call of an out of service business is counted and treated as nothing to store", async () => {
     db = lapsed();
-    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-missed", "agent_out")).toBe(true);
-    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-other", "agent_other")).toBe(false);
+    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-missed", "agent_out", HOLDING_GREETING)).toBe(true);
+    expect(await supabaseReconcileStore(asClient(db)).hasFullCall("conv-other", "agent_other", HOLDING_GREETING)).toBe(false);
     expect(db.tables.service_held_calls).toEqual([{ tenant_id: OUT, provider_conversation_id: "conv-missed" }]);
   });
 });
@@ -384,8 +396,10 @@ describe("switching the live agent", () => {
   });
 });
 
+const DECLINE = () => providerToolName("decline_recording", auth.agentId);
+
 /** A held business that paid again: its published release, made before the fixed lines last changed, and Phonic as it is now. */
-function published(options: { missingTool?: boolean } = {}) {
+function published(options: { missingTool?: boolean; beforeNotice?: boolean } = {}) {
   const compiled = compileForAgent(
     {
       tenant: { name: "Example Plumbing", timezone: "America/Chicago" },
@@ -399,6 +413,12 @@ function published(options: { missingTool?: boolean } = {}) {
     auth.agentId,
   );
   const config = { agent: compiled.agent, tools: compiled.tools } as unknown as { agent: Record<string, unknown>; tools: ({ name: string } & Record<string, unknown>)[] };
+  if (options.beforeNotice) {
+    // As published before Q88: no notice in the greeting, no decline tool.
+    config.tools = config.tools.filter((t) => t.name !== DECLINE());
+    config.agent.tools = (config.agent.tools as string[]).filter((n) => n !== DECLINE());
+    config.agent.welcome_message = "Thanks for calling Example Plumbing.";
+  }
   const agent: Record<string, unknown> = { welcome_message: HOLDING_GREETING, system_prompt: HOLDING_PROMPT, tools: [] };
   const phonic = {
     getAgent: async () => ({ ok: true, data: { ...agent, id: "p", projectId: "x", project: "main", generateWelcomeMessage: false } }),
@@ -411,7 +431,7 @@ function published(options: { missingTool?: boolean } = {}) {
   database.tables.agents = [{ id: auth.agentId, tenant_id: OUT, provider: "phonic", provider_agent_id: "p", status: "active", service_hold_since: at(-3) }];
   database.tables.agent_releases = [{ id: "rel-1", tenant_id: OUT, agent_id: auth.agentId, status: "published" }];
   const release = {
-    id: "rel-1", tenantId: OUT, agentId: auth.agentId, status: "published", config, fixedLinesSha256: "0".repeat(64), providerAgentId: "p",
+    id: "rel-1", tenantId: OUT, agentId: auth.agentId, status: "published", config, fixedLinesSha256: options.beforeNotice ? BEFORE_Q88 : "0".repeat(64), providerAgentId: "p",
   };
   const deps = {
     service: asClient(database) as never, phonic, load: async () => release, toolsBaseUrl: "https://app.example.test",
@@ -433,6 +453,24 @@ describe("restoring through the billing job's own wiring and the real publishRel
     expect(summary).toMatchObject({ restored: 1, failed: 0 });
     expect(w.agent.system_prompt).toBe(w.config.agent.system_prompt);
     expect(w.database.tables.agents![0]!.service_hold_since).toBeNull();
+  });
+
+  it("a restore brings back the recording notice and its tool", async () => {
+    const w = published();
+    await step(w);
+    expect(w.agent.welcome_message).toContain(FIXED_LINES.recording_notice.en);
+    expect(w.agent.tools).toContain(DECLINE());
+  });
+
+  it("a release from before the recording notice comes back without it; the owner cannot roll back to it", async () => {
+    const w = published({ beforeNotice: true });
+    expect(await publishRelease(w.deps as never, OUT, "rel-1", null, true)).toEqual({ ok: false, reason: "fixed_lines_changed" });
+    expect(w.agent.welcome_message).toBe(HOLDING_GREETING);
+    const { summary } = await step(w);
+    expect(summary).toMatchObject({ restored: 1, failed: 0 });
+    expect(w.agent.welcome_message).toBe("Thanks for calling Example Plumbing.");
+    expect(w.agent.tools).not.toContain(DECLINE());
+    expect(w.agent.tools).not.toEqual([]);
   });
 
   it("a restore that needs a person says why in the alert, and keeps the mark", async () => {
@@ -518,6 +556,47 @@ describe("the job step under a publish, a failing provider and a slow run", () =
     w.republishResult.onSend = later;
     expect(await w.run()).toMatchObject({ restored: 1, deferred: 1 });
     expect(w.marks.size).toBe(1);
+  });
+});
+
+describe("the failed switch alert email (Q126)", () => {
+  const mail = async (dedupeKey: string) => {
+    const mails: string[] = [];
+    await runPlatformAlertEmails({
+      store: {
+        listUndelivered: async () => [{ id: "a", kind: "service_switch_failed", tenantId: OUT, dedupeKey, createdAt: at(0) }],
+        markDelivered: async () => undefined,
+      },
+      email: { configured: () => true, send: async (m: { text: string }) => (mails.push(m.text), { kind: "sent", id: "m" }) } as never,
+      to: "staff@synthetic.test",
+    });
+    return mails[0]!;
+  };
+
+  it.each(["failWrites", "ignoreWrites"] as const)("a switch that was needed and failed (%s) says the agent may still answer as before", async (how) => {
+    const w = hold();
+    w.live.state[how] = true;
+    await w.run();
+    expect(await mail(w.notifier.sent.at(-1)!.dedupeKey)).toContain("could not be switched to the holding line, so it may still answer as before");
+  });
+
+  it("a recheck that fails on an agent already switched does not claim that, and has its own key so a later real failure is still sent", async () => {
+    const w = hold();
+    await w.run();
+    const read = w.live.phonic.getAgent;
+    w.live.phonic.getAgent = async () => ({ ok: false, reason: "unavailable" });
+    expect(await w.run()).toMatchObject({ switched: 0, failed: 1 });
+    const unchecked = w.notifier.sent.at(-1)!.dedupeKey;
+    const text = await mail(unchecked);
+    expect(text).toContain("could not be checked");
+    expect(text).toContain("If it was already switched, callers still hear the holding line");
+    expect(text).toContain("retried every 15 minutes");
+    expect(text).not.toContain("could not be switched to the holding line");
+    w.live.phonic.getAgent = read;
+    w.live.state.failWrites = true;
+    Object.assign(w.live.agent, { system_prompt: "PUBLISHED" });
+    await w.run();
+    expect(w.notifier.sent.at(-1)!.dedupeKey).not.toBe(unchecked);
   });
 });
 

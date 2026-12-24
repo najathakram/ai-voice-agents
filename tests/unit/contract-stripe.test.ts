@@ -57,6 +57,7 @@ describe("Stripe adapter reads the official object shapes", () => {
       currentPeriodStart: 1896570518,
       currentPeriodEnd: 976287773,
       trialEnd: 1234567890,
+      metadata: {},
       priceIds: ["price_1PgafmB7WZ01zgkW6dKueIc5"],
       created: 1234567890,
     });
@@ -64,6 +65,26 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect(await stripe.customers.retrieve(customer)).toEqual({ id: customer, tenantId: null });
     // A deleted customer answers 200 with { deleted: true }: the adapter says "no customer".
     expect(await stripe.customers.retrieve("cus_deleted")).toBeNull();
+  });
+
+  // Q140: the portal cancels a flexible billing mode subscription with cancel_at and leaves cancel_at_period_end false.
+  it.each<[string, boolean, number | null, boolean]>([
+    ["cancel_at at the period end", false, 2_000_000_000, true],
+    ["cancel_at inside the period", false, 1_999_000_000, true],
+    ["cancel_at after the period end renews first", false, 2_000_000_001, false],
+    ["no cancel_at (never cancelled, or the cancel was undone)", false, null, false],
+    ["cancel_at_period_end alone", true, null, true],
+  ])("subscription ending: %s", async (_name, atPeriodEnd, cancelAt, ending) => {
+    const items = sub.items as { data: Array<Record<string, unknown>> };
+    const answer = {
+      ...sub,
+      cancel_at: cancelAt,
+      cancel_at_period_end: atPeriodEnd,
+      items: { ...items, data: [{ ...items.data[0], current_period_start: 1_990_000_000, current_period_end: 2_000_000_000 }] },
+    };
+    const { stripe } = adapter({ [`GET /v1/subscriptions/${subId}`]: () => json(answer), "GET /v1/subscriptions": () => json(list([answer])) });
+    expect(await stripe.subscriptions.retrieve(subId)).toMatchObject({ cancelAtPeriodEnd: ending, currentPeriodEnd: 2_000_000_000 });
+    expect(await stripe.subscriptions.list({ customerId: customer })).toMatchObject([{ cancelAtPeriodEnd: ending }]);
   });
 
   it("invoices.list reads every page, so the oldest invoice is never cut off", async () => {
@@ -94,7 +115,7 @@ describe("Stripe adapter reads the official object shapes", () => {
       payments: [{ paymentIntentId: "pi_1PgafyB7WZ01zgkWSjxsAJo3", chargeId: "ch_1PgafuB7WZ01zgkWXYmPNZs8" }],
     });
     expect(got.lines).toEqual([
-      { id: "il_1Pgc6sB7WZ01zgkWFnxLrLCq", priceId: "price_1PgafmB7WZ01zgkW6dKueIc5", amountCents: 1000, subtotalCents: 2060319484, discountCents: 100, taxCents: 50 },
+      { id: "il_1Pgc6sB7WZ01zgkWFnxLrLCq", priceId: "price_1PgafmB7WZ01zgkW6dKueIc5", invoiceItemId: "invoice_item", amountCents: 1000, subtotalCents: 2060319484, discountCents: 100, taxCents: 50 },
     ]);
     // Without the expand the payments list is absent: null, not an empty list.
     const bare = { ...inv } as Record<string, unknown>;
@@ -193,6 +214,33 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect(body).toContain(`metadata[setup_for_subscription]=${subId}`);
     expect(body).not.toContain("amount=");
     expect((await stripe.invoiceItems.list({ customerId: customer })).map((i) => i.id)).toEqual(["ii_page1", "ii_page2"]);
+  });
+
+  it("Q129/Q130: Checkout puts metadata on the subscription, and it is read back from the subscription and the invoice, with each line's invoice item", async () => {
+    const inv = fx("invoice") as { id: string; parent: Record<string, unknown>; lines: { data: Array<Record<string, unknown>> } };
+    const marker = { checkout_setup_price: "price_setup" };
+    const billed = {
+      ...inv,
+      parent: { ...inv.parent, subscription_details: { subscription: subId, metadata: marker } },
+      lines: { ...inv.lines, data: [{ ...inv.lines.data[0], parent: { type: "invoice_item_details", invoice_item_details: { invoice_item: "ii_setup" } } }] },
+    };
+    const { stripe, seen } = adapter({
+      "POST /v1/checkout/sessions": () => json(fx("checkout-session")),
+      [`GET /v1/subscriptions/${subId}`]: () => json({ ...sub, metadata: marker }),
+      [`GET /v1/invoices/${inv.id}`]: () => json(billed),
+    });
+    const base = { customerId: customer, lineItems: [{ priceId: "price_1", quantity: 1 }], clientReferenceId: "t1", metadata: {}, allowPromotionCodes: false as const, successUrl: "https://a.test/s", cancelUrl: "https://a.test/c" };
+    await stripe.checkoutSessions.create({ ...base, subscriptionMetadata: marker }, { idempotencyKey: "k1" });
+    await stripe.checkoutSessions.create({ ...base, subscriptionMetadata: marker, trialPeriodDays: 7 }, { idempotencyKey: "k2" });
+    const [plain, trial] = seen.map((r) => decodeURIComponent(r.body));
+    expect(plain).toContain("subscription_data[metadata][checkout_setup_price]=price_setup");
+    expect(plain).not.toContain("trial_period_days");
+    expect(trial).toContain("subscription_data[metadata][checkout_setup_price]=price_setup");
+    expect(trial).toContain("subscription_data[trial_period_days]=7");
+    expect((await stripe.subscriptions.retrieve(subId)).metadata).toEqual(marker);
+    const got = await stripe.invoices.retrieve(inv.id);
+    expect(got.subscriptionMetadata).toEqual(marker);
+    expect(got.lines[0]!.invoiceItemId).toBe("ii_setup");
   });
 
   it("an error answer carries the code and status the adapter reports", async () => {

@@ -15,6 +15,13 @@ import { isTerminalSubscriptionStatus, type BillingPlan } from "./types";
  * The tenant comes from the caller's checked role, never from a request body. No amount is written in this file.
  */
 
+/**
+ * Subscription metadata written only by our own Checkout, when it agreed a setup fee: the setup Price it was agreed at.
+ * The first payment recognises the setup line by it (Q129), and only a subscription that carries it gets a trial's setup
+ * item (Q130).
+ */
+export const SETUP_PRICE_METADATA = "checkout_setup_price";
+
 export type CheckoutRefusal =
   | "not_configured"
   | "plan_unavailable"
@@ -136,7 +143,7 @@ function monthlyPriceMatches(price: StripePrice, plan: BillingPlan): boolean {
   );
 }
 
-function setupPriceMatches(price: StripePrice, plan: BillingPlan): boolean {
+export function setupPriceMatches(price: StripePrice, plan: BillingPlan): boolean {
   return (
     price.active &&
     price.type === "one_time" &&
@@ -211,6 +218,7 @@ export async function createCheckoutSession(
       successUrl: input.successUrl,
       cancelUrl: input.cancelUrl,
       allowPromotionCodes: false as const,
+      ...(withSetup && plan.setupPriceId ? { subscriptionMetadata: { [SETUP_PRICE_METADATA]: plan.setupPriceId } } : {}),
       ...(trialDays > 0 ? { trialPeriodDays: trialDays } : {}),
     };
     const idempotencyKey = input.restart

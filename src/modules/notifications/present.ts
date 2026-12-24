@@ -74,13 +74,13 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   visit_cancelled: { name: "A visit is cancelled", sentence: "A booked visit was cancelled.", line: "A visit was cancelled" },
   booking_not_confirmed: {
     name: "A booking could not be confirmed",
-    sentence: "A caller asked for a visit and we could not put it on your calendar.",
-    line: "A booking could not be confirmed",
+    sentence: "A visit may not be on your calendar and needs checking.",
+    line: "A visit needs checking",
   },
   calendar_disconnected: {
     name: "Your calendar is disconnected",
-    sentence: "We lost the link to your calendar, so new visits cannot be booked.",
-    line: "Your calendar is disconnected",
+    sentence: "We cannot use your calendar, so new visits may not be confirmed.",
+    line: "Your calendar is not working",
   },
   ingest_delayed: {
     name: "Calls are arriving late",
@@ -89,7 +89,7 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
   },
   urgent_call: {
     name: "An urgent call",
-    sentence: "A caller reports a gas smell, a carbon monoxide alarm or an emergency, or is waiting on a booking.",
+    sentence: "A caller reports a gas smell, a carbon monoxide alarm or an emergency, or is waiting on a booking. We also mark a call urgent if the caller said words like gas leak or fire and your receptionist missed it. This check can miss things, so look through your calls too.",
     line: "Urgent call",
   },
   customer_replied: {
@@ -127,10 +127,6 @@ export const KIND_INFO: Readonly<Record<NotificationKind, KindInfo>> = {
     line: "The result of your setup fee refund check",
   },
 };
-
-export function kindName(kind: NotificationKind): string {
-  return KIND_INFO[kind].name;
-}
 
 /** Why a "call needs you" alert was raised: the same rule as the database trigger (`private.call_needs_person`). */
 export type CallAlertReason = "failed" | "callback" | "lead" | "booking_pending" | "transfer_check";
