@@ -59,6 +59,33 @@ describe("useCaptcha", () => {
     expect(html).not.toBe("<div></div>");
     expect(seen).toEqual({ needsToken: true, token: undefined });
   });
+
+  // A token is single use: without the widget's own reset, one wrong password would leave the person with no token.
+  it("takes the widget's token, and reset, expiry and an error each clear it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", FAKE_KEY);
+    const { useCaptcha } = await import("@/components/auth/captcha");
+    const widgetReset = vi.fn();
+    const clear = {
+      reset: (c: ReturnType<typeof useCaptcha>) => c.reset(),
+      expire: (c: ReturnType<typeof useCaptcha>) => c.widget?.props.onExpire(),
+      error: (c: ReturnType<typeof useCaptcha>) => c.widget?.props.onError(),
+    };
+    for (const [name, run] of Object.entries(clear)) {
+      const seen: [string | undefined, boolean][] = [];
+      // Each state change made while rendering renders the probe again with the new state.
+      const Probe = () => {
+        const c = useCaptcha();
+        seen.push([c.token, c.needsToken]);
+        c.widget!.props.ref.current = { reset: widgetReset };
+        if (seen.length === 1) c.widget!.props.onSuccess("token-1");
+        if (seen.length === 2) run(c);
+        return null;
+      };
+      renderToStaticMarkup(createElement(Probe));
+      expect(seen, name).toEqual([[undefined, true], ["token-1", false], [undefined, true]]);
+    }
+    expect(widgetReset).toHaveBeenCalledTimes(1);
+  });
 });
 
 // A form that drops the widget would never get a token, so nobody could sign in once a key is set.
