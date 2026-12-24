@@ -195,7 +195,7 @@ export function bookingCanonical(): string {
 
 /**
  * THE booking gate (L-051): the owner's named approval and a hash that matches the booking text as it is now. Compile and
- * both booking routes check this; false means the old booking skill, no booking tools, and both routes answer `unavailable`.
+ * the three booking tool routes check this; false means the old booking skill, no booking tools, and those routes answer `unavailable`.
  * `review` and `canonical` default to the live ones; pass others to check a snapshot.
  */
 export function bookingApproved(

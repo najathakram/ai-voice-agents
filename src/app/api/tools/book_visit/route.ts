@@ -21,6 +21,8 @@ const Params = z.object({
 
 /** Q54: a slow read costs the question, never the booking answer. */
 const CONSENT_READ_MS = 1_500;
+/** Q54: how long the booked line still waits for the question once the booking has answered. */
+const CONSENT_WAIT_MS = 200;
 
 /** The text message question to add to a booked line, or null. It never throws. */
 async function consentAsk(ctx: ToolCtx): Promise<string | null> {
@@ -45,7 +47,7 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   const callback = spokenToE164(p.callback_number);
   if (!ctx.callerE164 && !callback) return { status: "needs_info", reason: "need_number", say: line("need_number", ctx.lang) };
 
-  const asking = consentAsk(ctx); // started before the booking so it adds no time
+  const asking = consentAsk(ctx); // started before the booking, so a quick read adds no time
   const booking = await bookOffered(await voiceDepsFor(ctx.db), {
     tenantId: ctx.tenantId,
     conversationId: ctx.conversationId,
@@ -60,7 +62,9 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
     // "booked" is said only here, and only when the database says the visit is confirmed.
     case "booked": {
       const booked = fillLine("booked", ctx.lang, { slot: slotSay(booking.start, booking.timeZone, ctx.lang) });
-      const question = await asking;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const question = await Promise.race([asking, new Promise<null>((done) => (timer = setTimeout(done, CONSENT_WAIT_MS, null)))]);
+      clearTimeout(timer);
       if (!question) return { status: "ok", say: booked };
       // text_consent records an answer only when this mark is on the stored booking.
       return { status: "ok", say: `${booked} ${question}`, data: { text_consent: CONSENT_SCRIPT_VERSION } };

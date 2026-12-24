@@ -511,6 +511,13 @@ describe("the text question (Q54)", () => {
     expect(await textsOf(visitId)).toEqual([{ kind: "caller_confirmation", status: "waiting", to_e164: CALLER }]);
   }, T);
 
+  it("a booking answer past the budget was never said: the yes is not recorded", async () => {
+    const { c } = await bookedAndAsked();
+    ownerSql(`update public.tool_calls set duration_ms = 5000 where tenant_id = '${w.tenantId}' and provider_conversation_id = '${c}' and tool = 'book_visit'`);
+    expect((await post(consentTool, c, { agreed: true })).body?.status).toBe("unavailable");
+    expect(await consentsOf(c)).toEqual([]);
+  }, T);
+
   it("a no is recorded and queues nothing", async () => {
     const { c, visitId } = await bookedAndAsked();
     expect((await post(consentTool, c, { agreed: false })).body?.status).toBe("ok");

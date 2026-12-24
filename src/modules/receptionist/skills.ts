@@ -40,7 +40,7 @@ export const SKILL_BOOKING_V2 = [
 ].join("\n");
 
 /**
- * The owner's approval of the booking skill, the two booking tool definitions and the booking lines: a name, a date and the
+ * The owner's approval of the booking skill, the three booking tool definitions and the booking lines: a name, a date and the
  * sha256 (lowercase hex) of `bookingCanonical()` (compile.ts). Null until approved: booking stays off. Filled in only by the
  * lead after the owner's "approved" on the PR (the same way SPANISH_REVIEW is).
  */

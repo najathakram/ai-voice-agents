@@ -5,7 +5,7 @@ import { FIXED_LINES } from "@/modules/receptionist/fixed-lines";
 import { sha256Hex } from "@/modules/receptionist/i18n";
 import { fillLine, slotSay } from "@/modules/receptionist/say";
 import { BOOKING_REVIEW } from "@/modules/receptionist/skills";
-import { SERVICE_RPC, type Lang } from "@/modules/receptionist/types";
+import { SERVICE_RPC, TOOL_BUDGET_MS, type Lang } from "@/modules/receptionist/types";
 import { consentQuestion } from "@/modules/texts/consent-script";
 import type { Booking } from "@/modules/scheduling/voice";
 
@@ -22,6 +22,10 @@ type Args = Record<string, unknown>;
 const calls: { name: string; args: Args }[] = [];
 /** What goes wrong, by function or table name. */
 let broken: Record<string, "error" | "throw" | "hang"> = {};
+/** When true, what is in `broken` goes wrong on the first request only. */
+let brokenOnce = false;
+/** How many saves answer {"error"} before `recorded`. */
+let refusals = 0;
 let toolCallRows: Args[] = [];
 let allowed = true;
 let recorded: unknown = { id: "c1", created: true };
@@ -36,6 +40,7 @@ function request(name: string, args: Args, data: () => unknown) {
   const send = async () => {
     calls.push({ name, args });
     const how = broken[name];
+    if (brokenOnce) delete broken[name];
     if (how === "throw") throw new Error("synthetic");
     if (how === "error") return { data: null, error: { code: "XX000" } };
     if (how === "hang") return new Promise((resolve) => signal?.addEventListener("abort", () => resolve({ data: null, error: { code: "aborted" } })));
@@ -55,17 +60,20 @@ vi.mock("@/server/supabase-admin", () => ({
         if (name === SERVICE_RPC.toolCallBegin) return [begun];
         if (name === SERVICE_RPC.conversationLang) return sticky;
         if (name === ALLOWED) return allowed;
-        if (name === RECORD) return recorded;
+        if (name === RECORD) return refusals-- > 0 ? { error: "invalid" } : recorded;
         return null;
       }),
     from: (table: string) => {
       const filters: Args = {};
+      const below: [string, number][] = [];
       const q = request(table, filters, () =>
         table === "tenants"
           ? filters.id === TENANT ? { name: BUSINESS } : null
-          : toolCallRows.filter((r) => Object.entries(filters).every(([k, v]) => r[k] === v)),
+          : toolCallRows.filter(
+              (r) => Object.entries(filters).every(([k, v]) => r[k] === v) && below.every(([k, v]) => typeof r[k] === "number" && r[k] < v), // as in SQL, null is not below
+            ),
       );
-      const more = { select: () => q, eq: (k: string, v: unknown) => ((filters[k] = v), q), order: () => q, limit: () => q, maybeSingle: () => q };
+      const more = { select: () => q, eq: (k: string, v: unknown) => ((filters[k] = v), q), lt: (k: string, v: number) => (below.push([k, v]), q), order: () => q, limit: () => q, maybeSingle: () => q };
       return Object.assign(q, more);
     },
   }),
@@ -100,6 +108,7 @@ const askedRow = (over: Args = {}): Args => ({
   provider_conversation_id: "conv-1",
   tool: "book_visit",
   status: "ok",
+  duration_ms: 1_000,
   result: { status: "ok", say: "x", data: { text_consent: "consent-v1" } },
   ...over,
 });
@@ -112,6 +121,8 @@ beforeEach(() => {
   calls.length = 0;
   logged.length = 0;
   broken = {};
+  brokenOnce = false;
+  refusals = 0;
   toolCallRows = [askedRow()];
   allowed = true;
   recorded = { id: "c1", created: true };
@@ -169,10 +180,12 @@ describe("book_visit: the text question (Q54)", () => {
   });
 
   it.each([ALLOWED, "tenants"].flatMap((read) => (["error", "throw", "hang"] as const).map((how) => [read, how] as const)))(
-    "%s read, %s: the booking answer is as before",
+    "%s read, %s: the booking answer is as before, and soon",
     async (read, how) => {
       broken = { [read]: how };
+      const before = Date.now();
       expect(await post(book, BOOK)).toEqual(plainBooked());
+      expect(Date.now() - before).toBeLessThan(1_000);
     },
   );
 });
@@ -201,6 +214,52 @@ describe("text_consent", () => {
     toolCallRows = rows;
     expect(await post(consent, { agreed: true })).toEqual({ status: "unavailable", say: FIXED_LINES.fallback.en, data: null });
     expect(writes()).toEqual([]);
+  });
+
+  it.each([TOOL_BUDGET_MS, TOOL_BUDGET_MS + 500, null])("a booking answer that came too late to be said (duration_ms %s): nothing is recorded", async (duration_ms) => {
+    toolCallRows = [askedRow({ duration_ms })];
+    expect(await post(consent, { agreed: true })).toEqual({ status: "unavailable", say: FIXED_LINES.fallback.en, data: null });
+    expect(writes()).toEqual([]);
+  });
+
+  it("a booking answer just inside the budget: recorded", async () => {
+    toolCallRows = [askedRow({ duration_ms: TOOL_BUDGET_MS - 1 })];
+    expect((await post(consent, { agreed: true })).status).toBe("ok");
+    expect(writes()).toHaveLength(1);
+  });
+
+  const failOnce: [string, () => unknown][] = [
+    ["errors", () => (broken = { [RECORD]: "error" })],
+    ["throws", () => (broken = { [RECORD]: "throw" })],
+    ["hangs", () => (broken = { [RECORD]: "hang" })],
+    ["answers an error", () => (refusals = 1)],
+  ];
+  it.each(failOnce)("a no whose save %s once is saved on the second try", async (_label, wrong) => {
+    brokenOnce = true;
+    wrong();
+    expect(await post(consent, { agreed: false })).toEqual({ status: "ok", say: "No problem, we won't text you.", data: null });
+    expect(writes().map((c) => c.args.p_granted)).toEqual([false, false]);
+    expect(logged).toEqual([]);
+  });
+
+  it.each(failOnce.filter(([label]) => label !== "hangs"))("a yes whose save %s is not tried again", async (_label, wrong) => {
+    brokenOnce = true;
+    wrong();
+    expect((await post(consent, { agreed: true })).status).toBe("error");
+    expect(writes()).toHaveLength(1);
+  });
+
+  it.each([
+    ["errors", () => (broken = { [RECORD]: "error" })],
+    ["throws", () => (broken = { [RECORD]: "throw" })],
+    ["answers an error", () => (recorded = { error: "invalid" })],
+  ])("a no whose save %s twice: two tries, status error, and the log holds ids only", async (_label, wrong) => {
+    wrong();
+    expect(await post(consent, { agreed: false })).toEqual({ status: "error", say: FIXED_LINES.error.en, data: null });
+    expect(writes()).toHaveLength(2);
+    expect(logged.join("\n")).toContain("conv-1");
+    expect(logged.join("\n")).not.toContain("5550100001");
+    expect(logged.join("\n")).not.toContain(BUSINESS);
   });
 
   it("caller id withheld: nothing is recorded", async () => {
