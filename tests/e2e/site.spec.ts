@@ -174,6 +174,22 @@ test.describe("with motion", () => {
     expect(Math.abs((await pin.boundingBox())!.y - top)).toBeLessThan(2);
   });
 
+  test.describe("on a wide touch screen", () => {
+    test.use({ viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true });
+
+    test("the steps are not held and each keeps its picture, so turning a tablet keeps your place", async ({ page }) => {
+      await page.goto("/", { waitUntil: "networkidle" });
+      await expect(page.locator("[data-land]")).toHaveCSS("opacity", "1");
+      await expect(page.locator("[data-track]")).not.toHaveAttribute("data-live", "");
+      for (const scene of await page.locator("[data-scene]").all()) {
+        await scene.scrollIntoViewIfNeeded();
+        await expect(scene).toBeInViewport();
+        await expect.poll(() => scene.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+        expect(await scene.evaluate((el) => getComputedStyle(el).position)).not.toBe("absolute");
+      }
+    });
+  });
+
   test("the hero ends fully shown, the steps drive the pictures, and nothing scrolls sideways", async ({ page }) => {
     await page.goto("/", { waitUntil: "networkidle" });
     // On a phone the hero's picture is below the first screen and plays when it is scrolled to.

@@ -10,7 +10,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 const MOTION = "(prefers-reduced-motion: no-preference)";
 /** Keep in step with the media query in site-motion.module.css. */
-const PINNED = `(min-width: 64rem) and (min-height: 40rem) and ${MOTION} and (scripting: enabled)`;
+const PINNED = `(min-width: 64rem) and (min-height: 40rem) and (not (pointer: coarse)) and ${MOTION} and (scripting: enabled)`;
 
 export function SiteMotion({ children }: { children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null);

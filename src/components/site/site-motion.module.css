@@ -30,8 +30,9 @@
    script turns on (data-live), so a blocked script leaves no empty page. The steps are held by position: sticky, not by
    ScrollTrigger's pin, which puts its own scroll offset back after a resize and moved a reader further down the page.
    In rem so that a larger browser text size gets the plain layout instead of a panel that overflows.
+   Touch screens get it too: turning a tablet would move the reader by most of a screen.
    Keep the query in step with PINNED in site-motion.tsx. */
-@media (min-width: 64rem) and (min-height: 40rem) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+@media (min-width: 64rem) and (min-height: 40rem) and (not (pointer: coarse)) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
   .track[data-live]::after {
     content: "";
     display: block;
