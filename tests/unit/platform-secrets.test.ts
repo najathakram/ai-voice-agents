@@ -28,6 +28,7 @@ describe("saveSecret refusals (nothing is sent, nothing is cached away)", () => 
     ["a live Stripe key outside production", "STRIPE_SECRET_KEY", "sk_live_fake1234", "stripe_key", staging],
     ["a restricted live key outside production", "STRIPE_SECRET_KEY", "rk_live_fake1234", "stripe_key", staging],
     ["a Stripe value of an unknown shape", "STRIPE_SECRET_KEY", "pk_test_fake1234", "stripe_key", staging],
+    ["a test Stripe key in production", "STRIPE_SECRET_KEY", "sk_test_fake1234", "stripe_key", { ...staging, APP_ENV: "production" as const }],
     ["a Stripe webhook secret without whsec_", "STRIPE_WEBHOOK_SECRET", "sk_test_fake1234", "format", staging],
     ["a Phonic webhook secret without whsec_", "PHONIC_WEBHOOK_SECRET", "fake1234", "format", staging],
     ["an Account SID without AC (an Auth token pasted in the SID field)", "TWILIO_ACCOUNT_SID", "0123456789abcdef0123456789abcdef", "format", staging],

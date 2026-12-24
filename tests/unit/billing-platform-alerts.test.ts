@@ -124,6 +124,12 @@ describe("platform billing alert emails", () => {
       "Some lines of a call could not be read",
       "What to do: the call was saved, but one or more lines are missing from its transcript. Phonic may have changed its format. Send this mail to the developer today, and look at today's calls by hand until it is fixed. You get one mail a day for this.",
     ],
+    [
+      "billing_job_errors:2026-12-20",
+      null,
+      "The billing job had errors",
+      "What to do: open /admin and read the billing lines. If the job ended well since then, it repaired itself and there is nothing to do. If not, a refund or a minute count may be stuck: check Stripe for refunds that did not go through and send this mail to the developer.",
+    ],
   ])("a %s alert says in plain words what happened and what to do", async (dedupeKey, tenantId, title, todo) => {
     const s = fakeStore([row(1, { dedupeKey, tenantId })]);
     const m = fakeEmail(SENT);
