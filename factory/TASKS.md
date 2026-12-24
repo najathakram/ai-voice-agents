@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-285 tasks: 5 in progress; 28 waiting on the owner; 21 queued; 0 waiting for the merge; 231 done.
+286 tasks: 5 in progress; 28 waiting on the owner; 22 queued; 0 waiting for the merge; 231 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -50,7 +50,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 27 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | BLOCKED_OWNER | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 196 merged 4e9bb8c6 (2026-12-22/23); Continue page tried on staging with a made-up link. Left, each needs the owner's yes: the email template and link settings in docs/09; no real mail link tried |
 | 28 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | BLOCKED_OWNER | nothing | 1h | owner | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers; unattended run 2026-12-24: my.oiee.io does not exist in DNS yet (asked at 1.1.1.1 and 8.8.8.8), so the change stays local on branch chore/q167-live-app-address: if it we... |
 
-## Queue, in the order it will be done (21)
+## Queue, in the order it will be done (22)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -75,6 +75,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 19 | Q144 | A payment dispute that arrives before the first payment is saved is not marked on our payment row | Mark it when the payment is saved; the Stripe test run on 12-24 shows whether the refund check needs its own dispute lookup | NOT_STARTED | Q132 P68 | 2h | 2026-12-29 | Bug. Source: review of Q141, 2026-12-22. Added 2026-12-22 |
 | 20 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | NOT_STARTED | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
 | 21 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
+| 22 | Q171 | The production runbook lacks the database rights step | Add that step to docs/09 before the database push and compare the rest of the order with the kit | NOT_STARTED | nothing | 30m | 2026-12-26 | Found 2026-12-24 in the review of PR 215, by reading: a new Supabase project gives the server key no rights on new tables, so the go-live kit runs 03-before-migrations.sql before the database push; step 2 of Setting up production does not say so, and whoeve... |
 
 ## Done (231)
 
