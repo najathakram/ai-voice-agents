@@ -1,9 +1,11 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import {
   ENDED_KEY_PREFIX,
   RECHECK_KEY_PREFIX,
   SLICE_MS,
   runReconcile,
+  supabaseReconcileStore,
   type QueueRow,
   type RecheckJob,
   type ReconcileStore,
@@ -58,6 +60,7 @@ class MemStore implements ReconcileStore {
   async hasFullCall(id: string) {
     return this.fullCalls.has(id);
   }
+  fillSummary: ReconcileStore["fillSummary"] = async () => {};
   async enqueueIfAbsent(row: QueueRow) {
     if (this.queue.has(row.dedupeKey)) return "exists" as const;
     this.queue.set(row.dedupeKey, row);
@@ -364,5 +367,93 @@ describe("runReconcile", () => {
     await runReconcile({ store, phonic }, { now: () => NOW });
     expect(phonic.getCount(c.id)).toBe(1);
     expect(store.queue.has(`reconcile.repair:${c.id}`)).toBe(true);
+  });
+});
+
+/** The two tables `fillSummary` touches, with the filters applied like the database does. */
+function callsDb(rows: Array<Record<string, unknown>>) {
+  return {
+    from(table: string) {
+      let found = table === "agents" ? [{ provider: "phonic", provider_agent_id: AGENT, tenant_id: "tenant_unit" }] : rows;
+      let patch: Record<string, unknown> | null = null;
+      const keep = (test: (r: Record<string, unknown>) => boolean) => ((found = found.filter(test)), q);
+      const q = {
+        select: () => q,
+        update: (values: Record<string, unknown>) => ((patch = values), q),
+        eq: (c: string, v: unknown) => keep((r) => r[c] === v),
+        is: (c: string, v: unknown) => keep((r) => r[c] === v),
+        neq: (c: string, v: unknown) => keep((r) => r[c] !== v),
+        maybeSingle: async () => ({ data: found[0] ?? null, error: null }),
+        then: (ok: (v: unknown) => void) => {
+          if (patch) for (const row of found) Object.assign(row, patch);
+          ok({ data: null, error: null });
+        },
+      };
+      return q;
+    },
+  } as unknown as SupabaseClient;
+}
+
+describe("Q176: a summary Phonic wrote after the call was stored", () => {
+  const SUMMARY = "SYNTHETIC: caller asked about a callback.";
+
+  async function reconcileHeld(row: Record<string, unknown>, change: (c: PhonicConversation) => void = () => {}) {
+    const store = seeded(new MemStore());
+    const phonic = new FakePhonic();
+    const conversation = fakeConversation({ agentId: AGENT, projectId: PROJECT, startedAt: SLICE_START, now: NOW });
+    change(conversation);
+    phonic.add(conversation);
+    const id = conversation.id;
+    store.fullCalls.add(id);
+    const call = { tenant_id: "tenant_unit", provider: "phonic", provider_conversation_id: id, summary: null, consent_state: "unknown", recording_state: "available", ...row };
+    const other = { ...call, provider_conversation_id: "conv_other", summary: null };
+    store.fillSummary = supabaseReconcileStore(callsDb([call, other])).fillSummary;
+    const result = await runReconcile({ store, phonic }, { now: () => NOW });
+    expect(result.errors).toBe(0);
+    expect(other.summary).toBeNull(); // never another call of the same business
+    return call.summary;
+  }
+
+  it("is stored on a held call that has none", async () => {
+    expect(await reconcileHeld({})).toBe(SUMMARY);
+  });
+
+  it("is stored without a credential it repeats", async () => {
+    const secret = `00000000-0000-4000-8000-000000000001.${"S".repeat(43)}`;
+    expect(await reconcileHeld({}, (c) => void (c.summary = `Said Bearer ${secret}`))).not.toContain(secret);
+  });
+
+  it("never replaces a stored summary", async () => {
+    expect(await reconcileHeld({ summary: "Stored." })).toBe("Stored.");
+  });
+
+  it.each([
+    ["a refused recording", { consent_state: "refused" }],
+    ["a deleted call", { recording_state: "deleted" }],
+    ["another business's call", { tenant_id: "tenant_other" }],
+  ])("is not written for %s", async (_what, row) => {
+    expect(await reconcileHeld(row)).toBeNull();
+  });
+
+  it("is not written when what was read holds a refusal", async () => {
+    const refusal = (c: PhonicConversation) => void (c.items[1]!.post_call_transcript = "Please don't record me.");
+    expect(await reconcileHeld({}, refusal)).toBeNull();
+  });
+
+  it("writes nothing for an empty summary", async () => {
+    expect(await reconcileHeld({}, (c) => void (c.summary = "  "))).toBeNull();
+  });
+
+  it("a held call that ended moments ago without one is looked at again after the settle time", async () => {
+    const store = seeded(new MemStore());
+    const phonic = new FakePhonic();
+    const conversation = fakeConversation({ agentId: AGENT, projectId: PROJECT, startedAt: SLICE_START, now: NOW, endedAgoMs: 1000 });
+    conversation.summary = null;
+    phonic.add(conversation);
+    const id = conversation.id;
+    store.fullCalls.add(id);
+    await runReconcile({ store, phonic }, { now: () => NOW });
+    expect(store.rows(RECHECK_KEY_PREFIX)).toEqual([`${RECHECK_KEY_PREFIX}${id}`]);
+    expect(store.rows(ENDED_KEY_PREFIX)).toHaveLength(0);
   });
 });
