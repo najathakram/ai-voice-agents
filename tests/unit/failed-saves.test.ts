@@ -231,6 +231,18 @@ describe("one save at a time per switch", () => {
   });
 });
 
+describe("Q150: a typed greeting and a notice changed meanwhile", () => {
+  it("sends the notice stored now, not the one stored when typing began", async () => {
+    let recordingNotice = "This call may be recorded.";
+    const screen = () => draw(() => Wording({ wording: { greeting: "Hi", recordingNotice, problems: [] }, revision: 1, typing: false }));
+    typeIn(screen(), () => true, "Hello");
+    recordingNotice = "";
+    submit(screen());
+    await settle();
+    expect(h.act.saveWording).toHaveBeenCalledWith(expect.objectContaining({ greeting: "Hello", recordingNotice: "" }));
+  });
+});
+
 const part = (tree: unknown, name: string) => all(tree, (e) => typeof e.type === "function" && (e.type as { name: string }).name === name)[0]!;
 /** Draws a child component found in a parent's tree, in its own range of state slots. */
 const inner = (el: El, at = 100) => ((h.at = at), (el.type as (p: unknown) => unknown)(el.props));

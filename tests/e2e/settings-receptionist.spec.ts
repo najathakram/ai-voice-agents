@@ -459,7 +459,7 @@ test("Q96 POL24: the draft-then-approve sentence is said once under Prices, not 
   await expect(section.getByText("A change is saved as a new draft", { exact: false })).toHaveCount(1);
 });
 
-test("Q131: a refused greeting and notice are shown with their messages, fixed on screen, saved as a draft and approved", async ({ page }) => {
+test("Q131 Q150: a refused greeting and notice are fixed on screen and approved, and the greeting can be changed again", async ({ page }) => {
   // Its own business (L-026): the others' facts must stay as they are.
   const client = db();
   const suffix = randomUUID().slice(0, 8);
@@ -500,20 +500,30 @@ test("Q131: a refused greeting and notice are shown with their messages, fixed o
 
   const stillBad = "Calls here are recorded sometimes.";
   await greetingField.fill(stillBad);
-  await card.getByRole("button", { name: "Save draft" }).click();
+  await card.getByRole("button", { name: "Save as draft" }).click();
   await expect(card.getByRole("status")).toContainText("Leave recording out of your greeting.");
   await expect(greetingField).toHaveValue(stillBad);
 
   await greetingField.fill("Thanks for calling.");
   await noticeField.fill("");
-  await card.getByRole("button", { name: "Save draft" }).click();
+  await card.getByRole("button", { name: "Save as draft" }).click();
   await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
   await expect(card.getByRole("status")).toHaveText("Saved as a draft. Approve it below, then publish.");
-  await expect(card.getByRole("textbox")).toHaveCount(0);
-  await expect(card.getByRole("button")).toHaveCount(0);
+  // Q150: the greeting stays; the accepted notice has no field, and there is nothing to save.
+  await expect(card.getByRole("textbox")).toHaveCount(1);
+  await expect(greetingField).toHaveValue("Thanks for calling.");
+  await expect(card.getByRole("button", { name: "Save as draft" })).toBeDisabled();
 
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByTestId("faq-state")).toHaveText("Approved");
   const { data } = await client.from("knowledge_versions").select("content").eq("tenant_id", tenantId).eq("status", "published").single();
   expect(data?.content).toMatchObject({ greeting: "Thanks for calling.", recordingNotice: null });
+
+  // Q150: a later change of the greeting is a draft again.
+  await greetingField.fill("Hello, thanks for calling.");
+  await card.getByRole("button", { name: "Save as draft" }).click();
+  await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
+  await expect(page.getByTestId("opening")).toContainText("Opening (draft, not approved yet):");
+  await expect(page.getByTestId("opening")).toContainText("Hello, thanks for calling.");
+  await expectNoSeriousA11yViolations(page);
 });
