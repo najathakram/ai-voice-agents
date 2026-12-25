@@ -83,7 +83,7 @@ function useRun() {
       } else setStatus(r.ok ? { text: done, error: false } : { text: agentMessage(r.code), error: true });
       if (r.ok) then?.();
       // After a failure too: the page shows what the database holds now (a refused save changed nothing). Not after a stale
-      // refusal (or a page for another business): a refresh would remount the form and drop the typed text, so the message says what to do.
+      // refusal (or a page for another business): the page stays as the typed text saw it, and the message says what to do.
       if (r.ok || (r.code !== "stale" && r.code !== "stale_tenant")) startRefresh(() => router.refresh());
       return r.ok;
     } finally {
@@ -162,7 +162,6 @@ function Status({ status, id, statusRef }: { status: StatusLine; id: string; sta
 }
 
 export function ReceptionistScreen(p: ReceptionistScreenProps) {
-  const [typing, setTyping] = useState(false);
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -172,11 +171,11 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
           {p.isOwner ? "" : " Managers can write drafts; an owner approves and publishes."}
         </p>
       </div>
-      <Wording isOwner={p.isOwner} wording={p.wording} revision={p.revision} baseId={p.baseId} hasDraft={p.hasDraft} typing={typing} />
-      <Faqs {...p} onTyping={setTyping} />
+      <Wording isOwner={p.isOwner} wording={p.wording} revision={p.revision} baseId={p.baseId} hasDraft={p.hasDraft} />
+      <Faqs {...p} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} published={p.publish?.transfer ?? null} />
-      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} opening={p.opening} revision={p.revision} baseId={p.baseId} typing={typing} />
+      <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} opening={p.opening} revision={p.revision} baseId={p.baseId} />
       <section aria-labelledby="hours-heading" className={card}>
         <h2 id="hours-heading" className="text-lg font-semibold">Business hours</h2>
         <p className="text-sm text-muted-foreground">Your receptionist answers with your opening hours and books visits inside them.</p>
@@ -191,14 +190,15 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
 }
 
 /** Q150: the greeting can always be changed; the recording notice only while it is refused (Q131). A change is a draft like any other (Approve, then Publish). */
-export function Wording({ isOwner, wording, revision, baseId, hasDraft, typing }: { isOwner: boolean; wording: StoredWording | null; revision: number | null; baseId: string | null; hasDraft: boolean; typing: boolean }) {
+export function Wording({ isOwner, wording, revision, baseId, hasDraft }: { isOwner: boolean; wording: StoredWording | null; revision: number | null; baseId: string | null; hasDraft: boolean }) {
   const ids = useId();
   const tenantId = useTenantStamp();
   const { busy, status, run, clearDone } = useRun();
   const statusRef = useRef<HTMLParagraphElement>(null);
   // "Saved as a draft" goes once that draft is gone (approved).
   const [hadDraft, setHadDraft] = useState(hasDraft);
-  if (hadDraft !== hasDraft) {
+  // Not when the words could not be read: clearing then would remove the whole card.
+  if (wording && hadDraft !== hasDraft) {
     setHadDraft(hasDraft);
     if (!hasDraft) clearDone();
   }
@@ -224,7 +224,7 @@ export function Wording({ isOwner, wording, revision, baseId, hasDraft, typing }
           onSubmit={(e) => {
             e.preventDefault();
             // Enter submits a one-field form even with no button.
-            if (!changed || typing || busy) return;
+            if (!changed || busy) return;
             // The notice goes only when typed here: a page loaded earlier must not put an old one back.
             const notice = noticeShown ? (typedNotice ?? undefined) : undefined;
             const done = isOwner ? "Saved as a draft. Approve it below, then publish." : "Saved as a draft. An owner approves it below, then publishes.";
@@ -244,7 +244,7 @@ export function Wording({ isOwner, wording, revision, baseId, hasDraft, typing }
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-g`}>Greeting</Label>
             <Input id={`${ids}-g`} className="h-11" maxLength={300} required aria-describedby={`${ids}-gn`} aria-invalid={refused("greeting") ? true : undefined} {...bad(status, `${ids}-st`, !noticeShown)} value={greeting} onChange={(e) => {
-              if (!changed) setGreetingWas(wording.greeting);
+              if (typedGreeting === null || !changed) setGreetingWas(wording.greeting);
               setTypedGreeting(e.target.value);
             }} />
             <p id={`${ids}-gn`} className={`text-sm ${refused("greeting") ? "text-destructive" : "text-muted-foreground"}`}>
@@ -260,12 +260,9 @@ export function Wording({ isOwner, wording, revision, baseId, hasDraft, typing }
           ) : null}
           {/* No Save button on a clean form (docs/24). It stays while saving. */}
           {changed || busy ? (
-            <>
-              <div>
-                <Button type="submit" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined}>Save as draft</Button>
-              </div>
-              {typing ? <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p> : null}
-            </>
+            <div>
+              <Button type="submit" className="min-h-11" disabled={busy}>Save as draft</Button>
+            </div>
           ) : null}
         </form>
       ) : null}
@@ -274,7 +271,7 @@ export function Wording({ isOwner, wording, revision, baseId, hasDraft, typing }
   );
 }
 
-function Faqs(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void }) {
+function Faqs(p: ReceptionistScreenProps) {
   const ids = useId();
   const { busy, status, run } = useRun();
 
@@ -295,8 +292,8 @@ function Faqs(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void
   );
 }
 
-function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => void; ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
-  const { ids, busy, status, run, onTyping } = p;
+function FaqBody(p: ReceptionistScreenProps & { ids: string; busy: boolean; status: StatusLine; run: ReturnType<typeof useRun>["run"] }) {
+  const { ids, busy, status, run } = p;
   const tenantId = useTenantStamp();
   const { editing, start, dirty, asking, begin, ask, open, close, setEditing, keep, discard } = useEditing<{ id: string | null; question: string; answer: string }>();
   // Q63: the form never saves an old copy. When the stored question changes under it, an untouched form closes; typed text
@@ -304,10 +301,6 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
   const stored = p.faqs.find((f) => f.id === editing?.id);
   const old = !!editing?.id && (stored?.question !== start?.question || stored?.answer !== start?.answer);
   if (old && !dirty) close();
-  useEffect(() => {
-    onTyping(dirty);
-    return () => onTyping(false);
-  }, [dirty, onTyping]);
   // The form opens under the whole list: taking the focus also scrolls it into view.
   const questionRef = useRef<HTMLInputElement>(null);
   const formKey = editing ? (editing.id ?? "new") : null;
@@ -352,11 +345,11 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-q`}>Question</Label>
-            <Input ref={questionRef} id={`${ids}-q`} className="h-11" maxLength={200} required {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
+            <Input ref={questionRef} id={`${ids}-q`} className="h-11" maxLength={200} required readOnly={busy} {...bad(status, `${ids}-st`)} value={editing.question} onChange={(e) => setEditing({ ...editing, question: e.target.value })} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${ids}-a`}>Answer</Label>
-            <Textarea id={`${ids}-a`} maxLength={600} required {...bad(status, `${ids}-st`)} value={editing.answer} onChange={(e) => setEditing({ ...editing, answer: e.target.value })} />
+            <Textarea id={`${ids}-a`} maxLength={600} required readOnly={busy} {...bad(status, `${ids}-st`)} value={editing.answer} onChange={(e) => setEditing({ ...editing, answer: e.target.value })} />
           </div>
           <div className="flex gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save draft</Button>

@@ -32,7 +32,6 @@ export function PublishSection({
   opening,
   revision,
   baseId,
-  typing = false,
 }: {
   isOwner: boolean;
   view: PublishView | null;
@@ -41,8 +40,6 @@ export function PublishSection({
   opening: Opening | null;
   revision: number | null;
   baseId: string | null;
-  /** A question is half typed: a new draft would drop it. */
-  typing?: boolean;
 }) {
   const ids = useId();
   const router = useRouter();
@@ -81,13 +78,10 @@ export function PublishSection({
       </p>
       {opening.ownNotice ? (
         <div>
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined} onClick={() => saveStandardNotice(opening.greeting)}>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => saveStandardNotice(opening.greeting)}>
             Use the standard notice
           </Button>
         </div>
-      ) : null}
-      {opening.ownNotice && typing ? (
-        <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p>
       ) : null}
     </div>
   ) : null;
@@ -174,7 +168,7 @@ export function PublishSection({
         {view.unfinished
           ? UNFINISHED[view.unfinished]
           : `${view.live ? `Callers hear version ${view.live.version}, published ${formatDateTime(view.live.publishedAt, timezone)}.` : "Nothing has been sent to the phone service from here yet."} ${
-              !view.hasKnowledge ? "You have not approved anything yet." : view.live ? (view.hasChanges ? "You have changes to publish." : "Callers hear everything you have approved.") : ""
+              !view.hasKnowledge ? "You have no approved greeting, questions and answers yet." : view.live ? (view.hasChanges ? "You have changes to publish." : "Callers hear everything you have approved.") : ""
             }`}
       </p>
       <p className="text-sm text-muted-foreground" data-testid="publish-transfer">

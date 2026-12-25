@@ -79,7 +79,7 @@ describe("Q180: the publish texts", () => {
     expect(section({})).toContain("Sends your approved greeting, questions and answers to callers.");
     expect(section({ unfinished: "publish" })).toContain("Sends your latest approved greeting, questions and answers to callers.");
     const none = section({ hasKnowledge: false, hasChanges: false });
-    expect(none).toContain("You have not approved anything yet.");
+    expect(none).toContain("You have no approved greeting, questions and answers yet.");
     expect(none).toContain("Approve a draft first. Only what is approved goes to callers.");
   });
 });
@@ -107,11 +107,5 @@ describe("Q143: the line on the screen", () => {
     const out = html(true, { view: { ...view, missing: "agent" } });
     expect(out).toContain("Opening (approved):");
     expect(out).toContain("Use the standard notice");
-  });
-
-  it("holds the button while a question is being typed, and says why", () => {
-    const out = html(true, { typing: true });
-    expect(out).toContain("Save or cancel the question you are typing first.");
-    expect(out).toMatch(/disabled=""[^>]*>Use the standard notice/);
   });
 });
