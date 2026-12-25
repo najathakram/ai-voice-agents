@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-293 tasks: 5 in progress; 32 waiting on the owner; 17 queued; 1 waiting for the merge; 238 done.
+293 tasks: 6 in progress; 32 waiting on the owner; 16 queued; 1 waiting for the merge; 238 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (5)
+## In progress (6)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -16,6 +16,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 3 | P66 | Scored 60-call matrix on staging incl. booking (Q93) and transfer (P60) | 60 run, 0 critical failures; owner approves behaviour | IN_PROGRESS | P65 Q146 Q147 | 2d | 2026-12-29 | Launch plan 2026-12-18 (local); includes the recording checks from Q88: a caller who says not to record, a bare no after the notice, and the deletion seen at Phonic; builder started 2026-12-22, preparation only: call plan and score sheet; the calls themselv... |
 | 4 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 5 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
+| 6 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | IN_PROGRESS | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c; part 1, the greeting, built 2026-12-25; part 2, where emergencies go, waits until live transfer passes its calls (P60): no screen may switch on unproven live transfer |
 
 ## Waiting on the owner (32)
 
@@ -54,7 +55,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 31 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | BLOCKED_OWNER | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 196 merged 4e9bb8c6 (2026-12-22/23); Continue page tried on staging with a made-up link. Left, each needs the owner's yes: the email template and link settings in docs/09; no real mail link tried |
 | 32 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | BLOCKED_OWNER | nothing | 1h | owner | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers; unattended run 2026-12-24: my.oiee.io does not exist in DNS yet (asked at 1.1.1.1 and 8.8.8.8), so the change stays local on branch chore/q167-live-app-address: if it we... |
 
-## Queue, in the order it will be done (17)
+## Queue, in the order it will be done (16)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -71,10 +72,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 11 | Q138 | If overage billing is ever switched on, minutes of calls stored after a business lapsed would be charged | Leave those minutes out before overage is ever switched on | NOT_STARTED | nothing | 1h | 2027-01-31 | src/modules/billing/usage.ts:61 has no service check; overage is off by default and by owner decision, so nothing is charged today. Added 2026-12-22 |
 | 12 | Q139 | Check on the first live refused call that the provider's ended event lists the tool call that recorded the refusal | If the event lists it, close this task; if not, queue the provider delete in the database when a customer's delete removes a recorded refusal (needs a migration) | NOT_STARTED | P65 | 1h | 2026-12-29 | Source: review of PR 178, 2026-12-22. Added 2026-12-22 |
 | 13 | Q142 | A trial canceled at its end could be charged the pending setup fee on the final invoice | Prove it with a test clock, then take the item off before the final invoice | NOT_STARTED | nothing | 2h | 2027-01-31 | Needed before trials are ever switched on. Stripe's docs on pending items at a period-end cancel, and src/modules/billing/events.ts removes the item only after the subscription is deleted; not proven; the trial is 0 days today. Added 2026-12-22 |
-| 14 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | NOT_STARTED | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
-| 15 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
-| 16 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
-| 17 | Q178 | Small gaps left by the holding-line privacy fix | The counter leaves these calls out and Phonic is asked to delete on every path | NOT_STARTED | Q137 | 3h | 2027-01-08 | Review of Q137, 2026-12-25: (1) the pilot review counts these calls as finished calls with no transcript; (2) Phonic is not asked to delete when the customer is deleted between a partial and the full reading, or when the webhook is lost and Phonic lists no ... |
+| 14 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
+| 15 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
+| 16 | Q178 | Small gaps left by the holding-line privacy fix | The counter leaves these calls out and Phonic is asked to delete on every path | NOT_STARTED | Q137 | 3h | 2027-01-08 | Review of Q137, 2026-12-25: (1) the pilot review counts these calls as finished calls with no transcript; (2) Phonic is not asked to delete when the customer is deleted between a partial and the full reading, or when the webhook is lost and Phonic lists no ... |
 
 ## Built and tested on fixtures, waiting for the merge (1)
 
