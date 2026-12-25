@@ -1,7 +1,60 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { compileAgent, type CompileInput } from "@/modules/receptionist/compile";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
 import { compileTransfer, transferToolConfig, validateTransferDestination } from "@/modules/receptionist/transfer";
+
+// Q179: the Turn off action against a fake member client; RLS and the real function are in the integration and pgTAP tests.
+const db = vi.hoisted(() => ({ role: "owner", rpc: vi.fn<(name: string, args: unknown) => Promise<{ error: null }>>(async () => ({ error: null })) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => {
+    const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { id: "row-1", label: "Office", phone_e164: "+15125550142" }, error: null }) };
+    return { from: () => q, rpc: db.rpc };
+  },
+}));
+vi.mock("@/modules/tenancy/context", () => {
+  class AuthorizationError extends Error {
+    reason = "forbidden";
+  }
+  return {
+    AuthorizationError,
+    requireRole: async (roles: string[]) => {
+      if (!roles.includes(db.role)) throw new AuthorizationError();
+      return { userId: "u", active: { tenantId: "mine", tenant: { name: "Example Plumbing", timezone: "America/Chicago" } } };
+    },
+  };
+});
+const { turnOffTransfer } = await import("@/modules/receptionist/agent-actions");
+const { ReceptionistScreen } = await import("@/components/settings/receptionist/receptionist-screen");
+
+describe("turnOffTransfer", () => {
+  beforeEach(() => {
+    db.role = "owner";
+    db.rpc.mockClear();
+  });
+  const off = (expectedPhone: string) => turnOffTransfer({ tenantId: "mine", expectedPhone });
+
+  it("an owner switches off the saved row of their own business", async () => {
+    expect(await off("+15125550142")).toEqual({ ok: true });
+    expect(db.rpc.mock.calls).toEqual([["transfer_destination_set_active", { p_tenant_id: "mine", p_id: "row-1", p_active: false }]]);
+  });
+
+  it("a manager is refused and nothing is written", async () => {
+    db.role = "manager";
+    expect(await off("+15125550142")).toEqual({ ok: false, code: "forbidden" });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it("a page showing another number than the saved one is stale, and a missing number is invalid", async () => {
+    expect(await off("+15125550143")).toEqual({ ok: false, code: "stale" });
+    expect(await turnOffTransfer({ tenantId: "mine" } as never)).toEqual({ ok: false, code: "invalid" });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+});
 
 const OURS = ["+15125550100", "+15125550101"];
 const BUSINESS = ["+15125550199"];
@@ -135,5 +188,24 @@ describe("compileTransfer and compileAgent", () => {
   it("the same input compiles to the same bytes", () => {
     const input = { ...withEmergency("transfer"), transfer: GOOD };
     expect(JSON.stringify(compileAgent(input))).toBe(JSON.stringify(compileAgent(input)));
+  });
+});
+
+describe("Q179: the Transfer card", () => {
+  const office = { id: "d1", label: "Office", phone: "+15125550142" };
+  const html = (transfer: typeof office | null, live: string | null) => {
+    const publish = { missing: null, unfinished: null, live: { version: 1, publishedAt: "2026-12-25T00:00:00Z" }, hasChanges: true, hasKnowledge: true, canRollBack: false, transfer: { live, next: null, changed: live !== null, why: "no_number" } };
+    const page = renderToStaticMarkup(createElement(ReceptionistScreen, { isOwner: true, faqs: [], hasDraft: false, isLive: true, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer, today: "2026-12-25", publish, timezone: "UTC", revision: 1, draftId: null } as never));
+    return page.slice(page.indexOf('data-testid="transfer-section"'), page.indexOf("</section>", page.indexOf('data-testid="transfer-section"')));
+  };
+
+  it("switched off but not published: the card says callers are still put through; never published with it: it does not", () => {
+    expect(html(null, "Office")).toContain("Calls still transfer to Office until you publish.");
+    expect(html(null, null)).not.toContain("still transfer");
+  });
+
+  it("offers Turn off only while a number is on", () => {
+    expect(html(office, "Office")).toContain("Turn off</button>");
+    expect(html(null, "Office")).not.toContain("Turn off</button>");
   });
 });
