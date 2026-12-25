@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-295 tasks: 7 in progress; 32 waiting on the owner; 15 queued; 1 waiting for the merge; 240 done.
+295 tasks: 7 in progress; 32 waiting on the owner; 15 queued; 0 waiting for the merge; 241 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -76,13 +76,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 14 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
 | 15 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
 
-## Built and tested on fixtures, waiting for the merge (1)
-
-| # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
-|---|---|---|---|---|---|---|---|---|
-| 1 | Q180 | Small leftovers of the greeting editor on the Receptionist page | No typed text is lost, no newer greeting is overwritten and the texts are true in every state | FIXTURE_VERIFIED_NOT_MERGED | Q150 | 4h | 2027-01-08 | Review of Q150, 2026-12-25: (1) Saved as a draft stays on the card after approve and publish; (2) a question typed while another save runs is lost when the list reloads; (3) the publish texts name only questions and answers, also for a new greeting; (4) a g... |
-
-## Done (240)
+## Done (241)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -326,3 +320,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 238 | Q176 | Call summaries never reach the app | A call stored without a summary gets it from the next reading of the Phonic list | DONE | nothing | 1h | 2026-12-26 | Added 2026-12-24; seen on 4 staging calls: Phonic writes the summary shortly after hang-up, the call is stored without it and reconcile skips calls it already holds; merged in PR 222 with ten green jobs; not yet seen on a new staging call |
 | 239 | Q178 | Small gaps left by the holding-line privacy fix | The counter leaves these calls out and Phonic is asked to delete on every path | DONE | Q137 | 3h | 2027-01-08 | Review of Q137, 2026-12-25: (1) the pilot review counts these calls as finished calls with no transcript; (2) Phonic is not asked to delete when the customer is deleted between a partial and the full reading, or when the webhook is lost and Phonic lists no ... |
 | 240 | Q179 | A saved transfer number has no off switch on any screen | An owner can switch the saved transfer number off before live transfer is switched on (P60) | DONE | nothing | 2h | 2026-12-29 | Found 2026-12-24 on staging: the database function exists, no screen calls it; live transfer is off for customer 1, so nobody is affected yet. Added 2026-12-25; built 2026-12-25: a Turn off button for owners; a published receptionist dials the old number un... |
+| 241 | Q180 | Small leftovers of the greeting editor on the Receptionist page | No typed text is lost, no newer greeting is overwritten and the texts are true in every state | DONE | Q150 | 4h | 2027-01-08 | Review of Q150, 2026-12-25: (1) Saved as a draft stays on the card after approve and publish; (2) a question typed while another save runs is lost when the list reloads; (3) the publish texts name only questions and answers, also for a new greeting; (4) a g... |
