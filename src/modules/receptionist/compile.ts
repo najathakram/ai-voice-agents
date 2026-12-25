@@ -214,7 +214,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       str("question", "The caller's question in a few words."),
     ]),
     def("pricing", "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.", [
-      str("service_key", "The service, in the caller's own words.", true),
+      str("service_key", "The service the caller asks about.", true),
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),
     ]),
@@ -335,12 +335,13 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
   return parts.join("\n\n");
 }
 
-// Phonic documents no limit on count or length (SDK types); 100 keeps the list sensible.
+// Phonic documents 50 characters for boosted template-variable values, which join this list; no count limit, so 100 keeps it sensible.
 const KEYWORD_MAX = 100;
+const KEYWORD_CHARS_MAX = 50;
 
 function boostedKeywords(words: readonly string[]): string[] {
   const seen = new Map<string, string>();
-  for (const word of words.map((w) => w.trim())) if (word && !seen.has(word.toLowerCase())) seen.set(word.toLowerCase(), word);
+  for (const word of words.map((w) => w.trim())) if (word && word.length <= KEYWORD_CHARS_MAX && !seen.has(word.toLowerCase())) seen.set(word.toLowerCase(), word);
   return [...seen.values()].slice(0, KEYWORD_MAX);
 }
 

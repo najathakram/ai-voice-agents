@@ -85,7 +85,6 @@ export interface PhonicAgentReadBack {
   system_prompt: string | null;
   welcome_message: string | null;
   tools: string[];
-  boosted_keywords?: string[];
 }
 
 /** A tool as Phonic returned it: its id and the whole tool. It may hold `endpoint_headers` (our secret): callers read only the fields they compare and never log or store it. */
@@ -177,7 +176,6 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
         system_prompt: z.string().nullish(),
         welcome_message: z.string().nullish(),
         tools: z.array(z.string()).default([]),
-        boosted_keywords: z.array(z.string()).nullish(),
       })
       .passthrough(),
   });
@@ -231,7 +229,6 @@ export function createPhonicClient(options: PhonicClientOptions = {}): PhonicCli
           system_prompt: a.system_prompt ?? null,
           welcome_message: a.welcome_message ?? null,
           tools: a.tools,
-          boosted_keywords: a.boosted_keywords ?? [],
         },
       };
     },

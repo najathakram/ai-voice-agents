@@ -60,7 +60,7 @@ type Opts = {
   existing?: Record<string, Record<string, unknown>>;
   /** Provider names of tools Phonic does not have (the connection is broken). */
   missing?: string[];
-  readBack?: Partial<{ boosted_keywords: string[]; system_prompt: string; welcome_message: string; tools: string[]; generateWelcomeMessage: boolean | null }>;
+  readBack?: Partial<{ system_prompt: string; welcome_message: string; tools: string[]; generateWelcomeMessage: boolean | null }>;
   markError?: boolean;
   beginError?: boolean;
   /** The business's active transfer number now (what the deps read); null: none or not usable. */
@@ -129,7 +129,6 @@ function world(opts: Opts = {}) {
           system_prompt: config.agent.system_prompt,
           welcome_message: config.agent.welcome_message,
           tools: config.agent.tools,
-          boosted_keywords: (config.agent as { boosted_keywords?: string[] }).boosted_keywords ?? [],
           ...opts.readBack,
         },
       };
@@ -343,17 +342,14 @@ describe("publishRelease", () => {
     }
   });
 
-  it("Q175: boosted keywords are sent and read back; a release made before them still publishes, and restores with the old pricing wording", async () => {
+  it("Q175: boosted keywords are sent; a release made before them still restores", async () => {
     const w = world();
     expect(await publishRelease(w.deps, TENANT, REL)).toMatchObject({ ok: true });
     expect(w.calls.find((c) => c.op === "agent")?.arg).toMatchObject({ body: { boosted_keywords: ["Example Plumbing"] } });
-    expect(await publishRelease(world({ readBack: { boosted_keywords: [] } }).deps, TENANT, REL)).toEqual({ ok: false, reason: "mismatch" });
 
     const old = storedConfig();
     delete (old.agent as { boosted_keywords?: string[] }).boosted_keywords;
-    const pricing = old.tools.find((t) => t.name === pn("pricing")) as unknown as { parameters: { name: string; description: string }[] };
-    pricing.parameters = pricing.parameters.map((p) => (p.name === "service_key" ? { ...p, description: "The service the caller asks about." } : p));
-    const before = world({ config: old, status: "published", sha: "0".repeat(64), readBack: { boosted_keywords: ["left from a newer release"] } });
+    const before = world({ config: old, status: "published", sha: "0".repeat(64) });
     expect(await publishRelease(before.deps, TENANT, REL, null, "restore")).toMatchObject({ ok: true });
     expect(before.calls.find((c) => c.op === "agent")?.arg).not.toHaveProperty("body.boosted_keywords");
   });
@@ -541,8 +537,8 @@ describe("Phonic client writes (fetch seam)", () => {
     const seen: Seen[] = [];
     await make([200], seen).updateAgent("agent 1", { welcome_message: "hi" });
     expect(seen[0]).toMatchObject({ method: "PATCH", url: "https://api.phonic.ai/v1/agents/agent%201", body: { welcome_message: "hi" } });
-    const got = await make([200], [], { agent: { id: "a1", project: { id: "proj_9f", name: "main" }, system_prompt: "p", welcome_message: "w", generate_welcome_message: false, tools: ["a"], boosted_keywords: ["k"], extra: 1 } }).getAgent("a1");
-    expect(got).toEqual({ ok: true, data: { id: "a1", projectId: "proj_9f", project: "main", generateWelcomeMessage: false, system_prompt: "p", welcome_message: "w", tools: ["a"], boosted_keywords: ["k"] } });
+    const got = await make([200], [], { agent: { id: "a1", project: { id: "proj_9f", name: "main" }, system_prompt: "p", welcome_message: "w", generate_welcome_message: false, tools: ["a"], extra: 1 } }).getAgent("a1");
+    expect(got).toEqual({ ok: true, data: { id: "a1", projectId: "proj_9f", project: "main", generateWelcomeMessage: false, system_prompt: "p", welcome_message: "w", tools: ["a"] } });
     expect(await make([200], [], { nope: 1 }).getAgent("a1")).toEqual({ ok: false, reason: "invalid_response" });
   });
 

@@ -9,7 +9,7 @@ export const SKILL_DISCOVERY = [
 ].join("\n");
 
 export const SKILL_PRICE_SHOPPING = [
-  "Price shopping: when the caller asks what something costs, call the pricing tool at once with the service in the caller's own words, even if you don't know a service by that name. Never ask which service first and never pick one for them. Say its answer exactly, unless it gives you a list to ask about or needs a quantity.",
+  "Price shopping: when the caller asks what something costs, call the pricing tool at once with the service in the caller's own words, even if you don't know a service by that name. Never ask which service first and never pick one for them. If it gives you a list, ask which one they mean, then call again with the exact name from the list. Say its answer exactly, unless it gives you a list or needs a quantity.",
   "Do not ask for personal details first. Offer a callback at most once, and take no for an answer.",
   "Never say, guess or agree to a price the pricing tool did not give you. Never round, average, or work out a total.",
   "Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, offer a callback with the callback tool.",
