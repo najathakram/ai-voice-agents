@@ -220,23 +220,11 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: none (process).
 - Except (Q175): a hint only the provider uses (boosted_keywords) is sent, not compared; the check runs after the live agent is changed, so a trimmed hint would leave it half published.
 
-## L-110 domain: an expired lease in a final state drops work silently
-- Symptom: an alert whose worker died was never sent again (PR 197).
-- Root cause: an expired lease ended in a final state that nobody reads.
-- Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
-- Guard: the integration and pgTAP cases of PR 197.
-
 ## L-112 domain: a rule kept in app and database is compared by one test
 - Symptom: the screen offered free times the database would refuse (PR 194).
 - Root cause: the same rule was written twice with different answers.
 - Lesson: a rule kept in both app and database needs one test through the real write path comparing both answers.
 - Guard: the integration test comparing free times with what the database accepts, and pgTAP 005.
-
-## L-113 domain: a screen that changes before asking treats a throw like a no
-- Symptom: a change that never reached the server stayed on screen as saved (PR 195).
-- Root cause: only a refusal was handled, not a thrown request.
-- Lesson: a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
-- Guard: the "Q160" e2e tests (calls, measurement, settings-scheduling).
 
 ## L-114 domain: a check that decides about money sits in the writing statement
 - Symptom: a wrong setup amount was recorded as eligible and held only by a second call (PR 173, PR 174).
@@ -255,3 +243,15 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the proxy rewrote to an absolute URL, which the host fetched as an outside site; local runs and the app address did not show it.
 - Lesson: before a DNS switch, request every page of the new domain from the host with the real host name (curl --resolve) and read the body, not only the status.
 - Guard: tests/unit/site-host.test.ts for the rewrite; the curl check is a go-live step (process).
+
+## L-117 domain: nothing is deleted at a provider before what a person must act on is saved
+- Symptom: Phonic was asked to delete a holding-line call before its gas-leak alert was saved, so a failure in between could lose the alert (Q178, found in review).
+- Root cause: the delete was queued at the first step that knew the call must go, not after the last step that needed it.
+- Lesson: ask a provider to delete only after everything a person must act on is saved, and only once the call has ended.
+- Guard: tests/integration/reconcile.test.ts.
+
+## L-118 domain: a save names the version the page showed, and writes only the fields that were edited
+- Symptom: a greeting saved from an old page put back an old recording notice (Q150), and could overwrite a newer greeting (Q180).
+- Root cause: the save sent fields nobody had edited, and compared a revision number that starts again at 1 in every new draft.
+- Lesson: a save sends the id and revision of the row the page showed and only the edited fields; anything else is refused as stale and the typed text stays.
+- Guard: tests/unit/failed-saves.test.ts and tests/integration/agent-screen.test.ts.
