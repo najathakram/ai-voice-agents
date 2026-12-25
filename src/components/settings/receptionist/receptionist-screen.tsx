@@ -13,8 +13,8 @@ import { SignedOutNotice } from "@/components/session/signed-out-notice";
 import { useUnsavedGuard } from "@/hooks/use-unsaved-guard";
 import { sessionEnded } from "@/lib/session";
 import { Textarea } from "@/components/ui/textarea";
-import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer, saveWording } from "@/modules/receptionist/agent-actions";
-import { agentMessage, centsToDollars, priceRange, slugId, UNIT_LABEL, type AgentResult, type Opening } from "@/modules/receptionist/agent-screen";
+import { approvePriceRule, publishKnowledge, removeFaq, retirePriceRule, saveFaq, savePriceRule, saveTransfer, saveWording, turnOffTransfer } from "@/modules/receptionist/agent-actions";
+import { agentMessage, centsToDollars, priceRange, slugId, transferNote, UNIT_LABEL, type AgentResult, type Opening } from "@/modules/receptionist/agent-screen";
 import type { PriceRow, StoredWording, TransferView } from "@/modules/receptionist/agent-queries";
 import { PRICE_UNITS, type PriceUnit } from "@/modules/receptionist/types";
 import type { PublishView } from "@/modules/receptionist/publish-server";
@@ -170,7 +170,7 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
       <Wording wording={p.wording} revision={p.revision} typing={typing} />
       <Faqs {...p} onTyping={setTyping} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
-      <Transfer isOwner={p.isOwner} transfer={p.transfer} />
+      <Transfer isOwner={p.isOwner} transfer={p.transfer} published={p.publish?.transfer ?? null} />
       <PublishSection isOwner={p.isOwner} view={p.publish} timezone={p.timezone} opening={p.opening} revision={p.revision} typing={typing} />
       <section aria-labelledby="hours-heading" className={card}>
         <h2 id="hours-heading" className="text-lg font-semibold">Business hours</h2>
@@ -531,10 +531,12 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
   );
 }
 
-function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferView | null | undefined }) {
+function Transfer({ isOwner, transfer, published }: { isOwner: boolean; transfer: TransferView | null | undefined; published: PublishView["transfer"] }) {
   const ids = useId();
   const tenantId = useTenantStamp();
-  const { busy, status, fieldError: fe, run } = useRun();
+  const { busy, refreshing, status, fieldError: fe, run } = useRun();
+  // The Turn off button is gone once it worked, so the status line takes the focus.
+  const statusRef = useRef<HTMLParagraphElement>(null);
   // What was typed, or null while untouched: an untouched form follows the stored number, so another owner's change shows.
   const [typedLabel, setTypedLabel] = useState<string | null>(null);
   const [typedPhone, setTypedPhone] = useState<string | null>(null);
@@ -555,6 +557,8 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           {transfer ? `Calls transfer to ${transfer.label}, ${transfer.phone}.` : "No transfer number set."}
         </p>
       )}
+      {/* Off here, but the published receptionist still dials it until the next publish. */}
+      {transfer === null && published?.live ? <p className="text-sm">{transferNote(published)}</p> : null}
       {transfer === undefined ? null : isOwner ? (
         <form
           className="flex flex-col gap-3"
@@ -576,8 +580,13 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
             <Input id={`${ids}-p`} className="h-11" inputMode="tel" required {...badField(fe, "phone", `${ids}-pe`)} value={phone} onChange={(e) => setTypedPhone(e.target.value)} />
             <FieldNote fe={fe} field="phone" id={`${ids}-pe`} />
           </div>
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save number</Button>
+            {transfer ? (
+              <Button type="button" variant="outline" className="min-h-11" disabled={busy || refreshing} onClick={() => void run(() => turnOffTransfer({ tenantId, expectedPhone: transfer.phone }), "Transfer number turned off. If your receptionist transfers calls now, it keeps doing so until you publish.", () => statusRef.current?.focus())}>
+                Turn off
+              </Button>
+            ) : null}
           </div>
         </form>
       ) : (
@@ -585,7 +594,7 @@ function Transfer({ isOwner, transfer }: { isOwner: boolean; transfer: TransferV
           Only an owner can change it.
         </p>
       )}
-      <Status status={status} id={`${ids}-st`} />
+      <Status status={status} id={`${ids}-st`} statusRef={statusRef} />
     </section>
   );
 }

@@ -191,6 +191,24 @@ describe("transfer number", () => {
     expect(await A.savePriceRule(T, { label: 5 } as never)).toMatchObject({ ok: false, code: "invalid" });
   });
 
+  it("Q179: only an owner turns it off, a stale page is refused, another business's row is untouched, saving again works", async () => {
+    as(otherOwner, b);
+    expect(await A.saveTransfer({ tenantId: T, label: "Theirs", phone: "+14155550103", expectedPhone: null })).toEqual({ ok: true });
+    as(manager, a);
+    const saved = (await Q.loadTransfer(a.tenantId))!.phone;
+    expect(await A.turnOffTransfer({ tenantId: T, expectedPhone: saved })).toEqual({ ok: false, code: "forbidden" });
+    as(owner, a);
+    expect(await A.turnOffTransfer({ tenantId: T, expectedPhone: "+14155550199" })).toEqual({ ok: false, code: "stale" });
+    expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ phone: saved });
+    expect(await A.turnOffTransfer({ tenantId: T, expectedPhone: saved })).toEqual({ ok: true });
+    expect(await Q.loadTransfer(a.tenantId)).toBeNull();
+    expect(await A.turnOffTransfer({ tenantId: T, expectedPhone: saved })).toEqual({ ok: false, code: "stale" });
+    const { data } = await db.from("transfer_destinations").select("active").eq("tenant_id", b.tenantId);
+    expect(data).toEqual([{ active: true }]);
+    expect(await A.saveTransfer({ tenantId: T, label: "Back on", phone: saved, expectedPhone: null })).toEqual({ ok: true });
+    expect(await Q.loadTransfer(a.tenantId)).toMatchObject({ label: "Back on", phone: saved });
+  });
+
   it("P58-b: a save from a stale page is refused, so renaming the number never puts an older number back", async () => {
     as(owner, a);
     // Another owner changes the number while this person's page still shows +14155550102.

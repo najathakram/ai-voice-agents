@@ -419,7 +419,7 @@ describe("P60 live transfer, end to end", () => {
   });
 
   it("switched off after publishing: the page warns, shows unpublished changes, and Publish takes the tool off the agent", async () => {
-    expect((await owner.client.rpc("transfer_destination_set_active", { p_tenant_id: t.tenantId, p_id: (await db.from("transfer_destinations").select("id").eq("tenant_id", t.tenantId).eq("active", true).single()).data!.id, p_active: false })).error).toBeNull();
+    expect(await A.turnOffTransfer({ tenantId: t.tenantId, expectedPhone: CELL })).toEqual({ ok: true });
     expect(await view()).toMatchObject({ hasChanges: true });
     expect(await note()).toBe("Calls still transfer to Cell until you publish.");
     expect(phonic.agentTools).toContain(TN());

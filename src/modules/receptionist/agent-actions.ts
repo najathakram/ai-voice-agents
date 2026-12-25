@@ -234,6 +234,27 @@ export async function saveTransfer(input: { tenantId: string; label: string; pho
 }
 
 /**
+ * Switches the saved transfer number off. Owner only (the database checks again). `expectedPhone` is the number the page
+ * shows: another saved one (or none) is refused as stale. A published release keeps dialing it until the next publish.
+ */
+export async function turnOffTransfer(input: { tenantId: string; expectedPhone: string }): Promise<AgentResult> {
+  if (typeof input?.expectedPhone !== "string") return { ok: false, code: "invalid" };
+  const m = await member(["owner"], input.tenantId);
+  if (typeof m === "string") return { ok: false, code: m };
+  try {
+    const current = await loadTransfer(m.tenantId);
+    if (current === undefined) return { ok: false, code: "failed" };
+    if (current?.phone !== input.expectedPhone) return { ok: false, code: "stale" };
+    const r = await m.supabase.rpc(RPC.transferDestinationSetActive, { p_tenant_id: m.tenantId, p_id: current.id, p_active: false });
+    if (r.error) return { ok: false, code: codeFromDbError(r.error) };
+    revalidatePath("/settings/receptionist");
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "failed" };
+  }
+}
+
+/**
  * Publish: a release from the business's PUBLISHED facts (and its active transfer number, when emergencies are set to transfer), approved by this owner, pushed to Phonic.
  * An approved release with the very same content from an earlier attempt is reused, so a retry after a crash pushes the same
  * bytes and does not pile up releases. Owner only.
