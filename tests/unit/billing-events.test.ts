@@ -196,7 +196,7 @@ function harness(opts: {
       return true;
     },
   };
-  const fake = createStrictStripeFake(opts.stripe);
+  const fake = createStrictStripeFake({ ...opts.stripe, charges: { hasDispute: async () => false, ...opts.stripe?.charges } });
   return {
     deps: {
       stripe: fake.stripe,
@@ -582,6 +582,72 @@ describe("invoice.paid (first payment)", () => {
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.writes.recordFirstPayment).toHaveLength(2);
     expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "new_business_paid"]);
+  });
+});
+
+describe("Q144 a dispute handled before the first payment is saved", () => {
+  const paid = { payload: payload({ event_type: "invoice.paid", object_id: "in_1" }) };
+  const disputed = { payload: payload({ event_type: "charge.dispute.created", object_id: "dp_1", charge_id: "ch_1", customer_id: null }) };
+
+  /** The two database functions as they behave: only a saved payment can be marked, and a second save is a duplicate. */
+  function world(hasDispute: () => Promise<boolean>) {
+    const h = harness({
+      setupFee: { id: "d4-1", state: "eligible", holdReason: null, paymentId: "pay-1" },
+      stripe: {
+        invoices: { retrieve: async () => invoice() },
+        subscriptions: { retrieve: async () => sub() },
+        // An inquiry, or a dispute since closed: the charge itself does not say disputed, Stripe's dispute list does.
+        charges: { retrieve: async () => charge({ disputed: false }), hasDispute },
+      },
+    });
+    const payment: { row: { chargeId: string | null; disputed: boolean } | null } = { row: null };
+    h.deps.store.recordFirstPayment = async (a) => {
+      if (payment.row) return { recorded: false, reason: "duplicate", paymentId: "pay-1" };
+      payment.row = { chargeId: a.chargeId, disputed: false };
+      return { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "eligible" };
+    };
+    h.deps.store.holdForDispute = async (customerId, chargeId) => {
+      if (customerId !== "cus_A" || payment.row?.chargeId !== chargeId) return { applied: false, held: false, reason: "unknown_payment" };
+      payment.row.disputed = true;
+      return { applied: true, held: true };
+    };
+    return { h, payment };
+  }
+
+  it("is marked when the payment is saved, and stays marked when both events come again", async () => {
+    const { h, payment } = world(async () => true);
+    await handleStripeInboxRow(disputed, h.deps);
+    expect(payment.row).toBeNull();
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row).toEqual({ chargeId: "ch_1", disputed: true });
+    await handleStripeInboxRow(paid, h.deps);
+    await handleStripeInboxRow(disputed, h.deps);
+    expect(payment.row).toEqual({ chargeId: "ch_1", disputed: true });
+  });
+
+  it("a dispute that lands while the payment is being saved is marked too: Stripe is asked after the save", async () => {
+    const { h, payment } = world(async () => payment.row !== null);
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row?.disputed).toBe(true);
+  });
+
+  it("a failed dispute lookup loses no alert and is retried: the replay marks the payment", async () => {
+    let calls = 0;
+    const { h, payment } = world(async () => {
+      if (++calls === 1) throw new Error("stripe down");
+      return true;
+    });
+    await expect(handleStripeInboxRow(paid, h.deps)).rejects.toThrow("stripe down");
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+    expect(payment.row?.disputed).toBe(false);
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row?.disputed).toBe(true);
+  });
+
+  it("a payment with no dispute is not marked", async () => {
+    const { h, payment } = world(async () => false);
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row).toEqual({ chargeId: "ch_1", disputed: false });
   });
 });
 
