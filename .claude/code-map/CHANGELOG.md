@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-25** Q137 (fix/q137-holding-line-calls): an in-service call answered by the holding line is stored without words or audio; `queuePhonicDelete` takes `callId`. No migration. ops.md.
 - **2026-12-25** Q177 (fix/q177-late-refusal): reconcile saves a recording refusal only a later reading shows (`saveRefusal`) and reads an unsettled stored call once more; `tellRefusal` moved to calls/held.ts. No migration. ops.md.
 - **2026-12-25** Q175 (fix/q175-price-answers): a price question calls pricing at once; the price sentence names the service; the agent body sends `boosted_keywords` (business, offered services, approved price labels; sent, not compared). No migration. receptionist.md.
 - **2026-12-25** Q176 (fix/q176-late-summary): reconcile stores the summary Phonic wrote after a call was saved (`fillSummary`; one recheck while the call is unsettled). No migration. ops.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** P59 demo polish (fix/p59-demo-polish): the question form takes focus when it opens; "Could not deliver" names why a call alert was raised (`readCallReasons`); a price with equal bounds shows one amount (`priceRange`). Push title unchanged (lock screen). No migration. receptionist.md, texts.md.
 - **2026-12-22** Q143 (feat/q143-show-opening-words): the receptionist screen and publish window show the opening callers will hear (`openingOf`, labelled live, approved or draft); "Use the standard notice" saves a draft; draft saves of the opening wait while a question is half typed. No migration. receptionist.md.
 - **2026-12-22** Q140/Q141 (fix/q140-q141-cancel-and-dispute): a portal cancel (`cancel_at` within the period) reads as ending; every `charge.dispute.created` raises `dispute_opened` and its admin mail says where to answer. No migration. billing.md.
-- **2026-12-22** Q131 (fix/q131-custom-recording-notice): a business's own recording notice must say the call is recorded (allow list, notice.ts); the greeting may not say "recorded"/"recording"; checked at save, approve and publish; the settings screen shows a refused one so it can be fixed; the demo seed plays the standard notice. No migration. receptionist.md.
 
 Older entries: `git log -- .claude/code-map`
