@@ -32,12 +32,12 @@ export const FIXED_LINES = {
     es: "No puedo confirmarlo ahora, pero puedo pedir que alguien le llame.",
   },
   price_range: {
-    en: "It's {min} to {max} {unit}.",
-    es: "Cuesta de {min} a {max} {unit}.",
+    en: "For {service}, it's {min} to {max} {unit}.",
+    es: "Para {service}, cuesta de {min} a {max} {unit}.",
   },
   price_single: {
-    en: "It's {amount} {unit}.",
-    es: "Cuesta {amount} {unit}.",
+    en: "For {service}, it's {amount} {unit}.",
+    es: "Para {service}, cuesta {amount} {unit}.",
   },
   price_estimator: {
     en: "I can't set that price myself. I can ask someone from the team to call you back about it.",

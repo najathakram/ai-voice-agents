@@ -172,7 +172,7 @@ export function PublishSection({
         {view.unfinished
           ? UNFINISHED[view.unfinished]
           : `${view.live ? `Callers hear version ${view.live.version}, published ${formatDateTime(view.live.publishedAt, timezone)}.` : "Nothing has been sent to the phone service from here yet."} ${
-              !view.hasKnowledge ? "You have no approved questions and answers yet." : view.live ? (view.hasChanges ? "You have approved changes that callers do not hear yet." : "Callers hear everything you have approved.") : ""
+              !view.hasKnowledge ? "You have no approved questions and answers yet." : view.live ? (view.hasChanges ? "You have changes to publish." : "Callers hear everything you have approved.") : ""
             }`}
       </p>
       <p className="text-sm text-muted-foreground" data-testid="publish-transfer">

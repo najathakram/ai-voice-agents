@@ -28,6 +28,8 @@ export interface CompileInput {
   spanishEvalPassed: boolean;
   /** The tenant's ONE active approved transfer destination. Omitted: no transfer tool is considered. It is used only when `knowledge.emergency.escalateTo` is "transfer". */
   transfer?: TransferInput;
+  /** Today's approved price labels: boosted for speech recognition, never written into the prompt. */
+  priceLabels?: readonly string[];
   /** Rewrites OUR fixed prompt lines (not the business's own words): the provider tool names of one agent (P51). */
   renameTools?: (fixedText: string) => string;
 }
@@ -63,6 +65,8 @@ export interface AgentBody {
   additional_languages: Lang[];
   multilingual_mode: "request";
   tools: (ToolName | typeof TRANSFER_TOOL_NAME)[];
+  /** Words speech recognition should expect: the business, what it offers, what it has a price for. */
+  boosted_keywords: string[];
 }
 
 export type CompiledTool = ToolDefinition | TransferToolConfig;
@@ -224,6 +228,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
     ]),
     def("callback", "Ask someone to call the caller back.", [
       str("reason", "Why the caller needs a call back.", true),
+      str("caller_name", "The caller's name."),
       str("best_time", "The best time to call."),
       str("callback_number", "A number to call, as the caller said it."),
     ]),
@@ -330,6 +335,16 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
   return parts.join("\n\n");
 }
 
+// Phonic documents 50 characters for boosted template-variable values, which join this list; no count limit, so 100 keeps it sensible.
+const KEYWORD_MAX = 100;
+const KEYWORD_CHARS_MAX = 50;
+
+function boostedKeywords(words: readonly string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const word of words.map((w) => w.trim())) if (word && word.length <= KEYWORD_CHARS_MAX && !seen.has(word.toLowerCase())) seen.set(word.toLowerCase(), word);
+  return [...seen.values()].slice(0, KEYWORD_MAX);
+}
+
 export function currentFixedLinesSha256(): string {
   return sha256Hex(JSON.stringify(fixedLinesSnapshot()));
 }
@@ -357,6 +372,7 @@ export function compileAgent(input: CompileInput): CompileResult {
     additional_languages: gate.additional,
     multilingual_mode: "request",
     tools: tools.map((t) => t.name),
+    boosted_keywords: boostedKeywords([input.tenant.name, ...k.services.filter((s) => s.offered).map((s) => s.name), ...(input.priceLabels ?? [])]),
   };
   return {
     agent,

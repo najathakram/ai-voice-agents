@@ -79,7 +79,7 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   if (result?.ok) {
     return {
       status: "ok",
-      say: priceSentence(ctx.lang, result.minCents, result.maxCents, result.unit, result.assumptions),
+      say: priceSentence(ctx.lang, result.label, result.minCents, result.maxCents, result.unit, result.assumptions),
       // No raw numbers in data: the agent speaks `say`, never a figure it could misread.
       data: { label: result.label, unit: result.unit },
     };

@@ -21,6 +21,7 @@ const { agent, tools } = compileForAgent(
   AGENT,
 );
 
+const priceRows: Record<string, unknown>[] = [];
 let hold: string | null = null;
 let marked: string | null = null;
 let liveSha = currentFixedLinesSha256();
@@ -31,12 +32,13 @@ const tables = (): Record<string, Row[]> => ({
   agent_releases: [{ id: "rel-1", status: "published", config: { agent, tools }, updated_at: "2026-12-05T12:00:00Z", fixed_lines_sha256: liveSha }],
   tool_credentials: [{ id: "c-1" }],
   transfer_destinations: [],
+  pricing_rules: priceRows,
 });
 const client = () => ({
   from(table: string) {
     const rows = tables()[table] ?? [];
     const q = {
-      select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q, or: () => q,
+      select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q, or: () => q, lte: () => q,
       maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
       then: (ok: (v: unknown) => void) => ok({ data: rows, error: null }),
     };
@@ -54,6 +56,14 @@ describe("loadPublishView", () => {
     expect(await loadPublishView(TENANT, tenant)).toMatchObject({ unfinished: null, hasChanges: false });
     liveSha = "0".repeat(64);
     expect(await loadPublishView(TENANT, tenant)).toMatchObject({ unfinished: null, hasChanges: true });
+  });
+
+  it("Q175: today's approved price labels are boosted, and a new one counts as a change to publish", async () => {
+    priceRows.push({ label: "Gutter replacement" });
+    const compiled = await compileForTenant(TENANT, tenant);
+    expect(compiled.error ? null : compiled.compile.priceLabels).toEqual(["Gutter replacement"]);
+    expect(await loadPublishView(TENANT, tenant)).toMatchObject({ hasChanges: true });
+    priceRows.length = 0;
   });
 
   it("Q131: a stored notice that says calls are not recorded blocks publishing and says what to write", async () => {

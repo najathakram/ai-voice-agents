@@ -165,7 +165,7 @@ describe("the holding line words", () => {
     // The holding line takes nothing from the caller, so it plays no recording notice.
     expect(`${HOLDING_GREETING} ${HOLDING_PROMPT}`).not.toContain(FIXED_LINES.recording_notice.en);
     expect(HOLDING_PROMPT).not.toContain("decline_recording");
-    expect(currentFixedLinesSha256()).toBe("dd53f789936c528880b542413fa0641b7d289649c80bfa9e75cd22553a9de53e");
+    expect(currentFixedLinesSha256()).toBe("f80c46d713c3657f83f03a3d6ff09c6d551c2d5f740e491530d48cd5ae3b749e");
   });
 });
 
