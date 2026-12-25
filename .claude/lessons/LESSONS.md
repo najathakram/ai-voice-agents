@@ -161,6 +161,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
 - Again (PR 165): one answer meant both not delivered and not recorded, so every caller had to guess. Guard: tests/unit/billing-notifier.test.ts.
 - Again (PR 158): a caller's refusal to be recorded could not rest on the tool call alone, and a failed save of it had to reach a person.
+- Again (PR 233): a first draft queued the provider delete of a call before its safety alert was saved; the alert is saved first. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
 - Symptom: the voice tools said "already booked" for a visit only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price with no quantity. Setup showed "payment is in" because a subscription was `active`, though no invoice was paid yet.
@@ -220,6 +221,12 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: none (process).
 - Except (Q175): a hint only the provider uses (boosted_keywords) is sent, not compared; the check runs after the live agent is changed, so a trimmed hint would leave it half published.
 
+## L-110 domain: an expired lease in a final state drops work silently
+- Symptom: an alert whose worker died was never sent again (PR 197).
+- Root cause: an expired lease ended in a final state that nobody reads.
+- Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
+- Guard: the integration and pgTAP cases of PR 197.
+
 ## L-112 domain: a rule kept in app and database is compared by one test
 - Symptom: the screen offered free times the database would refuse (PR 194).
 - Root cause: the same rule was written twice with different answers.
@@ -244,13 +251,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: before a DNS switch, request every page of the new domain from the host with the real host name (curl --resolve) and read the body, not only the status.
 - Guard: tests/unit/site-host.test.ts for the rewrite; the curl check is a go-live step (process).
 
-## L-117 domain: nothing is deleted at a provider before what a person must act on is saved
-- Symptom: Phonic was asked to delete a holding-line call before its gas-leak alert was saved, so a failure in between could lose the alert (Q178, found in review).
-- Root cause: the delete was queued at the first step that knew the call must go, not after the last step that needed it.
-- Lesson: ask a provider to delete only after everything a person must act on is saved, and only once the call has ended.
-- Guard: tests/unit/unkept-call-delete.test.ts "Q178".
-
-## L-118 domain: a save names the version the page showed, and writes only the fields that were edited
+## L-117 domain: a save names the version the page showed, and writes only the fields that were edited
 - Symptom: a greeting saved from an old page put back an old recording notice (Q150), and could overwrite a newer greeting (Q180).
 - Root cause: the save sent fields nobody had edited, and compared a revision number that starts again at 1 in every new draft.
 - Lesson: a save sends the id and revision of the row the page showed and only the edited fields; anything else is refused as stale and the typed text stays.
