@@ -516,6 +516,11 @@ describe("which Stripe keys are usable", () => {
     expect(isUsableStripeKey("sk_live_abc123", "production")).toBe(true);
     expect(isUsableStripeKey("pk_live_abc123", "production")).toBe(false);
   });
+
+  it("production refuses a test key", () => {
+    expect(isUsableStripeKey("sk_test_abc123", "production")).toBe(false);
+    expect(isUsableStripeKey("rk_test_abc123", "production")).toBe(false);
+  });
 });
 
 describe("strict fake and request mapping", () => {

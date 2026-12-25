@@ -61,6 +61,7 @@ function world() {
       const q = {
         select: () => q,
         eq: (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] === v)), q),
+        neq: (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] !== v)), q),
         in: (c: string, v: unknown[]) => ((rows = rows.filter((r) => v.includes(r[c]))), q),
         limit: (n: number) => ((rows = rows.slice(0, n)), q),
         maybeSingle: async () => answer(rows[0] ?? null),

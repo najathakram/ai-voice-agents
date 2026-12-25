@@ -17,41 +17,44 @@ describe("moneyText", () => {
 
 describe("priceSentence", () => {
   it("es range 150000 to 450000 cents per visit", () => {
-    const s = priceSentence("es", 150000, 450000, "visit", null);
-    expect(s).toBe("Cuesta de 1500 a 4500 dólares por visita.");
+    const s = priceSentence("es", "Ajuste", 150000, 450000, "visit", null);
+    expect(s).toBe("Para Ajuste, cuesta de 1500 a 4500 dólares por visita.");
     expect(s).not.toMatch(/[.,]\d{3}/); // no 1.500 or 1,500
   });
   it("en range", () => {
-    expect(priceSentence("en", 150000, 450000, "visit", null)).toBe("It's 1500 to 4500 dollars a visit.");
+    expect(priceSentence("en", "Tune up", 150000, 450000, "visit", null)).toBe("For Tune up, it's 1500 to 4500 dollars a visit.");
   });
   it("19999 cents is 199 dollars and 99 cents, not 200", () => {
-    expect(priceSentence("en", 19999, 19999, "job", null)).toBe("It's 199 dollars and 99 cents per job.");
-    expect(priceSentence("es", 19999, 19999, "job", null)).toBe("Cuesta 199 dólares con 99 centavos por trabajo.");
+    expect(priceSentence("en", "Tune up", 19999, 19999, "job", null)).toBe("For Tune up, it's 199 dollars and 99 cents per job.");
+    expect(priceSentence("es", "Ajuste", 19999, 19999, "job", null)).toBe("Para Ajuste, cuesta 199 dólares con 99 centavos por trabajo.");
   });
   it("min equal to max says one figure", () => {
-    expect(priceSentence("en", 25000, 25000, "hour", null)).toBe("It's 250 dollars an hour.");
+    expect(priceSentence("en", "Tune up", 25000, 25000, "hour", null)).toBe("For Tune up, it's 250 dollars an hour.");
   });
   it("a range with cents keeps both amounts complete", () => {
-    expect(priceSentence("en", 19999, 29999, "job", null)).toBe(
-      "It's 199 dollars and 99 cents to 299 dollars and 99 cents per job.",
+    expect(priceSentence("en", "Tune up", 19999, 29999, "job", null)).toBe(
+      "For Tune up, it's 199 dollars and 99 cents to 299 dollars and 99 cents per job.",
     );
-    expect(priceSentence("en", 10000, 29999, "job", null)).toBe("It's 100 to 299 dollars and 99 cents per job.");
+    expect(priceSentence("en", "Tune up", 10000, 29999, "job", null)).toBe("For Tune up, it's 100 to 299 dollars and 99 cents per job.");
   });
   it("adds the assumptions sentence", () => {
-    expect(priceSentence("en", 400, 600, "sq_ft", "a standard slab.")).toBe(
-      "It's 4 to 6 dollars a square foot. A standard slab.",
+    expect(priceSentence("en", "Tune up", 400, 600, "sq_ft", "a standard slab.")).toBe(
+      "For Tune up, it's 4 to 6 dollars a square foot. A standard slab.",
     );
-    expect(priceSentence("es", 400, 600, "sq_ft", "una losa estándar")).toBe(
-      "Cuesta de 4 a 6 dólares por pie cuadrado. Una losa estándar.",
+    expect(priceSentence("es", "Ajuste", 400, 600, "sq_ft", "una losa estándar")).toBe(
+      "Para Ajuste, cuesta de 4 a 6 dólares por pie cuadrado. Una losa estándar.",
     );
   });
   it("Q147h: an owner's whole sentences read as sentences", () => {
-    expect(priceSentence("en", 10000, 20000, "job", "Depends on the cause and roof pitch. Final price after the visit.")).toBe(
-      "It's 100 to 200 dollars per job. Depends on the cause and roof pitch. Final price after the visit.",
+    expect(priceSentence("en", "Tune up", 10000, 20000, "job", "Depends on the cause and roof pitch. Final price after the visit.")).toBe(
+      "For Tune up, it's 100 to 200 dollars per job. Depends on the cause and roof pitch. Final price after the visit.",
     );
   });
   it("blank assumptions add nothing", () => {
-    expect(priceSentence("en", 400, 600, "job", "  ")).toBe("It's 4 to 6 dollars per job.");
+    expect(priceSentence("en", "Tune up", 400, 600, "job", "  ")).toBe("For Tune up, it's 4 to 6 dollars per job.");
+  });
+  it("Q175: braces or a dollar sign in an owner's label are spoken as typed, never filled again", () => {
+    expect(priceSentence("en", "A {min} $& {unit} job", 100, 200, "job", null)).toBe("For A {min} $& {unit} job, it's 1 to 2 dollars per job.");
   });
 });
 
@@ -107,7 +110,7 @@ describe("fixed wording", () => {
   });
   it("spoken output has no dash either", () => {
     for (const l of LANGS) {
-      expect(priceSentence(l, 150000, 450000, "linear_ft", "x")).not.toMatch(/[\u2013\u2014]/);
+      expect(priceSentence(l, "Tune up", 150000, 450000, "linear_ft", "x")).not.toMatch(/[\u2013\u2014]/);
       expect(hoursSentence(l, 3, { opens: "08:00", closes: "17:00" })).not.toMatch(/[\u2013\u2014]/);
     }
   });
@@ -124,7 +127,7 @@ describe("money edge cases", () => {
   });
   it("refuses an amount that is not a non-negative integer number of cents", () => {
     for (const bad of [-100, 100.5, Number.NaN, Number.POSITIVE_INFINITY]) expect(() => moneyText(bad, "en")).toThrow(RangeError);
-    expect(() => priceSentence("en", 100, 150.5, "job", null)).toThrow(RangeError);
+    expect(() => priceSentence("en", "Tune up", 100, 150.5, "job", null)).toThrow(RangeError);
   });
 });
 

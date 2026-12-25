@@ -140,6 +140,8 @@ const StoredConfig = z.object({
       additional_languages: z.array(z.string()),
       multilingual_mode: z.literal("request"),
       tools: z.array(z.string()),
+      // Absent in a release made before it was sent.
+      boosted_keywords: z.array(z.string()).optional(),
     })
     .strict(),
   tools: z.array(z.record(z.string(), z.unknown())),
@@ -299,6 +301,7 @@ export async function publishRelease(
     if (!patched.ok) return fail("push_failed", `push_${patched.reason}`);
     const back = await deps.phonic.getAgent(rel.providerAgentId);
     if (!back.ok) return fail("push_failed", `push_${back.reason}`);
+    // boosted_keywords is sent but not compared: a hint Phonic trims or re-cases must not leave a patched agent half published.
     const same =
       back.data.system_prompt === agent.system_prompt &&
       back.data.welcome_message === agent.welcome_message &&

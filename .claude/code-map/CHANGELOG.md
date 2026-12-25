@@ -1,6 +1,11 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
 - **2026-12-23** Q167 (chore/q167-live-app-address): the site's Sign in and dashboard redirects go to `my.oiee.io` (`APP_ORIGIN`); staging stays on app.oiee.io. Deploy only once my.oiee.io answers. No map file changed.
+- **2026-12-25** Q177 (fix/q177-late-refusal): reconcile saves a recording refusal only a later reading shows (`saveRefusal`) and reads an unsettled stored call once more; `tellRefusal` moved to calls/held.ts. No migration. ops.md.
+- **2026-12-25** Q175 (fix/q175-price-answers): a price question calls pricing at once; the price sentence names the service; the agent body sends `boosted_keywords` (business, offered services, approved price labels; sent, not compared). No migration. receptionist.md.
+- **2026-12-25** Q176 (fix/q176-late-summary): reconcile stores the summary Phonic wrote after a call was saved (`fillSummary`; one recheck while the call is unsettled). No migration. ops.md.
+- **2026-12-24** Q174 (fix/q174-callback-name-reason): the callback tool takes `caller_name`; with no summary, Today, the calls list and the call page show the callback reason (never for a refused recording). No migration. receptionist.md, core.md.
+- **2026-12-23** Q157 B (fix/q157b-billing-job-mail): a failed billing job step raises one `billing_job_errors:<day>` staff alert per UTC day; production takes live Stripe keys only. No migration. billing.md, platform.md.
 - **2026-12-23** Q166 (fix/q166-site-front-page): oiee.io pages are mapped by `next.config.ts` rewrites; the proxy's absolute rewrite was served by Vercel as an external site. core.md.
 - **2026-12-22** P70 (chore/p70-site-booking-in-test): the home page says booking visits on calls is being tested and promises no live transfer; revert its one commit when both pass on real calls. No map file changed.
 - **2026-12-22** Q157 C (fix/q157c-failed-renewal): the billing reconcile raises `payment_failed` for a `past_due` subscription's newest open invoice, under the webhook's key, so a lost webhook still reaches the owner. No migration. billing.md.

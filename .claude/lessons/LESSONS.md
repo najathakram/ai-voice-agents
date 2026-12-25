@@ -209,24 +209,21 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: only one of the two fields that mean "ending" was read, and a "no matching row" answer returned normally.
 - Lesson: check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
 - Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
+- Again (Q176): a field Phonic writes after hang-up (the summary) was never read, because reconcile skipped calls it already held. Holding a record does not mean every field in it is final.
+- Again (Q177): the same skip lost a recording refusal. A later reading of a record you hold must also apply what it takes away.
 
 ## L-108 integrations: a new tool field joins the publish comparison
 - Symptom: two new flags on the voice tools could differ at the provider with publish seeing no change (Q154).
 - Root cause: publish compares a listed set of fields.
 - Lesson: a new tool field must join the publish comparison.
 - Guard: none (process).
+- Except (Q175): a hint only the provider uses (boosted_keywords) is sent, not compared; the check runs after the live agent is changed, so a trimmed hint would leave it half published.
 
 ## L-110 domain: an expired lease in a final state drops work silently
 - Symptom: an alert whose worker died was never sent again (PR 197).
 - Root cause: an expired lease ended in a final state that nobody reads.
 - Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
 - Guard: the integration and pgTAP cases of PR 197.
-
-## L-111 security: a one-time link is used by a press
-- Symptom: a mail system that opened an invitation or reset link used it up.
-- Root cause: opening the link signed in.
-- Lesson: a one-time link is used by a press, never by opening it.
-- Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.
 
 ## L-112 domain: a rule kept in app and database is compared by one test
 - Symptom: the screen offered free times the database would refuse (PR 194).
@@ -251,3 +248,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the undo followed only what the merge itself had recorded as moved.
 - Lesson: undoing a merge must also move back the history written after it for the records it returns, not only the rows the merge moved.
 - Guard: supabase/tests/database/058_q165_merge_moves_visits.test.sql.
+
+## L-116 tooling: ask the host for a new domain by its real name before switching DNS
+- Symptom: at the host, the new domain answered with another website (Q166).
+- Root cause: the proxy rewrote to an absolute URL, which the host fetched as an outside site; local runs and the app address did not show it.
+- Lesson: before a DNS switch, request every page of the new domain from the host with the real host name (curl --resolve) and read the body, not only the status.
+- Guard: tests/unit/site-host.test.ts for the rewrite; the curl check is a go-live step (process).
