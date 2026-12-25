@@ -698,7 +698,8 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
 
 /**
  * Q144: a dispute handled before the payment row existed found nothing to mark. Asked AFTER the save, so a dispute is either
- * in Stripe's list by now or its event finds the row. After the alerts too, so a failure here (retried) loses none of them.
+ * in Stripe's list by now or its event finds the row. After the alerts too, so a failure here loses none of them. The webhook row is
+ * retried, the hourly sweep is not: stepSubmit (refund.ts) asks Stripe again before money leaves.
  */
 async function markEarlyDispute(ctx: EventContext, customerId: string, chargeId: string | null): Promise<void> {
   if (chargeId && (await ctx.stripe.charges.hasDispute(chargeId))) await ctx.store.holdForDispute(customerId, chargeId);
