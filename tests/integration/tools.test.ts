@@ -502,6 +502,14 @@ describe("lead and callback", () => {
     expect(await leadsOf(a, id)).toHaveLength(1);
   });
 
+  it("Q174: a callback saves the caller's name, and a later one without a name keeps it", async () => {
+    const id = conv();
+    await call(callback, a, id, { reason: "leak", caller_name: "Test Caller", lang: "en" }, { from: "+15550100077" });
+    await call(callback, a, id, { reason: "leak", best_time: "after 4", lang: "en" }, { from: "+15550100077" });
+    const { data } = await db.from("leads").select("contacts(name)").eq("tenant_id", a.tenant.tenantId).eq("source_conversation_id", id);
+    expect(data).toEqual([{ contacts: { name: "Test Caller" } }]);
+  });
+
   it("callback records one intent, answers in the served language, and asks for a number when withheld", async () => {
     const id = conv();
     const r = await call(callback, a, id, { reason: "wants a quote", best_time: "after 3", lang: "es" });

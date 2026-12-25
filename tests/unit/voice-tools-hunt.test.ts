@@ -88,6 +88,21 @@ describe("F1 callback tool: the customer comes from the caller id", () => {
     expect(named(SERVICE_RPC.callbackRequest)[0]!.args).toMatchObject({ p_callback_e164: "+15550100098" });
   });
 
+  it("Q174: a name is saved with the job; without one, no name is sent, so a saved name stays", async () => {
+    await post({ reason: "quote", caller_name: "Test Caller" }, CALLER);
+    await post({ reason: "quote", caller_name: "", best_time: "after 4" }, CALLER);
+    const [named_, unnamed] = named(SERVICE_RPC.leadUpsertForConversation).map((r) => r.args.p_fields);
+    expect(named_).toEqual({ name: "Test Caller", callback_e164: CALLER });
+    expect(unnamed).toEqual({ callback_e164: CALLER });
+  });
+
+  it("Q174: caller id withheld: the name goes to the job of the spoken number", async () => {
+    await post({ reason: "quote", caller_name: "Test Caller", callback_number: "(555) 010-0098" }, null);
+    expect(named(SERVICE_RPC.leadUpsertForConversation)[0]!.args).toMatchObject({
+      p_caller_e164: null, p_fields: { name: "Test Caller", callback_e164: "+15550100098" },
+    });
+  });
+
   it("caller id withheld and no number: asks for one and writes nothing", async () => {
     expect(await post({ reason: "quote" }, null)).toMatchObject({ status: "needs_info", say: FIXED_LINES.need_number.en });
     expect(named(SERVICE_RPC.callbackRequest)).toHaveLength(0);
