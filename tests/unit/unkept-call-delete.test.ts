@@ -904,6 +904,21 @@ describe("Q137: a holding-line call of a business in service keeps its row and n
     expect(jobKeys()).toEqual([`recording.forget:${conv}`]);
   });
 
+  it.each(["urgent_intent_check_service", "link_conversation_artifacts_service"])("Q178: the safety alert is not saved (%s fails): Phonic is not asked to delete the only copy of the words", async (step) => {
+    const conv = conversationId();
+    db.failing[step] = "XX000";
+    await deliver(conv, "agent_out", DANGER);
+    expect(await drain()).toMatchObject({ retried: 1 });
+    expect(jobKeys()).toEqual([]);
+  });
+
+  it("Q178: a reading of a call that has not ended asks for no delete", async () => {
+    const conv = conversationId();
+    reconciledRow(conv, "reconcile.ended:", { ...listed(conv, { postCall: false }), ended_at: null });
+    expect(await drain()).toMatchObject({ processed: 1 });
+    expect(jobKeys()).toEqual([]);
+  });
+
   it("a late copy job fetches no audio", async () => {
     const conv = await stored();
     db.tables.webhook_inbox!.push({ id: 90, provider: "phonic", dedupe_key: `recording.copy:${conv}`, event_type: "recording.copy", lane: "job", state: "pending", attempts: 0, max_attempts: 8, payload: { tenant_id: OUT, call_id: CALL, conversation_id: conv } });
