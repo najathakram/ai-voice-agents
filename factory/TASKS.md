@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-288 tasks: 5 in progress; 31 waiting on the owner; 20 queued; 1 waiting for the merge; 231 done.
+289 tasks: 5 in progress; 31 waiting on the owner; 20 queued; 1 waiting for the merge; 232 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -82,9 +82,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Q174 | A callback request loses the caller's name, and a call with no summary shows no reason | The callback tool saves the name; a call with no summary shows the call-back reason unless the caller declined recording | FIXTURE_VERIFIED_NOT_MERGED | nothing | 1h | 2026-12-26 | Found 2026-12-24 on a staging test call: the callback tool took no name, and the saved reason showed nowhere (no summary on any of the 3 real calls). Local, not merged: unit, typecheck and lint pass; integration and browser tests not run. After it is deploy... |
+| 1 | Q176 | Call summaries never reach the app | A call stored without a summary gets it from the next reading of the Phonic list | FIXTURE_VERIFIED_NOT_MERGED | nothing | 1h | 2026-12-26 | Added 2026-12-24; seen on 4 staging calls: Phonic writes the summary shortly after hang-up, the call is stored without it and reconcile skips calls it already holds; fixed on branch fix/q176-late-summary, not yet merged or seen on staging |
 
-## Done (231)
+## Done (232)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -319,3 +319,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 229 | Q166 | The website's pages are served by our own app at its own domain | The host answers the site addresses with our pages | DONE | nothing | 2h | 2026-12-23 | Added 2026-12-23; PR 206 merged 7a90e9c4 (2026-12-23 06:47 UTC): the front page came from another website at the host because the proxy rewrote to an absolute URL; now next.config maps it; found by asking the host for oiee.io before the DNS change; https is... |
 | 230 | Q168 | Go-live kit for the production setup | A reviewed, ordered kit that builds production from main | DONE | nothing | 4h | 2026-12-24 | Added 2026-12-23; written (local), checked on a private database, second review closed 2026-12-24, every must-fix done; nothing hosted was run |
 | 231 | Q170 | The appointments browser test fails in the week that crosses New Year | The test accepts the two-year label the app is meant to show, CI is green again | DONE | nothing | 15m | 2026-12-24 | Added 2026-12-24; every pull request was red from 2026-12-24: the test wanted one year in the week label, the app correctly shows Dec 27, 2026 - Jan 2, 2027; fixed in PR 213 |
+| 232 | Q174 | A callback request loses the caller's name, and a call with no summary shows no reason | The callback tool saves the name; a call with no summary shows the call-back reason unless the caller declined recording | DONE | nothing | 1h | 2026-12-26 | Found 2026-12-24 on a staging test call: the callback tool took no name, and the saved reason showed nowhere (no summary on any of the 3 real calls). Merged in PR 221 with ten green jobs. After it is deployed, publish the receptionist again so the tool gets... |
