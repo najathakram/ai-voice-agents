@@ -36,7 +36,7 @@ export function ContactBlock() {
     <section id="contact" aria-labelledby="contact-h" className="mx-auto max-w-6xl px-5 py-16">
       <div className="rounded-3xl bg-card p-8 ring-1 ring-border">
         <h2 id="contact-h" className="text-3xl font-bold tracking-tight">Talk to us</h2>
-        <p className="mt-3 max-w-prose text-muted-foreground">Questions about oiee, your price, a refund or cancelling? Write to us and a person answers.</p>
+        <p className="mt-3 max-w-prose text-muted-foreground">Questions about oiee, your price, a refund or cancelling? Write to us. A person replies within one business day, Monday to Friday, except public holidays.</p>
         <p className="mt-4 text-lg font-semibold">
           {CONTACT_EMAIL ? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> : <span className="rounded bg-[#FBF0D9] px-2 py-1 text-[#8A5300]">[CONTACT EMAIL: owner to confirm before this page goes live]</span>}
         </p>

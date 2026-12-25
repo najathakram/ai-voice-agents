@@ -44,6 +44,13 @@ test("the home page does not promise booking or transfer yet", async ({ page }) 
   await expect(body).not.toContainText(/books the visit|Booked|transfers urgent calls/, { useInnerText: false });
 });
 
+// Q121: approved words (2026-12-21); they may go live only once a test mail to hello@oiee.io has arrived and been answered.
+test("the contact block says when a person replies", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#contact")).toContainText("Write to us. A person replies within one business day, Monday to Friday, except public holidays.");
+  await expect(page.locator("#contact").getByRole("link", { name: "hello@oiee.io" })).toHaveAttribute("href", "mailto:hello@oiee.io");
+});
+
 test("terms stay marked draft until the lawyer check; privacy is final", async ({ page }) => {
   await page.goto("/terms");
   await expect(page.getByRole("note")).toContainText("DRAFT");
