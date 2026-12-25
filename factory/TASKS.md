@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-293 tasks: 6 in progress; 32 waiting on the owner; 16 queued; 1 waiting for the merge; 238 done.
+295 tasks: 7 in progress; 32 waiting on the owner; 16 queued; 0 waiting for the merge; 240 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -17,6 +17,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 5 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
 | 6 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | IN_PROGRESS | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c; part 1, the greeting, built 2026-12-25; part 2, where emergencies go, waits until live transfer passes its calls (P60): no screen may switch on unproven live transfer |
+| 7 | Q169 | Home page: more graphics and motion | The home page shows the product in pictures and motion | IN_PROGRESS | nothing | 3h | 2026-12-28 | Added 2026-12-23 (owner ask: the home page needs more graphics and animations); built and checked on this machine; the owner has the recordings; merging it, which publishes the page, waits for the owner's yes |
 
 ## Waiting on the owner (32)
 
@@ -74,15 +75,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 13 | Q142 | A trial canceled at its end could be charged the pending setup fee on the final invoice | Prove it with a test clock, then take the item off before the final invoice | NOT_STARTED | nothing | 2h | 2027-01-31 | Needed before trials are ever switched on. Stripe's docs on pending items at a period-end cancel, and src/modules/billing/events.ts removes the item only after the subscription is deleted; not proven; the trial is 0 days today. Added 2026-12-22 |
 | 14 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
 | 15 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
-| 16 | Q178 | Small gaps left by the holding-line privacy fix | The counter leaves these calls out and Phonic is asked to delete on every path | NOT_STARTED | Q137 | 3h | 2027-01-08 | Review of Q137, 2026-12-25: (1) the pilot review counts these calls as finished calls with no transcript; (2) Phonic is not asked to delete when the customer is deleted between a partial and the full reading, or when the webhook is lost and Phonic lists no ... |
+| 16 | Q180 | Small leftovers of the greeting editor on the Receptionist page | No typed text is lost, no newer greeting is overwritten and the texts are true in every state | NOT_STARTED | Q150 | 4h | 2027-01-08 | Review of Q150, 2026-12-25: (1) Saved as a draft stays on the card after approve and publish; (2) a question typed while another save runs is lost when the list reloads; (3) the publish texts name only questions and answers, also for a new greeting; (4) a g... |
 
-## Built and tested on fixtures, waiting for the merge (1)
-
-| # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
-|---|---|---|---|---|---|---|---|---|
-| 1 | Q179 | A saved transfer number has no off switch on any screen | An owner can switch the saved transfer number off before live transfer is switched on (P60) | FIXTURE_VERIFIED_NOT_MERGED | nothing | 2h | 2026-12-29 | Found 2026-12-24 on staging: the database function exists, no screen calls it; live transfer is off for customer 1, so nobody is affected yet. Added 2026-12-25; built 2026-12-25: a Turn off button for owners; a published receptionist dials the old number un... |
-
-## Done (238)
+## Done (240)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -324,3 +319,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 236 | Q177 | A recording refusal that only a later reading shows is never saved | A refusal read on a stored call erases it like any other refusal, and an unsettled stored call is read once more | DONE | nothing | 2h | 2026-12-26 | Merged in PR 224 (2026-12-25). Added 2026-12-24 from a code read, proven by a failing test: reconcile returned early on a stored call whose later reading held the refusal, so the transcript and audio stayed; fixed on branch fix/q177-late-refusal, not yet me... |
 | 237 | Q175 | A price question was met with which service, and a spoken price did not name its service | The pricing tool is called at once with the caller's words, the spoken price names the service, and the business, service and price names are boosted | DONE | nothing | 2h | 2026-12-26 | Found 2026-12-25 on a staging test call: the pricing tool was not called, speech recognition missed Gutter replacement, and a cleaning price was said for it without a name. Merged in PR 223 with ten green jobs; no live call with the change yet. After it is ... |
 | 238 | Q176 | Call summaries never reach the app | A call stored without a summary gets it from the next reading of the Phonic list | DONE | nothing | 1h | 2026-12-26 | Added 2026-12-24; seen on 4 staging calls: Phonic writes the summary shortly after hang-up, the call is stored without it and reconcile skips calls it already holds; merged in PR 222 with ten green jobs; not yet seen on a new staging call |
+| 239 | Q178 | Small gaps left by the holding-line privacy fix | The counter leaves these calls out and Phonic is asked to delete on every path | DONE | Q137 | 3h | 2027-01-08 | Review of Q137, 2026-12-25: (1) the pilot review counts these calls as finished calls with no transcript; (2) Phonic is not asked to delete when the customer is deleted between a partial and the full reading, or when the webhook is lost and Phonic lists no ... |
+| 240 | Q179 | A saved transfer number has no off switch on any screen | An owner can switch the saved transfer number off before live transfer is switched on (P60) | DONE | nothing | 2h | 2026-12-29 | Found 2026-12-24 on staging: the database function exists, no screen calls it; live transfer is off for customer 1, so nobody is affected yet. Added 2026-12-25; built 2026-12-25: a Turn off button for owners; a published receptionist dials the old number un... |
