@@ -30,6 +30,5 @@
 - **2026-12-22** Q151 (fix/q151-mask-echoed-secret): hardening; `scrubSecrets` also masks our `<agent id>.<secret>` in any string value and logs `phonic_webhook_secret_echo` on a mask only; the reconcile enqueue uses it too; the runbook check reads the log. No migration. core.md.
 - **2026-12-22** P59 demo polish (fix/p59-demo-polish): the question form takes focus when it opens; "Could not deliver" names why a call alert was raised (`readCallReasons`); a price with equal bounds shows one amount (`priceRange`). Push title unchanged (lock screen). No migration. receptionist.md, texts.md.
 - **2026-12-22** Q143 (feat/q143-show-opening-words): the receptionist screen and publish window show the opening callers will hear (`openingOf`, labelled live, approved or draft); "Use the standard notice" saves a draft; draft saves of the opening wait while a question is half typed. No migration. receptionist.md.
-- **2026-12-22** Q140/Q141 (fix/q140-q141-cancel-and-dispute): a portal cancel (`cancel_at` within the period) reads as ending; every `charge.dispute.created` raises `dispute_opened` and its admin mail says where to answer. No migration. billing.md.
 
 Older entries: `git log -- .claude/code-map`
