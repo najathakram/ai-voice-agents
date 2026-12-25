@@ -76,13 +76,13 @@ export async function removeFaq(input: { tenantId: string; id: string; revision:
   return writeDraft(sentTenantId(input), input.revision, (c) => (c.faqs.some((f) => f.id === input.id) ? { ...c, faqs: c.faqs.filter((f) => f.id !== input.id) } : null));
 }
 
-/** Q131: new words for a refused greeting or notice, saved as a draft. An empty notice means the standard one. Owner or manager. */
-export async function saveWording(input: { tenantId: string; greeting: string; recordingNotice: string; revision: number | null }): Promise<AgentResult> {
-  if (typeof input?.greeting !== "string" || typeof input.recordingNotice !== "string") return { ok: false, code: "invalid" };
+/** Q131 Q150: a new greeting or notice, saved as a draft. No notice keeps the stored one; an empty one means the standard one. Owner or manager. */
+export async function saveWording(input: { tenantId: string; greeting: string; recordingNotice?: string; revision: number | null }): Promise<AgentResult> {
+  if (typeof input?.greeting !== "string" || (input.recordingNotice !== undefined && typeof input.recordingNotice !== "string")) return { ok: false, code: "invalid" };
   const greeting = input.greeting.trim();
-  const recordingNotice = input.recordingNotice.trim() || null;
+  const recordingNotice = input.recordingNotice === undefined ? undefined : input.recordingNotice.trim() || null;
   if (greeting.includes("{{") || recordingNotice?.includes("{{")) return { ok: false, code: "braces" };
-  return writeDraft(sentTenantId(input), input.revision, (c) => ({ ...c, greeting, recordingNotice }));
+  return writeDraft(sentTenantId(input), input.revision, (c) => ({ ...c, greeting, recordingNotice: recordingNotice === undefined ? c.recordingNotice : recordingNotice }));
 }
 
 /** Makes the draft the live knowledge. Owner only (the database checks again). `revision` and `draftId` are the draft the screen showed: a draft saved again or replaced since is "changed". */

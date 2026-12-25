@@ -14,7 +14,7 @@ export interface StoredWording {
 export interface KnowledgeView {
   /** The working copy: the draft if there is one, else what is live, else null. */
   content: KnowledgeContent | null;
-  /** Q131: the stored greeting and notice, only when one of them is refused. */
+  /** Q150: the stored words to edit, empty when there are no facts yet; `problems` names a refused one (Q131). Null when the facts cannot be read. */
   wording: StoredWording | null;
   /** Q143: null when there are no facts, or the stored words are refused (then `wording` shows them). */
   opening: Opening | null;
@@ -60,7 +60,7 @@ export async function loadKnowledge(tenantId: string): Promise<KnowledgeView | n
   const parsed = KnowledgeFactsSchema.safeParse((draft ?? live)?.content);
   const content = parsed.success ? parsed.data : null;
   const problems = wordingProblems(content);
-  const wording = content && problems.length ? { greeting: content.greeting, recordingNotice: content.recordingNotice ?? "", problems } : null;
+  const wording = content || !data.length ? { greeting: content?.greeting ?? "", recordingNotice: content?.recordingNotice ?? "", problems } : null;
   const approved = KnowledgeFactsSchema.safeParse(live?.content);
   let opening: Opening | null = null;
   if (content && !problems.length) {

@@ -30,7 +30,7 @@ export interface ReceptionistScreenProps {
   isLive: boolean;
   /** Null when the knowledge could not be read. */
   knowledgeReadable: boolean;
-  /** Q131: set only when the stored greeting or notice is refused. */
+  /** Q150: the stored greeting and notice; null when the facts cannot be read. */
   wording: StoredWording | null;
   opening: Opening | null;
   prices: PriceRow[] | null;
@@ -163,11 +163,11 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold">Receptionist</h1>
         <p className="text-sm text-muted-foreground">
-          What your receptionist knows and says. Questions and answers reach live calls only after an owner approves them here and publishes below. Approved prices are quoted from the next call.
+          What your receptionist knows and says. Your greeting, questions and answers reach live calls only after an owner approves them here and publishes below. Approved prices are quoted from the next call.
           {p.isOwner ? "" : " Managers can write drafts; an owner approves and publishes."}
         </p>
       </div>
-      <Wording wording={p.wording} revision={p.revision} typing={typing} />
+      <Wording isOwner={p.isOwner} wording={p.wording} revision={p.revision} typing={typing} />
       <Faqs {...p} onTyping={setTyping} />
       <Prices isOwner={p.isOwner} prices={p.prices} today={p.today} />
       <Transfer isOwner={p.isOwner} transfer={p.transfer} published={p.publish?.transfer ?? null} />
@@ -185,49 +185,70 @@ export function ReceptionistScreen(p: ReceptionistScreenProps) {
   );
 }
 
-/** Q131: shown only while the stored greeting or notice is refused; the fix is a draft like any other (Approve, then Publish). */
-export function Wording({ wording, revision, typing }: { wording: StoredWording | null; revision: number | null; typing: boolean }) {
+/** Q150: the greeting can always be changed; the recording notice only while it is refused (Q131). A change is a draft like any other (Approve, then Publish). */
+export function Wording({ isOwner, wording, revision, typing }: { isOwner: boolean; wording: StoredWording | null; revision: number | null; typing: boolean }) {
   const ids = useId();
   const tenantId = useTenantStamp();
   const { busy, status, run } = useRun();
-  const [typed, setTyped] = useState<{ greeting: string; recordingNotice: string } | null>(null);
-  useUnsavedGuard(typed !== null);
-  // The status line outlives the form: after a good save the form is gone and "Saved" is still said.
-  if (!wording && !status) return null;
-  const value = typed ?? { greeting: wording?.greeting ?? "", recordingNotice: wording?.recordingNotice ?? "" };
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  // Each field on its own: an untouched one follows the stored words.
+  const [typedGreeting, setTypedGreeting] = useState<string | null>(null);
+  const [typedNotice, setTypedNotice] = useState<string | null>(null);
+  const greeting = typedGreeting ?? wording?.greeting ?? "";
+  const recordingNotice = typedNotice ?? wording?.recordingNotice ?? "";
   const refused = (field: "greeting" | "recordingNotice") => wording?.problems.find((x) => x.field === field);
+  const noticeShown = !!refused("recordingNotice");
+  const changed = greeting.trim() !== (wording?.greeting ?? "") || (noticeShown && recordingNotice.trim() !== wording?.recordingNotice);
+  useUnsavedGuard(changed);
+  // The status line outlives the form: "Saved" is still said if the words cannot be read afterwards.
+  if (!wording && !status) return null;
   return (
     <section aria-labelledby="wording-heading" className={card} data-testid="wording-section">
-      <h2 id="wording-heading" className="text-lg font-semibold">What callers hear first</h2>
+      <h2 id="wording-heading" className="text-lg font-semibold">Your greeting</h2>
       {wording ? (
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => saveWording({ tenantId, ...value, revision }), "Saved as a draft. Approve it below, then publish.", () => setTyped(null));
+            // Enter submits a one-field form even with no button.
+            if (!changed || typing || busy) return;
+            // The notice goes only when typed here: a page loaded earlier must not put an old one back.
+            const notice = noticeShown ? (typedNotice ?? undefined) : undefined;
+            const done = isOwner ? "Saved as a draft. Approve it below, then publish." : "Saved as a draft. An owner approves it below, then publishes.";
+            void run(() => saveWording({ tenantId, greeting, recordingNotice: notice, revision }), done, () => {
+              // Text typed while the save ran is kept.
+              setTypedGreeting((v) => (v === greeting ? null : v));
+              setTypedNotice((v) => (v === recordingNotice ? null : v));
+              if (!document.activeElement?.matches("input, textarea")) statusRef.current?.focus();
+            });
           }}
         >
-          {refused("greeting") ? (
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${ids}-g`}>Greeting</Label>
-              <Input id={`${ids}-g`} className="h-11" maxLength={300} required aria-describedby={`${ids}-gn`} value={value.greeting} onChange={(e) => setTyped({ ...value, greeting: e.target.value })} />
-              <p id={`${ids}-gn`} className="text-sm text-destructive">{refused("greeting")!.message}</p>
-            </div>
-          ) : null}
-          {refused("recordingNotice") ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${ids}-g`}>Greeting</Label>
+            <Input id={`${ids}-g`} className="h-11" maxLength={300} required aria-describedby={`${ids}-gn`} aria-invalid={refused("greeting") ? true : undefined} {...bad(status, `${ids}-st`, !noticeShown)} value={greeting} onChange={(e) => setTypedGreeting(e.target.value)} />
+            <p id={`${ids}-gn`} className={`text-sm ${refused("greeting") ? "text-destructive" : "text-muted-foreground"}`}>
+              {refused("greeting")?.message ?? `${wording.greeting ? "" : "No greeting is saved yet. "}Callers hear this first once it is approved and published. The recording notice follows it.`}
+            </p>
+          </div>
+          {noticeShown ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${ids}-r`}>Recording notice (leave empty for the standard one)</Label>
-              <Textarea id={`${ids}-r`} maxLength={300} aria-describedby={`${ids}-rn`} value={value.recordingNotice} onChange={(e) => setTyped({ ...value, recordingNotice: e.target.value })} />
+              <Textarea id={`${ids}-r`} maxLength={300} aria-invalid aria-describedby={`${ids}-rn`} value={recordingNotice} onChange={(e) => setTypedNotice(e.target.value)} />
               <p id={`${ids}-rn`} className="text-sm text-destructive">{refused("recordingNotice")!.message}</p>
             </div>
           ) : null}
-          <div>
-            <Button type="submit" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined}>Save draft</Button>
-          </div>
-          {typing ? <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p> : null}
+          {/* No Save button on a clean form (docs/24). It stays while saving. */}
+          {changed || busy ? (
+            <>
+              <div>
+                <Button type="submit" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined}>Save as draft</Button>
+              </div>
+              {typing ? <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p> : null}
+            </>
+          ) : null}
         </form>
       ) : null}
-      <Status status={status} id={`${ids}-st`} />
+      <Status status={status} id={`${ids}-st`} statusRef={statusRef} />
     </section>
   );
 }
@@ -329,7 +350,7 @@ function FaqBody(p: ReceptionistScreenProps & { onTyping: (typing: boolean) => v
           </Button>
         </div>
         <p id={`${ids}-pub`} className="text-sm text-muted-foreground">
-          {!p.isOwner ? "Only an owner can approve." : !p.hasDraft ? "Nothing to approve. Add or change a question first." : "Approve this draft first. Callers hear it after you publish below."}
+          {!p.isOwner ? "Only an owner can approve." : !p.hasDraft ? "Nothing to approve. Save a change first." : "Approve this draft first. Callers hear it after you publish below."}
         </p>
       </div>
       <DiscardDialog asking={asking} keep={keep} discard={discard} />
