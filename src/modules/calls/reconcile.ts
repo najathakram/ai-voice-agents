@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PhonicClient, PhonicConversation } from "@/integrations/phonic/client";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { RECONCILED_EVENT_TYPE, buildReconciledPayload } from "@/integrations/phonic/reconciled";
-import { holdCallIfOutOfService, queuePhonicDelete } from "./held";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { holdCallIfOutOfService, queuePhonicDelete, tellRefusal } from "./held";
 import { scrubSecrets } from "./ingest";
 import { refusalSource, type RefusalSource } from "./refusal-words";
 
@@ -21,6 +22,7 @@ import { refusalSource, type RefusalSource } from "./refusal-words";
  *  - A conversation not settled yet (not ended, or ended under 15 minutes ago) is parked as a lane `job` recheck row.
  *  - A repair pass looks once at calls that never got a full snapshot.
  *  - Phonic writes the summary shortly after hang-up (Q176): a call we hold without one gets it from a later reading.
+ *  - A refusal of the recording that only a later reading shows is saved on the call we hold (Q177).
  *
  * Twilio is LATER (no verified Calls list contract). Nothing here proves a call was not lost before Phonic saw it.
  */
@@ -85,6 +87,8 @@ export interface ReconcileStore {
   hasFullCall(conversationId: string, providerAgentId?: string, greeting?: string | null, read?: { refused: RefusalSource | null; settled: boolean }): Promise<boolean>;
   /** Stores the summary only on this agent's business's call that has none, is not refused and is not deleted. */
   fillSummary(conversationId: string, providerAgentId: string, summary: string): Promise<void>;
+  /** Q177: saves the refusal on this agent's business's call that is not marked refused and not deleted. Throws when it could not. */
+  saveRefusal(conversationId: string, providerAgentId: string, source: RefusalSource): Promise<void>;
   enqueueIfAbsent(row: QueueRow): Promise<"inserted" | "exists">;
   claimRechecks(limit: number, leaseSeconds: number): Promise<RecheckJob[]>;
   settleRecheck(job: RecheckJob, outcome: { done: true } | { done: false; error: string; permanent?: boolean }): Promise<void>;
@@ -204,11 +208,14 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
       };
       if (await store.hasFullCall(conversation.id, conversation.agent?.id, conversation.welcome_message, read)) {
         result.alreadyHave += 1;
-        if (read.refused) return;
+        if (read.refused) {
+          await store.saveRefusal(conversation.id, conversation.agent!.id, read.refused);
+          return;
+        }
         const summary = conversation.summary?.trim();
         if (summary) await store.fillSummary(conversation.id, conversation.agent!.id, summary);
-        // A slice is read once: a summary not written yet is asked for again, once, when the call has settled.
-        else if (!read.settled) await park(conversation, now);
+        // A slice is read once: better words (a late no, Q177) or a summary are read again, once, when the call has settled.
+        if (!read.settled) await park(conversation, now);
         return;
       }
       if (!read.settled) {
@@ -410,6 +417,11 @@ function asDate(value: unknown): Date | null {
 
 export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
   const scope = (projectId: string) => `conversations:${projectId}`;
+  async function tenantOfAgent(providerAgentId: string): Promise<string | null> {
+    const { data, error } = await db.from("agents").select("tenant_id").eq("provider", "phonic").eq("provider_agent_id", providerAgentId).maybeSingle();
+    if (error) throw new Error("agents_lookup_failed");
+    return (data?.tenant_id as string | undefined) ?? null;
+  }
   return {
     async acquireLease(seconds) {
       const { data, error } = await db.rpc("job_lease_acquire_service", { p_name: LEASE_NAME, p_seconds: seconds });
@@ -505,20 +517,43 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
       return Boolean(data) || holdCallIfOutOfService(db, { conversationId, providerAgentId, greeting });
     },
     async fillSummary(conversationId, providerAgentId, summary) {
-      const { data: agent, error: agentError } = await db.from("agents").select("tenant_id").eq("provider", "phonic").eq("provider_agent_id", providerAgentId).maybeSingle();
-      if (agentError) throw new Error("agents_lookup_failed");
-      if (!agent) return;
+      const tenantId = await tenantOfAgent(providerAgentId);
+      if (!tenantId) return;
       // One statement, so a refusal or a delete that lands first wins (the calls_keep_refusal trigger backs it up).
       const { error } = await db
         .from("calls")
         .update({ summary: scrubSecrets(summary) as string })
-        .eq("tenant_id", agent.tenant_id as string)
+        .eq("tenant_id", tenantId)
         .eq("provider", "phonic")
         .eq("provider_conversation_id", conversationId)
         .is("summary", null)
         .neq("consent_state", "refused")
         .neq("recording_state", "deleted");
       if (error) throw new Error("summary_save_failed");
+    },
+    async saveRefusal(conversationId, providerAgentId, source) {
+      const tenantId = await tenantOfAgent(providerAgentId);
+      if (!tenantId) return;
+      // No row (held, deleted) and the blank row of a deleted call are left alone.
+      const { data: call, error } = await db
+        .from("calls")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .eq("provider", "phonic")
+        .eq("provider_conversation_id", conversationId)
+        .neq("consent_state", "refused")
+        .neq("recording_state", "deleted")
+        .maybeSingle();
+      if (error) throw new Error("call_lookup_failed");
+      if (!call) return;
+      const { error: refuseError } = await db.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: tenantId, p_conversation_id: conversationId, p_source: source });
+      // Q135: deleted since the look above. Nothing is stored; Phonic's copy goes.
+      if (refuseError?.code === "P0005") return queuePhonicDelete(db, tenantId, conversationId, source);
+      if (refuseError) {
+        // A recheck that runs out of tries is dropped without a word, so staff are told now (once per conversation).
+        await tellRefusal(db, tenantId, conversationId);
+        throw new Error("recording_refuse_failed");
+      }
     },
     async enqueueIfAbsent(row) {
       const { data, error } = await db.rpc("inbox_enqueue_if_absent", {
