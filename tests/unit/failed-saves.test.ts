@@ -231,15 +231,38 @@ describe("one save at a time per switch", () => {
   });
 });
 
-describe("Q150: a typed greeting and a notice changed meanwhile", () => {
-  it("sends the notice stored now, not the one stored when typing began", async () => {
-    let recordingNotice = "This call may be recorded.";
-    const screen = () => draw(() => Wording({ wording: { greeting: "Hi", recordingNotice, problems: [] }, revision: 1, typing: false }));
+describe("Q150: the greeting form", () => {
+  const form = (typing = false) => () =>
+    draw(() => Wording({ isOwner: false, wording: { greeting: "Hi", recordingNotice: "This call may be recorded.", problems: [] }, revision: 1, typing }));
+  const field = (tree: unknown) => byProp(tree, "onChange")[0]!.props.value;
+  const saveButton = (tree: unknown) => all(tree, (e) => e.props.type === "submit")[0];
+
+  it("sends no notice with a greeting, and keeps what is typed while the save runs", async () => {
+    const screen = form();
     typeIn(screen(), () => true, "Hello");
-    recordingNotice = "";
+    const calls = held("saveWording");
     submit(screen());
+    expect(saveButton(screen())).toBeDefined();
+    typeIn(screen(), () => true, "Hello there");
+    calls[0]!.resolve({ ok: true });
     await settle();
-    expect(h.act.saveWording).toHaveBeenCalledWith(expect.objectContaining({ greeting: "Hello", recordingNotice: "" }));
+    expect((h.act.saveWording!.mock.calls[0]![0] as { recordingNotice?: string }).recordingNotice).toBeUndefined();
+    expect(field(screen())).toBe("Hello there");
+  });
+
+  it("has no Save button and sends nothing until something changes", () => {
+    const screen = form();
+    expect(saveButton(screen())).toBeUndefined();
+    submit(screen());
+    expect(h.act.saveWording).toBeUndefined();
+  });
+
+  it("Q143: holds the save while a question is half typed", () => {
+    const screen = form(true);
+    typeIn(screen(), () => true, "Hello");
+    expect(saveButton(screen())!.props.disabled).toBe(true);
+    submit(screen());
+    expect(h.act.saveWording).toBeUndefined();
   });
 });
 
@@ -267,7 +290,7 @@ const forms: [string, () => Form][] = [
   [
     "greeting",
     () => {
-      const screen = () => draw(() => Wording({ wording: { greeting: "Hi", recordingNotice: "", problems: [{ field: "greeting", message: "m" }] } as never, revision: 1, typing: false }));
+      const screen = () => draw(() => Wording({ isOwner: true, wording: { greeting: "Hi", recordingNotice: "", problems: [{ field: "greeting", message: "m" }] } as never, revision: 1, typing: false }));
       return { screen, edit: () => typeIn(screen(), () => true, "Hello"), save: "saveWording", ok: { ok: true } };
     },
   ],

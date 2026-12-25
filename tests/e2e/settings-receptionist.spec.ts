@@ -483,7 +483,7 @@ test("Q131 Q150: a refused greeting and notice are fixed on screen and approved,
   await signInWithForm(page, await createMemberSessionCreds(client, tenantId, "owner", `owner ${suffix}`));
   await page.goto("/settings/receptionist");
   await page.waitForFunction(() =>
-    [...document.querySelectorAll('[data-testid="wording-section"] button')].some((b) => Object.keys(b).some((k) => k.startsWith("__reactProps$"))),
+    [...document.querySelectorAll('[data-testid="wording-section"] input')].some((b) => Object.keys(b).some((k) => k.startsWith("__reactProps$"))),
   );
 
   // The rest of the screen loads, and the card shows both texts with their messages.
@@ -509,10 +509,11 @@ test("Q131 Q150: a refused greeting and notice are fixed on screen and approved,
   await card.getByRole("button", { name: "Save as draft" }).click();
   await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
   await expect(card.getByRole("status")).toHaveText("Saved as a draft. Approve it below, then publish.");
-  // Q150: the greeting stays; the accepted notice has no field, and there is nothing to save.
+  // Q150: the greeting stays; the accepted notice has no field, and there is no Save button.
   await expect(card.getByRole("textbox")).toHaveCount(1);
   await expect(greetingField).toHaveValue("Thanks for calling.");
-  await expect(card.getByRole("button", { name: "Save as draft" })).toBeDisabled();
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("status")).toBeFocused();
 
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByTestId("faq-state")).toHaveText("Approved");

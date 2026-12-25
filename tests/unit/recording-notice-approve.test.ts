@@ -37,7 +37,7 @@ vi.mock("@/modules/tenancy/context", () => ({
 
 const { publishKnowledge, saveFaq, saveWording } = await import("@/modules/receptionist/agent-actions");
 const { loadKnowledge } = await import("@/modules/receptionist/agent-queries");
-const { ReceptionistScreen, Wording } = await import("@/components/settings/receptionist/receptionist-screen");
+const { ReceptionistScreen } = await import("@/components/settings/receptionist/receptionist-screen");
 const DRAFT = "00000000-0000-4000-8000-000000000003";
 
 describe("Q131: the server's check of a stored notice", () => {
@@ -77,15 +77,6 @@ describe("Q131: a stored greeting or notice that is now refused", () => {
     expect(html).not.toContain("These could not be loaded");
   });
 
-  it("Q143: holds Save draft while a question is half typed, and says why", async () => {
-    greeting = "This call is not recorded.";
-    const k = await loadKnowledge("t");
-    const html = (typing: boolean) => renderToStaticMarkup(createElement(Wording, { wording: k!.wording, revision: 1, typing }));
-    expect(html(true)).toContain("Save or cancel the question you are typing first.");
-    expect(html(true)).toMatch(/disabled=""[^>]*>Save as draft/);
-    expect(html(false)).not.toContain("Save or cancel");
-  });
-
   it("is fixed by saving new words as a draft", async () => {
     greeting = "This call is not recorded.";
     notice = null;
@@ -105,13 +96,14 @@ describe("Q131: a stored greeting or notice that is now refused", () => {
 });
 
 describe("Q150: the greeting can always be changed", () => {
-  it("shows the stored greeting, no notice field while the notice is fine, and nothing to save until it changes", async () => {
+  it("shows the stored greeting, no notice field while the notice is fine, and no Save button until it changes", async () => {
     greeting = "Thanks for calling.";
     for (notice of [null, "This call may be recorded."]) {
       const html = await screen();
       expect(html).toContain('value="Thanks for calling."');
       expect(html).not.toContain("Recording notice (");
-      expect(html).toMatch(/disabled=""[^>]*>Save as draft/);
+      expect(html).not.toContain("Save as draft");
+      expect((await loadKnowledge("t"))!.wording!.recordingNotice).toBe(notice ?? "");
     }
   });
 
@@ -119,7 +111,7 @@ describe("Q150: the greeting can always be changed", () => {
     greeting = "Thanks for calling.";
     notice = "This call may be recorded.";
     rpc.mockClear();
-    expect(await saveWording({ tenantId: "t", greeting: "Hello there.", recordingNotice: notice, revision: 1 })).toEqual({ ok: true });
+    expect(await saveWording({ tenantId: "t", greeting: "Hello there.", revision: 1 })).toEqual({ ok: true });
     expect(rpc.mock.calls[0]![1]).toEqual({ p_tenant_id: "t", p_content: { ...content(), greeting: "Hello there." }, p_expected_revision: 1 });
   });
 
