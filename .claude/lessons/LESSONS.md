@@ -211,6 +211,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
 - Again (Q176): a field Phonic writes after hang-up (the summary) was never read, because reconcile skipped calls it already held. Holding a record does not mean every field in it is final.
 - Again (Q177): the same skip lost a recording refusal. A later reading of a record you hold must also apply what it takes away.
+- Again (Q144): a dispute that came before its payment row was marked nowhere. Whoever writes the row later asks for what came first, after the write.
 
 ## L-108 integrations: a new tool field joins the publish comparison
 - Symptom: two new flags on the voice tools could differ at the provider with publish seeing no change (Q154).

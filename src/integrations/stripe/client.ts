@@ -355,6 +355,7 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
           const list = await stripe.charges.list({ payment_intent: paymentIntentId, limit: LIST_LIMIT });
           return list.data.map(mapCharge);
         }),
+      hasDispute: (chargeId) => call(async () => (await stripe.disputes.list({ charge: chargeId, limit: 1 })).data.length > 0),
     },
   };
 }
