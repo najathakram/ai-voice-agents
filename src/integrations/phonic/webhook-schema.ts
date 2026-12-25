@@ -74,6 +74,7 @@ export const ConversationEndedPayload = z.object({
       started_at: z.string().nullish(),
       ended_at: z.string().nullish(),
       ended_by: z.string().nullish(),
+      welcome_message: z.string().nullish().catch(null),
       items: z.array(z.unknown()).default([]),
     }).transform((c) => ({ ...c, items: readLines(c.id, c.items) })),
     call_info: CallInfo,

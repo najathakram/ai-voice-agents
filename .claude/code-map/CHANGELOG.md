@@ -1,6 +1,7 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
 - **2026-12-25** Q167 (chore/q167-live-app-address): the site's Sign in and dashboard redirects go to `my.oiee.io` (`APP_ORIGIN`). Merge only once my.oiee.io answers.
+- **2026-12-25** Q137 (fix/q137-holding-line-calls): an in-service call answered by the holding line is stored without words or audio; `queuePhonicDelete` takes `callId`. No migration. ops.md.
 - **2026-12-25** Q144 (fix/q144-early-dispute): `recordFirstPaymentForInvoice` asks Stripe for a dispute after the save (`markEarlyDispute`); port `charges.hasDispute`. No migration. billing.md.
 - **2026-12-25** Q177 (fix/q177-late-refusal): reconcile saves a recording refusal only a later reading shows (`saveRefusal`) and reads an unsettled stored call once more; `tellRefusal` moved to calls/held.ts. No migration. ops.md.
 - **2026-12-25** Q175 (fix/q175-price-answers): a price question calls pricing at once; the price sentence names the service; the agent body sends `boosted_keywords` (business, offered services, approved price labels; sent, not compared). No migration. receptionist.md.

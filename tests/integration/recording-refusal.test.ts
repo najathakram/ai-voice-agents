@@ -500,6 +500,67 @@ describe("Q88 refusal to be recorded", () => {
   });
 });
 
+describe("Q137: a holding-line call of a business in service", () => {
+  /** Synthetic: danger words and the marker, on the holding line. */
+  const GAS = "I smell gas in my basement.";
+  const jobsOf = async (conv: string) => (await db.from("webhook_inbox").select("dedupe_key, max_attempts, payload").like("dedupe_key", `recording.%:${conv}`)).data;
+
+  /** The row stays with its number and its flag; its words are nowhere, no refusal is claimed, and one delete is queued. */
+  async function expectBare(conv: string) {
+    const call = await callOf(conv);
+    expect(call).toMatchObject({ tenant_id: alpha.tenant.tenantId, caller_e164: "+15550100001", consent_state: "unknown", recording_state: "none", summary: null, urgency: "urgent", has_full_snapshot: true });
+    expect(call!.started_at).not.toBeNull();
+    expect(await turnsOf(call!.id)).toEqual([]);
+    expect(await everywhere(alpha, conv)).not.toContain("zebra-umbrella");
+    expect(await jobsOf(conv)).toEqual([
+      { dedupe_key: `recording.forget:${conv}`, max_attempts: 50, payload: { tenant_id: alpha.tenant.tenantId, conversation_id: conv, forget: true, call_id: call!.id } },
+    ]);
+    expect((await db.from("service_held_calls").select("tenant_id").eq("provider_conversation_id", conv)).data).toEqual([]);
+    expect((await db.from("conversation_intents").select("kind").eq("provider_conversation_id", conv)).data).toEqual([{ kind: "urgent" }]);
+  }
+
+  it("a holding-line call of a business in service: the row stays, its words do not", async () => {
+    const conv = conversationId();
+    await ended(alpha, conv, says(GAS), db, HOLDING_GREETING);
+    await expectBare(conv);
+
+    // Its delete job, without waiting out the delay: one delete at the provider, and the row is still there.
+    await db.from("webhook_inbox").update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("dedupe_key", `recording.forget:${conv}`);
+    const phonic = new FakePhonic().add(fakeConversation({ id: conv, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000) }));
+    const deps = createCopyDeps(db, phonicAudioSource(phonic));
+    for (let i = 0; i < 500; i += 1) {
+      const r = await runRecordingCopyBatch(db, deps, { leaseSeconds: 330 });
+      const { data: job } = await db.from("webhook_inbox").select("state").eq("dedupe_key", `recording.forget:${conv}`).single();
+      if (job?.state === "processed" || r.claimed === 0) break;
+    }
+    expect(phonic.calls.filter((c) => c.op === "delete" && c.id === conv)).toHaveLength(1);
+    expect(await callOf(conv)).toMatchObject({ caller_e164: "+15550100001", consent_state: "unknown", recording_state: "none" });
+  });
+
+  it("the same call through reconciliation, before or after the webhook, gives the same result", async () => {
+    const [alone, both] = [conversationId(), conversationId()];
+    await ended(alpha, both, says(GAS), db, HOLDING_GREETING);
+    for (const conv of [alone, both]) {
+      const conversation = fakeConversation({ id: conv, agentId: alpha.tenant.providerAgentId, projectId: alpha.tenant.providerProjectId, startedAt: new Date(Date.now() - 3600_000), greeting: HOLDING_GREETING });
+      conversation.summary = `SYNTHETIC summary: ${SAID}`;
+      says(GAS)(conversation.items as unknown as Items);
+      expect(await supabaseReconcileStore(db).enqueueIfAbsent({ dedupeKey: `reconcile.ended:${conv}`, eventType: RECONCILED_EVENT_TYPE, payload: buildReconciledPayload(conversation), lane: "reconcile" })).toBe("inserted");
+    }
+    await drain();
+    await expectBare(alone);
+    await expectBare(both);
+  });
+
+  it("the caller also says no, at once or on a later reading: refused, and still one delete job", async () => {
+    const [atOnce, later] = [conversationId(), conversationId()];
+    await ended(alpha, atOnce, says("Please don't record me."), db, HOLDING_GREETING);
+    await expectDropped(alpha, atOnce);
+    await ended(alpha, later, undefined, db, HOLDING_GREETING);
+    await supabaseReconcileStore(db).saveRefusal(later, alpha.tenant.providerAgentId, "words");
+    await expectDropped(alpha, later);
+  });
+});
+
 describe("Q135: the customer is deleted before the refused call is processed", () => {
   const NO = "Please don't record me.";
 
