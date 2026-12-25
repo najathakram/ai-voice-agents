@@ -80,6 +80,8 @@ function world() {
         eq: (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] === v)), q),
         neq: (c: string, v: unknown) => ((rows = rows.filter((r) => r[c] !== v)), q),
         in: (c: string, v: unknown[]) => ((rows = rows.filter((r) => v.includes(r[c]))), q),
+        gte: (c: string, v: string) => ((rows = rows.filter((r) => Date.parse(r[c] as string) >= Date.parse(v))), q),
+        lte: (c: string, v: string) => ((rows = rows.filter((r) => Date.parse(r[c] as string) <= Date.parse(v))), q),
         limit: (n: number) => ((rows = rows.slice(0, n)), q),
         maybeSingle: async () => answer(rows[0] ?? null),
         then: (ok: (v: unknown) => void) => {
@@ -112,7 +114,7 @@ function world() {
         if (gone(args.p_tenant_id, c)) return { data: null, error: null };
         const sent = args.p_call as Row;
         let call = tables.calls!.find((r) => r.provider_conversation_id === c);
-        if (!call) tables.calls!.push((call = { id: CALL, tenant_id: args.p_tenant_id, provider: "phonic", provider_conversation_id: c, consent_state: "unknown", recording_state: "none", turns: [] }));
+        if (!call) tables.calls!.push((call = { id: CALL, tenant_id: args.p_tenant_id, agent_id: args.p_agent_id, provider: "phonic", provider_conversation_id: c, consent_state: "unknown", recording_state: "none", turns: [] }));
         // As the database merges: what is sent wins over nothing, never the other way; turns are replaced by a full snapshot only.
         for (const k of ["caller_e164", "started_at", "ended_at", "duration_seconds", "summary"]) call[k] = sent[k] ?? call[k] ?? null;
         if (call.recording_state === "none") call.recording_state = sent.recording_state;
@@ -209,8 +211,8 @@ async function runJobs(after = 3_600_000) {
   return runRecordingCopyBatch(asClient(), createCopyDeps(asClient(), phonicAudioSource(phonic)), { leaseSeconds: 330, batch: 10 });
 }
 
-/** One real reconcile pass over the listing: the real "do we hold it" check, the cursor and queue kept in memory. */
-async function pass(saved: Array<{ cursorAt: Date | null; result: string }> = [], held: string | null = null) {
+/** One real reconcile pass over the listing: the real "do we hold it" checks, the cursor and queue kept in memory. */
+async function pass(saved: Array<{ cursorAt: Date | null; result: string }> = []) {
   const real = supabaseReconcileStore(asClient());
   const parked: string[] = [];
   await runReconcile({
@@ -224,7 +226,6 @@ async function pass(saved: Array<{ cursorAt: Date | null; result: string }> = []
       saveState: async (_projectId, state, result) => void saved.push({ cursorAt: state.cursorAt, result }),
       claimRechecks: async () => [],
       repairCandidates: async () => [],
-      heldInSlice: async () => held,
       enqueueIfAbsent: async (row) => (parked.push(row.dedupeKey), "inserted"),
     },
   });
@@ -850,15 +851,56 @@ describe("Q137: a holding-line call of a business in service keeps its row and n
     expect(deletes()).toEqual([conv]);
   });
 
-  it("a first reading with the better words still missing keeps none either, and the full one asks for the delete", async () => {
+  it("a first reading with the better words still missing keeps none either, and the delete waits for the repair look", async () => {
     const conv = conversationId();
     reconciledRow(conv, "reconcile.ended:", listed(conv, { postCall: false }));
     await drain();
     expect(db.tables.calls).toMatchObject([{ summary: null, turns: [], recording_state: "none" }]);
-    expect(db.jobs()).toEqual([]);
+    expect(db.tables.conversation_intents).toEqual([]);
+    expect(await runJobs(119 * 60_000)).toMatchObject({ claimed: 0 });
     reconciledRow(conv, "reconcile.repair:");
     await drain();
     expectBare(conv);
+    expect(db.tables.conversation_intents).toMatchObject([{ kind: "urgent" }]);
+    expect(jobKeys()).toEqual([`recording.forget:${conv}`]);
+    await runJobs(2 * 60_000);
+    expect(deletes()).toEqual([conv]);
+  });
+
+  it("Q178: Phonic never lists a spoken line, not even the greeting: it is still asked to delete", async () => {
+    const conv = conversationId();
+    const silent = { ...listed(conv), items: [] };
+    reconciledRow(conv, "reconcile.ended:", silent);
+    await drain();
+    reconciledRow(conv, "reconcile.repair:", silent);
+    await drain();
+    await runJobs(3 * 3_600_000);
+    expect(deletes()).toEqual([conv]);
+  });
+
+  it.each([
+    ["no later reading", false],
+    ["then the full webhook", true],
+  ])("Q178: the owner deletes the customer after a partial reading, %s: Phonic is asked once", async (_name, late) => {
+    const conv = conversationId();
+    reconciledRow(conv, "reconcile.ended:", listed(conv, { postCall: false }));
+    await drain();
+    db.tables.calls!.length = 0;
+    db.tables.deleted_conversations!.push({ tenant_id: OUT, provider: "phonic", provider_conversation_id: conv });
+    if (late) await deliver(conv, "agent_out", DANGER);
+    await drain();
+    await runJobs(3 * 3_600_000);
+    expect(deletes()).toEqual([conv]);
+    expect(db.tables.calls).toEqual([]);
+  });
+
+  it("Q178: the owner deletes the customer while the rest of the reading fails: Phonic is still asked", async () => {
+    const conv = conversationId();
+    db.failing.link_call_contact = "40001";
+    await deliver(conv, "agent_out", DANGER);
+    expect(await drain()).toMatchObject({ retried: 1 });
+    db.tables.calls!.length = 0;
+    db.tables.deleted_conversations!.push({ tenant_id: OUT, provider: "phonic", provider_conversation_id: conv });
     expect(jobKeys()).toEqual([`recording.forget:${conv}`]);
   });
 
@@ -870,14 +912,63 @@ describe("Q137: a holding-line call of a business in service keeps its row and n
     expectBare(conv);
   });
 
-  it("the deleted conversation raises no alarm in reconciliation and does not hold the slice", async () => {
-    const conv = await stored();
-    await runJobs();
-    const saved: Array<{ cursorAt: Date | null; result: string }> = [];
-    expect(await pass(saved, conv)).toEqual([]);
-    expect(saved[0]).toMatchObject({ result: "listing_mismatch_gone", cursorAt: expect.any(Date) });
-    expect(deletes()).toEqual([conv]);
-    expect(db.alerts).toEqual([]);
+  describe("Q178: a conversation deleted at Phonic, in reconciliation", () => {
+    /** Phonic no longer lists the conversation, and GET still answers for it (whether it does is not documented). */
+    const hide = (conv: string) => {
+      const answer = listed(conv);
+      const list = phonic.listConversations.bind(phonic);
+      phonic.listConversations = async (query) => {
+        const page = await list(query);
+        return page.ok ? { ok: true, data: { ...page.data, conversations: page.data.conversations.filter((c) => c.id !== conv) } } : page;
+      };
+      return answer;
+    };
+    const slice = async () => {
+      const saved: Array<{ cursorAt: Date | null; result: string }> = [];
+      expect(await pass(saved)).toEqual([]);
+      return saved[0];
+    };
+    const arrived = async (words = DANGER) => {
+      const conv = conversationId();
+      reconciledRow(conv, "reconcile.ended:", listed(conv, { words }));
+      await drain();
+      return conv;
+    };
+
+    it.each([
+      ["a holding-line call Phonic answers 404 for", DANGER, false],
+      ["a holding-line call Phonic still answers for", DANGER, true],
+      ["a refused call Phonic still answers for", "Please don't record me.", true],
+    ])("%s does not hold the slice", async (_name, words, answers) => {
+      const conv = await arrived(words);
+      await runJobs();
+      expect(deletes()).toEqual([conv]);
+      if (answers) hide(conv);
+      expect(await slice()).toMatchObject({ result: "ok", cursorAt: expect.any(Date) });
+      expect(db.alerts).toEqual([]);
+    });
+
+    it("a call whose delete has not run yet still holds a listing that misses it", async () => {
+      hide(await arrived());
+      expect(await slice()).toEqual({ result: "listing_mismatch", cursorAt: null });
+    });
+
+    it("a second call we hold still proves that the listing missed something", async () => {
+      const conv = await arrived();
+      await runJobs();
+      const kept = conversationId();
+      db.tables.calls!.push({ ...db.tables.calls![0], id: "kept", provider_conversation_id: kept });
+      hide(conv);
+      hide(kept);
+      expect(await slice()).toEqual({ result: "listing_mismatch", cursorAt: null });
+    });
+
+    it("what we deleted cannot be read: the slice stays open", async () => {
+      await arrived();
+      await runJobs();
+      db.broken.add("webhook_inbox");
+      expect(await slice()).toEqual({ result: "held_check_failed", cursorAt: null });
+    });
   });
 
   it.each([
