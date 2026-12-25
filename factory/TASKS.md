@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-291 tasks: 5 in progress; 32 waiting on the owner; 18 queued; 2 waiting for the merge; 234 done.
+293 tasks: 5 in progress; 32 waiting on the owner; 19 queued; 3 waiting for the merge; 234 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -54,7 +54,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 31 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | BLOCKED_OWNER | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 196 merged 4e9bb8c6 (2026-12-22/23); Continue page tried on staging with a made-up link. Left, each needs the owner's yes: the email template and link settings in docs/09; no real mail link tried |
 | 32 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | BLOCKED_OWNER | nothing | 1h | owner | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers; unattended run 2026-12-24: my.oiee.io does not exist in DNS yet (asked at 1.1.1.1 and 8.8.8.8), so the change stays local on branch chore/q167-live-app-address: if it we... |
 
-## Queue, in the order it will be done (18)
+## Queue, in the order it will be done (19)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -74,15 +74,17 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 14 | Q144 | A payment dispute that arrives before the first payment is saved is not marked on our payment row | Mark it when the payment is saved; the Stripe test run on 12-24 shows whether the refund check needs its own dispute lookup | NOT_STARTED | Q132 P68 | 2h | 2026-12-29 | Bug. Source: review of Q141, 2026-12-22. Added 2026-12-22 |
 | 15 | Q150 | No screen edits the greeting or where emergencies go; for customer 1 both are set by hand | A screen edits the greeting and where emergencies go | NOT_STARTED | nothing | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c |
 | 16 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
-| 17 | Q171 | The production runbook lacks the database rights step | Add that step to docs/09 before the database push and compare the rest of the order with the kit | NOT_STARTED | nothing | 30m | 2026-12-26 | Found 2026-12-24 in the review of PR 215, by reading: a new Supabase project gives the server key no rights on new tables, so the go-live kit runs 03-before-migrations.sql before the database push; step 2 of Setting up production does not say so, and whoeve... |
-| 18 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
+| 17 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
+| 18 | Q178 | Small gaps left by the holding-line privacy fix | The counter leaves these calls out and Phonic is asked to delete on every path | NOT_STARTED | Q137 | 3h | 2027-01-08 | Review of Q137, 2026-12-25: (1) the pilot review counts these calls as finished calls with no transcript; (2) Phonic is not asked to delete when the customer is deleted between a partial and the full reading, or when the webhook is lost and Phonic lists no ... |
+| 19 | Q179 | A saved transfer number has no off switch on any screen | An owner can switch the saved transfer number off before live transfer is switched on (P60) | NOT_STARTED | nothing | 2h | 2026-12-29 | Found 2026-12-24 on staging: the database function exists, no screen calls it; live transfer is off for customer 1, so nobody is affected yet. Added 2026-12-25 |
 
-## Built and tested on fixtures, waiting for the merge (2)
+## Built and tested on fixtures, waiting for the merge (3)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
 | 1 | Q137 | A call answered by the holding line is stored, with its audio, when its event arrives while the business is in service, although the caller heard no recording notice | After the first live holding-line call shows the greeting field, decide whether the greeting alone decides, so that such calls are only counted | FIXTURE_VERIFIED_NOT_MERGED | P65 | 2h | 2026-12-29 | Source: second review of PR 177, 2026-12-22, run on the real schema; existed since Q104; also true for a number that was never published. Added 2026-12-22; seen on staging 2026-12-24 (two calls kept with transcript and audio); panel ruling 2026-12-25: keep ... |
-| 2 | Q177 | A recording refusal that only a later reading shows is never saved | A refusal read on a stored call erases it like any other refusal, and an unsettled stored call is read once more | FIXTURE_VERIFIED_NOT_MERGED | nothing | 2h | 2026-12-26 | Added 2026-12-24 from a code read, proven by a failing test: reconcile returned early on a stored call whose later reading held the refusal, so the transcript and audio stayed; fixed on branch fix/q177-late-refusal, not yet merged or seen on staging; integr... |
+| 2 | Q171 | The production runbook lacks the database rights step | Add that step to docs/09 before the database push and compare the rest of the order with the kit | FIXTURE_VERIFIED_NOT_MERGED | nothing | 30m | 2026-12-26 | 2026-12-25: branch docs/q171-production-rights adds the step and corrects two commands; read against the kit, not run on a hosted project. Found 2026-12-24 in the review of PR 215, by reading: a new Supabase project gives the server key no rights on new tab... |
+| 3 | Q177 | A recording refusal that only a later reading shows is never saved | A refusal read on a stored call erases it like any other refusal, and an unsettled stored call is read once more | FIXTURE_VERIFIED_NOT_MERGED | nothing | 2h | 2026-12-26 | Added 2026-12-24 from a code read, proven by a failing test: reconcile returned early on a stored call whose later reading held the refusal, so the transcript and audio stayed; fixed on branch fix/q177-late-refusal, not yet merged or seen on staging; integr... |
 
 ## Done (234)
 
