@@ -144,9 +144,14 @@ async function customerNames(supabase: SupabaseClient, tenantId: string, rows: r
 }
 
 /** Q174: with no summary, the call-back reason stands in for it. Never for a caller who declined recording. */
-function withReason(item: CallListItem, callback: CallbackRequest | undefined): CallListItem {
-  return { ...item, summary: item.summary ?? (item.refused ? null : (callback?.reason ?? null)) };
+function shownSummary(summary: string | null, refused: boolean | undefined, callback: CallbackRequest | undefined): string | null {
+  return summary ?? (refused ? null : (callback?.reason ?? null));
 }
+
+const withReason = (item: CallListItem, callback: CallbackRequest | undefined): CallListItem => ({
+  ...item,
+  summary: shownSummary(item.summary, item.refused, callback),
+});
 
 /**
  * The call-back requests of these calls: one tenant-scoped read under the member's own row level policy, for at most the
@@ -291,7 +296,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     disposition: r.disposition,
     followUpStatus: r.follow_up_status,
     urgency: r.urgency,
-    summary: r.summary ?? (r.consent_state === "refused" ? null : (callback?.reason ?? null)),
+    summary: shownSummary(r.summary, r.consent_state === "refused", callback),
     endedAt: r.ended_at,
     endedBy: r.ended_by,
     dialedE164: r.dialed_e164,
