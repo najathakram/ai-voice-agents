@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-25** Q178 (fix/q178-delete-gaps): the Phonic delete of a holding-line call is queued on its first reading (two hours when partial); a call Phonic deleted for us no longer holds the reconcile cursor. No migration.
 - **2026-12-25** Q137 (fix/q137-holding-line-calls): an in-service call answered by the holding line is stored without words or audio; `queuePhonicDelete` takes `callId`. No migration. ops.md.
 - **2026-12-25** Q144 (fix/q144-early-dispute): `recordFirstPaymentForInvoice` asks Stripe for a dispute after the save (`markEarlyDispute`); port `charges.hasDispute`. No migration. billing.md.
 - **2026-12-25** Q177 (fix/q177-late-refusal): reconcile saves a recording refusal only a later reading shows (`saveRefusal`) and reads an unsettled stored call once more; `tellRefusal` moved to calls/held.ts. No migration. ops.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q148 (fix/q148-callback-number): the call page and Today dial the number a caller asked to be rung on, keep the caller id second and show the best time; a later callback request with no number no longer replaces the asked one with the caller id. No migration. core.md.
 - **2026-12-22** Q151 (fix/q151-mask-echoed-secret): hardening; `scrubSecrets` also masks our `<agent id>.<secret>` in any string value and logs `phonic_webhook_secret_echo` on a mask only; the reconcile enqueue uses it too; the runbook check reads the log. No migration. core.md.
 - **2026-12-22** P59 demo polish (fix/p59-demo-polish): the question form takes focus when it opens; "Could not deliver" names why a call alert was raised (`readCallReasons`); a price with equal bounds shows one amount (`priceRange`). Push title unchanged (lock screen). No migration. receptionist.md, texts.md.
-- **2026-12-22** Q143 (feat/q143-show-opening-words): the receptionist screen and publish window show the opening callers will hear (`openingOf`, labelled live, approved or draft); "Use the standard notice" saves a draft; draft saves of the opening wait while a question is half typed. No migration. receptionist.md.
 
 Older entries: `git log -- .claude/code-map`
