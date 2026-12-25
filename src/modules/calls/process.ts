@@ -13,7 +13,7 @@ import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/e
 import { createServiceClient } from "@/server/supabase-admin";
 import { createBillingNotifier } from "@/modules/billing/notifier";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
-import { queuePhonicDelete } from "./held";
+import { queuePhonicDelete, tellRefusal } from "./held";
 import { COPY_JOB_EVENT_TYPE, COPY_JOB_PREFIX } from "./recording-copy";
 import { REPAIR_KEY_PREFIX } from "./reconcile";
 import { refusalSource } from "./refusal-words";
@@ -136,20 +136,6 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
   const parsed = PhonicWebhookPayload.safeParse(row.payload);
   if (!parsed.success) throw new PermanentError("payload_schema_mismatch");
   return normalizePhonicEvent(parsed.data);
-}
-
-/**
- * Q135: the staff mail for a dead row with a business names no conversation, so a refusal reaches them here: the alert of a refusal
- * that may not be saved, one per conversation. Never throws. Ids only.
- */
-async function tellRefusal(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
-  const result = await createBillingNotifier(db).notify({
-    kind: "recording_refusal_not_saved",
-    tenantId,
-    subjectId: null,
-    dedupeKey: `recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 200),
-  });
-  if (result === "not_stored") console.error("recording_refusal_alert_failed", tenantId, conversationId);
 }
 
 async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string> {

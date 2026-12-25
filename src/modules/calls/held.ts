@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createBillingNotifier } from "@/modules/billing/notifier";
 import { isInService } from "@/modules/billing/service-state";
 import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { COPY_JOB_EVENT_TYPE } from "./recording-copy";
@@ -28,6 +29,20 @@ export async function queuePhonicDelete(db: SupabaseClient, tenantId: string, co
     { onConflict: "provider,dedupe_key", ignoreDuplicates: true },
   );
   if (error) throw new Error("provider_delete_queue_failed");
+}
+
+/**
+ * Q135: the staff mail for a dead row with a business names no conversation, so a refusal reaches them here: the alert of a refusal
+ * that may not be saved, one per conversation. Never throws. Ids only.
+ */
+export async function tellRefusal(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
+  const result = await createBillingNotifier(db).notify({
+    kind: "recording_refusal_not_saved",
+    tenantId,
+    subjectId: null,
+    dedupeKey: `recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 200),
+  });
+  if (result === "not_stored") console.error("recording_refusal_alert_failed", tenantId, conversationId);
 }
 
 /**

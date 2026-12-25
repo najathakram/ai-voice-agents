@@ -61,6 +61,7 @@ class MemStore implements ReconcileStore {
     return this.fullCalls.has(id);
   }
   fillSummary: ReconcileStore["fillSummary"] = async () => {};
+  saveRefusal: ReconcileStore["saveRefusal"] = async () => {};
   async enqueueIfAbsent(row: QueueRow) {
     if (this.queue.has(row.dedupeKey)) return "exists" as const;
     this.queue.set(row.dedupeKey, row);
@@ -69,7 +70,7 @@ class MemStore implements ReconcileStore {
   async claimRechecks(): Promise<RecheckJob[]> {
     return [];
   }
-  async settleRecheck() {}
+  settleRecheck: ReconcileStore["settleRecheck"] = async () => {};
   async repairCandidates() {
     return this.repair;
   }
@@ -455,5 +456,111 @@ describe("Q176: a summary Phonic wrote after the call was stored", () => {
     await runReconcile({ store, phonic }, { now: () => NOW });
     expect(store.rows(RECHECK_KEY_PREFIX)).toEqual([`${RECHECK_KEY_PREFIX}${id}`]);
     expect(store.rows(ENDED_KEY_PREFIX)).toHaveLength(0);
+  });
+});
+
+describe("Q177: a refusal first read after the call was stored", () => {
+  const WORDS = "Please don't record me.";
+
+  /** A stored call, and a later reading of it. `refuse` answers each save: null, or the database's error code. */
+  function held(row: Record<string, unknown> = {}, opts: { refuse?: Array<string | null>; endedAgoMs?: number; tool?: boolean; says?: string } = {}) {
+    const store = seeded(new MemStore());
+    const phonic = new FakePhonic();
+    const conversation = fakeConversation({ agentId: AGENT, projectId: PROJECT, startedAt: SLICE_START, now: NOW, endedAgoMs: opts.endedAgoMs });
+    if (opts.tool) conversation.items[0]!.tool_calls = [{ tool: { name: "decline_recording_ab12" } }];
+    else conversation.items[1]!.post_call_transcript = opts.says ?? WORDS;
+    phonic.add(conversation);
+    const id = conversation.id;
+    store.fullCalls.add(id);
+    const rows = [{ id: "call_1", tenant_id: "tenant_unit", provider: "phonic", provider_conversation_id: id, summary: null, consent_state: "unknown", recording_state: "available", ...row }];
+    const saves: unknown[] = [];
+    const alerts: unknown[] = [];
+    const deletes: unknown[] = [];
+    const answers = [...(opts.refuse ?? [])];
+    const calls = callsDb(rows);
+    const db = {
+      from: (table: string) => (table === "webhook_inbox" ? { upsert: async (v: unknown) => (deletes.push(v), { error: null }) } : calls.from(table)),
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        if (fn !== "recording_refuse_service") return (alerts.push(args), { data: null, error: null });
+        saves.push(args);
+        const code = answers.shift() ?? null;
+        return { data: null, error: code ? { code } : null };
+      },
+    } as unknown as SupabaseClient;
+    const real = supabaseReconcileStore(db);
+    store.saveRefusal = real.saveRefusal;
+    store.fillSummary = real.fillSummary;
+    const run = () => runReconcile({ store, phonic }, { now: () => NOW });
+    return { store, id, conversation, run, saves, alerts, deletes };
+  }
+
+  it.each([
+    ["their words", {}, "words"],
+    ["a decline tool call", { tool: true }, "tool"],
+  ])("is saved, from %s", async (_what, opts, source) => {
+    const t = held({}, opts);
+    expect((await t.run()).errors).toBe(0);
+    expect(t.saves).toEqual([{ p_tenant_id: "tenant_unit", p_conversation_id: t.id, p_source: source }]);
+  });
+
+  it.each([
+    ["an already refused call", { consent_state: "refused" }],
+    ["a deleted call", { recording_state: "deleted" }],
+    ["another business's call", { tenant_id: "tenant_other" }],
+    ["a conversation with no stored call (held, deleted)", { provider_conversation_id: "conv_other" }],
+  ])("is not saved for %s", async (_what, row) => {
+    const t = held(row);
+    expect((await t.run()).errors).toBe(0);
+    expect(t.saves).toEqual([]);
+  });
+
+  it("nothing is saved for a reading with no refusal", async () => {
+    const t = held({}, { says: "Do you record the calls?" });
+    await t.run();
+    expect(t.saves).toEqual([]);
+  });
+
+  it("a save that fails tells staff and is left to a recheck, so the listing goes on for the other calls", async () => {
+    const t = held({}, { refuse: ["XX000"] });
+    expect((await t.run()).errors).toBe(1);
+    expect(t.alerts).toHaveLength(1);
+    expect(t.store.rows(RECHECK_KEY_PREFIX)).toEqual([`${RECHECK_KEY_PREFIX}${t.id}`]);
+    expect(t.store.state.get(PROJECT)?.sliceStart).not.toEqual(SLICE_START);
+  });
+
+  it("a no that only the recheck shows is saved", async () => {
+    const t = held({}, { says: "hi i need a callback", endedAgoMs: 1000 });
+    await t.run();
+    expect(t.saves).toEqual([]);
+    t.conversation.items[1]!.post_call_transcript = WORDS;
+    t.conversation.ended_at = SLICE_START.toISOString();
+    const due = [{ id: 1, claimToken: "claim", conversationId: t.id }];
+    t.store.claimRechecks = async () => due.splice(0, 1);
+    await t.run();
+    expect(t.saves).toEqual([{ p_tenant_id: "tenant_unit", p_conversation_id: t.id, p_source: "words" }]);
+  });
+
+  it("a save that fails on a recheck leaves the recheck to be retried", async () => {
+    const t = held({}, { refuse: ["XX000"] });
+    const settled: unknown[] = [];
+    const due = [{ id: 1, claimToken: "claim", conversationId: t.id }];
+    t.store.claimRechecks = async () => due.splice(0, 1);
+    t.store.settleRecheck = async (_job, outcome) => void settled.push(outcome);
+    t.store.state.clear(); // no listing this run
+    await t.run();
+    expect(settled).toEqual([{ done: false, error: "enqueue_failed" }]);
+  });
+
+  it("a call deleted as the save ran: only Phonic's copy is asked to go", async () => {
+    const t = held({}, { refuse: ["P0005"] });
+    expect((await t.run()).errors).toBe(0);
+    expect(t.alerts).toEqual([]);
+    expect(t.deletes).toMatchObject([{ dedupe_key: `recording.unkept:${t.id}`, payload: { tenant_id: "tenant_unit", refused: "words" } }]);
+  });
+
+  it("an unsettled stored call is read again even with a summary, as its better words may not be written yet", async () => {
+    const t = held({}, { says: "hi i need a callback", endedAgoMs: 1000 });
+    await t.run();
+    expect(t.store.rows(RECHECK_KEY_PREFIX)).toEqual([`${RECHECK_KEY_PREFIX}${t.id}`]);
   });
 });

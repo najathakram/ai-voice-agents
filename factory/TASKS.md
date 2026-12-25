@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-290 tasks: 5 in progress; 32 waiting on the owner; 19 queued; 2 waiting for the merge; 232 done.
+291 tasks: 5 in progress; 32 waiting on the owner; 19 queued; 1 waiting for the merge; 234 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -78,14 +78,13 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 18 | Q171 | The production runbook lacks the database rights step | Add that step to docs/09 before the database push and compare the rest of the order with the kit | NOT_STARTED | nothing | 30m | 2026-12-26 | Found 2026-12-24 in the review of PR 215, by reading: a new Supabase project gives the server key no rights on new tables, so the go-live kit runs 03-before-migrations.sql before the database push; step 2 of Setting up production does not say so, and whoeve... |
 | 19 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
 
-## Built and tested on fixtures, waiting for the merge (2)
+## Built and tested on fixtures, waiting for the merge (1)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Q175 | A price question was met with which service, and a spoken price did not name its service | The pricing tool is called at once with the caller's words, the spoken price names the service, and the business, service and price names are boosted | FIXTURE_VERIFIED_NOT_MERGED | nothing | 2h | 2026-12-26 | Found 2026-12-25 on a staging test call: the pricing tool was not called, speech recognition missed Gutter replacement, and a cleaning price was said for it without a name. PR 223, not merged: unit, typecheck and lint pass; integration and browser tests not... |
-| 2 | Q176 | Call summaries never reach the app | A call stored without a summary gets it from the next reading of the Phonic list | FIXTURE_VERIFIED_NOT_MERGED | nothing | 1h | 2026-12-26 | Added 2026-12-24; seen on 4 staging calls: Phonic writes the summary shortly after hang-up, the call is stored without it and reconcile skips calls it already holds; fixed on branch fix/q176-late-summary, not yet merged or seen on staging |
+| 1 | Q177 | A recording refusal that only a later reading shows is never saved | A refusal read on a stored call erases it like any other refusal, and an unsettled stored call is read once more | FIXTURE_VERIFIED_NOT_MERGED | nothing | 2h | 2026-12-26 | Added 2026-12-24 from a code read, proven by a failing test: reconcile returned early on a stored call whose later reading held the refusal, so the transcript and audio stayed; fixed on branch fix/q177-late-refusal, not yet merged or seen on staging; integr... |
 
-## Done (232)
+## Done (234)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -321,3 +320,5 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 230 | Q168 | Go-live kit for the production setup | A reviewed, ordered kit that builds production from main | DONE | nothing | 4h | 2026-12-24 | Added 2026-12-23; written (local), checked on a private database, second review closed 2026-12-24, every must-fix done; nothing hosted was run |
 | 231 | Q170 | The appointments browser test fails in the week that crosses New Year | The test accepts the two-year label the app is meant to show, CI is green again | DONE | nothing | 15m | 2026-12-24 | Added 2026-12-24; every pull request was red from 2026-12-24: the test wanted one year in the week label, the app correctly shows Dec 27, 2026 - Jan 2, 2027; fixed in PR 213 |
 | 232 | Q174 | A callback request loses the caller's name, and a call with no summary shows no reason | The callback tool saves the name; a call with no summary shows the call-back reason unless the caller declined recording | DONE | nothing | 1h | 2026-12-26 | Found 2026-12-24 on a staging test call: the callback tool took no name, and the saved reason showed nowhere (no summary on any of the 3 real calls). Merged in PR 221 with ten green jobs. After it is deployed, publish the receptionist again so the tool gets... |
+| 233 | Q175 | A price question was met with which service, and a spoken price did not name its service | The pricing tool is called at once with the caller's words, the spoken price names the service, and the business, service and price names are boosted | DONE | nothing | 2h | 2026-12-26 | Found 2026-12-25 on a staging test call: the pricing tool was not called, speech recognition missed Gutter replacement, and a cleaning price was said for it without a name. Merged in PR 223 with ten green jobs; no live call with the change yet. After it is ... |
+| 234 | Q176 | Call summaries never reach the app | A call stored without a summary gets it from the next reading of the Phonic list | DONE | nothing | 1h | 2026-12-26 | Added 2026-12-24; seen on 4 staging calls: Phonic writes the summary shortly after hang-up, the call is stored without it and reconcile skips calls it already holds; merged in PR 222 with ten green jobs; not yet seen on a new staging call |
