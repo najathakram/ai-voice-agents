@@ -491,7 +491,7 @@ describe("Q177: a refusal first read after the call was stored", () => {
     store.saveRefusal = real.saveRefusal;
     store.fillSummary = real.fillSummary;
     const run = () => runReconcile({ store, phonic }, { now: () => NOW });
-    return { store, id, run, saves, alerts, deletes };
+    return { store, id, conversation, run, saves, alerts, deletes };
   }
 
   it.each([
@@ -520,14 +520,24 @@ describe("Q177: a refusal first read after the call was stored", () => {
     expect(t.saves).toEqual([]);
   });
 
-  it("a save that fails tells staff, keeps the cursor, and is tried again", async () => {
+  it("a save that fails tells staff and is left to a recheck, so the listing goes on for the other calls", async () => {
     const t = held({}, { refuse: ["XX000"] });
     expect((await t.run()).errors).toBe(1);
     expect(t.alerts).toHaveLength(1);
-    expect(t.store.state.get(PROJECT)?.sliceStart).toEqual(SLICE_START);
-    expect((await t.run()).errors).toBe(0);
-    expect(t.saves).toHaveLength(2);
+    expect(t.store.rows(RECHECK_KEY_PREFIX)).toEqual([`${RECHECK_KEY_PREFIX}${t.id}`]);
     expect(t.store.state.get(PROJECT)?.sliceStart).not.toEqual(SLICE_START);
+  });
+
+  it("a no that only the recheck shows is saved", async () => {
+    const t = held({}, { says: "hi i need a callback", endedAgoMs: 1000 });
+    await t.run();
+    expect(t.saves).toEqual([]);
+    t.conversation.items[1]!.post_call_transcript = WORDS;
+    t.conversation.ended_at = SLICE_START.toISOString();
+    const due = [{ id: 1, claimToken: "claim", conversationId: t.id }];
+    t.store.claimRechecks = async () => due.splice(0, 1);
+    await t.run();
+    expect(t.saves).toEqual([{ p_tenant_id: "tenant_unit", p_conversation_id: t.id, p_source: "words" }]);
   });
 
   it("a save that fails on a recheck leaves the recheck to be retried", async () => {

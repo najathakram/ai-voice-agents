@@ -197,7 +197,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
     }
 
     /** Writes one conversation as a `conversation.reconciled` row if it is settled, else parks a recheck. */
-    async function place(conversation: PhonicConversation, now: Date): Promise<void> {
+    async function place(conversation: PhonicConversation, now: Date, pass: "recheck" | "listing"): Promise<void> {
       if (!isMapped(conversation.agent?.id, conversation.project?.id)) {
         result.unmapped += 1;
         return;
@@ -209,7 +209,14 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
       if (await store.hasFullCall(conversation.id, conversation.agent?.id, conversation.welcome_message, read)) {
         result.alreadyHave += 1;
         if (read.refused) {
-          await store.saveRefusal(conversation.id, conversation.agent!.id, read.refused);
+          try {
+            await store.saveRefusal(conversation.id, conversation.agent!.id, read.refused);
+          } catch (error) {
+            if (pass === "recheck") throw error; // its own row is retried
+            // A recheck retries it, so one call never holds up the listing for every business of the project.
+            result.errors += 1;
+            await park(conversation, now);
+          }
           return;
         }
         const summary = conversation.summary?.trim();
@@ -255,7 +262,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
         continue;
       }
       try {
-        await place(got.data, clock());
+        await place(got.data, clock(), "recheck");
         await store.settleRecheck(job, { done: true });
       } catch {
         result.errors += 1;
@@ -321,7 +328,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
         try {
           for (const conversation of page.data.conversations) {
             if (conversation.project?.id === projectId) matched = true;
-            await place(conversation, clock());
+            await place(conversation, clock(), "listing");
           }
         } catch {
           // Part of the page may be stored; the keys make a second read of it harmless. The cursor stays.
