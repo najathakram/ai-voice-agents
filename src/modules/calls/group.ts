@@ -75,6 +75,8 @@ export function paneReason(
 export interface CallbackRequest {
   number: string | null;
   bestTime: string | null;
+  /** Why they want the call: the caller's words, so untrusted. */
+  reason?: string | null;
 }
 
 /** What the screens add for a request: its number only when it is not the one they called from, and the best time. Null when neither. */

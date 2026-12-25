@@ -224,6 +224,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
     ]),
     def("callback", "Ask someone to call the caller back.", [
       str("reason", "Why the caller needs a call back.", true),
+      str("caller_name", "The caller's name."),
       str("best_time", "The best time to call."),
       str("callback_number", "A number to call, as the caller said it."),
     ]),

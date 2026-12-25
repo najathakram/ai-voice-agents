@@ -385,6 +385,13 @@ Never say:
           "type": "string",
         },
         {
+          "description": "The caller's name.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "caller_name",
+          "type": "string",
+        },
+        {
           "description": "The best time to call.",
           "is_required": false,
           "location": "request_body",
@@ -842,6 +849,13 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
           "is_required": true,
           "location": "request_body",
           "name": "reason",
+          "type": "string",
+        },
+        {
+          "description": "The caller's name.",
+          "is_required": false,
+          "location": "request_body",
+          "name": "caller_name",
           "type": "string",
         },
         {

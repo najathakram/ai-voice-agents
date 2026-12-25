@@ -406,14 +406,21 @@ describe("Q176: a summary Phonic wrote after the call was stored", () => {
     const id = conversation.id;
     store.fullCalls.add(id);
     const call = { tenant_id: "tenant_unit", provider: "phonic", provider_conversation_id: id, summary: null, consent_state: "unknown", recording_state: "available", ...row };
-    store.fillSummary = supabaseReconcileStore(callsDb([call])).fillSummary;
+    const other = { ...call, provider_conversation_id: "conv_other", summary: null };
+    store.fillSummary = supabaseReconcileStore(callsDb([call, other])).fillSummary;
     const result = await runReconcile({ store, phonic }, { now: () => NOW });
     expect(result.errors).toBe(0);
+    expect(other.summary).toBeNull(); // never another call of the same business
     return call.summary;
   }
 
   it("is stored on a held call that has none", async () => {
     expect(await reconcileHeld({})).toBe(SUMMARY);
+  });
+
+  it("is stored without a credential it repeats", async () => {
+    const secret = `00000000-0000-4000-8000-000000000001.${"S".repeat(43)}`;
+    expect(await reconcileHeld({}, (c) => void (c.summary = `Said Bearer ${secret}`))).not.toContain(secret);
   });
 
   it("never replaces a stored summary", async () => {
