@@ -209,12 +209,14 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: only one of the two fields that mean "ending" was read, and a "no matching row" answer returned normally.
 - Lesson: check every field a provider can use to say the same thing, and make sure a "no matching row" answer still reaches a person when there is a deadline.
 - Guard: tests/unit/contract-stripe.test.ts "cancel_at" cases; tests/unit/billing-events.test.ts Q141 cases.
+- Again (Q176): a field Phonic writes after hang-up (the summary) was never read, because reconcile skipped calls it already held. Holding a record does not mean every field in it is final.
 
 ## L-108 integrations: a new tool field joins the publish comparison
 - Symptom: two new flags on the voice tools could differ at the provider with publish seeing no change (Q154).
 - Root cause: publish compares a listed set of fields.
 - Lesson: a new tool field must join the publish comparison.
 - Guard: none (process).
+- Except (Q175): a hint only the provider uses (boosted_keywords) is sent, not compared; the check runs after the live agent is changed, so a trimmed hint would leave it half published.
 
 ## L-110 domain: an expired lease in a final state drops work silently
 - Symptom: an alert whose worker died was never sent again (PR 197).

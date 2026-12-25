@@ -324,7 +324,7 @@ describe("pricing", () => {
     try {
       await rule(org, { min_cents: 19999, max_cents: 45000 }, true);
       const en = await call(pricing, org, conv(), { service_key: "Drain cleaning", lang: "en" });
-      expect(en.body?.say).toBe("It's 199 dollars and 99 cents to 450 dollars a visit.");
+      expect(en.body?.say).toBe("For Drain cleaning, it's 199 dollars and 99 cents to 450 dollars a visit.");
       const none = await call(pricing, org, conv(), { service_key: "roof", lang: "en" });
       expect(none.body?.data?.reason).toBe("no_rule");
     } finally {
@@ -353,7 +353,7 @@ describe("pricing", () => {
       await rule(org, { service_key: "old", label: "Old service", valid_from: "2020-01-01", valid_to: "2020-12-31" }, true);
       expect((await call(pricing, org, conv(), { service_key: "Slab work", quantity: 500, lang: "en" })).body?.data?.reason).toBe("out_of_bounds");
       const ok = await call(pricing, org, conv(), { service_key: "Slab work", quantity: 50, lang: "en" });
-      expect(ok.body?.say).toBe("It's 4 to 6 dollars a square foot.");
+      expect(ok.body?.say).toBe("For Slab work, it's 4 to 6 dollars a square foot.");
       expect((await call(pricing, org, conv(), { service_key: "Old service", lang: "en" })).body?.data?.reason).toBe("no_rule") // an expired rule is not read;
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
@@ -371,7 +371,7 @@ describe("pricing", () => {
       expect(r.text).not.toContain("standard drain");
       await rule(org, { service_key: "pipe", label: "Pipe repair", label_es: "Tubería", assumptions: "a standard pipe", assumptions_es: "una tubería estándar" }, true);
       const ok = await call(pricing, org, conv(), { service_key: "Pipe repair", lang: "es" });
-      expect(ok.body?.say).toBe("Cuesta de 150 a 450 dólares por visita. Una tubería estándar.");
+      expect(ok.body?.say).toBe("Para Tubería, cuesta de 150 a 450 dólares por visita. Una tubería estándar.");
     } finally {
       await deleteTenant(db, org.tenant.tenantId);
     }

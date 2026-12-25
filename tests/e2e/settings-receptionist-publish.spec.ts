@@ -112,7 +112,7 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   await open(page, "owner");
   const section = publishSection(page);
   await expect(section.getByTestId("publish-state")).toHaveText("Live: version 1");
-  await expect(section).toContainText("You have approved changes that callers do not hear yet.");
+  await expect(section).toContainText("You have changes to publish.");
   await expect(section).toContainText("Live transfer is off: you have not set a transfer number.");
   // Q143: the words callers will hear. The seeded release carries none, so they are "approved", never "live".
   const opening = "Thanks for calling. This call may be recorded.";
