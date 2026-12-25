@@ -165,7 +165,7 @@ describe("approved -> submitted", () => {
     const p = await approved("d4d");
     const onStripe: StripeRefund[] = [];
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge(p.n, { amountRefundedCents: onStripe.length ? 31_450 : 0 }) },
+      charges: { retrieve: async () => charge(p.n, { amountRefundedCents: onStripe.length ? 31_450 : 0 }), hasDispute: async () => false },
       refunds: {
         list: async () => [...onStripe],
         create: async (params: { amountCents: number; metadata: Record<string, string> }) => {
@@ -317,7 +317,7 @@ describe("a person names the real call (Q51)", () => {
 
     const onStripe: StripeRefund[] = [];
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => ({ id: `ch_${p.n}`, amountCents: 89_800, amountCapturedCents: 89_800, amountRefundedCents: onStripe.length ? 59_900 : 0, currency: "usd", disputed: false, paymentIntentId: `pi_${p.n}`, customerId: `cus_${p.n}` }) },
+      charges: { hasDispute: async () => false, retrieve: async () => ({ id: `ch_${p.n}`, amountCents: 89_800, amountCapturedCents: 89_800, amountRefundedCents: onStripe.length ? 59_900 : 0, currency: "usd", disputed: false, paymentIntentId: `pi_${p.n}`, customerId: `cus_${p.n}` }) },
       refunds: {
         list: async () => [...onStripe],
         create: async (params: { amountCents: number; metadata: Record<string, string> }) => {
