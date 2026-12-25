@@ -142,6 +142,7 @@ describe("Stripe adapter reads the official object shapes", () => {
       "GET /v1/refunds": () => json(list([refund])),
       [`GET /v1/charges/${charge.id}`]: () => json(charge),
       "GET /v1/charges": () => json(list([charge])),
+      "GET /v1/disputes": () => json(list([fx("dispute")])),
       "POST /v1/invoiceitems": () => json(item),
       "GET /v1/invoiceitems": () => json(list([item])),
       "POST /v1/checkout/sessions": () => json(session),
@@ -171,6 +172,8 @@ describe("Stripe adapter reads the official object shapes", () => {
       customerId: customer,
     });
     expect((await stripe.charges.listForPaymentIntent("pi_1"))[0]!.id).toBe(charge.id);
+    expect(await stripe.charges.hasDispute("ch_1")).toBe(true);
+    expect(seen.at(-1)!.query).toContainEqual(["charge", "ch_1"]);
     expect(await stripe.invoiceItems.create({ customerId: customer, subscriptionId: subId, amountCents: 1000, currency: "usd", description: "d", metadata: { a: "b" } }, key)).toEqual({
       id: item.id,
       customerId: customer,

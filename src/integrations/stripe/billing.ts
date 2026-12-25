@@ -222,6 +222,8 @@ export interface StripeBilling {
     retrieve(id: string): Promise<StripeCharge>;
     /** Charges on a PaymentIntent (an invoice payment may name only the PaymentIntent). */
     listForPaymentIntent(paymentIntentId: string): Promise<StripeCharge[]>;
+    /** Whether Stripe has any dispute on the charge, whatever its status: an inquiry (`warning_*`) and a closed one count. */
+    hasDispute(chargeId: string): Promise<boolean>;
   };
 }
 

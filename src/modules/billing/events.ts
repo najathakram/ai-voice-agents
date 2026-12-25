@@ -659,13 +659,14 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   }
   const capturedCents = charge ? charge.amountCapturedCents : invoice.amountPaidCents;
   const refundedCents = charge ? Math.min(charge.amountRefundedCents, capturedCents) : 0;
+  const chargeId = charge?.id ?? payment?.chargeId ?? null;
 
   const result = await ctx.store.recordFirstPayment({
     customerId: invoice.customerId,
     subscriptionId: invoice.subscriptionId,
     invoiceId: invoice.id,
     paymentIntentId: payment?.paymentIntentId ?? charge?.paymentIntentId ?? null,
-    chargeId: charge?.id ?? payment?.chargeId ?? null,
+    chargeId,
     currency: invoice.currency,
     setupLineCents,
     setupSubtotalCents: setupLine?.subtotalCents ?? null,
@@ -684,13 +685,23 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
       // the same, so a replay that did not need it adds no second message. Any doubt throws, so the row is retried.
       if (!result.paymentId) throw new Error("first_payment_duplicate_without_id");
       await raisePaymentAlerts(ctx, tenantId, invoice.id, await replayFacts(ctx, tenantId, invoice.currency, plan.currency, result.paymentId));
+      await markEarlyDispute(ctx, invoice.customerId, chargeId);
       return { tenantId, outcome: "duplicate" };
     }
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
   const held = result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null;
   await raisePaymentAlerts(ctx, tenantId, invoice.id, { currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch", held });
+  await markEarlyDispute(ctx, invoice.customerId, chargeId);
   return { tenantId, outcome: "first_payment_recorded" };
+}
+
+/**
+ * Q144: a dispute handled before the payment row existed found nothing to mark. Asked AFTER the save, so a dispute is either
+ * in Stripe's list by now or its event finds the row. After the alerts too, so a failure here (retried) loses none of them.
+ */
+async function markEarlyDispute(ctx: EventContext, customerId: string, chargeId: string | null): Promise<void> {
+  if (chargeId && (await ctx.stripe.charges.hasDispute(chargeId))) await ctx.store.holdForDispute(customerId, chargeId);
 }
 
 /** What a recorded first payment tells staff: a currency problem, a held setup fee (and why), else just that it was paid. */
@@ -795,9 +806,7 @@ export async function syncRefunds(
 /**
  * Marks and holds what the disputed charge paid for, then tells a person whatever the database found (Q141): a renewal
  * charge has no payment row, a dispute can arrive before the first payment is saved, and a charge we cannot place still
- * has Stripe's answer deadline. An early dispute leaves `billing_payments.disputed` false; stepSubmit (refund.ts) re-reads
- * the charge and holds when Stripe reports it disputed. For an inquiry (`warning_needs_response`) Stripe's docs do not say
- * that it does, and an inquiry can still be refunded, so a person looks at the payment before approving (docs/09).
+ * has Stripe's answer deadline. An early dispute is marked when the first payment is saved (markEarlyDispute, Q144).
  */
 async function holdForDispute(ctx: EventContext, chargeId: string, disputeId: string): Promise<HandlerResult> {
   const charge = await fetched(() => ctx.stripe.charges.retrieve(chargeId));

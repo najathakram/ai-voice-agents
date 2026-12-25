@@ -351,7 +351,7 @@ describe("6. billing in Stripe test mode: checkout, signed webhooks (saved secre
     subscriptions: { list: async () => [], retrieve: async () => sub },
     checkoutSessions: { listOpen: async () => [], create: async () => ({ id: `cs_test_${run}`, url: "https://checkout.example.test/pay", status: "open" as const }) },
     invoices: { retrieve: async (id: string) => invoices.get(id)! },
-    charges: { retrieve: async (id: string) => charges.get(id)! },
+    charges: { retrieve: async (id: string) => charges.get(id)!, hasDispute: async () => false },
   }).stripe;
 
   const signedStripe = (type: string, object: Record<string, unknown>, secret: string) => {
