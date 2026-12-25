@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-25** Q180 (fix/q180-greeting-leftovers): draft saves send `baseId`, the row the page showed, and an old page is refused as stale; a typed question survives another save; publish texts name the greeting too. No migration.
 - **2026-12-25** Q150 part 1 (feat/q150-greeting): the Receptionist page always shows the greeting (`Wording`); `loadKnowledge` always returns `wording`, with `problems` maybe empty. Where emergencies go waits for P60.
 - **2026-12-25** Q178 (fix/q178-delete-gaps): the Phonic delete of a holding-line call is queued on its first reading once the safety alert is saved (two hours when partial); a call Phonic deleted for us no longer holds the reconcile cursor. No migration.
 - **2026-12-25** Q179 (feat/q179-transfer-off): `turnOffTransfer` and a Turn off button on Settings > Receptionist; a published receptionist dials the old number until the next publish, and the screen says so. No migration.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q153 (fix/q153-billing-not-set-up): without Stripe both billing heartbeats say `not_configured`, not `ok`, so release-check's billing_jobs gate fails and /admin says why; `scripts/stripe-portal-config.mjs` takes a live key only with `--live`. No migration. billing.md, platform.md.
 - **2026-12-22** Q147 part 1 (fix/q147-danger-and-refusal-words): safety and recording wording in the compiled prompt (the danger rule comes first; urgent with nobody in danger connects or calls back; a first "no" is asked about); more refusal and not-moving phrases; demo greeting and emergency words. Fixed lines and tools unchanged; a published receptionist changes on its next publish. No migration. receptionist.md, core.md, ops.md.
 - **2026-12-22** Q152 (fix/q152-real-health): `/api/health` runs on request (it was prerendered) and asks the database for no rows; 503 + `health_db_unreachable` when it does not answer; ok reused 5 s per instance. No migration. core.md.
-- **2026-12-22** Q148 (fix/q148-callback-number): the call page and Today dial the number a caller asked to be rung on, keep the caller id second and show the best time; a later callback request with no number no longer replaces the asked one with the caller id. No migration. core.md.
 
 Older entries: `git log -- .claude/code-map`

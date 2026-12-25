@@ -155,14 +155,14 @@ test("connected: the owner sees what is live and a plain confirm step; roll back
   const standard = managerSection.getByRole("button", { name: "Use the standard notice" });
   await page.getByRole("button", { name: "Add a question" }).click();
   await page.getByLabel("Question", { exact: true }).fill("Half typed?");
-  await expect(standard).toBeDisabled();
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  // Q180: a half typed question does not hold the button, and stays after the save.
   await standard.click();
   await expect(managerSection.getByRole("status")).toHaveText("Saved as a draft with the standard notice. Approve it, then publish.");
   await expect(managerSection.getByTestId("opening")).toContainText("Opening (draft, not approved yet):");
   await expect(managerSection.getByTestId("opening")).toContainText("This call is recorded.");
   await expect(managerSection.getByRole("button")).toHaveCount(0);
   await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Half typed?");
 });
 
 test("an update that did not finish says so, makes no claim about what is live, and keeps Publish available", async ({ page }) => {

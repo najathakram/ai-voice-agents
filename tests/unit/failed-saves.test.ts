@@ -75,7 +75,7 @@ vi.mock("@/hooks/use-unsaved-guard", async (original) => {
 vi.mock("@/components/customers/context", () => ({ useCustomerActions: () => ({ perform: () => act("perform")(), ownVersions: {}, openJob: () => {}, focusHeading: () => {} }) }));
 vi.mock("@/modules/customers/actions", () => ({}));
 vi.mock("@/modules/settings/actions", () => ({ saveBusinessSettings: (i: unknown) => act("saveBusinessSettings")(i) }));
-vi.mock("@/modules/receptionist/agent-actions", () => ({ saveWording: (i: unknown) => act("saveWording")(i), saveFaq: (i: unknown) => act("saveFaq")(i), saveTransfer: (i: unknown) => act("saveTransfer")(i) }));
+vi.mock("@/modules/receptionist/agent-actions", () => ({ saveWording: (i: unknown) => act("saveWording")(i), saveFaq: (i: unknown) => act("saveFaq")(i), removeFaq: (i: unknown) => act("removeFaq")(i), publishKnowledge: () => act("publishKnowledge")(), saveTransfer: (i: unknown) => act("saveTransfer")(i) }));
 vi.mock("@/components/settings/receptionist/publish-section", () => ({ PublishSection: () => null }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, replace: () => {}, push: () => {} }) }));
@@ -232,8 +232,10 @@ describe("one save at a time per switch", () => {
 });
 
 describe("Q150: the greeting form", () => {
-  const form = (typing = false) => () =>
-    draw(() => Wording({ isOwner: false, wording: { greeting: "Hi", recordingNotice: "This call may be recorded.", problems: [] }, revision: 1, typing }));
+  const stored = { greeting: "Hi", hasDraft: false };
+  beforeEach(() => void Object.assign(stored, { greeting: "Hi", hasDraft: false }));
+  const form = () => () =>
+    draw(() => Wording({ isOwner: false, baseId: "row", hasDraft: stored.hasDraft, wording: { greeting: stored.greeting, recordingNotice: "This call may be recorded.", problems: [] }, revision: 1 }));
   const field = (tree: unknown) => byProp(tree, "onChange")[0]!.props.value;
   const saveButton = (tree: unknown) => all(tree, (e) => e.props.type === "submit")[0];
 
@@ -256,13 +258,135 @@ describe("Q150: the greeting form", () => {
     submit(screen());
     expect(h.act.saveWording).toBeUndefined();
   });
+});
 
-  it("Q143: holds the save while a question is half typed", () => {
-    const screen = form(true);
+describe("Q180: the greeting card", () => {
+  const stored = { greeting: "Hi", hasDraft: false };
+  beforeEach(() => void Object.assign(stored, { greeting: "Hi", hasDraft: false }));
+  const screen = () => draw(() => Wording({ isOwner: true, baseId: "row", hasDraft: stored.hasDraft, wording: { greeting: stored.greeting, recordingNotice: "", problems: [] }, revision: 1 }));
+  const status = (tree: unknown) => all(tree, (e) => "statusRef" in e.props)[0]!.props as { status: { text: string } | null; statusRef: { current: unknown } };
+  const save = async () => {
     typeIn(screen(), () => true, "Hello");
-    expect(saveButton(screen())!.props.disabled).toBe(true);
     submit(screen());
-    expect(h.act.saveWording).toBeUndefined();
+    await settle();
+  };
+
+  it("drops Saved as a draft once the draft is approved", async () => {
+    await save();
+    stored.hasDraft = true;
+    expect(status(screen()).status!.text).toContain("Saved as a draft.");
+    stored.hasDraft = false;
+    screen();
+    expect(status(screen()).status).toBeNull();
+  });
+
+  it("sends the row on screen, and none when the greeting changed under the typed one", async () => {
+    await save();
+    typeIn(screen(), () => true, "Hello again");
+    stored.greeting = "Somebody else's words";
+    submit(screen());
+    await settle();
+    expect(h.act.saveWording!.mock.calls.map((c) => (c[0] as { baseId: string | null }).baseId)).toEqual(["row", null]);
+  });
+
+  it("saves a notice typed first and then the greeting", async () => {
+    const refused = () =>
+      draw(() => Wording({ isOwner: true, baseId: "row", hasDraft: false, wording: { greeting: "Hi", recordingNotice: "Off.", problems: [{ field: "recordingNotice", code: "recording_notice", message: "m" }] }, revision: 1 }));
+    typeIn(refused(), (e) => e.props.value === "Off.", "This call is recorded.");
+    typeIn(refused(), (e) => e.props.value === "Hi", "Hello");
+    submit(refused());
+    await settle();
+    expect(h.act.saveWording).toHaveBeenCalledWith(expect.objectContaining({ greeting: "Hello", recordingNotice: "This call is recorded.", baseId: "row" }));
+  });
+
+  it("still names no row after another key, once the greeting changed under the typed one", async () => {
+    typeIn(screen(), () => true, "Hello");
+    stored.greeting = "Somebody else's words";
+    typeIn(screen(), () => true, "Hello!");
+    submit(screen());
+    await settle();
+    expect(h.act.saveWording).toHaveBeenCalledWith(expect.objectContaining({ greeting: "Hello!", baseId: null }));
+  });
+
+  it("Use the standard notice sends the row on screen", async () => {
+    const { PublishSection } = await vi.importActual<typeof import("@/components/settings/receptionist/publish-section")>("@/components/settings/receptionist/publish-section");
+    const opening = { text: "Hi. Ours.", state: "approved" as const, greeting: "Hi.", ownNotice: true };
+    const view = { missing: "agent" as const, unfinished: null, live: null, hasChanges: false, hasKnowledge: true, canRollBack: false, transfer: null };
+    press(button(draw(() => PublishSection({ isOwner: true, view, timezone: "UTC", opening, revision: 1, baseId: "row" })), "Use the standard notice"));
+    await settle();
+    expect(h.act.saveWording).toHaveBeenCalledWith(expect.objectContaining({ greeting: "Hi.", recordingNotice: "", baseId: "row" }));
+  });
+
+  it.each([
+    ["was lost to the page", "body", 1],
+    ["sits on the disabled button", "disabled", 1],
+    ["was moved on with Tab", "link", 0],
+  ])("moves focus to the status line only when focus %s", async (_, at, times) => {
+    const body = { matches: () => false };
+    vi.stubGlobal("document", { body, activeElement: at === "body" ? body : { matches: () => at === "disabled" } });
+    const focus = vi.fn();
+    status(screen()).statusRef.current = { focus };
+    await save();
+    expect(focus).toHaveBeenCalledTimes(times);
+  });
+});
+
+describe("Q180: a question typed while the stored facts change", () => {
+  type Props = { faqs: { id: string; question: string; answer: string }[] };
+  const faq = { id: "a", question: "Open Sundays?", answer: "No." };
+  let props: Props;
+  let body: El;
+  const screen = () => inner({ ...body, props: { ...body.props, ...props } } as El, 200);
+  const click = (name: string) => press(byProp(screen(), "onClick").find((e) => text(e) === name || e.props["aria-label"] === name)!);
+  const answer = () => byProp(screen(), "onChange").find((e) => e.props.maxLength === 600);
+  const sent = () => (h.act.saveFaq!.mock.calls[0]![0] as { baseId: string | null }).baseId;
+  beforeEach(() => {
+    props = { faqs: [faq] };
+    body = part(inner(part(receptionist(), "Faqs")), "FaqBody");
+  });
+
+  it("is not remounted by a new revision", () => expect(body.key).toBeNull());
+
+  it("keeps a new question and saves it on the row now shown", async () => {
+    click("Add a question");
+    typeIn(screen(), (e) => e.props.maxLength === 600, "Typed");
+    props = { faqs: [] };
+    expect(answer()!.props.value).toBe("Typed");
+    submit(screen());
+    await settle();
+    expect(sent()).toBe("row");
+  });
+
+  it("keeps typed text over a changed question, and names no row when saving it", async () => {
+    click("Edit: Open Sundays?");
+    typeIn(screen(), (e) => e.props.maxLength === 600, "Typed");
+    props = { faqs: [{ ...faq, answer: "Yes." }] };
+    expect(answer()!.props.value).toBe("Typed");
+    submit(screen());
+    await settle();
+    expect(sent()).toBeNull();
+  });
+
+  it("closes an untouched form whose question changed", () => {
+    click("Edit: Open Sundays?");
+    props = { faqs: [{ ...faq, answer: "Yes." }] };
+    screen();
+    expect(answer()).toBeUndefined();
+  });
+
+  it("sends the row on screen with a Remove", async () => {
+    click("Remove: Open Sundays?");
+    await settle();
+    expect(h.act.removeFaq).toHaveBeenCalledWith(expect.objectContaining({ id: "a", baseId: "row" }));
+  });
+
+  it("closes the form when the typed text is dropped to remove a question", async () => {
+    click("Add a question");
+    typeIn(screen(), (e) => e.props.maxLength === 600, "Typed");
+    click("Remove: Open Sundays?");
+    press(all(screen(), (e) => "discard" in e.props)[0]!, "discard");
+    await settle();
+    expect(answer()).toBeUndefined();
   });
 });
 
@@ -274,7 +398,7 @@ const submit = (tree: unknown) => press(byProp(tree, "onSubmit")[0]!, "onSubmit"
 
 type Form = { screen: () => unknown; edit: () => void; save: string; ok: unknown; saved?: () => void };
 const receptionist = () =>
-  draw(() => ReceptionistScreen({ isOwner: true, faqs: [], hasDraft: false, isLive: false, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer: null, today: "2027-01-04", publish: null, timezone: "UTC", revision: 1, draftId: null } as never));
+  draw(() => ReceptionistScreen({ isOwner: true, faqs: [], hasDraft: false, isLive: false, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer: null, today: "2027-01-04", publish: null, timezone: "UTC", revision: 1, draftId: null, baseId: "row" } as never));
 const jobCard = (job: object) => draw(() => JobCard({ contactId: "c1", contactTitle: "x", job: job as never, openJobs: [], today: "2027-01-04", members: [] }));
 const synthetic = { id: "l1", version: 1, stage: "new", nextStep: null as string | null, nextStepDue: null, scope: null, siteAddress: null, timeline: null, budgetNote: null, assignedUserId: null, source: null, started: "today" };
 const note = () => draw(() => History({ contactId: "c1", leadId: null, history: [{ id: "h1", kind: "note", body: "old", when: "today", canChange: true }] as never }));
@@ -290,7 +414,7 @@ const forms: [string, () => Form][] = [
   [
     "greeting",
     () => {
-      const screen = () => draw(() => Wording({ isOwner: true, wording: { greeting: "Hi", recordingNotice: "", problems: [{ field: "greeting", message: "m" }] } as never, revision: 1, typing: false }));
+      const screen = () => draw(() => Wording({ isOwner: true, baseId: "row", hasDraft: false, wording: { greeting: "Hi", recordingNotice: "", problems: [{ field: "greeting", message: "m" }] } as never, revision: 1 }));
       return { screen, edit: () => typeIn(screen(), () => true, "Hello"), save: "saveWording", ok: { ok: true } };
     },
   ],
