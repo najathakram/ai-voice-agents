@@ -22,6 +22,8 @@ export interface KnowledgeView {
   revision: number | null;
   /** The draft's id, sent back with the revision on publish (a new draft after a discard restarts at revision 1). */
   draftId: string | null;
+  /** The row `content` was read from (draft, else live), sent back on a save so one from an old page is refused. */
+  baseId: string | null;
   hasDraft: boolean;
   isLive: boolean;
 }
@@ -69,7 +71,7 @@ export async function loadKnowledge(tenantId: string): Promise<KnowledgeView | n
     const changed = draft && (!approved.success || openingOf(approved.data) !== text);
     opening = { text, state: changed ? "draft" : "approved", greeting: content.greeting, ownNotice: content.recordingNotice !== null };
   }
-  return { content, wording, opening, revision: draft ? (draft.revision as number) : null, draftId: draft ? (draft.id as string) : null, hasDraft: !!draft, isLive: !!live };
+  return { content, wording, opening, revision: draft ? (draft.revision as number) : null, draftId: draft ? (draft.id as string) : null, baseId: ((draft ?? live)?.id as string | undefined) ?? null, hasDraft: !!draft, isLive: !!live };
 }
 
 export async function loadPriceRules(tenantId: string): Promise<PriceRow[] | null> {
