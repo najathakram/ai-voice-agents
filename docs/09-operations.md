@@ -7,7 +7,15 @@ Do the steps in order. Start only when Gate A of `docs/18-release.md` is met. Co
 **Before any database command**, check which project the CLI is linked to: `cat supabase/.temp/project-ref` must show the project you mean. Use a separate checkout for production, never the one linked to staging.
 
 1. Accounts: a new Supabase project in `<region>` (the privacy page says where data is stored) and a new hosting project, both on plans that allow commercial use, the database one with daily backups. Two-step login on both. A Phonic organisation of its own ("Environments"). Check: the project is healthy.
-2. Database: in the production checkout link the project (`supabase link --project-ref <ref>`, run as `corepack pnpm exec`), then run `corepack pnpm exec supabase db push --dry-run`. It must list every file in `supabase/migrations`. Then push without `--dry-run`. Check: `supabase migration list --linked` matches; `select count(*) from cron.job;` answers 11; the storage bucket `recordings` is private; `billing_plans` has one active row.
+2. Database: in the production checkout link the project (`supabase link --project-ref <ref>`, run as `corepack pnpm exec`). **Before the first push**, run this in the project's SQL editor:
+   ```sql
+   alter default privileges for role postgres in schema public grant select, insert, update, delete on tables to service_role;
+   alter default privileges for role postgres in schema public grant usage, select on sequences to service_role;
+   alter default privileges for role postgres in schema public grant execute on functions to service_role;
+   ```
+   A new Supabase project gives its API roles no rights on new tables (since 2026-05-30, supabase.com/changelog/45329). Our migrations grant signed-in users what they need, but not the app's server key, so without this every call, key and job fails with `permission denied`. It counts only for tables made after it.
+
+   Then run `corepack pnpm exec supabase db push --remote --dry-run` (without `--remote` it works on the local database). It must list every file in `supabase/migrations`. Then push without `--dry-run`. Check: `supabase migration list --remote` matches; `select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p') and not has_table_privilege('service_role', oid, 'insert');` answers 0 (if not, the step above was missed: delete the still empty project and start again); `select count(*) from cron.job;` answers 11; the storage bucket `recordings` is private; `billing_plans` has one active row.
 3. Auth, on the hosted project: Site URL `<APP_BASE_URL>`; the redirect list and the invite, sign-in and reset password templates ("Team invitations"); the confirmation template, sign-up OFF, "Confirm email" ON and the password rule ("Self sign-up hosting configuration"); email OTP expiry `86400`; TOTP ON and Google sign-in OFF ("Platform admin and MFA"). The Data API exposes only `public` and `graphql_public`. Check: read every value back.
 4. Email: verify `<mail domain>` in Resend and make a new sending-only key. Supabase, custom SMTP: host `smtp.resend.com`, port `465`, user `resend`, password the key, sender on `<mail domain>`; raise the hourly email limit to about 60. The check is in step 9.
 5. Hosting: connect the repository, branch `main`. Turn OFF "Auto-assign Custom Production Domains", so that a merge never goes live by itself. If another hosting project builds the same repository, the Ignored Build Step `[ "$VERCEL_GIT_COMMIT_REF" != main ]` stops this one building previews.
@@ -24,10 +32,9 @@ Do the steps in order. Start only when Gate A of `docs/18-release.md` is met. Co
 Live payments and call forwarding are not part of these steps. Each needs its own go-ahead (`docs/18-release.md`).
 
 ### Scheduled jobs (Vault)
-The migrations schedule the jobs. Those that call the app do nothing until the hosted project's Vault holds both values. Run once in its SQL editor (ADR-005 "Wiring"; never put the secret in this file or in Git):
+The migrations schedule the jobs. Those that call the app do nothing until the hosted project's Vault holds both values. First add `oiee_job_runner_secret`, the same value as `JOB_RUNNER_SECRET`, on the dashboard's Vault screen, not in the SQL editor, which keeps the query (never put the secret in this file or in Git). Then run once in the SQL editor:
 ```sql
 select vault.create_secret('<APP_BASE_URL>', 'oiee_job_base_url');
-select vault.create_secret('<JOB_RUNNER_SECRET>', 'oiee_job_runner_secret');
 ```
 `<APP_BASE_URL>` is https with no path. Check after 10 minutes: `select status_code, count(*) from net._http_response where created > now() - interval '10 minutes' group by 1;` shows only 200. A 401 means the Vault secret and `JOB_RUNNER_SECRET` differ. To stop the jobs: `delete from vault.secrets where name like 'oiee_job%';`. Do not add the routing tick ("Pause routing tick") as part of the setup.
 
