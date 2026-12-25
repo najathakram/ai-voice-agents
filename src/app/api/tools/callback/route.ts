@@ -5,6 +5,7 @@ import { spokenToE164, toolRoute, type ToolCtx, type ToolOutcome } from "@/serve
 
 const Params = z.object({
   reason: z.string().trim().min(1).max(300),
+  caller_name: z.string().trim().max(120).optional(),
   best_time: z.string().trim().max(100).optional(),
   callback_number: z.string().trim().max(40).optional(),
 });
@@ -15,13 +16,14 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   // A withheld caller id and no number given: nobody could call back. Ask, and write nothing.
   if (!number) return { status: "needs_info", reason: "needs_info", say: line("need_number", ctx.lang) };
   // The caller id decides whose job this is (L-081); a spoken number is only the callback number. The job is made first, on the
-  // caller id, so the callback request below finds it. With the caller id withheld the spoken number stands in, as in the lead tool.
-  if (ctx.callerE164) {
+  // caller id, so the callback request below finds it. With the caller id withheld the spoken number stands in, as in the lead tool;
+  // the route then makes the job only to carry a name (Q174), else callback_request_service makes it.
+  if (ctx.callerE164 || p.caller_name) {
     const job = await ctx.db.rpc(SERVICE_RPC.leadUpsertForConversation, {
       p_tenant_id: ctx.tenantId,
       p_conversation_id: ctx.conversationId,
       p_caller_e164: ctx.callerE164,
-      p_fields: { callback_e164: number },
+      p_fields: { callback_e164: number, ...(p.caller_name && { name: p.caller_name }) }, // the database only fills a blank name
     });
     if (job.error) return { status: "error", say: line("error", ctx.lang) };
   }

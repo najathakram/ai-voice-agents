@@ -143,6 +143,11 @@ async function customerNames(supabase: SupabaseClient, tenantId: string, rows: r
   return names;
 }
 
+/** Q174: with no summary, the call-back reason stands in for it. Never for a caller who declined recording. */
+function withReason(item: CallListItem, callback: CallbackRequest | undefined): CallListItem {
+  return { ...item, summary: item.summary ?? (item.refused ? null : (callback?.reason ?? null)) };
+}
+
 /**
  * The call-back requests of these calls: one tenant-scoped read under the member's own row level policy, for at most the
  * page's ids (50, L-074). A failed read gives none, so the screens keep showing the number the caller rang from.
@@ -152,12 +157,12 @@ async function callbackRequests(supabase: SupabaseClient, tenantId: string, call
   if (callIds.length === 0) return found;
   const { data, error } = await supabase
     .from("conversation_intents")
-    .select("call_id, callback_e164, best_time")
+    .select("call_id, callback_e164, best_time, reason")
     .eq("tenant_id", tenantId)
     .eq("kind", "callback")
     .in("call_id", callIds);
   if (error) console.error("call_callback_lookup_failed", error.code ?? "unknown"); // the error code only, no caller data
-  for (const i of data ?? []) found.set(i.call_id as string, { number: i.callback_e164 as string | null, bestTime: i.best_time as string | null });
+  for (const i of data ?? []) found.set(i.call_id as string, { number: i.callback_e164 as string | null, bestTime: i.best_time as string | null, reason: i.reason as string | null });
   return found;
 }
 
@@ -207,8 +212,9 @@ async function fetchCallsPage(supabase: SupabaseClient, tenantId: string, filter
   const page = rows.slice(0, pageSize);
   const last = page.at(-1);
   const names = withNames ? await customerNames(supabase, tenantId, page) : new Map<string, string | null>();
+  const callbacks = withNames ? await callbackRequests(supabase, tenantId, page.map((r) => r.id as string)) : new Map<string, CallbackRequest>();
   return {
-    items: page.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
+    items: page.map((r) => ({ ...withReason(toListItem(r), callbacks.get(r.id)), customerName: (r.contact_id && names.get(r.contact_id)) || null })),
     nextCursor: rows.length > pageSize && last ? encodeCursor({ s: last.sort_at, i: last.id }) : null,
   };
 }
@@ -272,6 +278,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     if (contactError) throw new Error("call_customer_lookup_failed");
     if (c) customer = { id: c.id, name: c.name, phoneE164: c.phone_e164 };
   }
+  const callback = (await callbackRequests(supabase, tenantId, [r.id])).get(r.id);
 
   return {
     id: r.id,
@@ -284,7 +291,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     disposition: r.disposition,
     followUpStatus: r.follow_up_status,
     urgency: r.urgency,
-    summary: r.summary,
+    summary: r.summary ?? (r.consent_state === "refused" ? null : (callback?.reason ?? null)),
     endedAt: r.ended_at,
     endedBy: r.ended_by,
     dialedE164: r.dialed_e164,
@@ -295,7 +302,7 @@ export async function getCall(tenantId: string, callId: string): Promise<CallDet
     turns: (turns ?? []).map((t) => ({ seq: t.seq, speaker: t.speaker, startedAt: t.started_at, text: t.text })),
     audioUrl,
     customer,
-    callback: (await callbackRequests(supabase, tenantId, [r.id])).get(r.id) ?? null,
+    callback: callback ?? null,
   };
 }
 
@@ -374,7 +381,7 @@ export async function queryToday(
     // Past the scan limit the rows seen are all we can group; the calls we did not see count one caller each.
     needsCallers: countCallers(needRows) + Math.max(0, needsCount - needRows.length),
     answered7d: answered.count ?? 0,
-    items: shown.map((r) => ({ ...toListItem(r), customerName: (r.contact_id && names.get(r.contact_id)) || null, callback: callbacks.get(r.id) ?? null })),
+    items: shown.map((r) => ({ ...withReason(toListItem(r), callbacks.get(r.id)), customerName: (r.contact_id && names.get(r.contact_id)) || null, callback: callbacks.get(r.id) ?? null })),
     truncated: data.length > TODAY_LIMIT,
     searching,
     anyCalls: (any.data?.length ?? 0) > 0,

@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-287 tasks: 5 in progress; 31 waiting on the owner; 20 queued; 0 waiting for the merge; 231 done.
+288 tasks: 5 in progress; 31 waiting on the owner; 20 queued; 1 waiting for the merge; 231 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -77,6 +77,12 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 18 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | nothing | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C |
 | 19 | Q171 | The production runbook lacks the database rights step | Add that step to docs/09 before the database push and compare the rest of the order with the kit | NOT_STARTED | nothing | 30m | 2026-12-26 | Found 2026-12-24 in the review of PR 215, by reading: a new Supabase project gives the server key no rights on new tables, so the go-live kit runs 03-before-migrations.sql before the database push; step 2 of Setting up production does not say so, and whoeve... |
 | 20 | Q173 | The privacy page promises deletion, but the database refuses to delete a business or a person with audit rows | Rule how a closed business, its calls and its people are removed or made anonymous within 30 days while the audit log stays append-only, write the steps in docs/09, and carry out the Q101 ruling if a delete becomes possible | NOT_STARTED | nothing | 3h | 2027-01-08 | Found 2026-12-24 in Q101; docs/09 has no steps for a written deletion request; Q58 deletes by age (recordings 90 days, text and caller numbers 365 days), not when a business closes, so the calls of a closed business belong here too; a schema change here wai... |
+
+## Built and tested on fixtures, waiting for the merge (1)
+
+| # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Q174 | A callback request loses the caller's name, and a call with no summary shows no reason | The callback tool saves the name; a call with no summary shows the call-back reason unless the caller declined recording | FIXTURE_VERIFIED_NOT_MERGED | nothing | 1h | 2026-12-26 | Found 2026-12-24 on a staging test call: the callback tool took no name, and the saved reason showed nowhere (no summary on any of the 3 real calls). Local, not merged: unit, typecheck and lint pass; integration and browser tests not run. After it is deploy... |
 
 ## Done (231)
 
