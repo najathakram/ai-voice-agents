@@ -248,7 +248,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Symptom: Phonic was asked to delete a holding-line call before its gas-leak alert was saved, so a failure in between could lose the alert (Q178, found in review).
 - Root cause: the delete was queued at the first step that knew the call must go, not after the last step that needed it.
 - Lesson: ask a provider to delete only after everything a person must act on is saved, and only once the call has ended.
-- Guard: tests/integration/reconcile.test.ts.
+- Guard: tests/unit/unkept-call-delete.test.ts "Q178".
 
 ## L-118 domain: a save names the version the page showed, and writes only the fields that were edited
 - Symptom: a greeting saved from an old page put back an old recording notice (Q150), and could overwrite a newer greeting (Q180).
