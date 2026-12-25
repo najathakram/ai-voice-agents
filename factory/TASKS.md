@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-287 tasks: 5 in progress; 31 waiting on the owner; 20 queued; 0 waiting for the merge; 231 done.
+288 tasks: 6 in progress; 31 waiting on the owner; 20 queued; 0 waiting for the merge; 231 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (5)
+## In progress (6)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -16,6 +16,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 3 | P66 | Scored 60-call matrix on staging incl. booking (Q93) and transfer (P60) | 60 run, 0 critical failures; owner approves behaviour | IN_PROGRESS | P65 Q146 Q147 | 2d | 2026-12-29 | Launch plan 2026-12-18 (local); includes the recording checks from Q88: a caller who says not to record, a bare no after the notice, and the deletion seen at Phonic; builder started 2026-12-22, preparation only: call plan and score sheet; the calls themselv... |
 | 4 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 5 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
+| 6 | Q176 | Call summaries never reach the app | A call stored without a summary gets it from the next reading of the Phonic list | IN_PROGRESS | nothing | 1h | 2026-12-24 | Added 2026-12-24; seen on 4 staging calls: Phonic writes the summary shortly after hang-up, the call is stored without it and reconcile skips calls it already holds; fixed on branch fix/q176-late-summary, not yet merged or seen on staging |
 
 ## Waiting on the owner (31)
 
