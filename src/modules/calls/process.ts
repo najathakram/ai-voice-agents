@@ -7,6 +7,7 @@ import {
   isFullReconciledSnapshot,
 } from "@/integrations/phonic/reconciled";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
@@ -140,6 +141,8 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
 
 async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string> {
   const ev = parseEvent(row);
+  // Q137: the holding line plays no recording notice, so its call keeps the row and none of the content.
+  const holdingLine = (row.payload as { data: { conversation: { welcome_message?: unknown } } }).data.conversation.welcome_message === HOLDING_GREETING;
   const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
   if (deleted) return tenantId;
@@ -173,12 +176,12 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
       ended_at: ev.endedAt,
       duration_seconds: ev.durationSeconds,
       ended_by: ev.endedBy,
-      summary: ev.summary,
+      summary: holdingLine ? null : ev.summary,
       status: ev.status,
       transferred_to_e164: ev.transferredToE164,
-      recording_state: ev.recordingAvailableAtProvider ? "pending" : "none",
+      recording_state: ev.recordingAvailableAtProvider && !holdingLine ? "pending" : "none",
     },
-    p_turns: ev.turns.map((t) => ({
+    p_turns: (holdingLine ? [] : ev.turns).map((t) => ({
       seq: t.seq,
       speaker: t.speaker,
       started_at: t.startedAt,
@@ -220,7 +223,8 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (transferError) throw new Error("transfer_checks_failed");
 
-  if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
+  if (ev.full && holdingLine) await queuePhonicDelete(db, tenantId, ev.providerConversationId, undefined, linkedCallId);
+  else if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
   return tenantId;
 }
 
