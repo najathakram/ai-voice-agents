@@ -12,6 +12,7 @@ import {
   type SyncState,
 } from "@/modules/calls/reconcile";
 import type { ConversationPage, ListConversationsQuery, PhonicConversation, PhonicResult } from "@/integrations/phonic/client";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { FakePhonic, fakeConversation } from "../support/fake-phonic";
 
 const PROJECT = "proj_unit";
@@ -439,6 +440,10 @@ describe("Q176: a summary Phonic wrote after the call was stored", () => {
   it("is not written when what was read holds a refusal", async () => {
     const refusal = (c: PhonicConversation) => void (c.items[1]!.post_call_transcript = "Please don't record me.");
     expect(await reconcileHeld({}, refusal)).toBeNull();
+  });
+
+  it("Q137: is not written on a call the holding line answered", async () => {
+    expect(await reconcileHeld({ recording_state: "none" }, (c) => void (c.welcome_message = HOLDING_GREETING))).toBeNull();
   });
 
   it("writes nothing for an empty summary", async () => {

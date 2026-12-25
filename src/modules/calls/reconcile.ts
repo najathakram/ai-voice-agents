@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PhonicClient, PhonicConversation } from "@/integrations/phonic/client";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { RECONCILED_EVENT_TYPE, buildReconciledPayload } from "@/integrations/phonic/reconciled";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { holdCallIfOutOfService, queuePhonicDelete, tellRefusal } from "./held";
 import { scrubSecrets } from "./ingest";
@@ -220,7 +221,8 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
           return;
         }
         const summary = conversation.summary?.trim();
-        if (summary) await store.fillSummary(conversation.id, conversation.agent!.id, summary);
+        // Q137: a holding-line call is kept without one.
+        if (summary && conversation.welcome_message !== HOLDING_GREETING) await store.fillSummary(conversation.id, conversation.agent!.id, summary);
         // A slice is read once: better words (a late no, Q177) or a summary are read again, once, when the call has settled.
         if (!read.settled) await park(conversation, now);
         return;
