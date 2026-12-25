@@ -342,6 +342,18 @@ describe("publishRelease", () => {
     }
   });
 
+  it("Q175: boosted keywords are sent; a release made before them still restores", async () => {
+    const w = world();
+    expect(await publishRelease(w.deps, TENANT, REL)).toMatchObject({ ok: true });
+    expect(w.calls.find((c) => c.op === "agent")?.arg).toMatchObject({ body: { boosted_keywords: ["Example Plumbing"] } });
+
+    const old = storedConfig();
+    delete (old.agent as { boosted_keywords?: string[] }).boosted_keywords;
+    const before = world({ config: old, status: "published", sha: "0".repeat(64) });
+    expect(await publishRelease(before.deps, TENANT, REL, null, "restore")).toMatchObject({ ok: true });
+    expect(before.calls.find((c) => c.op === "agent")?.arg).not.toHaveProperty("body.boosted_keywords");
+  });
+
   it("a read-back that differs in prompt, welcome message, tool names or generated welcome is a mismatch, never published", async () => {
     for (const readBack of [{ system_prompt: "other" }, { welcome_message: "Hello" }, { tools: ["knowledge"] }, { generateWelcomeMessage: true }]) {
       const w = world({ readBack });

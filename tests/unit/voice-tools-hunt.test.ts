@@ -110,6 +110,17 @@ describe("F1 callback tool: the customer comes from the caller id", () => {
   });
 });
 
+describe("Q175 pricing route: the answer names the service it priced", () => {
+  it("a range and a single price both start with the matched label", async () => {
+    const one = await post({ service_key: "install", quantity: 5 }, CALLER, pricing);
+    expect(one.say).toBe("For Install, it's 100 dollars per job.");
+    rules[0]!.max_cents = 20000;
+    const range = await post({ service_key: "install", quantity: 5 }, CALLER, pricing);
+    rules[0]!.max_cents = 10000;
+    expect(range.say).toBe("For Install, it's 100 to 200 dollars per job.");
+  });
+});
+
 describe("F8 pricing route: size bands without a quantity", () => {
   it("no quantity: no figure, needs_info with the quantity hint; a quantity gets its own band's price", async () => {
     const none = await post({ service_key: "Install" }, CALLER, pricing);
