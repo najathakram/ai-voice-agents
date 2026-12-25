@@ -161,7 +161,7 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Guard: tests/unit/billing-job.test.ts (createBillingAlert raises on failed), billing-events.test.ts (retryable, not permanent), billing-overage.test.ts (period stays in billing).
 - Again (PR 165): one answer meant both not delivered and not recorded, so every caller had to guess. Guard: tests/unit/billing-notifier.test.ts.
 - Again (PR 158): a caller's refusal to be recorded could not rest on the tool call alone, and a failed save of it had to reach a person.
-- Again (PR 233): the provider delete of a call was queued before its safety alert was saved; the alert is saved first now. Guard: tests/unit/unkept-call-delete.test.ts.
+- Again (PR 233): a first draft queued the provider delete of a call before its safety alert was saved; the alert is saved first. Guard: tests/unit/unkept-call-delete.test.ts.
 
 ## L-097 domain: a caller-facing answer or status follows the record's state, never a default or a proxy
 - Symptom: the voice tools said "already booked" for a visit only held, answered a repeated call whose write was still running with the generic error line, and quoted the newest size band's price with no quantity. Setup showed "payment is in" because a subscription was `active`, though no invoice was paid yet.
