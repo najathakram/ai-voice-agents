@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(97);
+select plan(99);
 
 insert into auth.users (id, email, aud, role, raw_user_meta_data, email_confirmed_at) values
   ('5e1f0000-0000-4000-8000-000000000001', 'new1@synthetic.test', 'authenticated', 'authenticated',
@@ -502,6 +502,14 @@ reset role;
 select is((select v::text from answers where k = 'g6'), '{"error": "forbidden"}', 'a non-member still gets forbidden, nothing about payment');
 select is(pg_temp.tenant_row('5e1f1111-1111-4111-8111-111111111111'), 'active|America/New_York|Signup Alpha (synthetic)|false',
   'an existing business keeps signed_up_by null');
+
+-- ------------------------------------------------------------ Q101: deleting the person who signed up is refused
+-- signed_up_by would turn null and an unpaid business would pass the spend gate. The append-only audit row stops both
+-- deletes. If a change makes one of these fail, read the Q101 ruling in docs/09-operations.md before editing the test.
+select throws_ok($$delete from auth.users where id = '5e1f0000-0000-4000-8000-00000000000b'$$, 'P0001', 'audit_log is append-only',
+  'the person who signed up a business cannot be deleted');
+select throws_ok($$delete from public.tenants where signed_up_by = '5e1f0000-0000-4000-8000-00000000000b'$$, 'P0001', 'audit_log is append-only',
+  'nor can the business they signed up');
 
 select * from finish();
 rollback;
