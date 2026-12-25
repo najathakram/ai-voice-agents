@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { compileAgent, type CompileInput } from "@/modules/receptionist/compile";
 import { KnowledgeContentSchema } from "@/modules/receptionist/types";
@@ -5,6 +7,7 @@ import { compileTransfer, transferToolConfig, validateTransferDestination } from
 
 // Q179: the Turn off action against a fake member client; RLS and the real function are in the integration and pgTAP tests.
 const db = vi.hoisted(() => ({ role: "owner", rpc: vi.fn<(name: string, args: unknown) => Promise<{ error: null }>>(async () => ({ error: null })) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -26,6 +29,7 @@ vi.mock("@/modules/tenancy/context", () => {
   };
 });
 const { turnOffTransfer } = await import("@/modules/receptionist/agent-actions");
+const { ReceptionistScreen } = await import("@/components/settings/receptionist/receptionist-screen");
 
 describe("turnOffTransfer", () => {
   beforeEach(() => {
@@ -184,5 +188,24 @@ describe("compileTransfer and compileAgent", () => {
   it("the same input compiles to the same bytes", () => {
     const input = { ...withEmergency("transfer"), transfer: GOOD };
     expect(JSON.stringify(compileAgent(input))).toBe(JSON.stringify(compileAgent(input)));
+  });
+});
+
+describe("Q179: the Transfer card", () => {
+  const office = { id: "d1", label: "Office", phone: "+15125550142" };
+  const html = (transfer: typeof office | null, live: string | null) => {
+    const publish = { missing: null, unfinished: null, live: { version: 1, publishedAt: "2026-12-25T00:00:00Z" }, hasChanges: true, hasKnowledge: true, canRollBack: false, transfer: { live, next: null, changed: live !== null, why: "no_number" } };
+    const page = renderToStaticMarkup(createElement(ReceptionistScreen, { isOwner: true, faqs: [], hasDraft: false, isLive: true, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer, today: "2026-12-25", publish, timezone: "UTC", revision: 1, draftId: null } as never));
+    return page.slice(page.indexOf('data-testid="transfer-section"'), page.indexOf("</section>", page.indexOf('data-testid="transfer-section"')));
+  };
+
+  it("switched off but not published: the card says callers are still put through; never published with it: it does not", () => {
+    expect(html(null, "Office")).toContain("Calls still transfer to Office until you publish.");
+    expect(html(null, null)).not.toContain("still transfer");
+  });
+
+  it("offers Turn off only while a number is on", () => {
+    expect(html(office, "Office")).toContain("Turn off</button>");
+    expect(html(null, "Office")).not.toContain("Turn off</button>");
   });
 });

@@ -424,7 +424,7 @@ test("Q96 F17: the transfer section says whether a number is set, and the field 
   await expect(state).toHaveText("Calls transfer to Office, +15550100123.");
   // Q179: Turn off, then the same number can be saved again.
   await page.getByRole("button", { name: "Turn off" }).click();
-  await expect(page.getByText("Transfer number turned off.")).toBeVisible();
+  await expect(page.getByText("Transfer number turned off. If your receptionist transfers calls now, it keeps doing so until you publish.")).toBeFocused();
   await expect(state).toHaveText("No transfer number set.");
   await expect(page.getByRole("button", { name: "Turn off" })).toHaveCount(0);
   await page.getByLabel("Name", { exact: true }).filter(vis).fill("Office");

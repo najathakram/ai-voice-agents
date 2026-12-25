@@ -534,7 +534,7 @@ function Prices({ isOwner, prices, today }: { isOwner: boolean; prices: PriceRow
 function Transfer({ isOwner, transfer, published }: { isOwner: boolean; transfer: TransferView | null | undefined; published: PublishView["transfer"] }) {
   const ids = useId();
   const tenantId = useTenantStamp();
-  const { busy, status, fieldError: fe, run } = useRun();
+  const { busy, refreshing, status, fieldError: fe, run } = useRun();
   // The Turn off button is gone once it worked, so the status line takes the focus.
   const statusRef = useRef<HTMLParagraphElement>(null);
   // What was typed, or null while untouched: an untouched form follows the stored number, so another owner's change shows.
@@ -583,7 +583,7 @@ function Transfer({ isOwner, transfer, published }: { isOwner: boolean; transfer
           <div className="flex flex-wrap gap-2">
             <Button type="submit" className="min-h-11" disabled={busy}>Save number</Button>
             {transfer ? (
-              <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => void run(() => turnOffTransfer({ tenantId, expectedPhone: transfer.phone }), "Transfer number turned off.", () => statusRef.current?.focus())}>
+              <Button type="button" variant="outline" className="min-h-11" disabled={busy || refreshing} onClick={() => void run(() => turnOffTransfer({ tenantId, expectedPhone: transfer.phone }), "Transfer number turned off. If your receptionist transfers calls now, it keeps doing so until you publish.", () => statusRef.current?.focus())}>
                 Turn off
               </Button>
             ) : null}
