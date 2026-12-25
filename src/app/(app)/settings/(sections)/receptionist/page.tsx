@@ -31,6 +31,7 @@ async function ReceptionistContent() {
       faqs={knowledge?.content?.faqs ?? []}
       revision={knowledge?.revision ?? null}
       draftId={knowledge?.draftId ?? null}
+      baseId={knowledge?.baseId ?? null}
       hasDraft={knowledge?.hasDraft ?? false}
       isLive={knowledge?.isLive ?? false}
       knowledgeReadable={knowledge !== null}

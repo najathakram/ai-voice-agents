@@ -195,7 +195,7 @@ describe("Q179: the Transfer card", () => {
   const office = { id: "d1", label: "Office", phone: "+15125550142" };
   const html = (transfer: typeof office | null, live: string | null) => {
     const publish = { missing: null, unfinished: null, live: { version: 1, publishedAt: "2026-12-25T00:00:00Z" }, hasChanges: true, hasKnowledge: true, canRollBack: false, transfer: { live, next: null, changed: live !== null, why: "no_number" } };
-    const page = renderToStaticMarkup(createElement(ReceptionistScreen, { isOwner: true, faqs: [], hasDraft: false, isLive: true, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer, today: "2026-12-25", publish, timezone: "UTC", revision: 1, draftId: null } as never));
+    const page = renderToStaticMarkup(createElement(ReceptionistScreen, { isOwner: true, faqs: [], hasDraft: false, isLive: true, knowledgeReadable: true, wording: null, opening: null, prices: [], transfer, today: "2026-12-25", publish, timezone: "UTC", revision: 1, draftId: null, baseId: null } as never));
     return page.slice(page.indexOf('data-testid="transfer-section"'), page.indexOf("</section>", page.indexOf('data-testid="transfer-section"')));
   };
 
