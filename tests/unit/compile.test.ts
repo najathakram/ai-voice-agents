@@ -197,7 +197,9 @@ describe("compileAgent", () => {
 
   it("Q149: pricing holds the answer back only to get the service name or the quantity", () => {
     expect(describedAs("pricing")).toBe("Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.");
-    expect(compileAgent(input()).agent.system_prompt).toContain("Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.\n");
+    expect(compileAgent(input()).agent.system_prompt).toContain("Price shopping: when the caller asks what something costs, call the pricing tool at once with the service in the caller's own words, even if you don't know a service by that name. Never ask which service first and never pick one for them. Say its answer exactly, unless it gives you a list to ask about or needs a quantity.\n");
+    expect(compileAgent(input()).agent.system_prompt).not.toContain("unless it first needs the service name");
+    expect(allToolDefinitions("https://app.example.test").find((t) => t.name === "pricing")!.parameters[0]!.description).toBe("The service, in the caller's own words.");
   });
 
   it("Q149: the emergency tool is also for something urgent with nobody in danger", () => {
@@ -308,6 +310,7 @@ describe("compileAgent", () => {
     expect(Object.keys(agent).sort()).toEqual(
       [
         "additional_languages",
+        "boosted_keywords",
         "default_language",
         "generate_welcome_message",
         "multilingual_mode",
@@ -320,6 +323,13 @@ describe("compileAgent", () => {
     expect(agent.multilingual_mode).toBe("request");
     expect(agent.default_language).toBe("en");
     expect(agent.timezone).toBe("America/Chicago");
+  });
+
+  it("Q175: speech recognition is boosted with the company, its offered services and today's price labels, each once", () => {
+    const { agent } = compileAgent(input({ priceLabels: ["Gutter replacement", "drain cleaning", " Service visit ", "Service visit"] }));
+    expect(agent.boosted_keywords).toEqual(["Example Plumbing", "Drain cleaning", "Repiping", "Gutter replacement", "Service visit"]);
+    const many = Array.from({ length: 200 }, (_, i) => `Service ${i}`);
+    expect(compileAgent(input({ priceLabels: many })).agent.boosted_keywords).toHaveLength(100);
   });
 
   it("prompt is English only when the gate is off and never contains a price figure", () => {
@@ -401,7 +411,7 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
 
   it("own words never change a figure, a day or a condition", () => {
     expect(prompt()).toContain("keep every name, number, day, time and condition, and add no fact, time or promise.");
-    expect(prompt()).toContain("call the pricing tool and say its answer exactly");
+    expect(prompt()).toContain("Say its answer exactly, unless it gives you a list to ask about or needs a quantity.");
     expect(prompt()).toContain("Never say, guess or agree to a price the pricing tool did not give you. Never round, average, or work out a total.");
     expect(prompt()).toContain("never make up why nobody is free");
     expect(SKILL_BOOKING_V2).toContain("Say the book_visit answer exactly. Until it says booked, never say booked, held, confirmed or all set.");
@@ -442,7 +452,7 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
     expect(FIXED_LINES.safety_other.en).toBe("If anyone is in danger, call 911 now. I will ask someone to call you back right away.");
   });
 
-  // The words are billed and read on every call: the demo business's prompt may not grow past these.
+  // The words are billed and read on every call: the demo business's prompt may not grow past these (Q175 added 161 characters, 33 words).
   const demo = KnowledgeContentSchema.parse({
     companyName: "Demo Roofing",
     greeting: "Thanks for calling Demo Roofing. How can I help?",
@@ -457,9 +467,9 @@ describe("compileAgent: how the receptionist talks (Q154)", () => {
   });
   const live = { destination: "+15550100142", ourNumbers: [], tenantPublicNumbers: [] };
   it.each([
-    ["booking on", true, demo, 6907, 1275],
-    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 5950, 1095],
-    ["live transfer", false, demo, 6122, 1123],
+    ["booking on", true, demo, 7068, 1308],
+    ["callback only", false, { ...demo, emergency: { ...demo.emergency, escalateTo: "callback" as const } }, 6111, 1128],
+    ["live transfer", false, demo, 6283, 1156],
   ])("prompt length, %s", (_name, booking, knowledge, characters, words) => {
     const saved = { ...BOOKING_REVIEW };
     if (booking) Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", sha256: sha256Hex(bookingCanonical()) });

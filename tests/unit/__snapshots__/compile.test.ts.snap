@@ -5,6 +5,11 @@ exports[`compileAgent > snapshot: full knowledge set 1`] = `
   "additionalLanguages": [],
   "agent": {
     "additional_languages": [],
+    "boosted_keywords": [
+      "Example Plumbing",
+      "Drain cleaning",
+      "Repiping",
+    ],
     "default_language": "en",
     "generate_welcome_message": false,
     "multilingual_mode": "request",
@@ -28,7 +33,7 @@ Policy, Payment: We take cards and checks.
 Skills:
 Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, unless it is urgent, ask if the number they are calling from is the best one; pass another only if they give one.
 
-Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.
+Price shopping: when the caller asks what something costs, call the pricing tool at once with the service in the caller's own words, even if you don't know a service by that name. Never ask which service first and never pick one for them. Say its answer exactly, unless it gives you a list to ask about or needs a quantity.
 Do not ask for personal details first. Offer a callback at most once, and take no for an answer.
 Never say, guess or agree to a price the pricing tool did not give you. Never round, average, or work out a total.
 Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, offer a callback with the callback tool.
@@ -141,12 +146,12 @@ Never say:
         "es": "No puedo fijar ese precio. Puedo pedir que alguien del equipo le llame para hablarlo.",
       },
       "price_range": {
-        "en": "It's {min} to {max} {unit}.",
-        "es": "Cuesta de {min} a {max} {unit}.",
+        "en": "For {service}, it's {min} to {max} {unit}.",
+        "es": "Para {service}, cuesta de {min} a {max} {unit}.",
       },
       "price_single": {
-        "en": "It's {amount} {unit}.",
-        "es": "Cuesta {amount} {unit}.",
+        "en": "For {service}, it's {amount} {unit}.",
+        "es": "Para {service}, cuesta {amount} {unit}.",
       },
       "recording_declined": {
         "en": "Okay, we won't keep the recording or the transcript. I'll still write down your details and what you need, so we can help. Please go on.",
@@ -195,7 +200,7 @@ Never say:
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "dd53f789936c528880b542413fa0641b7d289649c80bfa9e75cd22553a9de53e",
+  "fixedLinesSha256": "f80c46d713c3657f83f03a3d6ff09c6d551c2d5f740e491530d48cd5ae3b749e",
   "spanishCoverage": {
     "missingCore": [
       "about",
@@ -262,7 +267,7 @@ Never say:
       "name": "pricing",
       "parameters": [
         {
-          "description": "The service the caller asks about.",
+          "description": "The service, in the caller's own words.",
           "is_required": true,
           "location": "request_body",
           "name": "service_key",
@@ -490,6 +495,9 @@ exports[`compileAgent > snapshot: minimal knowledge set 1`] = `
   "additionalLanguages": [],
   "agent": {
     "additional_languages": [],
+    "boosted_keywords": [
+      "Example Plumbing",
+    ],
     "default_language": "en",
     "generate_welcome_message": false,
     "multilingual_mode": "request",
@@ -505,7 +513,7 @@ Company: Example Plumbing.
 Skills:
 Discovery: learn what the caller needs, their name and, if it matters, where. Before a callback, unless it is urgent, ask if the number they are calling from is the best one; pass another only if they give one.
 
-Price shopping: when the caller asks what something costs, call the pricing tool and say its answer exactly, unless it first needs the service name or a quantity.
+Price shopping: when the caller asks what something costs, call the pricing tool at once with the service in the caller's own words, even if you don't know a service by that name. Never ask which service first and never pick one for them. Say its answer exactly, unless it gives you a list to ask about or needs a quantity.
 Do not ask for personal details first. Offer a callback at most once, and take no for an answer.
 Never say, guess or agree to a price the pricing tool did not give you. Never round, average, or work out a total.
 Never match another company's price, promise a discount, or guarantee a final price. If the caller asks, offer a callback with the callback tool.
@@ -613,12 +621,12 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
         "es": "No puedo fijar ese precio. Puedo pedir que alguien del equipo le llame para hablarlo.",
       },
       "price_range": {
-        "en": "It's {min} to {max} {unit}.",
-        "es": "Cuesta de {min} a {max} {unit}.",
+        "en": "For {service}, it's {min} to {max} {unit}.",
+        "es": "Para {service}, cuesta de {min} a {max} {unit}.",
       },
       "price_single": {
-        "en": "It's {amount} {unit}.",
-        "es": "Cuesta {amount} {unit}.",
+        "en": "For {service}, it's {amount} {unit}.",
+        "es": "Para {service}, cuesta {amount} {unit}.",
       },
       "recording_declined": {
         "en": "Okay, we won't keep the recording or the transcript. I'll still write down your details and what you need, so we can help. Please go on.",
@@ -667,7 +675,7 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
       "sha256": null,
     },
   },
-  "fixedLinesSha256": "dd53f789936c528880b542413fa0641b7d289649c80bfa9e75cd22553a9de53e",
+  "fixedLinesSha256": "f80c46d713c3657f83f03a3d6ff09c6d551c2d5f740e491530d48cd5ae3b749e",
   "spanishCoverage": {
     "missingCore": [],
     "ready": 0,
@@ -729,7 +737,7 @@ When a caller needs a person and nobody is in danger, offer a callback with the 
       "name": "pricing",
       "parameters": [
         {
-          "description": "The service the caller asks about.",
+          "description": "The service, in the caller's own words.",
           "is_required": true,
           "location": "request_body",
           "name": "service_key",

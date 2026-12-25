@@ -28,6 +28,8 @@ export interface CompileInput {
   spanishEvalPassed: boolean;
   /** The tenant's ONE active approved transfer destination. Omitted: no transfer tool is considered. It is used only when `knowledge.emergency.escalateTo` is "transfer". */
   transfer?: TransferInput;
+  /** Today's approved price labels: boosted for speech recognition, never written into the prompt. */
+  priceLabels?: readonly string[];
   /** Rewrites OUR fixed prompt lines (not the business's own words): the provider tool names of one agent (P51). */
   renameTools?: (fixedText: string) => string;
 }
@@ -63,6 +65,8 @@ export interface AgentBody {
   additional_languages: Lang[];
   multilingual_mode: "request";
   tools: (ToolName | typeof TRANSFER_TOOL_NAME)[];
+  /** Words speech recognition should expect: the business, what it offers, what it has a price for. */
+  boosted_keywords: string[];
 }
 
 export type CompiledTool = ToolDefinition | TransferToolConfig;
@@ -210,7 +214,7 @@ function toolDefinitions(baseUrl: string, booking: boolean): ToolDefinition[] {
       str("question", "The caller's question in a few words."),
     ]),
     def("pricing", "Get the approved price range for a service. Never state a price from any other source. Say the answer exactly, except in two cases. If it gives a list of services, do not say it yet: ask the caller which one they mean, then ask again with that name; if none fits, say the answer. If it needs the quantity, do not say it yet: ask how many or how big, then call again with the quantity; if the caller does not know, say the answer.", [
-      str("service_key", "The service the caller asks about.", true),
+      str("service_key", "The service, in the caller's own words.", true),
       { name: "quantity", type: "number", description: "Size or amount the caller gave, if any.", is_required: false, location: "request_body" },
       choice("ask", "Set when the caller asks for a discount or a price match.", ["range", "discount", "price_match"]),
     ]),
@@ -331,6 +335,15 @@ function systemPrompt(input: CompileInput, spanish: boolean, booking: boolean, t
   return parts.join("\n\n");
 }
 
+// Phonic documents no limit on count or length (SDK types); 100 keeps the list sensible.
+const KEYWORD_MAX = 100;
+
+function boostedKeywords(words: readonly string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const word of words.map((w) => w.trim())) if (word && !seen.has(word.toLowerCase())) seen.set(word.toLowerCase(), word);
+  return [...seen.values()].slice(0, KEYWORD_MAX);
+}
+
 export function currentFixedLinesSha256(): string {
   return sha256Hex(JSON.stringify(fixedLinesSnapshot()));
 }
@@ -358,6 +371,7 @@ export function compileAgent(input: CompileInput): CompileResult {
     additional_languages: gate.additional,
     multilingual_mode: "request",
     tools: tools.map((t) => t.name),
+    boosted_keywords: boostedKeywords([input.tenant.name, ...k.services.filter((s) => s.offered).map((s) => s.name), ...(input.priceLabels ?? [])]),
   };
   return {
     agent,

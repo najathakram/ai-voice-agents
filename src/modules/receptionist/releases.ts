@@ -129,6 +129,12 @@ export type PublishReason =
 
 const LEASE_SECONDS = 300;
 
+// The pricing tool as releases stored it before Q175: still ours, so a service-hold restore can send it back.
+const oldPricing = (tool: Record<string, unknown>) => ({
+  ...tool,
+  parameters: (tool.parameters as { name: string }[]).map((p) => (p.name === "service_key" ? { ...p, description: "The service the caller asks about." } : p)),
+});
+
 const StoredConfig = z.object({
   agent: z
     .object({
@@ -140,6 +146,8 @@ const StoredConfig = z.object({
       additional_languages: z.array(z.string()),
       multilingual_mode: z.literal("request"),
       tools: z.array(z.string()),
+      // Absent in a release made before it was sent.
+      boosted_keywords: z.array(z.string()).optional(),
     })
     .strict(),
   tools: z.array(z.record(z.string(), z.unknown())),
@@ -174,7 +182,11 @@ export function checkStoredConfig(config: unknown, toolsBaseUrl: string, agentId
   const names = tools.map((t) => t.name);
   // A "{{" in the prompt or welcome message would be filled in as a template variable by Phonic.
   if (agent.system_prompt.includes("{{") || agent.welcome_message.includes("{{")) return { ok: false, reason: "invalid_config" };
-  if (new Set(names).size !== names.length || tools.some((t) => t !== transferTool && !isDeepStrictEqual(t, known.get(t.name as string)))) {
+  const ours = (t: Record<string, unknown>) => {
+    const want = known.get(t.name as string);
+    return want !== undefined && (isDeepStrictEqual(t, want) || (t.name === providerToolName("pricing", agentId) && isDeepStrictEqual(t, oldPricing(want))));
+  };
+  if (new Set(names).size !== names.length || tools.some((t) => t !== transferTool && !ours(t))) {
     return { ok: false, reason: "invalid_config" };
   }
   if (!isDeepStrictEqual([...agent.tools].sort(), [...names].sort())) return { ok: false, reason: "invalid_config" };
@@ -303,6 +315,7 @@ export async function publishRelease(
       back.data.system_prompt === agent.system_prompt &&
       back.data.welcome_message === agent.welcome_message &&
       isDeepStrictEqual([...back.data.tools].sort(), [...agent.tools].sort()) &&
+      (agent.boosted_keywords === undefined || isDeepStrictEqual([...(back.data.boosted_keywords ?? [])].sort(), [...agent.boosted_keywords].sort())) &&
       (back.data.generateWelcomeMessage ?? false) === false;
     if (!same) return fail("mismatch");
     const mark = await deps.service.rpc(SERVICE_RPC.agentReleaseMarkPublished, { p_tenant_id: tenantId, p_release_id: releaseId, p_lease: token, p_actor: actorId });
