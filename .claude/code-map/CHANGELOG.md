@@ -1,6 +1,5 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
-- **2026-12-25** Q167 (chore/q167-live-app-address): the site's Sign in and dashboard redirects go to `my.oiee.io` (`APP_ORIGIN`). Merge only once my.oiee.io answers.
 - **2026-12-25** Q179 (feat/q179-transfer-off): `turnOffTransfer` and a Turn off button on Settings > Receptionist; a published receptionist dials the old number until the next publish, and the screen says so. No migration.
 - **2026-12-25** Q137 (fix/q137-holding-line-calls): an in-service call answered by the holding line is stored without words or audio; `queuePhonicDelete` takes `callId`. No migration. ops.md.
 - **2026-12-25** Q144 (fix/q144-early-dispute): `recordFirstPaymentForInvoice` asks Stripe for a dispute after the save (`markEarlyDispute`); port `charges.hasDispute`. No migration. billing.md.
