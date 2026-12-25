@@ -141,11 +141,17 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
 
 async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string> {
   const ev = parseEvent(row);
-  // Q137: the holding line plays no recording notice, so its call keeps the row and none of the content.
-  const holdingLine = (row.payload as { data: { conversation: { welcome_message?: unknown } } }).data.conversation.welcome_message === HOLDING_GREETING;
+  const greeted = (row.payload as { data: { conversation: { welcome_message?: unknown } } }).data.conversation.welcome_message === HOLDING_GREETING;
   const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
   if (deleted) return tenantId;
+  // Q137: the holding line plays no recording notice, so its call keeps the row and none of the content. It has no tools: a call
+  // in which one ran was answered by the receptionist and stays an ordinary call.
+  const { data: tools, error: toolsError } = greeted
+    ? await db.from("tool_calls").select("id").eq("tenant_id", tenantId).eq("provider_conversation_id", ev.providerConversationId).limit(1)
+    : { data: [], error: null };
+  if (toolsError) throw new Error("tool_lookup_failed");
+  const holdingLine = greeted && !tools?.length;
   if (ev.unread.length > 0) await createBillingNotifier(db).notify({ kind: "billing_attention", tenantId: null, subjectId: null, dedupeKey: `phonic_lines_unread:${new Date().toISOString().slice(0, 10)}` });
 
   // Q88, after-call check: a refusal the tool did not save (it failed, or was never called) is saved before anything is

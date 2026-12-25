@@ -807,6 +807,25 @@ describe("Q137: a holding-line call of a business in service keeps its row and n
     expect(db.jobs()[0]!.payload).toEqual({ tenant_id: OUT, call_id: CALL, conversation_id: conv, forget: true });
   });
 
+  it.each(["in service", "lapsed"])("a call in which a tool ran is the receptionist's (%s): stored in full, never deleted at Phonic", async (state) => {
+    if (state === "lapsed") db.lapse();
+    const conv = conversationId();
+    db.tables.tool_calls!.push({ id: "tool-row", tenant_id: OUT, provider_conversation_id: conv });
+    await deliver(conv, "agent_out", DANGER);
+    await drain();
+    expect(JSON.stringify(db.tables.calls)).toContain(SAID);
+    expect(jobKeys()).toEqual([`recording.copy:${conv}`]);
+  });
+
+  it("the tool calls cannot be read: the row is retried and nothing is stripped or deleted", async () => {
+    const conv = conversationId();
+    db.broken.add("tool_calls");
+    await deliver(conv, "agent_out", DANGER);
+    await drain();
+    expect(db.tables.calls).toEqual([]);
+    expect(db.jobs()).toEqual([]);
+  });
+
   it("Phonic is asked once, after the settle window, and the row is still there", async () => {
     const conv = await stored();
     expect(await runJobs(14 * 60_000)).toMatchObject({ claimed: 0 });
