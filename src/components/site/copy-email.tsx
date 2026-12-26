@@ -5,6 +5,7 @@ import { useState } from "react";
 export function CopyEmail({ email }: { email: string }) {
   const [said, setSaid] = useState("");
   const copy = async () => {
+    setSaid(""); // a second copy is said again
     try {
       await navigator.clipboard.writeText(email);
       setSaid("Copied");

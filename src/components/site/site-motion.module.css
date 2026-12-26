@@ -31,8 +31,8 @@
    ScrollTrigger's pin, which puts its own scroll offset back after a resize and moved a reader further down the page.
    In rem so that a larger browser text size gets the plain layout instead of a panel that overflows.
    Touch screens get it too: turning a tablet would move the reader by most of a screen.
-   Keep the query in step with PINNED in site-motion.tsx. */
-@media (min-width: 64rem) and (min-height: 40rem) and (not (pointer: coarse)) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+   Keep the query in step with PINNED in site-motion.tsx; "screen" alone is extra, so paper gets the plain layout. */
+@media screen and (min-width: 64rem) and (min-height: 40rem) and (not (pointer: coarse)) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
   .track[data-live]::after {
     content: "";
     display: block;
@@ -86,5 +86,52 @@
   .step[data-active] .scene {
     opacity: 1;
     transform: none;
+  }
+
+  /* No script by 2.5 s (data-ready is its mark): all six pictures, two by three, where the one would have been. */
+  .track:not([data-ready]) .scene {
+    animation: all-six 0s 2.5s forwards;
+  }
+
+  .track:not([data-ready]) .scene > * {
+    animation: small 0s 2.5s forwards;
+  }
+
+  .step:nth-child(2n) {
+    --column: 1;
+  }
+
+  .step:nth-child(n + 3) {
+    --row: 1;
+  }
+
+  .step:nth-child(n + 5) {
+    --row: 2;
+  }
+
+  @keyframes all-six {
+    to {
+      opacity: 1;
+      transform: none;
+      top: calc(var(--row, 0) * 100% / 3);
+      bottom: calc((2 - var(--row, 0)) * 100% / 3);
+      left: calc(var(--column, 0) * 25%);
+      width: 24%;
+    }
+  }
+
+  @keyframes small {
+    to {
+      scale: 0.75;
+    }
+  }
+}
+
+/* Paper shows everything, whatever has been scrolled to: over the hold-back above and the script's inline styles. */
+@media print {
+  .root :is([data-reveal], [data-line], [data-head], [data-land]) {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
   }
 }

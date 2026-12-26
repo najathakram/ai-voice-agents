@@ -146,8 +146,8 @@ test.describe("with motion", () => {
     await page.goto("/", { waitUntil: "commit" });
     // First the hold-back itself: before the stylesheet applies, a bare page would pass for a shown one.
     await expect(page.locator("[data-land]")).toHaveCSS("opacity", "0");
-    // The pinned layout's waiting step pictures are the one thing that needs the script; their sentences do not.
-    await expect.poll(() => unshown(page, "details, [data-step]:not([data-active]) [data-scene]"), { timeout: 4000, intervals: [200] }).toBe(0);
+    // All of it, the six step pictures too (Q181).
+    await expect.poll(() => unshown(page), { timeout: 4000, intervals: [200] }).toBe(0);
     // No script, no scroll distance: nothing but the steps themselves in their part of the page.
     expect(await page.locator("[data-track]").evaluate((el) => el.clientHeight - el.firstElementChild!.clientHeight)).toBe(0);
   });
@@ -188,6 +188,41 @@ test.describe("with motion", () => {
     expect(Math.abs((await pin.boundingBox())!.y - top)).toBeLessThan(2);
   });
 
+  test("a reload while reading below the held steps keeps your place", async ({ page }) => {
+    // Without the browser's scroll anchoring (Safari has none), which can hide the jump.
+    await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.insertAdjacentHTML("beforeend", "<style>*{overflow-anchor:none!important}</style>")));
+    await page.goto("/", { waitUntil: "networkidle" });
+    const heading = page.locator("#setup-h");
+    await heading.evaluate((el) => el.scrollIntoView());
+    const before = (await heading.boundingBox())!.y;
+    await page.reload({ waitUntil: "networkidle" });
+    await expect.poll(async () => Math.abs((await heading.boundingBox())!.y - before)).toBeLessThan(2);
+    // A real print narrows the page to the paper and back; emulateMedia does not.
+    await page.pdf();
+    await page.waitForTimeout(500);
+    expect(Math.abs((await heading.boundingBox())!.y - before)).toBeLessThan(2);
+  });
+
+  test("a reload with a slow script leaves a reader who has gone to the end there", async ({ page }) => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#setup-h").evaluate((el) => el.scrollIntoView());
+    await page.waitForTimeout(300);
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      await new Promise((done) => setTimeout(done, 3000));
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "commit" });
+    await page.locator("footer").waitFor();
+    await page.waitForTimeout(500);
+    const fromEnd = () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight - window.scrollY);
+    // A key press, as a script's own scroll does not stop the browser restoring the old place.
+    await page.keyboard.press("End");
+    await expect.poll(fromEnd).toBeLessThan(2);
+    await page.waitForFunction(() => Object.keys(document.querySelector("details")!).some((k) => k.startsWith("__react")));
+    await page.waitForTimeout(1000);
+    expect(await fromEnd()).toBeLessThan(2);
+  });
+
   test.describe("on a wide touch screen", () => {
     test.use({ viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true });
 
@@ -206,6 +241,11 @@ test.describe("with motion", () => {
 
   test("the hero ends fully shown, the steps drive the pictures, and nothing scrolls sideways", async ({ page }) => {
     await page.goto("/", { waitUntil: "networkidle" });
+    // Q181: printed before anything is scrolled to, all of it is on the paper and no scroll distance is.
+    await page.emulateMedia({ media: "print" });
+    await expect.poll(() => unshown(page)).toBe(0);
+    expect(await page.locator("[data-track]").evaluate((el) => el.clientHeight - el.firstElementChild!.clientHeight)).toBe(0);
+    await page.emulateMedia({ media: "screen" });
     // On a phone the hero's picture is below the first screen and plays when it is scrolled to.
     await page.locator("[data-land]").scrollIntoViewIfNeeded();
     for (const part of await page.locator(HERO_PARTS).all()) await expect(part).toHaveCSS("opacity", "1");
@@ -241,6 +281,13 @@ test("terms stay marked draft until the lawyer check; privacy is final", async (
   await expect(page.getByRole("heading", { name: "Privacy Policy" })).toBeVisible();
   await expect(page.getByRole("note")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Google Calendar" })).toBeVisible();
+});
+
+// Q121: approved words (2026-12-21); the owner reads hello@oiee.io every working day (2026-12-26).
+test("the contact block says when a person replies", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#contact")).toContainText("Write to us. A person replies within one business day, Monday to Friday, except public holidays.");
+  await expect(page.locator("#contact").getByRole("link", { name: "hello@oiee.io" })).toHaveAttribute("href", "mailto:hello@oiee.io");
 });
 
 test("a dashboard path on oiee.io redirects to app.oiee.io", async ({ request }) => {
