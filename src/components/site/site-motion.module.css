@@ -1,0 +1,90 @@
+/* The hero's lines, the phone's heading and filter, and the callback card are held back from the first paint, so the
+   finished picture never shows and then vanishes. The script takes over from here; if it has not by 2.5 s, CSS shows them.
+   Scripts off and "reduce motion" never match, so all of it is simply there. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .hero :is([data-line], [data-head], [data-land]) {
+    opacity: 0;
+    animation: reveal 0.3s ease-out 2.5s forwards;
+  }
+
+  .hero [data-arc] {
+    translate: -6px 6px;
+    animation: lift 0.3s ease-out 2.5s forwards;
+  }
+
+  @keyframes reveal {
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes lift {
+    to {
+      translate: 0 0;
+    }
+  }
+}
+
+/* The pinned "What oiee does on a call" layout: steps on the right, one picture at a time on the left. It is chosen by
+   CSS, not by script, so what is on screen does not move when the script arrives. The scroll distance is the one part the
+   script turns on (data-live), so a blocked script leaves no empty page. The steps are held by position: sticky, not by
+   ScrollTrigger's pin, which puts its own scroll offset back after a resize and moved a reader further down the page.
+   In rem so that a larger browser text size gets the plain layout instead of a panel that overflows.
+   Touch screens get it too: turning a tablet would move the reader by most of a screen.
+   Keep the query in step with PINNED in site-motion.tsx. */
+@media (min-width: 64rem) and (min-height: 40rem) and (not (pointer: coarse)) and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .track[data-live]::after {
+    content: "";
+    display: block;
+    height: 1500px; /* the scroll distance the steps are held for */
+  }
+
+  .track[data-live] > [data-pin] {
+    position: sticky;
+    top: max(1rem, calc(50vh - 16rem)); /* about centred */
+  }
+
+  .steps {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 27rem;
+    padding-left: 52%;
+  }
+
+  .step {
+    background: transparent;
+  }
+
+  .step[data-active] {
+    background: var(--card);
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+
+  .scene {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 49%;
+    height: auto;
+    margin: 0;
+    background: var(--card);
+    box-shadow: 0 0 0 1px var(--border);
+    border-radius: 1.5rem;
+    opacity: 0;
+    transform: translateY(12px);
+    transition:
+      opacity 0.35s ease-out,
+      transform 0.35s ease-out;
+  }
+
+  .scene > * {
+    scale: 1.4;
+  }
+
+  .step[data-active] .scene {
+    opacity: 1;
+    transform: none;
+  }
+}
