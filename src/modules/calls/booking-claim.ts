@@ -12,7 +12,7 @@ const ES_DONE = "(reservad|agendad|confirmad|programad)[oa]";
 const IS = "(['’]s| is| has been|['’]s been)";
 const ADVERB = "( now| all| officially| already)?";
 
-const WHEN = /\b((mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|(\d{1,2}(:\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) ?(am|pm|a\.m|p\.m|o['’]clock))\b/i;
+const WHEN = /\b((mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|(\d{1,2}(:\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) ?(am|pm|o['’]clock))\b/i;
 const YOU = "\\byou(['’]re| are|['’]ve been| have been)";
 const HAVE = "\\b(i|we)(['’]ve| have)?( just| now| already| gone ahead and| got| put)?";
 const toRegExp = (p: string) => new RegExp(p, "i");
@@ -44,12 +44,12 @@ const NOT_YET = /\b(before|antes|not|no|never|nothing|cannot|unable|will|would|c
 
 /** Whether a line the receptionist spoke states that a visit is booked. */
 export function claimsBooking(text: string): boolean {
-  for (const sentence of text.slice(0, 2000).match(/[^.!?]+[.!?]*/g) ?? []) {
+  for (const sentence of text.slice(0, 2000).replace(/\b([ap])\.\s?m\b/gi, "$1m").match(/[^.!?]+[.!?]*/g) ?? []) {
     const clauses = sentence.split(/[,;:]| but | pero /i);
     if (sentence.trimEnd().endsWith("?")) clauses.pop(); // the question itself; "You're booked, anything else?" still counts
     let before = "";
     for (const clause of clauses) {
-      for (const re of WHEN.test(sentence) ? [...CLAIMS, ...CLAIMS_WITH_TIME] : CLAIMS) {
+      for (const re of WHEN.test(clause) ? [...CLAIMS, ...CLAIMS_WITH_TIME] : CLAIMS) {
         const m = re.exec(clause);
         if (!m || /\bfor a call\b|call(\s|-)?(you )?back/i.test(clause)) continue;
         const lead = clause.slice(0, m.index);
