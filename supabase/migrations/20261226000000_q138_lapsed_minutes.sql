@@ -5,13 +5,16 @@
 --    by a trigger in the statement that changes the status or past_due_since, under the lock that booking takes too.
 --  * Lapsed means the same as deriveBillingState in src/modules/billing/state.ts: unpaid or canceled from the moment we recorded
 --    it, past_due once the active plan's grace days are over. The end of grace is no write, so it is worked out when read.
+--    With no active plan the end of grace is unknown, so booking for a past_due subscription waits for one.
+--  * A canceled business that starts a new checkout stays lapsed until it pays (service-state.ts ignores incomplete rows),
+--    so the new incomplete row records that too.
 --  * canceled_at is not used: Stripe sets it when a cancellation is asked for, which can be weeks before the service ends.
 -- A call that began in service and was stored later still counts. Suspension is not a billing state and is not covered here.
 
 alter table public.billing_subscriptions add column lapsed_during tstzmultirange not null default '{}';
 
--- What is recorded, plus the lapse of a past_due subscription whose grace is over (open ended). No active plan or no recorded
--- start of past_due means grace, as in state.ts.
+-- What is recorded, plus the lapse of a past_due subscription whose grace is over (open ended). Without an active plan nothing
+-- is added (booking waits for one, below); without a recorded start of past_due it is grace, as in state.ts.
 create function private.billing_lapsed_ranges(p_recorded tstzmultirange, p_status text, p_past_due_since timestamptz)
 returns tstzmultirange
 language sql
@@ -39,6 +42,12 @@ begin
   end if;
   if new.status in ('unpaid', 'canceled') then
     new.lapsed_during := new.lapsed_during + pg_catalog.tstzmultirange(pg_catalog.tstzrange(now(), null));
+  elsif new.status = 'incomplete' and exists (
+    select 1 from public.billing_subscriptions s
+    where s.tenant_id = new.tenant_id and s.id <> new.id and s.status = 'canceled') then
+    -- From the checkout, which is before our row: the webhook comes after it. least ignores a null usage_start_at.
+    new.lapsed_during := new.lapsed_during
+      + pg_catalog.tstzmultirange(pg_catalog.tstzrange(least(now(), new.usage_start_at), null));
   end if;
   return new;
 end;
@@ -46,15 +55,19 @@ $$;
 revoke all on function private.billing_lapsed_ranges(tstzmultirange, text, timestamptz) from public, anon, authenticated;
 revoke all on function private.billing_track_lapse() from public, anon, authenticated;
 
--- Rows that are already over: the last sync is the only time we hold for them.
+-- Rows that are already over start at the earlier of the last sync and the end of grace (least ignores it when past_due_since
+-- or an active plan is missing). That start may be later than the real lapse.
 update public.billing_subscriptions
-set lapsed_during = pg_catalog.tstzmultirange(pg_catalog.tstzrange(synced_at, null))
+set lapsed_during = pg_catalog.tstzmultirange(pg_catalog.tstzrange(
+  least(synced_at, past_due_since + (select p.grace_days from public.billing_plans p where p.active) * interval '24 hours'),
+  null))
 where status in ('unpaid', 'canceled');
 
 create trigger billing_subscriptions_track_lapse before insert or update of status, past_due_since
   on public.billing_subscriptions for each row execute function private.billing_track_lapse();
 
--- The same function as in 20261212050000_billing.sql with one change: a call that began during a lapse books no seconds.
+-- The same function as in 20261212050000_billing.sql with two changes: a call that began during a lapse books no seconds, and a
+-- past_due subscription with no active plan books nothing yet (reason no_plan, the cursor stays).
 create or replace function public.usage_book_calls(p_tenant_id uuid, p_limit integer default 200)
 returns jsonb
 language plpgsql
@@ -98,6 +111,11 @@ begin
   if not found then
     return jsonb_build_object('scanned', 0, 'booked', 0, 'adjusted', 0, 'waiting', 0, 'has_more', false,
       'reason', 'no_subscription');
+  end if;
+  if v_sub.status = 'past_due' and v_sub.past_due_since is not null
+     and not exists (select 1 from public.billing_plans p where p.active) then
+    return jsonb_build_object('scanned', 0, 'booked', 0, 'adjusted', 0, 'waiting', 0, 'has_more', false,
+      'reason', 'no_plan');
   end if;
   v_lapsed := private.billing_lapsed_ranges(v_sub.lapsed_during, v_sub.status, v_sub.past_due_since);
 

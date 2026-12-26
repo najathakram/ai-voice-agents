@@ -6,11 +6,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(28);
+select plan(34);
 
 insert into public.tenants (id, slug, name, status)
 select ('a1380000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'q138-' || i, 'Q138 ' || i || ' (synthetic)', 'active'
-from generate_series(1, 15) i;
+from generate_series(1, 19) i;
 
 create function pg_temp.t(p_i int) returns uuid language sql as $f$
   select ('a1380000-0000-4000-8000-' || lpad(p_i::text, 12, '0'))::uuid
@@ -179,9 +179,60 @@ select pg_temp.call(1, now() + interval '2 minutes', 120);
 select is(pg_temp.book(1), 180, 'case 13: a business in service is booked as before');
 select is(pg_temp.lapsed(1), '{}'::tstzmultirange, 'case 13: nothing was recorded for it');
 
+-- ---------------------------------------------------------------- cases 15 to 17: a new checkout, a second subscription
+create function pg_temp.checkout(p_i int, p_status text, p_start timestamptz) returns jsonb language sql as $f$
+  select public.billing_apply_subscription('cus_q138_' || p_i, 'sub_q138_new_' || p_i, 'standard', p_status, false, false,
+    p_start, p_start + interval '30 days', null, now())
+$f$;
+create function pg_temp.new_lapsed(p_i int) returns tstzmultirange language sql as $f$
+  select lapsed_during from public.billing_subscriptions where stripe_subscription_id = 'sub_q138_new_' || p_i
+$f$;
+-- Canceled, then a new checkout that began at p_start and is not paid. Both rows are written at now(), so the old one is
+-- backdated to make the new one the latest.
+create function pg_temp.back(p_i int, p_start timestamptz) returns void language plpgsql as $f$
+begin
+  perform pg_temp.biz(p_i);
+  perform pg_temp.st(p_i, 'canceled', false, now());
+  update public.billing_subscriptions set created_at = now() - interval '60 days'
+  where stripe_subscription_id = 'sub_q138_' || p_i;
+  perform pg_temp.checkout(p_i, 'incomplete', p_start);
+end;
+$f$;
+
+-- now() cannot move inside this transaction, so the days between checkout and payment come from a period start in the past.
+select pg_temp.back(18, now() - interval '2 days');
+select is(pg_temp.new_lapsed(18), tstzmultirange(tstzrange(now() - interval '2 days', null)),
+  'case 15: a new checkout after a cancellation is lapsed until paid');
+select pg_temp.call(18, now() - interval '1 day', 120);
+select pg_temp.checkout(18, 'active', now() - interval '2 days');
+select pg_temp.call(18, now() + interval '1 minute', 60);
+select is(pg_temp.book(18), 60, 'case 15: the call before payment does not count, a later one counts');
+
+-- A first checkout; other businesses have canceled subscriptions by now, which must not matter.
+select public.billing_link_customer(pg_temp.t(17), 'cus_q138_17');
+select pg_temp.checkout(17, 'incomplete', now() - interval '1 hour');
+select pg_temp.checkout(17, 'active', now() - interval '1 hour');
+select is(pg_temp.new_lapsed(17), '{}'::tstzmultirange, 'case 16: a first checkout, then paid, records nothing');
+
+-- The very first instant of the new period, before our row was written.
+select pg_temp.back(19, now() - interval '1 hour');
+select pg_temp.call(19, now() - interval '1 hour', 240);
+select pg_temp.checkout(19, 'active', now() - interval '1 hour');
+select pg_temp.call(19, now() + interval '1 minute', 60);
+select is(pg_temp.book(19), 60, 'case 17: a call between the start of the new period and our row does not count');
+
 -- ---------------------------------------------------------------- case 14: no active plan (last: it changes the plan)
+select pg_temp.biz(16);
+select pg_temp.late(16);
+-- updated_at older than the booking lag, so a booking that ran would move the cursor past them for good.
+insert into public.calls (tenant_id, provider_conversation_id, status, started_at, duration_seconds, updated_at)
+values (pg_temp.t(16), 'q138-16-60', 'completed', now() - interval '4 days', 60, now() - interval '1 hour'),
+       (pg_temp.t(16), 'q138-16-120', 'completed', now() - interval '1 day', 120, now() - interval '1 hour');
 update public.billing_plans set active = false where active;
-select is(pg_temp.book(6), 420, 'case 14: with no active plan past due reads as grace, so the calls count');
+select is(pg_temp.book(16), 0, 'case 14: with no active plan a past due business books nothing');
+select is((public.usage_book_calls(pg_temp.t(16)))->>'reason', 'no_plan', 'case 14: and says why');
+update public.billing_plans set active = true where code = 'standard';
+select is(pg_temp.book(16), 60, 'case 14: with the plan back only the call inside the grace days counts');
 
 select * from finish();
 rollback;

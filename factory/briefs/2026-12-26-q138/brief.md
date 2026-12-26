@@ -26,7 +26,11 @@ Worktree: `.claude/worktrees/t-q138`, branch `task/q138`, one local Supabase sta
 | 11 | The same status applied twice | the range keeps its first start |
 | 12 | Past due and paid inside the grace days | nothing recorded |
 | 13 | A business in service booked as before; another business's lapse changes nothing | counts |
-| 14 | No active plan | past due reads as grace |
+| 14 | No active plan, past due | wait, nothing is booked until there is a plan |
+| 15 | Canceled, then a new checkout not paid yet, call, then paid | that call does not count, a later one counts |
+| 16 | A first checkout, not paid yet, then paid | nothing recorded |
+| 17 | As 15, call between the start of the new period and our row | does not count |
 
 Not covered, on purpose: a suspended business (not a billing state; own task row), and minutes booked before we learned of
-the lapse from Stripe.
+the lapse from Stripe. Also not covered: a business that pays while no plan is active
+leaves no record of its lapse, and rows that were already over get a start that may be later than the real one.

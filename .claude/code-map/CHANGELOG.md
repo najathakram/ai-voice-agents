@@ -30,3 +30,5 @@
 - **2026-12-22** Q158 (fix/q158-email-links-continue): email links open a page with a Continue button and only the press uses the link; new reset password template (`supabase/templates/recovery.html`); own words for a dead reset link and a link that could not be opened. No migration. team.md, core.md.
 - **2026-12-22** Q156 + Q160 (fix/q160-failed-saves-say-so): staff get same-day times and a visit booked on a call starts its notes `Caller: <name>`; a save that does not reach the server says so; alert switches save one at a time; typed text is guarded until saved, also on links and history notes; the New visit list takes the most recently active customers, A to Z. No migration. appointments-ui.md, scheduling.md, texts.md, settings.md, measurement.md.
 - **2026-12-22** Q159 (fix/q159-visit-type-rule): who can do a visit type is the person's own ticks in the database too, as the settings screen and free times say. One migration, `20261222030000`. scheduling.md.
+
+Older entries: `git log -- .claude/code-map`
