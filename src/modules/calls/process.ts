@@ -217,8 +217,12 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const linkedCallId = callId as string;
   // X6: a safety word the caller said on a call the receptionist did not flag becomes an urgent intent, so the link below marks it urgent.
   await raiseSafetyWordUrgent(db, tenantId, ev);
-  // Q185: "booked" said with no confirmed visit asks for a call back. Full readings only: a pending visit has had its chance.
-  if (ev.full && !holdingLine && !refused) await raiseUnconfirmedBooking(db, tenantId, linkedCallId, ev);
+  // Q185: "booked" said with no confirmed visit asks for a call back. Retried, but on the last try the call matters more than the flag.
+  if ((ev.full || ev.endedAt) && !holdingLine && !refused)
+    await raiseUnconfirmedBooking(db, tenantId, linkedCallId, ev).catch((e: unknown) => {
+      if (row.attempts < row.max_attempts) throw e;
+      console.error("booking_claim_flag_failed", row.id);
+    });
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });

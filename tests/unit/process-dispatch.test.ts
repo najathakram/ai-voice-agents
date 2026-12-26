@@ -557,6 +557,9 @@ describe("processInboxBatch unconfirmed booking check (Q185)", () => {
     confirmedAudit?: Array<{ resource_id: string }>;
     reason?: string;
     writeError?: unknown;
+    attempts?: number;
+    /** Our own read of an ended call whose post-call pass is not done: not a full reading. */
+    partial?: boolean;
   }
 
   /** `reason` is the stored call-back request; a write through the RPC changes it, as the database does. */
@@ -565,14 +568,19 @@ describe("processInboxBatch unconfirmed booking check (Q185)", () => {
     const items = payload.data.conversation.items as unknown as Record<string, unknown>[];
     items[0]!.post_call_transcript = "You're booked for Tuesday.";
     change(items);
-    const row = stripeRow({ provider: "phonic", payload });
+    let row = { ...stripeRow({ provider: "phonic", payload }), attempts: stored.attempts ?? 1, max_attempts: 8 };
+    if (stored.partial) {
+      const conversation = fakeConversation({ id: "conv_synthetic-0005", agentId: "prov-agent", projectId: "proj-1", startedAt: new Date(Date.now() - 3600_000), postCall: false });
+      conversation.items[0]!.live_transcript = "You're booked for Tuesday.";
+      row = { ...row, event_type: "conversation.reconciled", dedupe_key: "reconcile.ended:conv_synthetic-0005", payload: buildReconciledPayload(conversation) as never };
+    }
     let reason = stored.reason;
     const seen: string[] = [];
     const writes: unknown[] = [];
     const failed: Record<string, unknown>[] = [];
     const answer = (table: string) => {
       const data = () =>
-        table === "calls" ? { consent_state: stored.consent ?? "unknown", recording_state: "none" }
+        table === "calls" ? { consent_state: stored.consent ?? "unknown", recording_state: "pending" }
         : table === "appointments" ? (stored.visits ?? [])
         : table === "audit_log" ? (stored.confirmedAudit ?? [])
         : table === "conversation_intents" ? (reason === undefined ? null : { reason })
@@ -614,7 +622,29 @@ describe("processInboxBatch unconfirmed booking check (Q185)", () => {
   });
 
   it("keeps the caller's own reason after ours", async () => {
-    expect((await run(same, { reason: "Roof leak" })).writes[0]!.p_reason).toBe(`${UNCONFIRMED_BOOKING} Roof leak`);
+    expect((await run(same, { reason: "Roof leak" })).writes[0]!.p_reason).toBe(`${UNCONFIRMED_BOOKING} · Roof leak`);
+  });
+
+  it.each([["letters", "x"], ["emoji", "\u{1F525}"]])("cuts a full length reason of %s to the 300 characters the database takes", async (_label, char) => {
+    const [write] = (await run(same, { reason: char.repeat(300) })).writes;
+    expect(Array.from(write!.p_reason)).toHaveLength(300); // char_length counts code points, as Array.from does
+    expect(write!.p_reason.startsWith(`${UNCONFIRMED_BOOKING} · ${char}`)).toBe(true);
+    expect(write!.p_reason.isWellFormed()).toBe(true);
+  });
+
+  it("flags an ended call on a partial reading", async () => {
+    const r = await run(same, { partial: true }, 2);
+    expect(r.failed).toEqual([]);
+    expect(r.writes).toHaveLength(1);
+  });
+
+  it("on the last try a failed flag is logged without words and the call is still linked and copied", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const r = await run(same, { writeError: { code: "57014" }, attempts: 8 });
+    expect(r.failed).toEqual([]);
+    expect(r.seen).toEqual(expect.arrayContaining(["link_conversation_artifacts_service", "link_call_contact", "inbox_enqueue_if_absent", "inbox_complete"]));
+    expect(log.mock.calls).toEqual([["booking_claim_flag_failed", 1]]);
+    log.mockRestore();
   });
 
   it.each(["held", "pending_external", "cancelled"])("a visit never confirmed (%s) is flagged", async (status) => {

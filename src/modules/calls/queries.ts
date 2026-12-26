@@ -150,7 +150,7 @@ async function customerNames(supabase: SupabaseClient, tenantId: string, rows: r
  */
 function shownSummary(summary: string | null, refused: boolean | undefined, callback: CallbackRequest | undefined): string | null {
   const reason = refused ? null : (callback?.reason ?? null);
-  if (reason?.startsWith(UNCONFIRMED_BOOKING)) return [reason, summary].filter(Boolean).join(" ");
+  if (reason?.startsWith(UNCONFIRMED_BOOKING)) return [reason, summary].filter(Boolean).join(" · ");
   return summary ?? reason;
 }
 

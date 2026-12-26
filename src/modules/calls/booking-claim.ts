@@ -6,27 +6,35 @@ import type { NormalizedCallEvent } from "./types";
 /** Q185: stored as the call-back reason, and shown to the owner in front of the summary. */
 export const UNCONFIRMED_BOOKING = "The receptionist said a visit was booked, but none is confirmed. Call back to set it up.";
 
-const DONE = "(booked|scheduled|confirmed|reserved)";
 const VISIT = "(visit|appointment|booking|estimate|inspection|consultation)";
+const ES_VISIT = "(visita|cita)";
 const ES_DONE = "(reservad|agendad|confirmad|programad)[oa]";
+const IS = "(['’]s| is| has been|['’]s been)";
+const ADVERB = "( now| all| officially| already)?";
 
+// "confirmed" and "reserved" count only of the caller or a visit: a number is confirmed, a slot is reserved for emergencies.
 const CLAIMS = [
-  `\\b(you(['’]re| are|['’]ve been| have been)|(${VISIT}|it|that|everything|your (time|slot))(['’]s| is| has been|['’]s been)?)( now| all| officially| already)? ${DONE}\\b`,
-  `^\\W*((great|perfect|okay|ok|done)\\W+)?(all )?${DONE} (for|in)\\b`,
-  `\\b(i|we)(['’]ve| have)?( just| now| already| gone ahead and)? (booked|scheduled|reserved|confirmed|set up|put|got) (you\\b|((your|the|that|an?) )?${VISIT}\\b|it\\b|that\\b)`,
+  `\\b(you(['’]re| are|['’]ve been| have been)|${VISIT}${IS})${ADVERB} (booked|scheduled|confirmed|reserved)\\b(?! (up|out)\\b)`,
+  `\\b(it|that|everything|your (time|slot))${IS}${ADVERB} (booked|scheduled)\\b(?! (up|out)\\b)`,
+  `^\\W*((great|perfect|okay|ok|done)\\W+)?(all )?(booked|scheduled) (for|in)\\b`,
+  `\\b(i|we)(['’]ve| have)?( just| now| already| gone ahead and)? ((booked|scheduled|reserved) (you\\b|((your|the|that|an?) )?${VISIT}\\b|it\\b)|confirmed ((your|the|that|an?) )?${VISIT}\\b)`,
+  `\\b(i|we)(['’]ve| have)( got| put)? you (down|booked|scheduled) for\\b(?! a (call|callback)\\b)`,
+  `^\\W*((great|perfect|okay|ok|and)\\W+)?see you (on )?((mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|at \\d)`,
   `\\b(you(['’]re| are)|${VISIT}(['’]s| is))( all)? (set (for|on|at)\\b|on the (calendar|schedule|books))`,
   `\\b${VISIT}(['’]s| is) (all )?set\\b`,
-  `\\b((visita|cita|reserva) (ya )?(queda|quedó|está)|(queda|quedó|está)( ya)?) ${ES_DONE}`,
-  `(?<![a-záéíóúñ])(reservé|agendé|programé|confirmé|he ${ES_DONE}) (su|la|una) (visita|cita)`,
+  `\\b${ES_VISIT} (ya )?(queda|quedó|está|ha sido) ${ES_DONE}`,
+  `(?<![a-záéíóúñ])(queda|quedó|está)( ya)? ${ES_DONE} (su|la|una) ${ES_VISIT}`,
+  `(?<![a-záéíóúñ])(reservé|agendé|programé|confirmé|he ${ES_DONE}) (su|la|una) ${ES_VISIT}`,
 ].map((p) => new RegExp(p, "i"));
 
-// Looked for before the claim: a condition anywhere in the sentence, a "not" or an "about to" in the same clause.
-const CONDITION = /\b(if|once|when|until|unless|before|whether|si|cuando|antes)\b/i;
-const NOT_YET = /\b(not|no|never|nothing|cannot|unable|will|would|can|could|may|might|should|want|wants|like|need|needs|let|let['’]s|to (get|be|have)|puedo|podemos|voy|vamos|quiere)\b|n['’]t\b|['’]ll\b/i;
+// A condition anywhere in the clause or earlier in the sentence. "before" only ahead of the claim ("we call the day before"),
+// as is a "not" or an "about to" in the same clause.
+const CONDITION = /\b(if|once|when|until|unless|whether|then|after|as soon as|said|mentioned|existing|si|cuando|después|nunca|tampoco)\b/i;
+const NOT_YET = /\b(before|antes|not|no|never|nothing|cannot|unable|will|would|can|could|may|might|should|want|wants|like|need|needs|let|let['’]s|to (get|be|have)|puedo|podemos|voy|vamos|quiere)\b|n['’]t\b|['’]ll\b/i;
 
 /** Whether a line the receptionist spoke states that a visit is booked. */
 export function claimsBooking(text: string): boolean {
-  for (const sentence of text.match(/[^.!?]+[.!?]*/g) ?? []) {
+  for (const sentence of text.slice(0, 2000).match(/[^.!?]+[.!?]*/g) ?? []) {
     const clauses = sentence.split(/[,;:]| but | pero /i);
     if (sentence.trimEnd().endsWith("?")) clauses.pop(); // the question itself; "You're booked, anything else?" still counts
     let before = "";
@@ -35,7 +43,7 @@ export function claimsBooking(text: string): boolean {
         const m = re.exec(clause);
         if (!m || /call(\s|-)?(you )?back/i.test(clause)) continue;
         const lead = clause.slice(0, m.index);
-        if (!CONDITION.test(before + lead) && !NOT_YET.test(lead + m[0])) return true;
+        if (!CONDITION.test(before + clause) && !/\b(before|antes)\b/i.test(before) && !NOT_YET.test(lead + m[0])) return true;
       }
       before += `${clause} `;
     }
@@ -71,7 +79,8 @@ export async function raiseUnconfirmedBooking(db: SupabaseClient, tenantId: stri
   const { error } = await db.rpc(SERVICE_RPC.callbackRequest, {
     p_tenant_id: tenantId,
     p_conversation_id: conv,
-    p_reason: `${UNCONFIRMED_BOOKING} ${theirs}`.trim(),
+    // private.clean_text raises over 300 characters (code points); the caller's own reason may already be that long.
+    p_reason: Array.from([UNCONFIRMED_BOOKING, theirs].filter(Boolean).join(" · ")).slice(0, 300).join(""),
     p_best_time: null,
     p_callback_e164: null,
   });

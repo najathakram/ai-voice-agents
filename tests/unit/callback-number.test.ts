@@ -233,7 +233,7 @@ describe("Q174: a call with no summary shows the call-back reason", () => {
   it("in front of a summary when no visit is confirmed (Q185)", async () => {
     tables.calls = [call(1, { summary: "A summary." })];
     tables.conversation_intents = [intent(1, { reason: UNCONFIRMED_BOOKING })];
-    expect(await listed()).toBe(`${UNCONFIRMED_BOOKING} A summary.`);
+    expect(await listed()).toBe(`${UNCONFIRMED_BOOKING} · A summary.`);
     expect(await callView(1)).toContain(UNCONFIRMED_BOOKING);
   });
 
