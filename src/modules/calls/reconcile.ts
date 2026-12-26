@@ -79,7 +79,10 @@ export interface ReconcileStore {
   mappedAgents(): Promise<Array<{ projectId: string; projectName?: string | null; providerAgentId: string }>>;
   getState(projectId: string): Promise<SyncState | null>;
   saveState(projectId: string, state: SyncState, result: string, unmapped?: number): Promise<void>;
-  /** One call we already hold for this project's agents that started in the window, or null (a sanity check on a listing). */
+  /**
+   * One call we already hold for this project's agents that started in the window, or null (a sanity check on a listing).
+   * Not one Phonic has deleted for us (Q178): it may be missing from the listing while GET still answers for it.
+   */
   heldInSlice(projectId: string, from: Date, to: Date): Promise<string | null>;
   /**
    * True when there is nothing to store: we hold it, it was deleted, or it is an out of service business's holding-line call
@@ -476,9 +479,14 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
         .in("agent_id", ids)
         .gte("started_at", from.toISOString())
         .lte("started_at", to.toISOString())
-        .limit(1);
+        .limit(50);
       if (error) throw new Error("call_count_failed");
-      return (held?.[0]?.provider_conversation_id as string | undefined) ?? null;
+      const forgetKeys = (held ?? []).map((c) => `recording.forget:${c.provider_conversation_id}`);
+      if (forgetKeys.length === 0) return null;
+      const { data: deleted, error: deletedError } = await db.from("webhook_inbox").select("dedupe_key").eq("provider", "phonic").eq("state", "processed").in("dedupe_key", forgetKeys);
+      if (deletedError) throw new Error("deleted_lookup_failed");
+      const left = forgetKeys.find((key) => !deleted?.some((d) => d.dedupe_key === key));
+      return left?.slice("recording.forget:".length) ?? null;
     },
     async saveState(projectId, state, result, unmapped) {
       const { error } = await db.from("provider_sync_state").upsert(

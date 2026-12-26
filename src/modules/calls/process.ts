@@ -220,6 +220,9 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (artifactError) throw new Error("artifacts_link_failed");
+  // Q178: after the safety alert above, as the delete cannot be undone. On the first reading of an ended call, before the steps
+  // below can fail: a full reading may never come (no spoken line, or the owner deletes the customer first).
+  if (holdingLine && (ev.full || ev.endedAt)) await queuePhonicDelete(db, tenantId, ev.providerConversationId, undefined, { id: linkedCallId, full: ev.full });
   // Visits the receptionist booked on this call point at the call row now, so it reads booked (Q45). Idempotent; a failure retries the row.
   const { error: visitLinkError } = await db.rpc(SERVICE_RPC.appointmentLinkConversation, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (visitLinkError) throw new Error("visit_link_failed");
@@ -229,8 +232,7 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (transferError) throw new Error("transfer_checks_failed");
 
-  if (ev.full && holdingLine) await queuePhonicDelete(db, tenantId, ev.providerConversationId, undefined, linkedCallId);
-  else if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
+  if (ev.full && !holdingLine) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
   return tenantId;
 }
 

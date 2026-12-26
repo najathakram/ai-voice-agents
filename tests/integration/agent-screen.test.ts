@@ -63,24 +63,24 @@ afterAll(async () => {
 describe("FAQ facts", () => {
   it("a manager adds a question: it lands as a draft, not live; staff cannot", async () => {
     as(staff, a);
-    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Yes.", revision: null })).toEqual({ ok: false, code: "forbidden" });
+    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Yes.", revision: null, baseId: null })).toEqual({ ok: false, code: "forbidden" });
     as(manager, a);
-    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Yes, free.", revision: null })).toEqual({ ok: true });
+    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Yes, free.", revision: null, baseId: null })).toEqual({ ok: true });
     expect(await faqIds(a, "draft")).toEqual(["free-estimates"]);
     expect(await faqIds(a, "published")).toEqual([]);
   });
 
   it("a stale revision is refused; the right one edits in place; remove works", async () => {
     as(owner, a);
-    expect(await A.saveFaq({ tenantId: T, id: "hours", question: "Open Sundays?", answer: "No.", revision: null })).toEqual({ ok: false, code: "stale" });
+    expect(await A.saveFaq({ tenantId: T, id: "hours", question: "Open Sundays?", answer: "No.", revision: null, baseId: null })).toEqual({ ok: false, code: "stale" });
     const k = await Q.loadKnowledge(a.tenantId);
     expect(k).toMatchObject({ hasDraft: true, isLive: false, revision: 1 });
-    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Always free.", revision: 1 })).toEqual({ ok: true });
+    expect(await A.saveFaq({ tenantId: T, id: "free-estimates", question: "Free estimates?", answer: "Always free.", revision: 1, baseId: k!.baseId })).toEqual({ ok: true });
     expect((await Q.loadKnowledge(a.tenantId))!.content!.faqs).toEqual([{ id: "free-estimates", question: "Free estimates?", answer: "Always free." }]);
-    expect(await A.saveFaq({ tenantId: T, id: "sundays", question: "Open Sundays?", answer: "No.", revision: 2 })).toEqual({ ok: true });
-    expect(await A.removeFaq({ tenantId: T, id: "sundays", revision: 3 })).toEqual({ ok: true });
-    expect(await A.removeFaq({ tenantId: T, id: "nope", revision: 4 })).toEqual({ ok: false, code: "not_found" });
-    expect(await A.saveFaq({ tenantId: T, id: "x", question: "", answer: "y", revision: 4 })).toEqual({ ok: false, code: "invalid" });
+    expect(await A.saveFaq({ tenantId: T, id: "sundays", question: "Open Sundays?", answer: "No.", revision: 2, baseId: k!.baseId })).toEqual({ ok: true });
+    expect(await A.removeFaq({ tenantId: T, id: "sundays", revision: 3, baseId: k!.baseId })).toEqual({ ok: true });
+    expect(await A.removeFaq({ tenantId: T, id: "nope", revision: 4, baseId: k!.baseId })).toEqual({ ok: false, code: "not_found" });
+    expect(await A.saveFaq({ tenantId: T, id: "x", question: "", answer: "y", revision: 4, baseId: k!.baseId })).toEqual({ ok: false, code: "invalid" });
   });
 
   it("only an owner publishes, and then the question is live", async () => {
@@ -93,7 +93,8 @@ describe("FAQ facts", () => {
     expect(await faqIds(a, "published")).toEqual(["free-estimates"]);
     expect(await A.publishKnowledge(T, null, null)).toEqual({ ok: false, code: "no_draft" });
     // Editing live content starts a draft from it; live stays as it was.
-    expect(await A.saveFaq({ tenantId: T, id: "deposit", question: "Deposit?", answer: "No.", revision: null })).toEqual({ ok: true });
+    const live = (await Q.loadKnowledge(a.tenantId))!.baseId;
+    expect(await A.saveFaq({ tenantId: T, id: "deposit", question: "Deposit?", answer: "No.", revision: null, baseId: live })).toEqual({ ok: true });
     expect(await faqIds(a, "draft")).toEqual(["free-estimates", "deposit"]);
     expect(await faqIds(a, "published")).toEqual(["free-estimates"]);
   });
@@ -102,7 +103,7 @@ describe("FAQ facts", () => {
     as(otherOwner, b);
     expect((await Q.loadKnowledge(b.tenantId))!.content).toBeNull();
     h.jar.set("active_tenant", a.tenantId); // a cookie naming a business they are not in picks their own
-    expect(await A.removeFaq({ tenantId: T, id: "deposit", revision: null })).toMatchObject({ ok: false });
+    expect(await A.removeFaq({ tenantId: T, id: "deposit", revision: null, baseId: null })).toMatchObject({ ok: false });
     expect(await faqIds(a, "draft")).toContain("deposit");
   });
 });

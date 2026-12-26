@@ -442,3 +442,11 @@ Archived 2026-12-23 (records through PR 206): L-111 (0 citations outside the reg
 - Root cause: opening the link signed in.
 - Lesson: a one-time link is used by a press, never by opening it.
 - Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.
+
+Archived 2026-12-25 (records through PR 235): L-113 (0 citations outside the register, guarded by the "Q160" e2e tests), for L-117.
+
+## L-113 domain: a screen that changes before asking treats a throw like a no
+- Symptom: a change that never reached the server stayed on screen as saved (PR 195).
+- Root cause: only a refusal was handled, not a thrown request.
+- Lesson: a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
+- Guard: the "Q160" e2e tests (calls, measurement, settings-scheduling).

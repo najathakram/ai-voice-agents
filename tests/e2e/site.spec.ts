@@ -44,6 +44,20 @@ test("the home page does not promise booking or transfer yet", async ({ page }) 
   await expect(body).not.toContainText(/books the visit|Booked|transfers urgent calls/, { useInnerText: false });
 });
 
+// The contact box is on screen already at the end of the page, so a link to it must show more than a jump.
+test("a contact link outlines the contact box, and its address can be copied", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t: string) => void Object.assign(window, { copied: t }) } }));
+  await page.goto("/");
+  const card = page.locator("#contact > div");
+  const before = await card.evaluate((e) => getComputedStyle(e).boxShadow);
+  await page.getByRole("link", { name: "Contact", exact: true }).click();
+  await expect(card).toBeInViewport();
+  await expect.poll(() => card.evaluate((e) => getComputedStyle(e).boxShadow)).not.toBe(before);
+  await page.getByRole("button", { name: "Copy address" }).click();
+  await expect(card.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe("hello@oiee.io");
+});
+
 // Q169: the pictures and the motion (docs/28 section 7).
 /** How many elements of the page are not fully shown (faded or hidden); closed answers and `skip` aside. */
 const unshown = (page: Page, skip = "details") =>
