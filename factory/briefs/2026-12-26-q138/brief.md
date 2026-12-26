@@ -1,0 +1,32 @@
+# Brief: Q138 minutes of calls made after a business lapsed never count as usage
+
+PHASE: Build · LABEL: q138-tests · Model and effort: Sonnet, high (money and database)
+Worktree: `.claude/worktrees/t-q138`, branch `task/q138`, one local Supabase stack on the default ports.
+
+1. Goal: overage billing is off. If it is ever switched on, no business pays for minutes of calls that began while it was
+   lapsed. The same minutes also stay out of the usage meter and the 80 and 100 percent alerts.
+2. Reuse: `usage_book_calls`, `billing_apply_subscription`, `deriveBillingState` (the one meaning of lapsed), test support in
+   `tests/support/local-db.ts`. Nothing new is installed.
+3. The rule: a call is judged by its own start time against the recorded ranges in `billing_subscriptions.lapsed_during`,
+   never by the state of the business when the billing job runs.
+
+## Case list (every one is tested)
+| # | Case | Call minutes |
+|---|---|---|
+| 1 | Active, trial, ending, paused, in grace | count |
+| 2 | Past due, call began before the grace days ended, stored after | count |
+| 3 | Past due, call began after the grace days ended | do not count |
+| 4 | As 3, then the business pays before the billing job runs | still do not count |
+| 5 | After it paid, a new call | counts |
+| 6 | As 4, then the stored call changes (a new duration) and is scanned again | still do not count |
+| 7 | Unpaid or canceled, call began after we recorded it | do not count |
+| 8 | Canceled now, call began before, stored after | counts |
+| 9 | Canceled at period end: Stripe's `canceled_at` is weeks old, call began before the end | counts |
+| 10 | Past due past grace, then canceled | one range without a gap |
+| 11 | The same status applied twice | the range keeps its first start |
+| 12 | Past due and paid inside the grace days | nothing recorded |
+| 13 | A business in service booked as before; another business's lapse changes nothing | counts |
+| 14 | No active plan | past due reads as grace |
+
+Not covered, on purpose: a suspended business (not a billing state; own task row), and minutes booked before we learned of
+the lapse from Stripe.
