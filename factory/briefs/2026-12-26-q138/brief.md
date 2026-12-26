@@ -29,8 +29,17 @@ Worktree: `.claude/worktrees/t-q138`, branch `task/q138`, one local Supabase sta
 | 14 | No active plan, past due | wait, nothing is booked until there is a plan |
 | 15 | Canceled, then a new checkout not paid yet, call, then paid | that call does not count, a later one counts |
 | 16 | A first checkout, not paid yet, then paid | nothing recorded |
-| 17 | As 15, call between the start of the new period and our row | does not count |
+| 17 | As 15, call between the start of the new period and our row, after the cancellation | does not count |
+| 18 | Paying, a duplicate subscription is canceled and recorded | the paying business's calls count |
+| 19 | A checkout whose period began before we recorded the cancellation, call before that record | counts |
 
-Not covered, on purpose: a suspended business (not a billing state; own task row), and minutes booked before we learned of
-the lapse from Stripe. Also not covered: a business that pays while no plan is active
-leaves no record of its lapse, and rows that were already over get a start that may be later than the real one.
+Not covered, on purpose:
+- A suspended business (not a billing state; own task row).
+- Minutes booked before we learned of the lapse from Stripe.
+- A past due business that pays, is canceled or turns unpaid while no plan is active: the time from the end of grace until
+  then is not recorded.
+- A new checkout that we first see as already paid: calls between the start of its period and our row count (normally seconds).
+- Rows that were already over when the migration ran get a start that may be later than the real one.
+- A subscription we first see as canceled is never metered, also when it did serve calls and every earlier event was lost.
+- Canceled duplicates stored before the migration ran keep their usage start and could hide a paying row. Production does not
+  exist yet, so only staging can hold one: check it before the push there.

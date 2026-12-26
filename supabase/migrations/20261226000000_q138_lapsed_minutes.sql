@@ -7,7 +7,8 @@
 --    it, past_due once the active plan's grace days are over. The end of grace is no write, so it is worked out when read.
 --    With no active plan the end of grace is unknown, so booking for a past_due subscription waits for one.
 --  * A canceled business that starts a new checkout stays lapsed until it pays (service-state.ts ignores incomplete rows),
---    so the new incomplete row records that too.
+--    so the new incomplete row records that too, never earlier than the canceled subscriptions' own lapse.
+--  * A subscription first seen as canceled (a refused duplicate) is never metered: as the newest row it would take over.
 --  * canceled_at is not used: Stripe sets it when a cancellation is asked for, which can be weeks before the service ends.
 -- A call that began in service and was stored later still counts. Suspension is not a billing state and is not covered here.
 
@@ -35,6 +36,14 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- First seen as canceled: no usage start, so never metered. The apply function sets one again on every apply.
+  if new.status = 'canceled' then
+    if tg_op = 'INSERT' then
+      new.usage_start_at := null;
+    elsif old.usage_start_at is null then
+      new.usage_start_at := null;
+    end if;
+  end if;
   -- What held until now ends now; a status that is itself a lapse goes on from now, and the two join into one range.
   if tg_op = 'UPDATE' then
     new.lapsed_during := private.billing_lapsed_ranges(old.lapsed_during, old.status, old.past_due_since)
@@ -42,12 +51,13 @@ begin
   end if;
   if new.status in ('unpaid', 'canceled') then
     new.lapsed_during := new.lapsed_during + pg_catalog.tstzmultirange(pg_catalog.tstzrange(now(), null));
-  elsif new.status = 'incomplete' and exists (
-    select 1 from public.billing_subscriptions s
-    where s.tenant_id = new.tenant_id and s.id <> new.id and s.status = 'canceled') then
-    -- From the checkout, which is before our row: the webhook comes after it. least ignores a null usage_start_at.
-    new.lapsed_during := new.lapsed_during
-      + pg_catalog.tstzmultirange(pg_catalog.tstzrange(least(now(), new.usage_start_at), null));
+  elsif new.status = 'incomplete' then
+    -- The business is lapsed only while all its canceled rows are (no such row: nothing). Taken from the checkout on, which
+    -- is before our row: the webhook comes after it. least ignores a null usage_start_at.
+    new.lapsed_during := new.lapsed_during + (
+      coalesce((select pg_catalog.range_intersect_agg(s.lapsed_during) from public.billing_subscriptions s
+                where s.tenant_id = new.tenant_id and s.id <> new.id and s.status = 'canceled'), '{}'::tstzmultirange)
+      * pg_catalog.tstzmultirange(pg_catalog.tstzrange(least(now(), new.usage_start_at), null)));
   end if;
   return new;
 end;
@@ -65,6 +75,9 @@ where status in ('unpaid', 'canceled');
 
 create trigger billing_subscriptions_track_lapse before insert or update of status, past_due_since
   on public.billing_subscriptions for each row execute function private.billing_track_lapse();
+
+-- Checkouts that are unpaid right now: writing the same status again lets the trigger record their lapse.
+update public.billing_subscriptions set status = status where status = 'incomplete';
 
 -- The same function as in 20261212050000_billing.sql with two changes: a call that began during a lapse books no seconds, and a
 -- past_due subscription with no active plan books nothing yet (reason no_plan, the cursor stays).

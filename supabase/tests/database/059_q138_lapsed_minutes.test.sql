@@ -6,11 +6,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(34);
+select plan(40);
 
 insert into public.tenants (id, slug, name, status)
 select ('a1380000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'q138-' || i, 'Q138 ' || i || ' (synthetic)', 'active'
-from generate_series(1, 19) i;
+from generate_series(1, 22) i;
 
 create function pg_temp.t(p_i int) returns uuid language sql as $f$
   select ('a1380000-0000-4000-8000-' || lpad(p_i::text, 12, '0'))::uuid
@@ -187,20 +187,22 @@ $f$;
 create function pg_temp.new_lapsed(p_i int) returns tstzmultirange language sql as $f$
   select lapsed_during from public.billing_subscriptions where stripe_subscription_id = 'sub_q138_new_' || p_i
 $f$;
--- Canceled, then a new checkout that began at p_start and is not paid. Both rows are written at now(), so the old one is
--- backdated to make the new one the latest.
-create function pg_temp.back(p_i int, p_start timestamptz) returns void language plpgsql as $f$
+-- Canceled (lapse recorded from p_since), then a new checkout that began at p_start and is not paid. Both rows are written at
+-- now(), so the old one is backdated before the checkout: its created_at makes the new row the latest, and its lapsed_during
+-- is set directly (that alone does not fire the trigger).
+create function pg_temp.back(p_i int, p_start timestamptz, p_since timestamptz) returns void language plpgsql as $f$
 begin
   perform pg_temp.biz(p_i);
   perform pg_temp.st(p_i, 'canceled', false, now());
-  update public.billing_subscriptions set created_at = now() - interval '60 days'
+  update public.billing_subscriptions
+  set created_at = now() - interval '60 days', lapsed_during = tstzmultirange(tstzrange(p_since, null))
   where stripe_subscription_id = 'sub_q138_' || p_i;
   perform pg_temp.checkout(p_i, 'incomplete', p_start);
 end;
 $f$;
 
 -- now() cannot move inside this transaction, so the days between checkout and payment come from a period start in the past.
-select pg_temp.back(18, now() - interval '2 days');
+select pg_temp.back(18, now() - interval '2 days', now() - interval '3 days');
 select is(pg_temp.new_lapsed(18), tstzmultirange(tstzrange(now() - interval '2 days', null)),
   'case 15: a new checkout after a cancellation is lapsed until paid');
 select pg_temp.call(18, now() - interval '1 day', 120);
@@ -214,12 +216,44 @@ select pg_temp.checkout(17, 'incomplete', now() - interval '1 hour');
 select pg_temp.checkout(17, 'active', now() - interval '1 hour');
 select is(pg_temp.new_lapsed(17), '{}'::tstzmultirange, 'case 16: a first checkout, then paid, records nothing');
 
--- The very first instant of the new period, before our row was written.
-select pg_temp.back(19, now() - interval '1 hour');
+-- The very first instant of the new period, before our row was written; the cancellation was recorded before that.
+select pg_temp.back(19, now() - interval '1 hour', now() - interval '2 days');
 select pg_temp.call(19, now() - interval '1 hour', 240);
 select pg_temp.checkout(19, 'active', now() - interval '1 hour');
 select pg_temp.call(19, now() + interval '1 minute', 60);
 select is(pg_temp.book(19), 60, 'case 17: a call between the start of the new period and our row does not count');
+
+-- ---------------------------------------------------------------- case 18: a refused duplicate, canceled, is the newest row
+select pg_temp.biz(20);
+update public.billing_subscriptions set created_at = now() - interval '60 days' where stripe_subscription_id = 'sub_q138_20';
+select pg_temp.checkout(20, 'canceled', now() - interval '1 hour');
+select pg_temp.call(20, now() - interval '30 minutes', 60);
+select pg_temp.call(20, now() + interval '1 minute', 120);
+select is(pg_temp.book(20), 180, 'case 18: the paying subscription''s calls count, before and after the duplicate');
+select pg_temp.checkout(20, 'canceled', now() - interval '1 hour');
+select is((select usage_start_at from public.billing_subscriptions where stripe_subscription_id = 'sub_q138_new_20'),
+  null::timestamptz, 'case 18: applied again, the duplicate still has no usage start');
+-- Then the paying one is canceled too, after both calls (set directly: now() cannot move). The calls are still inside the
+-- booking lag, so they are scanned again.
+select pg_temp.st(20, 'canceled');
+update public.billing_subscriptions set lapsed_during = tstzmultirange(tstzrange(now() + interval '2 minutes', null))
+where stripe_subscription_id = 'sub_q138_20';
+select is(pg_temp.book(20), 180, 'case 18: with both canceled, nothing booked is reversed');
+
+-- ---------------------------------------------------------------- case 19: the period began before the cancellation record
+select pg_temp.back(21, now() - interval '1 hour', now());
+select is(pg_temp.new_lapsed(21), tstzmultirange(tstzrange(now(), null)),
+  'case 19: the new checkout is not lapsed before the canceled subscription was');
+select pg_temp.call(21, now() - interval '30 minutes', 60);
+select pg_temp.checkout(21, 'active', now() - interval '1 hour');
+select is(pg_temp.book(21), 60, 'case 19: a call before the cancellation record counts');
+
+-- A checkout that was unpaid when the migration ran: the migration's own update, on a row with nothing recorded.
+select pg_temp.back(22, now() - interval '1 hour', now() - interval '30 minutes');
+update public.billing_subscriptions set lapsed_during = '{}' where stripe_subscription_id = 'sub_q138_new_22';
+update public.billing_subscriptions set status = status where stripe_subscription_id = 'sub_q138_new_22';
+select is(pg_temp.new_lapsed(22), tstzmultirange(tstzrange(now() - interval '30 minutes', null)),
+  'an existing unpaid checkout is recorded by writing its status again');
 
 -- ---------------------------------------------------------------- case 14: no active plan (last: it changes the plan)
 select pg_temp.biz(16);
