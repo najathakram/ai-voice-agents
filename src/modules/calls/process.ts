@@ -14,6 +14,7 @@ import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/e
 import { createServiceClient } from "@/server/supabase-admin";
 import { createBillingNotifier } from "@/modules/billing/notifier";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
+import { raiseUnconfirmedBooking } from "./booking-claim";
 import { queuePhonicDelete, tellRefusal } from "./held";
 import { COPY_JOB_EVENT_TYPE, COPY_JOB_PREFIX } from "./recording-copy";
 import { REPAIR_KEY_PREFIX } from "./reconcile";
@@ -216,6 +217,8 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const linkedCallId = callId as string;
   // X6: a safety word the caller said on a call the receptionist did not flag becomes an urgent intent, so the link below marks it urgent.
   await raiseSafetyWordUrgent(db, tenantId, ev);
+  // Q185: "booked" said with no confirmed visit asks for a call back. Full readings only: a pending visit has had its chance.
+  if (ev.full && !holdingLine && !refused) await raiseUnconfirmedBooking(db, tenantId, linkedCallId, ev);
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });

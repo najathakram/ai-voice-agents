@@ -37,6 +37,7 @@ import { endedPayload } from "../support/phonic-fixtures";
 import { fakeConversation } from "../support/fake-phonic";
 import { buildReconciledPayload } from "@/integrations/phonic/reconciled";
 import { createPhonicClient } from "@/integrations/phonic/client";
+import { UNCONFIRMED_BOOKING } from "@/modules/calls/booking-claim";
 
 interface Row {
   id: number;
@@ -546,5 +547,99 @@ describe("a line in a shape we do not read", () => {
 
   it.each(["webhook", "read"] as const)("a call length of -5 keeps the call (%s)", async (route) => {
     expect(await run((c) => void (c.duration_ms = -5), route)).toMatchObject({ done: 1, seconds: null });
+  });
+});
+
+describe("processInboxBatch unconfirmed booking check (Q185)", () => {
+  interface Stored {
+    consent?: string;
+    visits?: Array<{ id: string; status: string }>;
+    confirmedAudit?: Array<{ resource_id: string }>;
+    reason?: string;
+    writeError?: unknown;
+  }
+
+  /** `reason` is the stored call-back request; a write through the RPC changes it, as the database does. */
+  async function run(change: (items: Record<string, unknown>[]) => void, stored: Stored = {}, times = 1) {
+    const payload = endedPayload({ conversationId: "conv_synthetic-0005", agentId: "prov-agent", projectId: "proj-1" });
+    const items = payload.data.conversation.items as unknown as Record<string, unknown>[];
+    items[0]!.post_call_transcript = "You're booked for Tuesday.";
+    change(items);
+    const row = stripeRow({ provider: "phonic", payload });
+    let reason = stored.reason;
+    const seen: string[] = [];
+    const writes: unknown[] = [];
+    const failed: Record<string, unknown>[] = [];
+    const answer = (table: string) => {
+      const data = () =>
+        table === "calls" ? { consent_state: stored.consent ?? "unknown", recording_state: "none" }
+        : table === "appointments" ? (stored.visits ?? [])
+        : table === "audit_log" ? (stored.confirmedAudit ?? [])
+        : table === "conversation_intents" ? (reason === undefined ? null : { reason })
+        : { id: "agent-1", tenant_id: "tenant-1", provider_project_id: "proj-1" };
+      const chain: unknown = new Proxy(() => undefined, {
+        get: (_t, p) =>
+          p === "then" ? (done: (v: unknown) => void) => done({ data: data(), error: null })
+          : p === "maybeSingle" ? async () => ({ data: data(), error: null })
+          : () => chain,
+      });
+      return chain;
+    };
+    const db = {
+      from: answer,
+      rpc: async (name: string, a: Record<string, unknown>) => {
+        seen.push(name);
+        if (name === "inbox_claim") return { data: a.p_lane === "event" ? [row] : [], error: null };
+        if (name === "apply_call_snapshot") return { data: "call-1", error: null };
+        if (name === "inbox_fail") return (failed.push(a), { data: "failed", error: null });
+        if (name === "inbox_complete") return { data: true, error: null };
+        if (name === "callback_request_service") {
+          writes.push(a);
+          if (!stored.writeError) reason = a.p_reason as string;
+          return { data: true, error: stored.writeError ?? null };
+        }
+        return { data: null, error: null };
+      },
+    };
+    for (let i = 0; i < times; i++) await processInboxBatch({ batch: 1 }, db as never);
+    return { seen, writes: writes as Array<{ p_reason: string }>, failed };
+  }
+  const same = () => undefined;
+
+  it("flags the call once, before the call row is linked", async () => {
+    const r = await run(same, {}, 2);
+    expect(r.failed).toEqual([]);
+    expect(r.writes).toEqual([{ p_tenant_id: "tenant-1", p_conversation_id: "conv_synthetic-0005", p_reason: UNCONFIRMED_BOOKING, p_best_time: null, p_callback_e164: null }]);
+    expect(r.seen.indexOf("callback_request_service")).toBeLessThan(r.seen.indexOf("link_conversation_artifacts_service"));
+  });
+
+  it("keeps the caller's own reason after ours", async () => {
+    expect((await run(same, { reason: "Roof leak" })).writes[0]!.p_reason).toBe(`${UNCONFIRMED_BOOKING} Roof leak`);
+  });
+
+  it.each(["held", "pending_external", "cancelled"])("a visit never confirmed (%s) is flagged", async (status) => {
+    expect((await run(same, { visits: [{ id: "v1", status }] })).writes).toHaveLength(1);
+  });
+
+  it.each([
+    ["a confirmed visit", { visits: [{ id: "v1", status: "confirmed" }] }],
+    ["a visit confirmed and later cancelled", { visits: [{ id: "v1", status: "cancelled" }], confirmedAudit: [{ resource_id: "v1" }] }],
+    ["a call stored as refused", { consent: "refused" }],
+  ])("%s: nothing is written", async (_label, stored) => {
+    expect((await run(same, stored)).writes).toEqual([]);
+  });
+
+  it.each([
+    ["the caller's words", (items: Record<string, unknown>[]) => void ((items[0]!.post_call_transcript = "Thanks for calling."), (items[1]!.post_call_transcript = "You're booked for Tuesday."))],
+    ["a refused call", (items: Record<string, unknown>[]) => void (items[1]!.post_call_transcript = "please don't record me")],
+  ])("%s: nothing is written", async (_label, change) => {
+    const r = await run(change);
+    expect(r.failed).toEqual([]);
+    expect(r.writes).toEqual([]);
+  });
+
+  it("a failed write retries the row with no words in the error", async () => {
+    const r = await run(same, { writeError: { code: "57014" } });
+    expect(r.failed).toEqual([expect.objectContaining({ p_error: "booking_claim_flag_failed", p_permanent: false })]);
   });
 });

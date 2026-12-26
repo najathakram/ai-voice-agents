@@ -2,6 +2,7 @@ import { createElement, Fragment, type ReactNode } from "react";
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem } from "@/components/today/queue-card";
+import { UNCONFIRMED_BOOKING } from "@/modules/calls/booking-claim";
 
 // Q148: a caller who asks to be rung on another number is rung on that number. The real queries and screens run over a
 // fake database that applies the tenant and id filters. Synthetic 555-01xx numbers only.
@@ -227,6 +228,13 @@ describe("Q174: a call with no summary shows the call-back reason", () => {
     tables.conversation_intents = [intent(1, { reason: REASON })];
     expect(await listed()).toBe("A summary.");
     expect(await callView(1)).not.toContain(ESCAPED);
+  });
+
+  it("in front of a summary when no visit is confirmed (Q185)", async () => {
+    tables.calls = [call(1, { summary: "A summary." })];
+    tables.conversation_intents = [intent(1, { reason: UNCONFIRMED_BOOKING })];
+    expect(await listed()).toBe(`${UNCONFIRMED_BOOKING} A summary.`);
+    expect(await callView(1)).toContain(UNCONFIRMED_BOOKING);
   });
 
   it("never for a caller who declined recording", async () => {
