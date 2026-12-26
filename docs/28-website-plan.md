@@ -270,7 +270,7 @@ Source: the market notes and the fact pack. "Now" means we can answer truthfully
 
 **Not part of this plan.** Building the pages. Ads and where the landing page is promoted. The legal texts. Search ranking work beyond clean titles and descriptions.
 
-**Build notes for later.** The site lives in the same Next.js app as the dashboard, on oiee.io, with the dashboard on app.oiee.io. GSAP is one new dependency, loaded on the site pages only. The smallest form sends the request to the owner by email through the mail provider already in use, with no new table. Saving requests in the database touches personal data and goes to the architect panel first.
+**Build notes for later.** The site lives in the same Next.js app as the dashboard, on oiee.io, with the live dashboard on my.oiee.io (staging stays on app.oiee.io). GSAP is one new dependency, loaded on the site pages only. The smallest form sends the request to the owner by email through the mail provider already in use, with no new table. Saving requests in the database touches personal data and goes to the architect panel first.
 
 ## 10. What we need from the owner
 

@@ -1,6 +1,6 @@
-/** The marketing site lives on these hosts; every other host (app.oiee.io, the staging URL, localhost) serves the dashboard. */
+/** The marketing site lives on these hosts; every other host (my.oiee.io live, app.oiee.io staging, localhost) serves the dashboard. */
 export const SITE_HOSTS = new Set(["oiee.io", "www.oiee.io"]);
-export const APP_ORIGIN = "https://app.oiee.io";
+export const APP_ORIGIN = "https://my.oiee.io";
 
 /** Pages the site serves. They live under /site internally so "/" stays the dashboard's Today page on the app host. */
 const SITE_PAGES = new Set(["/", "/terms", "/privacy"]);
