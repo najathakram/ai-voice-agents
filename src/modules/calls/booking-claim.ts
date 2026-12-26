@@ -12,20 +12,30 @@ const ES_DONE = "(reservad|agendad|confirmad|programad)[oa]";
 const IS = "(['’]s| is| has been|['’]s been)";
 const ADVERB = "( now| all| officially| already)?";
 
-// "confirmed" and "reserved" count only of the caller or a visit: a number is confirmed, a slot is reserved for emergencies.
+const WHEN = /\b((mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|(\d{1,2}(:\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) ?(am|pm|a\.m|p\.m|o['’]clock))\b/i;
+const YOU = "\\byou(['’]re| are|['’]ve been| have been)";
+const HAVE = "\\b(i|we)(['’]ve| have)?( just| now| already| gone ahead and| got| put)?";
+const toRegExp = (p: string) => new RegExp(p, "i");
+
+// These name the visit, or say outright that the caller is booked.
 const CLAIMS = [
-  `\\b(you(['’]re| are|['’]ve been| have been)|${VISIT}${IS})${ADVERB} (booked|scheduled|confirmed|reserved)\\b(?! (up|out)\\b)`,
-  `\\b(it|that|everything|your (time|slot))${IS}${ADVERB} (booked|scheduled)\\b(?! (up|out)\\b)`,
-  `^\\W*((great|perfect|okay|ok|done)\\W+)?(all )?(booked|scheduled) (for|in)\\b`,
-  `\\b(i|we)(['’]ve| have)?( just| now| already| gone ahead and)? ((booked|scheduled|reserved) (you\\b|((your|the|that|an?) )?${VISIT}\\b|it\\b)|confirmed ((your|the|that|an?) )?${VISIT}\\b)`,
-  `\\b(i|we)(['’]ve| have)( got| put)? you (down|booked|scheduled) for\\b(?! a (call|callback)\\b)`,
-  `^\\W*((great|perfect|okay|ok|and)\\W+)?see you (on )?((mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|at \\d)`,
-  `\\b(you(['’]re| are)|${VISIT}(['’]s| is))( all)? (set (for|on|at)\\b|on the (calendar|schedule|books))`,
-  `\\b${VISIT}(['’]s| is) (all )?set\\b`,
+  `${YOU}${ADVERB} (booked|scheduled)\\b(?! (up|out|solid|by|only|with|to)\\b)`,
+  `\\bit${IS}${ADVERB} booked\\W*$`,
+  `\\b${VISIT}${IS}${ADVERB} (booked|scheduled|confirmed|reserved|set|on the (calendar|schedule|books))\\b(?! (up|out|solid|by|only|with)\\b)`,
+  `${HAVE} (booked|scheduled|reserved|confirmed) ((your|the|that|an?) )?${VISIT}\\b`,
   `\\b${ES_VISIT} (ya )?(queda|quedó|está|ha sido) ${ES_DONE}`,
   `(?<![a-záéíóúñ])(queda|quedó|está)( ya)? ${ES_DONE} (su|la|una) ${ES_VISIT}`,
   `(?<![a-záéíóúñ])(reservé|agendé|programé|confirmé|he ${ES_DONE}) (su|la|una) ${ES_VISIT}`,
-].map((p) => new RegExp(p, "i"));
+].map(toRegExp);
+
+// Everyday words ("I have you down for a roof repair", "you're all set") that claim a visit only with a day or a time.
+const CLAIMS_WITH_TIME = [
+  `${YOU}${ADVERB} (confirmed|reserved|set|on the (calendar|schedule|books))\\b(?! (up|to)\\b)`,
+  `\\b(it|that|everything|your (time|slot))${IS}${ADVERB} (booked|scheduled)\\b(?! (up|out|solid|by|only|with)\\b)`,
+  `^\\W*((great|perfect|okay|ok|done)\\W+)?(all )?(booked|scheduled) (for|in)\\b`,
+  `${HAVE} ((booked|scheduled|reserved) (you|it)|you (down|booked|scheduled))\\b`,
+  `^\\W*((great|perfect|okay|ok|and)\\W+)?see you\\b`,
+].map(toRegExp);
 
 // A condition anywhere in the clause or earlier in the sentence. "before" only ahead of the claim ("we call the day before"),
 // as is a "not" or an "about to" in the same clause.
@@ -39,9 +49,9 @@ export function claimsBooking(text: string): boolean {
     if (sentence.trimEnd().endsWith("?")) clauses.pop(); // the question itself; "You're booked, anything else?" still counts
     let before = "";
     for (const clause of clauses) {
-      for (const re of CLAIMS) {
+      for (const re of WHEN.test(sentence) ? [...CLAIMS, ...CLAIMS_WITH_TIME] : CLAIMS) {
         const m = re.exec(clause);
-        if (!m || /call(\s|-)?(you )?back/i.test(clause)) continue;
+        if (!m || /\bfor a call\b|call(\s|-)?(you )?back/i.test(clause)) continue;
         const lead = clause.slice(0, m.index);
         if (!CONDITION.test(before + clause) && !/\b(before|antes)\b/i.test(before) && !NOT_YET.test(lead + m[0])) return true;
       }

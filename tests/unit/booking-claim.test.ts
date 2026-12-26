@@ -18,7 +18,6 @@ describe("claimsBooking (Q185)", () => {
     "You're booked for Tuesday, is there anything else I can help with?",
     "Your visit is confirmed.",
     "Your appointment has been scheduled for Monday.",
-    "That's booked.",
     "All booked for Tuesday.",
     "Booked for Tuesday at nine.",
     "I've booked you for Tuesday.",
@@ -42,6 +41,12 @@ describe("claimsBooking (Q185)", () => {
     "See you Tuesday at 9.",
     "Great, see you tomorrow.",
     "He reservado su visita.",
+    "It's booked.",
+    "Okay, it's booked!",
+    "You're all set for Tuesday at nine am.",
+    "I have you down for Tuesday at 9.",
+    "Great, booked for Friday.",
+    "Your inspection is on the calendar.",
   ])("a claim: %s", (line) => expect(claimsBooking(line)).toBe(true));
 
   it.each([
@@ -99,6 +104,20 @@ describe("claimsBooking (Q185)", () => {
     "Tuesday is booked.",
     "I'll see you tomorrow.",
     "We have time to see you Tuesday.",
+    "That's booked.",
+    "I have you down for a roof repair.",
+    "I have you down for 12 Main Street.",
+    "I have you down as needing a callback Tuesday.",
+    "You're all set for now, thanks for calling.",
+    "You're set for a call tomorrow.",
+    "You're scheduled for a call tomorrow.",
+    "You're confirmed on the list.",
+    "We're booked through Friday.",
+    "It's booked solid on Friday.",
+    "It's scheduled by the office.",
+    "Someone will call you tomorrow to set up a visit.",
+    "I noted you'd like Tuesday at 9 am.",
+    "Thanks, have a good day tomorrow.",
   ])("not a claim: %s", (line) => expect(claimsBooking(line)).toBe(false));
 
   it("reads only the start of an enormous line", () => expect(claimsBooking(`${"a, ".repeat(40_000)}you're booked.`)).toBe(false));
