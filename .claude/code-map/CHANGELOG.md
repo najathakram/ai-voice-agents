@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md.
 - **2026-12-25** Q121 (task/q121): the site contact block states the approved reply time; text and one browser test only, no map file changed.
 - **2026-12-26** Q181 (fix/q181-site-motion): the home page keeps its place on reload (`sessionStorage` `oiee-site-y`), prints whole, and shows all six step pictures when its script fails (`site-motion.tsx`, `.module.css`).
 - **2026-12-25** Q182 (fix/q182-contact-links): the contact box is outlined after a link to it and its address can be copied (`copy-email.tsx`). Q169 (PR 226): home page pictures and GSAP motion (`site-motion.tsx`, `pictures.tsx`, `app-picture.tsx`), live on oiee.io.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q155 (fix/q155-keep-calls-and-callbacks): a call is kept when one line cannot be read (role `unread`: checked, not stored; staff alert once a day); odd durations and line numbers or times read as none; the repair look takes an ended call with words as full; every tool's pipeline is registered with `after()` from the start. No migration. ops.md, receptionist.md.
 - **2026-12-22** Q154 (fix/q154-natural-conversation): a more natural receptionist: how it talks and how it uses tool answers in the prompt, shorter caller lines, offered times said day by day, and the two Phonic speech flags on every webhook tool (compared at publish). Safety and recording words unchanged; booking stays off; releases published before this cannot be restored. No migration. receptionist.md.
 - **2026-12-22** Q149 (fix/q149-call-words-2): call words part 2: one order for a caller who wants a person; price lines read as sentences and promise no follow up; "weekend" is Saturday and Sunday; `check_availability` takes `time_from` and answers with `today`; tool descriptions agree with the prompt. Booking stays off; releases published before this cannot be restored. No migration. receptionist.md, scheduling.md.
-- **2026-12-22** P71 (docs/p71-production-runbook): docs/09-operations.md gains the ordered production setup, isolation check, live payments, bad-release, backup and monitoring text; docs/18 gates say how; `.env.example` names `TOKEN_ENCRYPTION_KEY` and the job secrets. No map file changed.
 
 Older entries: `git log -- .claude/code-map`

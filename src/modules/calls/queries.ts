@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { UNCONFIRMED_BOOKING } from "./booking-claim";
 import { countCallers, type CallbackRequest } from "./group";
 import { sinceCutoff, type OutcomeFilter, type Since } from "./outcome-filter";
 import { SIGNED_URL_SECONDS } from "./recording";
@@ -143,9 +144,14 @@ async function customerNames(supabase: SupabaseClient, tenantId: string, rows: r
   return names;
 }
 
-/** Q174: with no summary, the call-back reason stands in for it. Never for a caller who declined recording. */
+/**
+ * Q174: with no summary, the call-back reason stands in for it. Never for a caller who declined recording.
+ * Q185: an unconfirmed booking goes in front, as the summary itself may say the visit is booked.
+ */
 function shownSummary(summary: string | null, refused: boolean | undefined, callback: CallbackRequest | undefined): string | null {
-  return summary ?? (refused ? null : (callback?.reason ?? null));
+  const reason = refused ? null : (callback?.reason ?? null);
+  if (reason?.startsWith(UNCONFIRMED_BOOKING)) return [reason, summary].filter(Boolean).join(" · ");
+  return summary ?? reason;
 }
 
 const withReason = (item: CallListItem, callback: CallbackRequest | undefined): CallListItem => ({
