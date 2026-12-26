@@ -39,3 +39,6 @@ So the final invoice carries the setup fee. This comes from the docs; no test cl
 - A cancel in the last hour of the trial whose webhook is lost or late can still be billed: `cleanUpSetupItemAfterCancel`
   voids the final invoice while it is open; one already paid needs a refund by hand.
 - A customer who keeps the plan again after the last sweep before the end pays no setup fee; staff get `setup_line_missing`.
+- A setup item added by hand (docs/09) is not made again after a cancel that is taken back; docs/09 says to add it again.
+- The key does not name the Price: a cancel taken back within 24 hours of the item being made, with the setup Price swapped for another
+  of the same amount in between, is refused by Stripe until the key expires. The sweep counts that business as failed.
