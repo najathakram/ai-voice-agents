@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-301 tasks: 6 in progress; 33 waiting on the owner; 16 queued; 1 waiting for the merge; 245 done.
+301 tasks: 6 in progress; 33 waiting on the owner; 16 queued; 0 waiting for the merge; 246 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -77,13 +77,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 15 | Q184 | Spanish questions are matched against the English facts | A Spanish question finds its reviewed Spanish answer before Spanish is switched on for a business | NOT_STARTED | Q183 | 1d | 2027-01-15 | Found by reading in the panel ruling of 2026-12-26; in Spanish the lookup is the only source of facts. Not tested. Added 2026-12-26 |
 | 16 | Q186 | A visit confirmed after the call was checked keeps the note that none is confirmed | The note goes or the wording stays true once the visit is confirmed; before booking is switched on | NOT_STARTED | Q185 | 2h | 2027-01-08 | Review of Q185 2026-12-26: the calendar answers late, the call was already flagged, and the note stays although the visit is now confirmed. Cannot happen while booking is off. Added 2026-12-26 |
 
-## Built and tested on fixtures, waiting for the merge (1)
-
-| # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
-|---|---|---|---|---|---|---|---|---|
-| 1 | Q185 | Flag a call where the receptionist said a visit is booked but no confirmed visit exists | Such a call reaches the owner as needing a call back before booking is switched on | FIXTURE_VERIFIED_NOT_MERGED | Q93 | 0.5d | 2027-01-08 | Owner question 2026-12-26: the tool answer says booked only after the database shows a confirmed visit, but the AI could still say it in its own words and nothing compares the finished call with the visits. Found by reading, not seen on a call. Built 2026-1... |
-
-## Done (245)
+## Done (246)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -332,3 +326,4 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 243 | Q180 | Small leftovers of the greeting editor on the Receptionist page | No typed text is lost, no newer greeting is overwritten and the texts are true in every state | DONE | Q150 | 4h | 2027-01-08 | Review of Q150, 2026-12-25: (1) Saved as a draft stays on the card after approve and publish; (2) a question typed while another save runs is lost when the list reloads; (3) the publish texts name only questions and answers, also for a new greeting; (4) a g... |
 | 244 | Q181 | Home page motion: keep the place on reload, print without gaps, show every picture when the script fails | Check a desktop reload while reading Price and fix it if the page jumps; printing shows all sections; when scripts are on but fail to load, all six step pictures show | DONE | Q169 | 1h | 2027-01-05 | Source: review of PR 226, 2026-12-25. The reload jump is suspected from reading, not seen; the other two are confirmed by reading; built 2026-12-25: the jump was real (1500 px) and is fixed, printing and a failed script show everything |
 | 245 | Q182 | A click on Contact or Talk to us near the end of the home page shows nothing | Every contact link gives a visible answer and the address can be used without a mail app | DONE | Q169 | 1h | 2026-12-26 | Reported by the owner on the live site, 2026-12-25: the contact box is already on screen there, so the jump moves nothing, and its address only opens a mail app. Now the box is outlined, the address can be copied, and the button right above the box is gone.... |
+| 246 | Q185 | Flag a call where the receptionist said a visit is booked but no confirmed visit exists | Such a call reaches the owner as needing a call back before booking is switched on | DONE | Q93 | 0.5d | 2027-01-08 | Owner question 2026-12-26: the tool answer says booked only after the database shows a confirmed visit, but the AI could still say it in its own words and nothing compares the finished call with the visits. Found by reading, not seen on a call. Built 2026-1... |
