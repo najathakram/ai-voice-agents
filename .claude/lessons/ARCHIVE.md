@@ -208,7 +208,7 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 - Symptom: PR 36's first desktop run failed in "Start local Supabase": port 54324 was already in use, before any test ran.
 - Root cause: Linux gives outgoing connections ports 32768 to 60999 by default, and the Supabase stack listens on 54320 to 54329, inside that range.
 - Lesson: reserve fixed listening ports before starting services on a CI runner (net.ipv4.ip_local_reserved_ports), or choose ports below 32768.
-- Guard: the sysctl step before each "Start local Supabase" in .github/workflows/ci.yml.
+- Guard: the sysctl step, first in each job that starts Supabase, in .github/workflows/ci.yml (Q187: after the installs it was too late once; a reservation does not release a port already held).
 
 ## L-070 domain: a key built from a period's start needs that start kept for the whole period
 - Symptom: an owner could get "Your plan is not active" several times in one unpaid spell: the job, the unpaid webhook, each new cycle and the cancel each built a different dedupe key.

@@ -2,6 +2,7 @@
 
 - **2026-12-26** Q187 (fix/q187-ci-ports): the CI jobs that start Supabase reserve its ports as their first step, before any download, and print who already holds one. core.md.
 - **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md.
+- **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md. Q186 (PR 245): the note reads "none was confirmed when the call ended", true even if the calendar confirms later.
 - **2026-12-25** Q121 (task/q121): the site contact block states the approved reply time; text and one browser test only, no map file changed.
 - **2026-12-26** Q181 (fix/q181-site-motion): the home page keeps its place on reload (`sessionStorage` `oiee-site-y`), prints whole, and shows all six step pictures when its script fails (`site-motion.tsx`, `.module.css`).
 - **2026-12-25** Q182 (fix/q182-contact-links): the contact box is outlined after a link to it and its address can be copied (`copy-email.tsx`). Q169 (PR 226): home page pictures and GSAP motion (`site-motion.tsx`, `pictures.tsx`, `app-picture.tsx`), live on oiee.io.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q156 + Q160 (fix/q160-failed-saves-say-so): staff get same-day times and a visit booked on a call starts its notes `Caller: <name>`; a save that does not reach the server says so; alert switches save one at a time; typed text is guarded until saved, also on links and history notes; the New visit list takes the most recently active customers, A to Z. No migration. appointments-ui.md, scheduling.md, texts.md, settings.md, measurement.md.
 - **2026-12-22** Q159 (fix/q159-visit-type-rule): who can do a visit type is the person's own ticks in the database too, as the settings screen and free times say. One migration, `20261222030000`. scheduling.md.
 - **2026-12-22** Q155 (fix/q155-keep-calls-and-callbacks): a call is kept when one line cannot be read (role `unread`: checked, not stored; staff alert once a day); odd durations and line numbers or times read as none; the repair look takes an ended call with words as full; every tool's pipeline is registered with `after()` from the start. No migration. ops.md, receptionist.md.
-- **2026-12-22** Q154 (fix/q154-natural-conversation): a more natural receptionist: how it talks and how it uses tool answers in the prompt, shorter caller lines, offered times said day by day, and the two Phonic speech flags on every webhook tool (compared at publish). Safety and recording words unchanged; booking stays off; releases published before this cannot be restored. No migration. receptionist.md.
 
 Older entries: `git log -- .claude/code-map`
