@@ -24,6 +24,13 @@ jobs:
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
+      # First step on purpose: the reservation does not take a port back from a connection that already holds it, so
+      # it comes before any download. The second line prints such a holder, if the runner itself opened one earlier.
+      - &ports
+        name: Keep the Supabase ports out of the range used for outgoing connections
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
+          sudo ss -tanp 'sport >= :54320 and sport <= :54329'
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,9 +50,6 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm check:docs
-      - &ports
-        name: Keep the Supabase ports out of the range used for outgoing connections
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - &supabase
         name: Start local Supabase (synthetic data only)
         run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
@@ -65,11 +69,11 @@ jobs:
     timeout-minutes: 30
     env: *env
     steps:
+      - *ports
       - *checkout
       - *pnpm
       - *node
       - *install
-      - *ports
       - *supabase
       - *localenv
       - name: Integration (local Supabase)
@@ -114,11 +118,11 @@ jobs:
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
+      - *ports
       - *checkout
       - *pnpm
       - *node
       - *install
-      - *ports
       - *supabase
       - *localenv
       - name: Build
