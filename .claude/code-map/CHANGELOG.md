@@ -1,7 +1,7 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-26** Q142 (task/q142): a trial set to end loses its pending setup item at once, and gets it back if the customer keeps the plan (`events.ts`, Stripe adapter `replayed`). No migration. billing.md.
 - **2026-12-26** Q187 (fix/q187-ci-ports): the CI jobs that start Supabase reserve its ports as their first step, before any download, and print who already holds one. core.md.
-- **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md.
 - **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md. Q186 (PR 245): the note reads "none was confirmed when the call ended", true even if the calendar confirms later.
 - **2026-12-25** Q121 (task/q121): the site contact block states the approved reply time; text and one browser test only, no map file changed.
 - **2026-12-26** Q181 (fix/q181-site-motion): the home page keeps its place on reload (`sessionStorage` `oiee-site-y`), prints whole, and shows all six step pictures when its script fails (`site-motion.tsx`, `.module.css`).

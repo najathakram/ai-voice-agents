@@ -368,6 +368,8 @@ UNVERIFIED on fetched pages: full Event object field list (`api_version`, `livem
 
 ### 3.5 Idempotency (all POST)
 - Header `Idempotency-Key` (SDK option `idempotencyKey`), up to 255 chars, V4 UUID suggested; API v1 stores status and body of the first request (even 500s) and replays them; keys may be pruned after at least 24 h; different parameters with the same key return an error; validation failures and concurrent conflicts are not saved and can be retried; GET and DELETE ignore it.
+- A replayed answer carries the header `Idempotent-Replayed: true` (docs.stripe.com/error-low-level, read 2026-12-26). It is the stored first response, so it can name an object deleted since (Q142).
+- Pending invoice items and a cancel (docs.stripe.com/billing/invoices/subscription and /billing/subscriptions/cancel, read 2026-12-26): a subscription set to cancel at period end has its pending items on the final invoice; one canceled at once does not, unless an invoice is asked for. To stop it, delete the items. From the docs, not tried on a test clock.
 
 ### 3.6 Stripe UNVERIFIED gaps
 Full Event object fields; `checkout.session.completed` payload; `subscription_data` sub-fields; portal configuration defaults; metered price creation fields; pricing of Stripe fees; Stripe IP list contents; whether `constructEvent` accepts `Uint8Array` payloads in `stripe@23.3.0` (type is `WebhookPayload`; definition not expanded here).
