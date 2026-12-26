@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-301 tasks: 6 in progress; 33 waiting on the owner; 16 queued; 1 waiting for the merge; 245 done.
+302 tasks: 7 in progress; 33 waiting on the owner; 16 queued; 1 waiting for the merge; 245 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## In progress (6)
+## In progress (7)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -17,6 +17,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 5 | P71 | Production readiness: restore test, outside monitor, isolation probe, TOTP, release:check exit 0 | Outage noticed in 5 min | IN_PROGRESS | P66 P68 Q152 | 1.5d | 2026-12-26 | Launch plan 2026-12-18 (local); needs owner's paid plans decision; builder started 2026-12-22, preparation only: checklist and run sheet; nothing in production is touched; 2026-12-22: the ordered list is written (local, 22 steps), nothing run; docs/09 and d... |
 | 6 | Q150 | No screen edits where emergencies go; for customer 1 it is set by hand (the greeting has a screen since PR 234) | A screen edits the greeting and where emergencies go | IN_PROGRESS | P60 P66 | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c; part 1, the greeting, built 2026-12-25; part 2, where emergencies go, waits until live transfer passes its calls (P60): no screen may switch on unproven live transfer; unatte... |
+| 7 | Q187 | CI on main fails now and then because the database port is already taken | The ports are reserved before any download, and the step prints who holds one if it happens again | IN_PROGRESS | nothing | 30m | 2026-12-26 | Unattended run 2026-12-26: main CI 51881932545 at 6aace256 failed on one phone shard before any test ran: address already in use on port 54322. The ports were reserved only after checkout, pnpm, node and install had opened connections, and a reservation doe... |
 
 ## Waiting on the owner (33)
 
