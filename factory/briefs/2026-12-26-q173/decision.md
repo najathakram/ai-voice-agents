@@ -23,7 +23,7 @@ One function for the service role only, one business per call, in one transactio
 |---|---|
 | Untouched | audit_log, billing_customers, billing_subscriptions, billing_payments, billing_alerts, usage_periods, usage_entries, setup_fee_refunds, deleted_conversations, service_held_calls |
 | Blanked | tenants (name and slug neutral, `voicemail_number` null, status stays suspended); agents (name neutral: kept calls point at the row, and without it a late event stops at `unmapped_agent` before the deleted marker is read, and its payload stays); calls that usage or a refund points at (as `contact_delete_records` does, and `dialed_e164` too); webhook_inbox payloads of the business, also rows with no `tenant_id` that carry its agent or conversation ids |
-| Waits for the lawyer | text_consents, text_suppressions: a phone number and the proof of a yes or a stop. Texting is off today. Until there is an answer the function refuses a business that has such rows, or whose members' verified numbers have platform rows (those have no `tenant_id`). |
+| Waits for the lawyer | text_consents, text_suppressions: a phone number and the proof of a yes or a stop. Texting is off today. Until there is an answer the function refuses a business that has such rows, or whose members' numbers, in any state, have platform rows (those have no `tenant_id`). |
 | Removed | every other table with a `tenant_id` |
 
 Rules:
@@ -45,4 +45,4 @@ Nothing here deletes a person or a business, so `tenants.signed_up_by` never tur
 4. What goes first when a refund or a dispute is still open on day 30: the evidence or the deletion.
 
 ## Review
-The first independent review (Opus, by reading) failed this ruling with six findings: the agent row, the missing closing note, the start of the 30 days, the voicemail number, calls we never stored, and what a blank call keeps. All are in the text above.
+The first independent review (Opus, by reading) failed this ruling with six findings: the agent row, the missing closing note, the start of the 30 days, the voicemail number, calls we never stored, and what a blank call keeps. All are in the text above. The second found that the 14 day wait before the number comes off could hold up the deletion without end; steps 5 to 9 no longer wait for it.
