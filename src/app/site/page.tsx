@@ -125,7 +125,8 @@ export default function SiteHome() {
             <details key={q} className="py-3"><summary className="flex min-h-11 cursor-pointer items-center text-lg font-bold">{q}</summary><p className="mt-2 text-muted-foreground">{a}</p></details>
           ))}
         </div>
-        <div className="mt-6 flex flex-wrap gap-3"><a href={href} className={btnNavy}>{CTA.label}</a></div>
+        {/* The contact box is right below, so only a sign-up button has somewhere to go. */}
+        {CTA.href.startsWith("#") ? null : <div className="mt-6 flex flex-wrap gap-3"><a href={href} className={btnNavy}>{CTA.label}</a></div>}
       </section>
       <div data-reveal><ContactBlock /></div>
     </SiteMotion>
