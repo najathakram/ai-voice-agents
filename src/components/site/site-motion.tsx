@@ -5,12 +5,16 @@
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useRef } from "react";
 import { gsap, useGSAP } from "@/components/today/motion";
+import styles from "./site-motion.module.css";
 
 gsap.registerPlugin(ScrollTrigger);
 
 const MOTION = "(prefers-reduced-motion: no-preference)";
 /** Keep in step with the media query in site-motion.module.css. */
 const PINNED = `(min-width: 64rem) and (min-height: 40rem) and (not (pointer: coarse)) and ${MOTION} and (scripting: enabled)`;
+
+/** Where a reader of the held layout was when the page was left. */
+const LEFT = "oiee-site-y";
 
 export function SiteMotion({ children }: { children: React.ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
@@ -43,9 +47,34 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
         if (!track || !pin) return;
         const steps = q<HTMLElement>("[data-step]");
         const show = (n: number) => steps.forEach((s, i) => s.toggleAttribute("data-active", i === n));
+        track.setAttribute("data-ready", "");
         // The scroll distance goes in only while all that follows the steps is below the screen, so nothing a reader can
         // see moves. Once in, it stays (back navigation returns to the same page).
+        // A reload restores a place measured with the distance in: put it in and go back there, unless the reader has
+        // moved since (the browser's own restore lands on one of the three places below).
+        // Storage can be refused outright (cookies blocked); a reload then stays as the browser leaves it.
+        const fresh = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "navigate";
+        let left = 0;
+        try {
+          if (!fresh) left = Number(window.sessionStorage.getItem(LEFT));
+          window.sessionStorage.removeItem(LEFT);
+        } catch {}
+        const y = window.scrollY;
         if (pin.getBoundingClientRect().bottom >= window.innerHeight) track.setAttribute("data-live", "");
+        else if (left) {
+          track.setAttribute("data-live", "");
+          const added = track.offsetHeight - pin.offsetHeight;
+          const restored = [left, left - added, document.documentElement.scrollHeight - added - window.innerHeight];
+          const untouched = restored.some((place) => Math.abs(y - place) < 2);
+          if (!untouched) track.removeAttribute("data-live");
+          window.scrollTo({ top: untouched ? left : y, behavior: "instant" });
+        }
+        const leave = () => {
+          try {
+            if (track.hasAttribute("data-live")) window.sessionStorage.setItem(LEFT, String(window.scrollY));
+          } catch {}
+        };
+        window.addEventListener("pagehide", leave);
         // Held: from the moment the steps stick until the added distance has gone by.
         const hold = { trigger: track, start: () => `top ${parseFloat(getComputedStyle(pin).top)}px`, end: () => `+=${track.offsetHeight - pin.offsetHeight}` };
         // Already past them (a late script, a link to #how): no holding, the pictures change as the steps scroll by.
@@ -56,6 +85,7 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
         });
         // Narrowed below the query: decide again if it is widened. Leaving the page does not count.
         return () => {
+          window.removeEventListener("pagehide", leave);
           if (!window.matchMedia(PINNED).matches) track.removeAttribute("data-live");
         };
       });
@@ -73,5 +103,9 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
     { scope: root },
   );
 
-  return <div ref={root}>{children}</div>;
+  return (
+    <div ref={root} className={styles.root}>
+      {children}
+    </div>
+  );
 }
