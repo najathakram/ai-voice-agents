@@ -31,7 +31,7 @@ export function PublishSection({
   timezone,
   opening,
   revision,
-  typing = false,
+  baseId,
 }: {
   isOwner: boolean;
   view: PublishView | null;
@@ -39,8 +39,7 @@ export function PublishSection({
   /** Q143: the words the call opens with; owners and managers (whoever sees this screen) may both save a draft. */
   opening: Opening | null;
   revision: number | null;
-  /** A question is half typed: a new draft would drop it. */
-  typing?: boolean;
+  baseId: string | null;
 }) {
   const ids = useId();
   const router = useRouter();
@@ -61,7 +60,7 @@ export function PublishSection({
     setBusy(true);
     setStatus(null);
     try {
-      const r = await saveWording({ tenantId, greeting, recordingNotice: "", revision });
+      const r = await saveWording({ tenantId, greeting, recordingNotice: "", revision, baseId });
       setStatus(r.ok ? { text: "Saved as a draft with the standard notice. Approve it, then publish.", error: false } : { text: agentMessage(r.code), error: true });
       // The button goes away with the old notice; focus stays on what happened.
       if (r.ok) statusRef.current?.focus();
@@ -79,13 +78,10 @@ export function PublishSection({
       </p>
       {opening.ownNotice ? (
         <div>
-          <Button type="button" variant="outline" className="min-h-11" disabled={busy || typing} aria-describedby={typing ? `${ids}-typing` : undefined} onClick={() => saveStandardNotice(opening.greeting)}>
+          <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={() => saveStandardNotice(opening.greeting)}>
             Use the standard notice
           </Button>
         </div>
-      ) : null}
-      {opening.ownNotice && typing ? (
-        <p id={`${ids}-typing`} className="text-sm text-muted-foreground">Save or cancel the question you are typing first.</p>
       ) : null}
     </div>
   ) : null;
@@ -149,12 +145,12 @@ export function PublishSection({
     : view.problem
       ? view.problem
       : !view.hasKnowledge
-      ? "Approve your questions and answers first. Only approved facts go to callers."
+      ? "Approve a draft first. Only what is approved goes to callers."
       : !view.hasChanges
         ? "Nothing new to publish."
         : view.unfinished
-          ? "Sends your latest approved questions and answers to callers."
-          : "Sends your approved questions and answers to callers.";
+          ? "Sends your latest approved greeting, questions and answers to callers."
+          : "Sends your approved greeting, questions and answers to callers.";
   // After an unfinished publish the roll back sends the version still published in our records again.
   const resend = view.unfinished === "publish";
   const rollLabel = resend ? "Send the last published version again" : view.unfinished === "rollback" ? "Roll back again" : "Roll back to the previous version";
@@ -172,7 +168,7 @@ export function PublishSection({
         {view.unfinished
           ? UNFINISHED[view.unfinished]
           : `${view.live ? `Callers hear version ${view.live.version}, published ${formatDateTime(view.live.publishedAt, timezone)}.` : "Nothing has been sent to the phone service from here yet."} ${
-              !view.hasKnowledge ? "You have no approved questions and answers yet." : view.live ? (view.hasChanges ? "You have changes to publish." : "Callers hear everything you have approved.") : ""
+              !view.hasKnowledge ? "You have no approved greeting, questions and answers yet." : view.live ? (view.hasChanges ? "You have changes to publish." : "Callers hear everything you have approved.") : ""
             }`}
       </p>
       <p className="text-sm text-muted-foreground" data-testid="publish-transfer">
@@ -201,9 +197,9 @@ export function PublishSection({
             <DialogDescription className="[overflow-wrap:anywhere]">
               {ask === "rollback"
                 ? resend
-                  ? "Callers will hear the version that was last published again, with its questions and answers. The update that did not finish is not sent. Your newer changes stay unsent until you publish."
-                  : "Callers will hear the previous version again, with its questions and answers. Changes you published since then stop reaching callers until you publish again."
-                : `Callers will hear your approved questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}.${view.transfer ? (view.transfer.next ? ` Live transfer goes to ${view.transfer.next}.` : " Live transfer stays off.") : ""}${view.nextOpening ? ` The call opens with: “${view.nextOpening}”` : ""}`}
+                  ? "Callers will hear the version that was last published again, with its greeting, questions and answers. The update that did not finish is not sent. Your newer changes stay unsent until you publish."
+                  : "Callers will hear the previous version again, with its greeting, questions and answers. Changes you published since then stop reaching callers until you publish again."
+                : `Callers will hear your approved greeting, questions and answers from their next call${view.live ? `, replacing version ${view.live.version}` : ""}.${view.transfer ? (view.transfer.next ? ` Live transfer goes to ${view.transfer.next}.` : " Live transfer stays off.") : ""}${view.nextOpening ? ` The call opens with: “${view.nextOpening}”` : ""}`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 sm:gap-2">

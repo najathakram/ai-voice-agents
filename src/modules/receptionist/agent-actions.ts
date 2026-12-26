@@ -28,10 +28,15 @@ async function member(roles: readonly ("owner" | "manager")[], pageTenantId: str
   }
 }
 
-/** Reads the working copy, changes it, saves it as the draft (never live until an owner publishes). */
+/**
+ * Reads the working copy, changes it, saves it as the draft (never live until an owner publishes). `baseId` is the row the
+ * page showed (draft, else live): the revision alone is empty before and after an approval, and starts at 1 again in a new draft.
+ * Checked here, not under the function's row lock: a save landing between this read and the write can still be overwritten.
+ */
 async function writeDraft(
   pageTenantId: string | null,
   revision: number | null,
+  baseId: string | null,
   change: (content: KnowledgeContent) => KnowledgeContent | null,
 ): Promise<AgentResult> {
   if (revision !== null && !Number.isInteger(revision)) return { ok: false, code: "invalid" };
@@ -40,14 +45,15 @@ async function writeDraft(
   try {
     const { data, error } = await m.supabase
       .from("knowledge_versions")
-      .select("status, content, revision")
+      .select("id, status, content, revision")
       .eq("tenant_id", m.tenantId)
       .in("status", ["draft", "published"]);
     if (error) return { ok: false, code: "failed" };
     const draft = data.find((r) => r.status === "draft");
-    // The screen saw no draft but one exists now (or the other way round): someone else saved in between.
-    if ((draft ? (draft.revision as number) : null) !== revision) return { ok: false, code: "stale" };
-    const base = (draft ?? data.find((r) => r.status === "published"))?.content;
+    const row = draft ?? data.find((r) => r.status === "published");
+    // Another row, or another revision of it, than the screen showed: someone else saved in between.
+    if (((row?.id as string | undefined) ?? null) !== baseId || ((draft?.revision as number | undefined) ?? null) !== revision) return { ok: false, code: "stale" };
+    const base = row?.content;
     const content = base ? KnowledgeFactsSchema.safeParse(base) : { success: true as const, data: emptyContent(m.name) };
     if (!content.success) return { ok: false, code: "failed" };
     const changed = change(content.data);
@@ -64,25 +70,25 @@ async function writeDraft(
 }
 
 /** Adds a question (id from the screen) or replaces the one with that id. Owner or manager. */
-export async function saveFaq(input: { tenantId: string; id: string; question: string; answer: string; revision: number | null }): Promise<AgentResult> {
+export async function saveFaq(input: { tenantId: string; id: string; question: string; answer: string; revision: number | null; baseId: string | null }): Promise<AgentResult> {
   const faq = FaqSchema.safeParse({ id: input.id, question: input.question, answer: input.answer });
   if (!faq.success) return { ok: false, code: "invalid" };
   // Phonic fills "{{name}}" in a prompt as a template variable, so it is refused here, early (and again at publish).
   if (faq.data.question.includes("{{") || faq.data.answer.includes("{{")) return { ok: false, code: "braces" };
-  return writeDraft(sentTenantId(input), input.revision, (c) => ({ ...c, faqs: c.faqs.some((f) => f.id === faq.data.id) ? c.faqs.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...c.faqs, faq.data] }));
+  return writeDraft(sentTenantId(input), input.revision, input.baseId, (c) => ({ ...c, faqs: c.faqs.some((f) => f.id === faq.data.id) ? c.faqs.map((f) => (f.id === faq.data.id ? faq.data : f)) : [...c.faqs, faq.data] }));
 }
 
-export async function removeFaq(input: { tenantId: string; id: string; revision: number | null }): Promise<AgentResult> {
-  return writeDraft(sentTenantId(input), input.revision, (c) => (c.faqs.some((f) => f.id === input.id) ? { ...c, faqs: c.faqs.filter((f) => f.id !== input.id) } : null));
+export async function removeFaq(input: { tenantId: string; id: string; revision: number | null; baseId: string | null }): Promise<AgentResult> {
+  return writeDraft(sentTenantId(input), input.revision, input.baseId, (c) => (c.faqs.some((f) => f.id === input.id) ? { ...c, faqs: c.faqs.filter((f) => f.id !== input.id) } : null));
 }
 
-/** Q131: new words for a refused greeting or notice, saved as a draft. An empty notice means the standard one. Owner or manager. */
-export async function saveWording(input: { tenantId: string; greeting: string; recordingNotice: string; revision: number | null }): Promise<AgentResult> {
-  if (typeof input?.greeting !== "string" || typeof input.recordingNotice !== "string") return { ok: false, code: "invalid" };
+/** Q131 Q150: a new greeting or notice, saved as a draft. No notice keeps the stored one; an empty one means the standard one. Owner or manager. */
+export async function saveWording(input: { tenantId: string; greeting: string; recordingNotice?: string; revision: number | null; baseId: string | null }): Promise<AgentResult> {
+  if (typeof input?.greeting !== "string" || (input.recordingNotice !== undefined && typeof input.recordingNotice !== "string")) return { ok: false, code: "invalid" };
   const greeting = input.greeting.trim();
-  const recordingNotice = input.recordingNotice.trim() || null;
+  const recordingNotice = input.recordingNotice === undefined ? undefined : input.recordingNotice.trim() || null;
   if (greeting.includes("{{") || recordingNotice?.includes("{{")) return { ok: false, code: "braces" };
-  return writeDraft(sentTenantId(input), input.revision, (c) => ({ ...c, greeting, recordingNotice }));
+  return writeDraft(sentTenantId(input), input.revision, input.baseId, (c) => ({ ...c, greeting, recordingNotice: recordingNotice === undefined ? c.recordingNotice : recordingNotice }));
 }
 
 /** Makes the draft the live knowledge. Owner only (the database checks again). `revision` and `draftId` are the draft the screen showed: a draft saved again or replaced since is "changed". */
