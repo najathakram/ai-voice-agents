@@ -51,7 +51,7 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
         // The scroll distance goes in only while all that follows the steps is below the screen, so nothing a reader can
         // see moves. Once in, it stays (back navigation returns to the same page).
         // A reload restores a place measured with the distance in: put it in and go back there, unless the reader has
-        // moved since (the browser's own restore lands on one of the three places below).
+        // moved since (the browser's own restore lands on one of the two places below).
         // Storage can be refused outright (cookies blocked); a reload then stays as the browser leaves it.
         const fresh = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "navigate";
         let left = 0;
@@ -64,7 +64,8 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
         else if (left) {
           track.setAttribute("data-live", "");
           const added = track.offsetHeight - pin.offsetHeight;
-          const restored = [left, left - added, document.documentElement.scrollHeight - added - window.innerHeight];
+          const bottom = document.documentElement.scrollHeight - added - window.innerHeight;
+          const restored = [Math.min(left, bottom), left - added];
           const untouched = restored.some((place) => Math.abs(y - place) < 2);
           if (!untouched) track.removeAttribute("data-live");
           window.scrollTo({ top: untouched ? left : y, behavior: "instant" });
@@ -83,10 +84,10 @@ export function SiteMotion({ children }: { children: React.ReactNode }) {
           ...(track.hasAttribute("data-live") ? hold : pass),
           onUpdate: (self) => show(Math.min(steps.length - 1, Math.floor(self.progress * steps.length))),
         });
-        // Narrowed below the query: decide again if it is widened. Leaving the page does not count.
+        // Narrowed below the query: decide again if it is widened. Leaving the page or printing it does not count.
         return () => {
           window.removeEventListener("pagehide", leave);
-          if (!window.matchMedia(PINNED).matches) track.removeAttribute("data-live");
+          if (!window.matchMedia(PINNED).matches && !window.matchMedia("print").matches) track.removeAttribute("data-live");
         };
       });
 

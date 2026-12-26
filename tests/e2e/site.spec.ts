@@ -197,6 +197,30 @@ test.describe("with motion", () => {
     const before = (await heading.boundingBox())!.y;
     await page.reload({ waitUntil: "networkidle" });
     await expect.poll(async () => Math.abs((await heading.boundingBox())!.y - before)).toBeLessThan(2);
+    // A real print narrows the page to the paper and back; emulateMedia does not.
+    await page.pdf();
+    await page.waitForTimeout(500);
+    expect(Math.abs((await heading.boundingBox())!.y - before)).toBeLessThan(2);
+  });
+
+  test("a reload with a slow script leaves a reader who has gone to the end there", async ({ page }) => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    await page.locator("#setup-h").evaluate((el) => el.scrollIntoView());
+    await page.waitForTimeout(300);
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      await new Promise((done) => setTimeout(done, 3000));
+      await route.continue();
+    });
+    await page.reload({ waitUntil: "commit" });
+    await page.locator("footer").waitFor();
+    await page.waitForTimeout(500);
+    const fromEnd = () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight - window.scrollY);
+    // A key press, as a script's own scroll does not stop the browser restoring the old place.
+    await page.keyboard.press("End");
+    await expect.poll(fromEnd).toBeLessThan(2);
+    await page.waitForFunction(() => Object.keys(document.querySelector("details")!).some((k) => k.startsWith("__react")));
+    await page.waitForTimeout(1000);
+    expect(await fromEnd()).toBeLessThan(2);
   });
 
   test.describe("on a wide touch screen", () => {
