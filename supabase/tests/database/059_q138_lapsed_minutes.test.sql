@@ -6,11 +6,11 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(40);
+select plan(41);
 
 insert into public.tenants (id, slug, name, status)
 select ('a1380000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'q138-' || i, 'Q138 ' || i || ' (synthetic)', 'active'
-from generate_series(1, 22) i;
+from generate_series(1, 23) i;
 
 create function pg_temp.t(p_i int) returns uuid language sql as $f$
   select ('a1380000-0000-4000-8000-' || lpad(p_i::text, 12, '0'))::uuid
@@ -210,7 +210,7 @@ select pg_temp.checkout(18, 'active', now() - interval '2 days');
 select pg_temp.call(18, now() + interval '1 minute', 60);
 select is(pg_temp.book(18), 60, 'case 15: the call before payment does not count, a later one counts');
 
--- A first checkout; other businesses have canceled subscriptions by now, which must not matter.
+-- A first checkout.
 select public.billing_link_customer(pg_temp.t(17), 'cus_q138_17');
 select pg_temp.checkout(17, 'incomplete', now() - interval '1 hour');
 select pg_temp.checkout(17, 'active', now() - interval '1 hour');
@@ -222,6 +222,17 @@ select pg_temp.call(19, now() - interval '1 hour', 240);
 select pg_temp.checkout(19, 'active', now() - interval '1 hour');
 select pg_temp.call(19, now() + interval '1 minute', 60);
 select is(pg_temp.book(19), 60, 'case 17: a call between the start of the new period and our row does not count');
+
+-- Canceled, a checkout that expired unpaid, then a new one: the expired row does not end the lapse.
+select pg_temp.biz(23);
+select pg_temp.st(23, 'canceled', false, now());
+update public.billing_subscriptions set lapsed_during = tstzmultirange(tstzrange(now() - interval '3 days', null))
+where stripe_subscription_id = 'sub_q138_23';
+select public.billing_apply_subscription('cus_q138_23', 'sub_q138_expired_23', 'standard', s, false, false,
+  now() - interval '2 days', now() + interval '28 days', null, now()) from unnest(array['incomplete', 'incomplete_expired']) s;
+select pg_temp.checkout(23, 'incomplete', now() - interval '1 hour');
+select is(pg_temp.new_lapsed(23), tstzmultirange(tstzrange(now() - interval '1 hour', null)),
+  'case 15: an expired checkout in between does not end the lapse');
 
 -- ---------------------------------------------------------------- case 18: a refused duplicate, canceled, is the newest row
 select pg_temp.biz(20);

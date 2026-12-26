@@ -43,3 +43,5 @@ Not covered, on purpose:
 - A subscription we first see as canceled is never metered, also when it did serve calls and every earlier event was lost.
 - Canceled duplicates stored before the migration ran keep their usage start and could hide a paying row. Production does not
   exist yet, so only staging can hold one: check it before the push there.
+- A first checkout is stored unpaid, then a canceled duplicate is recorded: calls until the checkout is paid may count.
+- A canceled duplicate recorded between the start of a new checkout and our row for it: the lapse starts at that later time.
