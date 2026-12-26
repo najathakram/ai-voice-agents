@@ -1,6 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
-- **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md.
+- **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md. Q186 (PR 245): the note reads "none was confirmed when the call ended", true even if the calendar confirms later.
 - **2026-12-25** Q121 (task/q121): the site contact block states the approved reply time; text and one browser test only, no map file changed.
 - **2026-12-26** Q181 (fix/q181-site-motion): the home page keeps its place on reload (`sessionStorage` `oiee-site-y`), prints whole, and shows all six step pictures when its script fails (`site-motion.tsx`, `.module.css`).
 - **2026-12-25** Q182 (fix/q182-contact-links): the contact box is outlined after a link to it and its address can be copied (`copy-email.tsx`). Q169 (PR 226): home page pictures and GSAP motion (`site-motion.tsx`, `pictures.tsx`, `app-picture.tsx`), live on oiee.io.
