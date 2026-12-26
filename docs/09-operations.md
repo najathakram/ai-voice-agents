@@ -70,7 +70,7 @@ On go-live day, set the business to active in /admin. Otherwise Today says it is
 3. Configure tools, webhook mapping, safe transfer destinations and failover. Connect calendar, set durations and buffers. Test direct DID before touching public number.
 4. Carrier-specific forwarding: confirm busy/no-answer/unreachable, voicemail, call waiting, original caller ID, fees and rollback. Use 15–20 sec target if supported. Do not transfer to forwarding loop.
 5. Run acceptance tests and obtain client approval. Activate forwarding during agreed window. Monitor first real calls and verify bookings/notifications.
-6. Offboard: export authorized records, restore original routing and test, then disable agent/DID, revoke OAuth, apply retention policy and settle billing.
+6. Offboard: export authorized records, restore original routing and test, then disable agent/DID, revoke OAuth, apply retention policy and settle billing. The data steps and the 30 day limit are in "Deleting a closed business" below.
 ### First connection of a business: checklist (P51; staging first)
 Everything below depends on Phonic behaviour that only its documentation supports; the code was never run against the real service. Do it with a test number and stop at the first surprise.
 1. Connect shows any name or project error from Phonic on screen. If it says the request was refused, fix the cause (key, project name, number already used at Phonic) and press Connect again: a retry reuses the same agent id, so it finds and updates the tools the failed attempt left. A business that was connected by an earlier build has its own agent id; its tools can only be orphaned if that attempt changed the id, in which case delete tools named like `<tool>_<12 characters>` that no agent lists, in the Phonic dashboard.
@@ -240,6 +240,28 @@ The owner sets this up once in Google Cloud before any business connects a calen
 - A business whose first payment is refunded in full counts as never paid for sending texts and invitations and for the /setup wording; the setup fee is still charged once per business (Q113 holds the owner question). A refund that is still pending already counts as refunded, so the rare refund that later fails must be caught by hand.
 - Voiding a canceled trial's open trial-end invoice (Q99) also forgives month 1 and any trial overage on it (the `overage_not_billed` alert shows it); the test-clock run must confirm what state that invoice is in (open or draft) when a trial is canceled.
 - Before applying migration 20261218090000 on any hosted database, run the read-only check `select p.id from billing_payments p join tenants t on t.id = p.tenant_id where t.signed_up_by is not null and p.amount_captured_cents = 0;` and expect 0 rows.
+
+### Deleting a closed business (Q173)
+Our privacy page says: call records, transcripts and recordings are deleted within 30 days after the account closes, or sooner on a written request. Day 0 is the end of the paid period, or the day the request arrives if that is earlier.
+
+**Ruling, 2026-12-26.** The database refuses to delete a business or a person who has audit rows, and it stays that way: `audit_log` is append-only. We empty the business and make it anonymous instead. The reasons and the exact table groups are in `factory/briefs/2026-12-26-q173/decision.md`.
+- Removed: everything a caller said or gave us, customers, jobs, visits, notes, texts, knowledge, prices, team, invitations, phone numbers, calendar tokens, recordings. Calls that billing points at stay as blank rows (time and length only).
+- Kept: audit rows (ids, codes and field names, no typed text), billing, usage and refund rows, and the ids of deleted conversations, so that a late webhook cannot bring a call back.
+- Never switch off the audit trigger, delete audit rows, or delete the `tenants` row or a person's `auth.users` row by hand.
+
+**Not possible yet:** steps 7 and 8 need the function of Q190, which is not built. Do not write SQL by hand for a real business. If a request arrives first, do steps 1 to 6 and tell the lead the same day: Q190 then has to be built, reviewed and on production before day 30.
+
+1. Check who asks: answer only to the address the owner signs in with, and ask them to confirm there. Write down the business id, day 0 and day 30, not the reason or any caller data.
+2. The owner exports calls and customers (CSV) if they want them. After step 7 nothing can be brought back.
+3. Restore the original call routing and test it with a call (carrier forwarding off first). Then cancel in Stripe at period end and settle refunds and disputes. Do not go on to step 5 while a refund or a dispute is open, because the calls are its evidence.
+4. When the paid period is over: have the owner disconnect Google Calendar (Settings; events already on their calendar are theirs and stay), then suspend the business in `/admin`, disable its agent at Phonic and take the number off it.
+5. Delete each conversation of the business at Phonic (`DELETE /v1/conversations/{id}`; audio and transcript, cannot be undone). The ids are `calls.provider_conversation_id`, `deleted_conversations` and `service_held_calls` of this business. Do this before step 7 and keep the list until step 9: later the ids of calls we did not keep are gone. A 409 means the call is still running; a 404 means it is already gone.
+6. Delete the folder named after the business id in the `recordings` bucket. Database backups never held these files.
+7. Database: run the Q190 function for this business id, first as a count, then for real.
+8. People who belong to no other business and are not oiee staff: the account is made anonymous and can no longer sign in (Q190). It is not deleted, because their audit rows point at it. A person with another business keeps their account.
+9. Check: the count of step 7 is zero, the bucket folder is empty, and three conversations from the list answer at Phonic with `deletion_info` filled or 404. Then write to the owner what was deleted and what is kept, and destroy the list.
+
+Copies we do not control row by row: a database backup still holds the business until it ages out of the plan's backup window. After any restore, run steps 7 and 8 again for every business closed since that backup. Stripe keeps invoices and the customer record, and Twilio, Resend and Google keep their own logs; what we must ask them to delete is on the lawyer list (Q190).
 
 ### Platform billing alerts by email (Q15)
 - Alerts for the platform admin (a payment that duplicates a subscription, a failed or proposed refund, an overage not billed, a stopped billing job, a lapsed subscription) have no in-app channel, so they are recorded as `billing_alerts` rows with `delivered_at` null. Every 15 minutes the billing job emails up to 20 such rows to one address and marks each delivered once Resend answers `sent`. The hourly reconcile job does the same after its sweep, because it is the one that raises `billing_job_stale`: a dead billing job can only be mailed from there.
