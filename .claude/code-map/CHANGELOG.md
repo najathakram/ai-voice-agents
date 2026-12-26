@@ -1,6 +1,8 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
 - **2026-12-25** Q121 (task/q121): the site contact block states the approved reply time; text and one browser test only, no map file changed.
+- **2026-12-26** Q181 (fix/q181-site-motion): the home page keeps its place on reload (`sessionStorage` `oiee-site-y`), prints whole, and shows all six step pictures when its script fails (`site-motion.tsx`, `.module.css`).
+- **2026-12-25** Q182 (fix/q182-contact-links): the contact box is outlined after a link to it and its address can be copied (`copy-email.tsx`). Q169 (PR 226): home page pictures and GSAP motion (`site-motion.tsx`, `pictures.tsx`, `app-picture.tsx`), live on oiee.io.
 - **2026-12-25** Q180 (fix/q180-greeting-leftovers): draft saves send `baseId`, the row the page showed, and an old page is refused as stale; a typed question survives another save; publish texts name the greeting too. No migration.
 - **2026-12-25** Q150 part 1 (feat/q150-greeting): the Receptionist page always shows the greeting (`Wording`); `loadKnowledge` always returns `wording`, with `problems` maybe empty. Where emergencies go waits for P60.
 - **2026-12-25** Q178 (fix/q178-delete-gaps): the Phonic delete of a holding-line call is queued on its first reading once the safety alert is saved (two hours when partial); a call Phonic deleted for us no longer holds the reconcile cursor. No migration.
@@ -28,7 +30,5 @@
 - **2026-12-22** Q154 (fix/q154-natural-conversation): a more natural receptionist: how it talks and how it uses tool answers in the prompt, shorter caller lines, offered times said day by day, and the two Phonic speech flags on every webhook tool (compared at publish). Safety and recording words unchanged; booking stays off; releases published before this cannot be restored. No migration. receptionist.md.
 - **2026-12-22** Q149 (fix/q149-call-words-2): call words part 2: one order for a caller who wants a person; price lines read as sentences and promise no follow up; "weekend" is Saturday and Sunday; `check_availability` takes `time_from` and answers with `today`; tool descriptions agree with the prompt. Booking stays off; releases published before this cannot be restored. No migration. receptionist.md, scheduling.md.
 - **2026-12-22** P71 (docs/p71-production-runbook): docs/09-operations.md gains the ordered production setup, isolation check, live payments, bad-release, backup and monitoring text; docs/18 gates say how; `.env.example` names `TOKEN_ENCRYPTION_KEY` and the job secrets. No map file changed.
-- **2026-12-22** Q153 (fix/q153-billing-not-set-up): without Stripe both billing heartbeats say `not_configured`, not `ok`, so release-check's billing_jobs gate fails and /admin says why; `scripts/stripe-portal-config.mjs` takes a live key only with `--live`. No migration. billing.md, platform.md.
-- **2026-12-22** Q147 part 1 (fix/q147-danger-and-refusal-words): safety and recording wording in the compiled prompt (the danger rule comes first; urgent with nobody in danger connects or calls back; a first "no" is asked about); more refusal and not-moving phrases; demo greeting and emergency words. Fixed lines and tools unchanged; a published receptionist changes on its next publish. No migration. receptionist.md, core.md, ops.md.
 
 Older entries: `git log -- .claude/code-map`
