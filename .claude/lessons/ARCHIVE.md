@@ -450,3 +450,11 @@ Archived 2026-12-25 (records through PR 235): L-113 (0 citations outside the reg
 - Root cause: only a refusal was handled, not a thrown request.
 - Lesson: a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
 - Guard: the "Q160" e2e tests (calls, measurement, settings-scheduling).
+
+Archived 2026-12-26 (records through PR 244): L-112 (0 citations outside the register), for L-118.
+
+## L-112 domain: a rule kept in app and database is compared by one test
+- Symptom: the screen offered free times the database would refuse (PR 194).
+- Root cause: the same rule was written twice with different answers.
+- Lesson: a rule kept in both app and database needs one test through the real write path comparing both answers.
+- Guard: the integration test comparing free times with what the database accepts, and pgTAP 005.

@@ -3,8 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import type { NormalizedCallEvent } from "./types";
 
-/** Q185: stored as the call-back reason, and shown to the owner in front of the summary. */
-export const UNCONFIRMED_BOOKING = "The receptionist said a visit was booked, but none is confirmed. Call back to set it up.";
+/** Q185: stored as the call-back reason, and shown to the owner in front of the summary. Q186: stays true when the calendar confirms later. */
+export const UNCONFIRMED_BOOKING = "The receptionist said a visit was booked, but none was confirmed when the call ended. Check Appointments, and call back if it is missing.";
 
 const VISIT = "(visit|appointment|booking|estimate|inspection|consultation)";
 const ES_VISIT = "(visita|cita)";
