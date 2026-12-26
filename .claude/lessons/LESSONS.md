@@ -227,12 +227,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: an expired lease that ends in a final state drops work silently; send again wherever an idempotency key makes that safe.
 - Guard: the integration and pgTAP cases of PR 197.
 
-## L-112 domain: a rule kept in app and database is compared by one test
-- Symptom: the screen offered free times the database would refuse (PR 194).
-- Root cause: the same rule was written twice with different answers.
-- Lesson: a rule kept in both app and database needs one test through the real write path comparing both answers.
-- Guard: the integration test comparing free times with what the database accepts, and pgTAP 005.
-
 ## L-114 domain: a check that decides about money sits in the writing statement
 - Symptom: a wrong setup amount was recorded as eligible and held only by a second call (PR 173, PR 174).
 - Root cause: the check and the write were two steps.
@@ -256,3 +250,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the save sent fields nobody had edited, and compared a revision number that starts again at 1 in every new draft.
 - Lesson: a save sends the id and revision of the row the page showed and only the edited fields; anything else is refused as stale and the typed text stays.
 - Guard: tests/unit/failed-saves.test.ts and tests/integration/agent-screen.test.ts.
+
+## L-118 domain: an extra check on a retried job must not be able to stop the job
+- Symptom: in review, a new after-call check (Q185) could fail on a long callback reason until the row was given up, losing the callback, contact and recording steps after it.
+- Root cause: the text it wrote could pass the 300 character limit of the function it called, and any error in it failed the whole row.
+- Lesson: an extra check in a retried job is tested with input at the called function's limit, and on the last try it is logged and skipped so the steps after it still run.
+- Guard: tests/unit/process-dispatch.test.ts and tests/unit/booking-claim.test.ts.
