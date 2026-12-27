@@ -13,8 +13,8 @@ import (no route yet), so its assertions were not seen failing one by one.
 - Not run (no local database): integration tests and pgTAP 059. CI must run them.
 
 ## Changed
-- New: src/app/api/tools/text_consent/route.ts, supabase/migrations/20261224000000_q54_text_consent_tool.sql,
-  supabase/tests/database/059_q54_text_consent_tool.test.sql, tests/unit/text-consent.test.ts
+- New: src/app/api/tools/text_consent/route.ts, supabase/migrations/20261227000000_q54_text_consent_tool.sql,
+  supabase/tests/database/060_q54_text_consent_tool.test.sql, tests/unit/text-consent.test.ts
 - src: book_visit/route.ts, receptionist/{compile,skills,tool-names,types}.ts, texts/consent-script.ts
 - docs: agent/receptionist-prompt.v2.draft.md, agent/tools.v1.draft.json, 12-agent.md (one line, not in the brief)
 - tests: unit compile, connect-agent, phonic-tool-contract, tool-names; integration connect-agent, voice-booking

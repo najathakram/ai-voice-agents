@@ -404,7 +404,7 @@ export async function stepSubmit(deps: RefundDeps, summary: RefundSummary): Prom
         await hold(deps, row, "already_refunded", summary);
         continue;
       }
-      if (charge.disputed || pay.disputed) {
+      if (charge.disputed || pay.disputed || (await stripe.charges.hasDispute(charge.id))) {
         await hold(deps, row, "disputed", summary);
         continue;
       }

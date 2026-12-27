@@ -320,11 +320,10 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
           ),
         ),
       createForPrice: (params, key) =>
-        call(async () =>
-          mapInvoiceItem(
-            await stripe.invoiceItems.create(toPriceInvoiceItemCreateParams(params), { idempotencyKey: key.idempotencyKey }),
-          ),
-        ),
+        call(async () => {
+          const made = await stripe.invoiceItems.create(toPriceInvoiceItemCreateParams(params), { idempotencyKey: key.idempotencyKey });
+          return { ...mapInvoiceItem(made), ...(made.lastResponse.headers["idempotent-replayed"] === "true" ? { replayed: true } : {}) };
+        }),
       list: ({ customerId, pending }) =>
         call(async () => {
           const all = await stripe.invoiceItems
@@ -355,6 +354,7 @@ export function createStripeBilling(secretKey: string, httpClient?: NonNullable<
           const list = await stripe.charges.list({ payment_intent: paymentIntentId, limit: LIST_LIMIT });
           return list.data.map(mapCharge);
         }),
+      hasDispute: (chargeId) => call(async () => (await stripe.disputes.list({ charge: chargeId, limit: 1 })).data.length > 0),
     },
   };
 }

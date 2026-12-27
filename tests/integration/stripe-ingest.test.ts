@@ -41,7 +41,7 @@ const world = {
 hoisted.stripe = createStrictStripeFake({
   subscriptions: { retrieve: async (id: string) => world.subs.get(id) as StripeSubscription },
   invoices: { retrieve: async (id: string) => world.invoices.get(id) as StripeInvoice },
-  charges: { retrieve: async (id: string) => world.charges.get(id) as StripeCharge },
+  charges: { retrieve: async (id: string) => world.charges.get(id) as StripeCharge, hasDispute: async () => false },
 }).stripe;
 
 const id = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, "").slice(0, 14)}`;

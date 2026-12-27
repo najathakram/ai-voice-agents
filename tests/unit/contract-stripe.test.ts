@@ -10,7 +10,7 @@ const fx = (name: string) => contractFixture<Record<string, unknown>>("stripe", 
 const json = (body: unknown, status = 200) => ({ status, body: JSON.stringify(body) });
 
 /** Real stripe-node, with the network replaced: it builds the request and parses the answer as it will in production. */
-function adapter(routes: Record<string, () => { status: number; body: string }>) {
+function adapter(routes: Record<string, () => { status: number; body: string; headers?: Record<string, string> }>) {
   const seen: Array<{ method: string; path: string; query: URLSearchParams; body: string }> = [];
   const fetchStub = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const u = new URL(String(input));
@@ -18,7 +18,7 @@ function adapter(routes: Record<string, () => { status: number; body: string }>)
     const route = routes[`${init?.method} ${u.pathname}`];
     if (!route) throw new Error(`unrouted ${init?.method} ${u.pathname}`);
     const r = route();
-    return new Response(r.body, { status: r.status, headers: { "Content-Type": "application/json", "Request-Id": "req_synthetic" } });
+    return new Response(r.body, { status: r.status, headers: { "Content-Type": "application/json", "Request-Id": "req_synthetic", ...r.headers } });
   }) as typeof fetch;
   return { stripe: createStripeBilling("sk_test_synthetic", Stripe.createFetchHttpClient(fetchStub)), seen };
 }
@@ -142,6 +142,7 @@ describe("Stripe adapter reads the official object shapes", () => {
       "GET /v1/refunds": () => json(list([refund])),
       [`GET /v1/charges/${charge.id}`]: () => json(charge),
       "GET /v1/charges": () => json(list([charge])),
+      "GET /v1/disputes": () => json(list([fx("dispute")])),
       "POST /v1/invoiceitems": () => json(item),
       "GET /v1/invoiceitems": () => json(list([item])),
       "POST /v1/checkout/sessions": () => json(session),
@@ -171,6 +172,8 @@ describe("Stripe adapter reads the official object shapes", () => {
       customerId: customer,
     });
     expect((await stripe.charges.listForPaymentIntent("pi_1"))[0]!.id).toBe(charge.id);
+    expect(await stripe.charges.hasDispute("ch_1")).toBe(true);
+    expect(seen.at(-1)!.query).toContainEqual(["charge", "ch_1"]);
     expect(await stripe.invoiceItems.create({ customerId: customer, subscriptionId: subId, amountCents: 1000, currency: "usd", description: "d", metadata: { a: "b" } }, key)).toEqual({
       id: item.id,
       customerId: customer,
@@ -214,6 +217,16 @@ describe("Stripe adapter reads the official object shapes", () => {
     expect(body).toContain(`metadata[setup_for_subscription]=${subId}`);
     expect(body).not.toContain("amount=");
     expect((await stripe.invoiceItems.list({ customerId: customer })).map((i) => i.id)).toEqual(["ii_page1", "ii_page2"]);
+  });
+
+  it("Q142: a setup item answered from Stripe's key memory (Idempotent-Replayed) is marked, a fresh one is not", async () => {
+    let calls = 0;
+    const { stripe } = adapter({
+      "POST /v1/invoiceitems": () => ({ ...json(fx("invoice-item")), ...(calls++ === 0 ? {} : { headers: { "Idempotent-Replayed": "true" } }) }),
+    });
+    const params = { customerId: customer, subscriptionId: subId, priceId: "price_setup", metadata: {} };
+    expect(await stripe.invoiceItems.createForPrice(params, { idempotencyKey: "k1" })).not.toHaveProperty("replayed");
+    expect(await stripe.invoiceItems.createForPrice(params, { idempotencyKey: "k1" })).toMatchObject({ replayed: true });
   });
 
   it("Q129/Q130: Checkout puts metadata on the subscription, and it is read back from the subscription and the invoice, with each line's invoice item", async () => {

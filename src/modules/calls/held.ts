@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createBillingNotifier } from "@/modules/billing/notifier";
 import { isInService } from "@/modules/billing/service-state";
 import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { COPY_JOB_EVENT_TYPE } from "./recording-copy";
@@ -7,27 +8,44 @@ import type { RefusalSource } from "./refusal-words";
 
 /** Q124: the delete waits out the settle window, so a delivery already under way has written what it was going to. */
 const DELETE_DELAY_MS = 15 * 60_000;
+/** Q178: after a partial reading the repair pass looks again (a call over an hour old) for safety words, so the delete waits for it. */
+const PARTIAL_DELETE_DELAY_MS = 2 * 60 * 60_000;
 
 /**
- * Asks Phonic to delete its copy of a call we hold no row for, through the recording job's delete (Q88): its queue, retries
- * and alert. Ids only, one row per conversation. The job reads again what we hold before it deletes (recording-copy.ts).
- * Two callers: a counted call (Q124), and a refused call the owner deleted before it was stored (Q135), which carries
- * `refused`, as nothing we keep will say so later.
+ * Asks Phonic to delete its copy of a call, through the recording job's delete (Q88): its queue, retries and alert. Ids only,
+ * one row per conversation. Two callers hold no row, so the job reads again what we hold before it deletes (recording-copy.ts):
+ * a counted call (Q124), and a refused call the owner deleted before it was stored (Q135), which carries `refused`, as nothing
+ * we keep will say so later. The third names its row in `call` (Q137, a holding-line call in service): deleted without that
+ * check, under the key a refusal uses (trigger calls_forget_refused), so the two ask once.
  */
-export async function queuePhonicDelete(db: SupabaseClient, tenantId: string, conversationId: string, refused?: RefusalSource): Promise<void> {
+export async function queuePhonicDelete(db: SupabaseClient, tenantId: string, conversationId: string, refused?: RefusalSource, call?: { id: string; full: boolean }): Promise<void> {
   const { error } = await db.from("webhook_inbox").upsert(
     {
       provider: "phonic",
-      dedupe_key: `recording.unkept:${conversationId}`,
+      dedupe_key: `recording.${call ? "forget" : "unkept"}:${conversationId}`,
       event_type: COPY_JOB_EVENT_TYPE,
       lane: "job",
       max_attempts: 50,
-      next_attempt_at: new Date(Date.now() + DELETE_DELAY_MS).toISOString(),
-      payload: { tenant_id: tenantId, conversation_id: conversationId, forget: true, ...(refused ? { refused } : {}) },
+      next_attempt_at: new Date(Date.now() + (call?.full === false ? PARTIAL_DELETE_DELAY_MS : DELETE_DELAY_MS)).toISOString(),
+      payload: { tenant_id: tenantId, conversation_id: conversationId, forget: true, ...(refused ? { refused } : {}), ...(call ? { call_id: call.id } : {}) },
     },
     { onConflict: "provider,dedupe_key", ignoreDuplicates: true },
   );
   if (error) throw new Error("provider_delete_queue_failed");
+}
+
+/**
+ * Q135: the staff mail for a dead row with a business names no conversation, so a refusal reaches them here: the alert of a refusal
+ * that may not be saved, one per conversation. Never throws. Ids only.
+ */
+export async function tellRefusal(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
+  const result = await createBillingNotifier(db).notify({
+    kind: "recording_refusal_not_saved",
+    tenantId,
+    subjectId: null,
+    dedupeKey: `recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 200),
+  });
+  if (result === "not_stored") console.error("recording_refusal_alert_failed", tenantId, conversationId);
 }
 
 /**

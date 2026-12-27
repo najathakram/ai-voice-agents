@@ -222,7 +222,7 @@ describe("submitting an approved refund", () => {
   it("the amount is the recorded setup line after discount plus tax, never the plan's setup fee", async () => {
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: { list: async () => [], create: async () => refund({ id: "re_new" }) },
     });
     const { d } = deps(s.store, fake.stripe, SETTLED);
@@ -246,7 +246,7 @@ describe("submitting an approved refund", () => {
     const s = makeStore([row()]);
     const order: string[] = [];
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: {
         list: async () => {
           order.push("list");
@@ -277,7 +277,7 @@ describe("submitting an approved refund", () => {
       },
     };
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge({ amountRefundedCents: onStripe.length > 0 ? RECORDED : 0 }) },
+      charges: { retrieve: async () => charge({ amountRefundedCents: onStripe.length > 0 ? RECORDED : 0 }), hasDispute: async () => false },
       refunds: {
         list: async () => [...onStripe],
         create: async (p: { amountCents: number; metadata: Record<string, string> }) => {
@@ -303,7 +303,7 @@ describe("submitting an approved refund", () => {
     const s = makeStore([row()]);
     const onStripe: StripeRefund[] = [refund({ id: "re_r1", status: "failed", failureReason: "expired_or_canceled_card" })];
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() }, // a failed refund is not counted in amount_refunded
+      charges: { retrieve: async () => charge(), hasDispute: async () => false }, // a failed refund is not counted in amount_refunded
       refunds: {
         list: async () => [...onStripe],
         create: async (p: { amountCents: number; metadata: Record<string, string> }) => {
@@ -327,7 +327,7 @@ describe("submitting an approved refund", () => {
     expect(refundIdempotencyKey(R1, 0)).toBe(`d4:${R1}:0`);
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: {
         list: async () => [
           refund({ id: "re_a", status: "failed" }),
@@ -345,7 +345,7 @@ describe("submitting an approved refund", () => {
   it.each(["pending", "requires_action", "succeeded"])("a %s refund with our row id is still adopted", async (status) => {
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: { list: async () => [refund({ id: "re_live", status })] },
     });
     await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
@@ -356,7 +356,7 @@ describe("submitting an approved refund", () => {
   it("a refund that belongs to someone else's row is not adopted", async () => {
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: { list: async () => [refund({ id: "re_other", metadata: { refund_row_id: "someone-else" } })], create: async () => refund({ id: "re_mine" }) },
     });
     await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
@@ -367,7 +367,7 @@ describe("submitting an approved refund", () => {
   it("amount_refunded > 0 holds the row and creates nothing", async () => {
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge({ amountRefundedCents: 100 }) },
+      charges: { retrieve: async () => charge({ amountRefundedCents: 100 }), hasDispute: async () => false },
       refunds: { list: async () => [] },
     });
     const { d, notifier } = deps(s.store, fake.stripe, SETTLED);
@@ -386,7 +386,7 @@ describe("submitting an approved refund", () => {
     // Held as setup_line_missing, a platform admin released it with their own amount: 12,345.
     const s = makeStore([row({ amountCents: 12_345, amountSource: "admin" }, { setupLineCents: null, setupTaxCents: 0 })]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: { list: async () => [], create: async () => refund({ id: "re_admin", amountCents: 12_345 }) },
     });
     const summary = emptyRefundSummary();
@@ -401,7 +401,7 @@ describe("submitting an approved refund", () => {
   it("an admin amount that does not match the recorded setup line is still sent: the invoice checks are not applied again", async () => {
     const s = makeStore([row({ amountCents: 5_000, amountSource: "admin" })]); // recorded line plus tax is 31,450
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: { list: async () => [], create: async () => refund({ id: "re_admin", amountCents: 5_000 }) },
     });
     await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
@@ -417,7 +417,7 @@ describe("submitting an approved refund", () => {
   ] as const)("an admin released row still holds on %s", async (_name, over, reason) => {
     const s = makeStore([row({ amountCents: 12_345, amountSource: "admin" }, { setupLineCents: null })]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge(over) },
+      charges: { retrieve: async () => charge(over), hasDispute: async () => false },
       refunds: { list: async () => [] },
     });
     await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
@@ -427,16 +427,20 @@ describe("submitting an approved refund", () => {
 
   it("a row from the invoice (setup_line) keeps the old checks: a missing setup line still holds", async () => {
     const s = makeStore([row({ amountSource: "setup_line" }, { setupLineCents: null })]);
-    const fake = createStrictStripeFake({ charges: { retrieve: async () => charge() }, refunds: { list: async () => [] } });
+    const fake = createStrictStripeFake({ charges: { retrieve: async () => charge(), hasDispute: async () => false }, refunds: { list: async () => [] } });
     await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
     expect(s.transitions[0]).toMatchObject({ to: "held", holdReason: "setup_line_missing" });
   });
 
   it("a dispute holds the row, on Stripe's word or on ours", async () => {
-    for (const scenario of [{ chargeDisputed: true, rowDisputed: false }, { chargeDisputed: false, rowDisputed: true }]) {
+    for (const scenario of [
+      { chargeDisputed: true, rowDisputed: false, listed: false },
+      { chargeDisputed: false, rowDisputed: true, listed: false },
+      { chargeDisputed: false, rowDisputed: false, listed: true }, // an inquiry, or a mark that was missed (Q144)
+    ]) {
       const s = makeStore([row({}, { disputed: scenario.rowDisputed })]);
       const fake = createStrictStripeFake({
-        charges: { retrieve: async () => charge({ disputed: scenario.chargeDisputed }) },
+        charges: { retrieve: async () => charge({ disputed: scenario.chargeDisputed }), hasDispute: async () => scenario.listed },
         refunds: { list: async () => [] },
       });
       await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
@@ -448,7 +452,7 @@ describe("submitting an approved refund", () => {
   it("an amount over what is left on the charge holds the row", async () => {
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge({ amountCapturedCents: RECORDED - 1 }) },
+      charges: { retrieve: async () => charge({ amountCapturedCents: RECORDED - 1 }), hasDispute: async () => false },
       refunds: { list: async () => [] },
     });
     await stepSubmit(deps(s.store, fake.stripe, SETTLED).d, emptyRefundSummary());
@@ -457,11 +461,11 @@ describe("submitting an approved refund", () => {
 
   it("holds when the recorded parts disagree with the row's amount, or the setup line was never found", async () => {
     const mismatch = makeStore([row({ amountCents: RECORDED + 1 })]);
-    const fake = createStrictStripeFake({ charges: { retrieve: async () => charge() }, refunds: { list: async () => [] } });
+    const fake = createStrictStripeFake({ charges: { retrieve: async () => charge(), hasDispute: async () => false }, refunds: { list: async () => [] } });
     await stepSubmit(deps(mismatch.store, fake.stripe, SETTLED).d, emptyRefundSummary());
     expect(mismatch.transitions[0]).toMatchObject({ to: "held", holdReason: "setup_mismatch" });
     const missing = makeStore([row({}, { setupLineCents: null })]);
-    const fake2 = createStrictStripeFake({ charges: { retrieve: async () => charge() }, refunds: { list: async () => [] } });
+    const fake2 = createStrictStripeFake({ charges: { retrieve: async () => charge(), hasDispute: async () => false }, refunds: { list: async () => [] } });
     await stepSubmit(deps(missing.store, fake2.stripe, SETTLED).d, emptyRefundSummary());
     expect(missing.transitions[0]).toMatchObject({ to: "held", holdReason: "setup_line_missing" });
     expect(fake2.callsOf("refunds.create")).toHaveLength(0);
@@ -473,7 +477,7 @@ describe("submitting an approved refund", () => {
     await stepSubmit(deps(noCharge.store, fake.stripe, SETTLED).d, emptyRefundSummary());
     expect(noCharge.transitions[0]).toMatchObject({ to: "held", holdReason: "charge_missing" });
     const currency = makeStore([row()]);
-    const fake2 = createStrictStripeFake({ charges: { retrieve: async () => charge({ currency: "eur" }) }, refunds: { list: async () => [] } });
+    const fake2 = createStrictStripeFake({ charges: { retrieve: async () => charge({ currency: "eur" }), hasDispute: async () => false }, refunds: { list: async () => [] } });
     await stepSubmit(deps(currency.store, fake2.stripe, SETTLED).d, emptyRefundSummary());
     expect(currency.transitions[0]).toMatchObject({ to: "held", holdReason: "setup_mismatch" });
   });
@@ -499,7 +503,7 @@ describe("submitting an approved refund", () => {
   it("a Stripe failure on create leaves the row approved (the next run looks first), counted once", async () => {
     const s = makeStore([row()]);
     const fake = createStrictStripeFake({
-      charges: { retrieve: async () => charge() },
+      charges: { retrieve: async () => charge(), hasDispute: async () => false },
       refunds: { list: async () => [], create: async () => { throw new StripeApiError("api_connection", 502); } },
     });
     const summary = emptyRefundSummary();

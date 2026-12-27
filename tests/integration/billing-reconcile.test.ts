@@ -119,7 +119,7 @@ describe("billing reconcile", () => {
         list: async (q: { customerId: string }) => (q.customerId === customerId ? [invoice] : []),
         retrieve: async () => invoice,
       },
-      charges: { retrieve: async () => charge },
+      charges: { retrieve: async () => charge, hasDispute: async () => false },
     });
 
     // No webhook ever arrived: no subscription row, no payment, no D4 row.

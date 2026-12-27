@@ -43,12 +43,14 @@ jobs:
           pnpm typecheck
           pnpm test
           pnpm check:docs
-      - &ports
-        name: Keep the Supabase ports out of the range used for outgoing connections
-        run: sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
       - &supabase
         name: Start local Supabase (synthetic data only)
-        run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
+        # 543xx is inside Linux's range for outgoing connections (32768 to 60999), where the runner's own connection
+        # sometimes holds a port before our first step. CI uses 243xx in its own copy of the config; local stays 543xx.
+        run: |
+          sed -i 's/port": 543/port": 243/' supabase/config.jsonc
+          echo "MAILPIT_URL=http://127.0.0.1:24324" >> "$GITHUB_ENV"
+          pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
       - &localenv
         name: Write .env.local for the local stack
         run: node scripts/write-local-env.mjs
@@ -69,7 +71,6 @@ jobs:
       - *pnpm
       - *node
       - *install
-      - *ports
       - *supabase
       - *localenv
       - name: Integration (local Supabase)
@@ -118,7 +119,6 @@ jobs:
       - *pnpm
       - *node
       - *install
-      - *ports
       - *supabase
       - *localenv
       - name: Build

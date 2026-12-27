@@ -3,7 +3,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PhonicClient, PhonicConversation } from "@/integrations/phonic/client";
 import { normalizePhonicEvent } from "@/integrations/phonic/normalize";
 import { RECONCILED_EVENT_TYPE, buildReconciledPayload } from "@/integrations/phonic/reconciled";
-import { holdCallIfOutOfService, queuePhonicDelete } from "./held";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
+import { SERVICE_RPC } from "@/modules/receptionist/types";
+import { holdCallIfOutOfService, queuePhonicDelete, tellRefusal } from "./held";
 import { scrubSecrets } from "./ingest";
 import { refusalSource, type RefusalSource } from "./refusal-words";
 
@@ -20,6 +22,8 @@ import { refusalSource, type RefusalSource } from "./refusal-words";
  *    fills what we did not have. Insert-if-absent only, so nothing here revives a dead row.
  *  - A conversation not settled yet (not ended, or ended under 15 minutes ago) is parked as a lane `job` recheck row.
  *  - A repair pass looks once at calls that never got a full snapshot.
+ *  - Phonic writes the summary shortly after hang-up (Q176): a call we hold without one gets it from a later reading.
+ *  - A refusal of the recording that only a later reading shows is saved on the call we hold (Q177).
  *
  * Twilio is LATER (no verified Calls list contract). Nothing here proves a call was not lost before Phonic saw it.
  */
@@ -75,13 +79,20 @@ export interface ReconcileStore {
   mappedAgents(): Promise<Array<{ projectId: string; projectName?: string | null; providerAgentId: string }>>;
   getState(projectId: string): Promise<SyncState | null>;
   saveState(projectId: string, state: SyncState, result: string, unmapped?: number): Promise<void>;
-  /** One call we already hold for this project's agents that started in the window, or null (a sanity check on a listing). */
+  /**
+   * One call we already hold for this project's agents that started in the window, or null (a sanity check on a listing).
+   * Not one Phonic has deleted for us (Q178): it may be missing from the listing while GET still answers for it.
+   */
   heldInSlice(projectId: string, from: Date, to: Date): Promise<string | null>;
   /**
    * True when there is nothing to store: we hold it, it was deleted, or it is an out of service business's holding-line call
    * (Q104: counted). `read` is what the listed conversation shows, for a deleted one (Q135).
    */
   hasFullCall(conversationId: string, providerAgentId?: string, greeting?: string | null, read?: { refused: RefusalSource | null; settled: boolean }): Promise<boolean>;
+  /** Stores the summary only on this agent's business's call that has none, is not refused and is not deleted. */
+  fillSummary(conversationId: string, providerAgentId: string, summary: string): Promise<void>;
+  /** Q177: saves the refusal on this agent's business's call that is not marked refused and not deleted. Throws when it could not. */
+  saveRefusal(conversationId: string, providerAgentId: string, source: RefusalSource): Promise<void>;
   enqueueIfAbsent(row: QueueRow): Promise<"inserted" | "exists">;
   claimRechecks(limit: number, leaseSeconds: number): Promise<RecheckJob[]>;
   settleRecheck(job: RecheckJob, outcome: { done: true } | { done: false; error: string; permanent?: boolean }): Promise<void>;
@@ -174,8 +185,23 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
     const isMapped = (agentId: string | undefined, projectId: string | undefined) =>
       Boolean(agentId && projectId && byProject.get(projectId)?.has(agentId));
 
+    async function park(conversation: PhonicConversation, now: Date): Promise<void> {
+      const parked = await store.enqueueIfAbsent({
+        dedupeKey: `${RECHECK_KEY_PREFIX}${conversation.id}`,
+        eventType: RECHECK_EVENT_TYPE,
+        payload: { conversation_id: conversation.id },
+        lane: "job",
+        delaySeconds: settleDelaySeconds(conversation, now),
+      });
+      if (parked === "inserted") {
+        result.parked += 1;
+        result.inserted += 1;
+        budget.left -= 1;
+      }
+    }
+
     /** Writes one conversation as a `conversation.reconciled` row if it is settled, else parks a recheck. */
-    async function place(conversation: PhonicConversation, now: Date): Promise<void> {
+    async function place(conversation: PhonicConversation, now: Date, pass: "recheck" | "listing"): Promise<void> {
       if (!isMapped(conversation.agent?.id, conversation.project?.id)) {
         result.unmapped += 1;
         return;
@@ -186,21 +212,26 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
       };
       if (await store.hasFullCall(conversation.id, conversation.agent?.id, conversation.welcome_message, read)) {
         result.alreadyHave += 1;
+        if (read.refused) {
+          try {
+            await store.saveRefusal(conversation.id, conversation.agent!.id, read.refused);
+          } catch (error) {
+            if (pass === "recheck") throw error; // its own row is retried
+            // A recheck retries it, so one call never holds up the listing for every business of the project.
+            result.errors += 1;
+            await park(conversation, now);
+          }
+          return;
+        }
+        const summary = conversation.summary?.trim();
+        // Q137: a holding-line call is kept without one.
+        if (summary && conversation.welcome_message !== HOLDING_GREETING) await store.fillSummary(conversation.id, conversation.agent!.id, summary);
+        // A slice is read once: better words (a late no, Q177) or a summary are read again, once, when the call has settled.
+        if (!read.settled) await park(conversation, now);
         return;
       }
       if (!read.settled) {
-        const parked = await store.enqueueIfAbsent({
-          dedupeKey: `${RECHECK_KEY_PREFIX}${conversation.id}`,
-          eventType: RECHECK_EVENT_TYPE,
-          payload: { conversation_id: conversation.id },
-          lane: "job",
-          delaySeconds: settleDelaySeconds(conversation, now),
-        });
-        if (parked === "inserted") {
-          result.parked += 1;
-          result.inserted += 1;
-          budget.left -= 1;
-        }
+        await park(conversation, now);
         return;
       }
       const outcome = await store.enqueueIfAbsent({
@@ -236,7 +267,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
         continue;
       }
       try {
-        await place(got.data, clock());
+        await place(got.data, clock(), "recheck");
         await store.settleRecheck(job, { done: true });
       } catch {
         result.errors += 1;
@@ -302,7 +333,7 @@ export async function runReconcile(deps: ReconcileDeps, options: ReconcileOption
         try {
           for (const conversation of page.data.conversations) {
             if (conversation.project?.id === projectId) matched = true;
-            await place(conversation, clock());
+            await place(conversation, clock(), "listing");
           }
         } catch {
           // Part of the page may be stored; the keys make a second read of it harmless. The cursor stays.
@@ -398,6 +429,11 @@ function asDate(value: unknown): Date | null {
 
 export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
   const scope = (projectId: string) => `conversations:${projectId}`;
+  async function tenantOfAgent(providerAgentId: string): Promise<string | null> {
+    const { data, error } = await db.from("agents").select("tenant_id").eq("provider", "phonic").eq("provider_agent_id", providerAgentId).maybeSingle();
+    if (error) throw new Error("agents_lookup_failed");
+    return (data?.tenant_id as string | undefined) ?? null;
+  }
   return {
     async acquireLease(seconds) {
       const { data, error } = await db.rpc("job_lease_acquire_service", { p_name: LEASE_NAME, p_seconds: seconds });
@@ -443,9 +479,14 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
         .in("agent_id", ids)
         .gte("started_at", from.toISOString())
         .lte("started_at", to.toISOString())
-        .limit(1);
+        .limit(50);
       if (error) throw new Error("call_count_failed");
-      return (held?.[0]?.provider_conversation_id as string | undefined) ?? null;
+      const forgetKeys = (held ?? []).map((c) => `recording.forget:${c.provider_conversation_id}`);
+      if (forgetKeys.length === 0) return null;
+      const { data: deleted, error: deletedError } = await db.from("webhook_inbox").select("dedupe_key").eq("provider", "phonic").eq("state", "processed").in("dedupe_key", forgetKeys);
+      if (deletedError) throw new Error("deleted_lookup_failed");
+      const left = forgetKeys.find((key) => !deleted?.some((d) => d.dedupe_key === key));
+      return left?.slice("recording.forget:".length) ?? null;
     },
     async saveState(projectId, state, result, unmapped) {
       const { error } = await db.from("provider_sync_state").upsert(
@@ -491,6 +532,45 @@ export function supabaseReconcileStore(db: SupabaseClient): ReconcileStore {
         .maybeSingle();
       if (error) throw new Error("call_lookup_failed");
       return Boolean(data) || holdCallIfOutOfService(db, { conversationId, providerAgentId, greeting });
+    },
+    async fillSummary(conversationId, providerAgentId, summary) {
+      const tenantId = await tenantOfAgent(providerAgentId);
+      if (!tenantId) return;
+      // One statement, so a refusal or a delete that lands first wins (the calls_keep_refusal trigger backs it up).
+      const { error } = await db
+        .from("calls")
+        .update({ summary: scrubSecrets(summary) as string })
+        .eq("tenant_id", tenantId)
+        .eq("provider", "phonic")
+        .eq("provider_conversation_id", conversationId)
+        .is("summary", null)
+        .neq("consent_state", "refused")
+        .neq("recording_state", "deleted");
+      if (error) throw new Error("summary_save_failed");
+    },
+    async saveRefusal(conversationId, providerAgentId, source) {
+      const tenantId = await tenantOfAgent(providerAgentId);
+      if (!tenantId) return;
+      // No row (held, deleted) and the blank row of a deleted call are left alone.
+      const { data: call, error } = await db
+        .from("calls")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .eq("provider", "phonic")
+        .eq("provider_conversation_id", conversationId)
+        .neq("consent_state", "refused")
+        .neq("recording_state", "deleted")
+        .maybeSingle();
+      if (error) throw new Error("call_lookup_failed");
+      if (!call) return;
+      const { error: refuseError } = await db.rpc(SERVICE_RPC.recordingRefuse, { p_tenant_id: tenantId, p_conversation_id: conversationId, p_source: source });
+      // Q135: deleted since the look above. Nothing is stored; Phonic's copy goes.
+      if (refuseError?.code === "P0005") return queuePhonicDelete(db, tenantId, conversationId, source);
+      if (refuseError) {
+        // A recheck that runs out of tries is dropped without a word, so staff are told now (once per conversation).
+        await tellRefusal(db, tenantId, conversationId);
+        throw new Error("recording_refuse_failed");
+      }
     },
     async enqueueIfAbsent(row) {
       const { data, error } = await db.rpc("inbox_enqueue_if_absent", {

@@ -140,7 +140,7 @@ export function CallDetailView({
                 <p className="text-sm text-muted-foreground">
                   {refused
                     ? "No transcript is kept because the caller declined recording."
-                    : call.hasFullSnapshot ? "The provider returned no transcript for this call." : "The transcript arrives when the call finishes processing."}
+                    : call.hasFullSnapshot ? "There is no transcript for this call." : "The transcript arrives when the call finishes processing."}
                 </p>
               ) : (
                 <ol className="flex flex-col gap-4" aria-label="Transcript">

@@ -227,4 +227,24 @@ describe("Phonic reconciliation (integration)", () => {
     expect(count).toBe(0);
     expect(await inbox(`recording.copy:${id}`)).toHaveLength(0);
   });
+
+  it("Q177: a no that only a later reading shows erases the words of the stored call and asks Phonic to delete it", async () => {
+    const id = conversationId();
+    const reading = conversation(id, { startedMinutesAgo: 40, endedMinutesAgo: 20 });
+    const phonic = new FakePhonic().add(reading);
+    await seedCursor(new Date(Date.now() - 45 * 60_000));
+    await reconcile(phonic);
+    await drain();
+    const turns = async (callId: string) => (await db.from("transcript_turns").select("seq", { count: "exact", head: true }).eq("call_id", callId)).count;
+    const stored = await callFor(id);
+    expect(stored).toMatchObject({ has_full_snapshot: true, consent_state: "unknown" });
+    expect(await turns(stored!.id)).toBe(2);
+
+    reading.items[1]!.post_call_transcript = "Please don't record me.";
+    await seedCursor(new Date(Date.now() - 45 * 60_000));
+    await reconcile(phonic);
+    expect(await callFor(id)).toMatchObject({ consent_state: "refused", summary: null, recording_state: "withheld" });
+    expect(await turns(stored!.id)).toBe(0);
+    expect(await inbox(`recording.forget:${id}`)).toHaveLength(1);
+  });
 });

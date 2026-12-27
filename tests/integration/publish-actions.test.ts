@@ -135,8 +135,10 @@ async function say(): Promise<string> {
   return ((await res.json()) as { say: string }).say;
 }
 async function setFacts(answer: string) {
-  const draft = (await db.from("knowledge_versions").select("revision").eq("tenant_id", t.tenantId).eq("status", "draft").maybeSingle()).data;
-  expect(await A.saveFaq({ tenantId: t.tenantId, id: "estimates", question: "Do you give free estimates?", answer, revision: (draft?.revision as number | undefined) ?? null })).toEqual({ ok: true });
+  const rows = (await db.from("knowledge_versions").select("id, status, revision").eq("tenant_id", t.tenantId).in("status", ["draft", "published"])).data!;
+  const draft = rows.find((r) => r.status === "draft");
+  const baseId = ((draft ?? rows[0])?.id as string | undefined) ?? null;
+  expect(await A.saveFaq({ tenantId: t.tenantId, id: "estimates", question: "Do you give free estimates?", answer, revision: (draft?.revision as number | undefined) ?? null, baseId })).toEqual({ ok: true });
   const d = (await db.from("knowledge_versions").select("id, revision").eq("tenant_id", t.tenantId).eq("status", "draft").single()).data!;
   expect(await A.publishKnowledge(t.tenantId, d.revision as number, d.id as string)).toEqual({ ok: true });
 }
@@ -352,7 +354,7 @@ describe("publish and roll back through the real actions", () => {
   });
 
   it("an answer with {{ is refused where it is typed", async () => {
-    expect(await A.saveFaq({ tenantId: t.tenantId, id: "x", question: "Hours?", answer: "Say {{system_time}}", revision: null })).toEqual({ ok: false, code: "braces" });
+    expect(await A.saveFaq({ tenantId: t.tenantId, id: "x", question: "Hours?", answer: "Say {{system_time}}", revision: null, baseId: null })).toEqual({ ok: false, code: "braces" });
   });
 });
 
@@ -419,7 +421,7 @@ describe("P60 live transfer, end to end", () => {
   });
 
   it("switched off after publishing: the page warns, shows unpublished changes, and Publish takes the tool off the agent", async () => {
-    expect((await owner.client.rpc("transfer_destination_set_active", { p_tenant_id: t.tenantId, p_id: (await db.from("transfer_destinations").select("id").eq("tenant_id", t.tenantId).eq("active", true).single()).data!.id, p_active: false })).error).toBeNull();
+    expect(await A.turnOffTransfer({ tenantId: t.tenantId, expectedPhone: CELL })).toEqual({ ok: true });
     expect(await view()).toMatchObject({ hasChanges: true });
     expect(await note()).toBe("Calls still transfer to Cell until you publish.");
     expect(phonic.agentTools).toContain(TN());

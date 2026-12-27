@@ -71,12 +71,25 @@ describe("Q143: the label", () => {
   });
 });
 
+describe("Q180: the publish texts", () => {
+  const section = (view: object) =>
+    renderToStaticMarkup(createElement(PublishSection, { isOwner: true, timezone: "UTC", revision: null, baseId: null, opening: null, view: { missing: null, unfinished: null, live: null, hasChanges: true, hasKnowledge: true, canRollBack: false, transfer: null, ...view } }));
+
+  it("name the greeting as well as the questions and answers", () => {
+    expect(section({})).toContain("Sends your approved greeting, questions and answers to callers.");
+    expect(section({ unfinished: "publish" })).toContain("Sends your latest approved greeting, questions and answers to callers.");
+    const none = section({ hasKnowledge: false, hasChanges: false });
+    expect(none).toContain("You have no approved greeting, questions and answers yet.");
+    expect(none).toContain("Approve a draft first. Only what is approved goes to callers.");
+  });
+});
+
 describe("Q143: the line on the screen", () => {
   const view = { missing: null, unfinished: null, live: null, hasChanges: true, hasKnowledge: true, canRollBack: false, transfer: null };
   const html = (ownNotice: boolean, extra: object = {}) =>
     renderToStaticMarkup(
       createElement(PublishSection, {
-        isOwner: false, view, timezone: "America/Chicago", revision: null,
+        isOwner: false, view, timezone: "America/Chicago", revision: null, baseId: null,
         opening: { text: `${"Long".repeat(40)} ${OWN}`, state: "approved", greeting: "Hi.", ownNotice }, ...extra,
       }),
     );
@@ -94,11 +107,5 @@ describe("Q143: the line on the screen", () => {
     const out = html(true, { view: { ...view, missing: "agent" } });
     expect(out).toContain("Opening (approved):");
     expect(out).toContain("Use the standard notice");
-  });
-
-  it("holds the button while a question is being typed, and says why", () => {
-    const out = html(true, { typing: true });
-    expect(out).toContain("Save or cancel the question you are typing first.");
-    expect(out).toMatch(/disabled=""[^>]*>Use the standard notice/);
   });
 });

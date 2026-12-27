@@ -56,9 +56,10 @@ export function unitPhrase(unit: PriceUnit, lang: Lang): string {
   return UNIT_PHRASE[unit][lang];
 }
 
-/** The approved price as one sentence, plus the assumptions sentence when there are any. */
+/** The approved price as one sentence naming the service, plus the assumptions sentence when there are any. */
 export function priceSentence(
   lang: Lang,
+  service: string,
   minCents: number,
   maxCents: number,
   unit: PriceUnit,
@@ -67,8 +68,8 @@ export function priceSentence(
   const u = unitPhrase(unit, lang);
   const main =
     minCents === maxCents
-      ? fill(FIXED_LINES.price_single[lang], { amount: moneyText(minCents, lang), unit: u })
-      : fill(FIXED_LINES.price_range[lang], { min: rangeLow(minCents, lang), max: moneyText(maxCents, lang), unit: u });
+      ? fill(FIXED_LINES.price_single[lang], { service, amount: moneyText(minCents, lang), unit: u })
+      : fill(FIXED_LINES.price_range[lang], { service, min: rangeLow(minCents, lang), max: moneyText(maxCents, lang), unit: u });
   if (!assumptions || assumptions.trim() === "") return main;
   const text = assumptions.trim().replace(/[.]+$/, "");
   return `${main} ${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
