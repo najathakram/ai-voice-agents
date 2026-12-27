@@ -265,14 +265,14 @@ describe("connectAgent", () => {
   });
 
   it.each([
-    ["of another type at our own address", { type: "custom_websocket", endpoint_url: `${BASE}/api/tools/book_visit` }],
-    ["at another address", { type: "custom_webhook", endpoint_url: "https://elsewhere.example.test/api/tools/book_visit" }],
+    ["of another type at our own address", { type: "custom_websocket", endpoint_url: `${BASE}/api/tools/text_consent` }],
+    ["at another address", { type: "custom_webhook", endpoint_url: "https://elsewhere.example.test/api/tools/text_consent" }],
   ])("a LAST tool %s refuses repair and connect before the revoke and before any tool write (Q94)", async (_what, held) => {
-    expect(TOOLS.at(-1)).toBe("book_visit");
+    expect(TOOLS.at(-1)).toBe("text_consent");
     const existingTools: Record<string, Record<string, unknown>> = Object.fromEntries(
       TOOLS.map((n) => [providerToolName(n, ROW_ID), { type: "custom_webhook", endpoint_url: `${BASE}/api/tools/${n}` }]),
     );
-    existingTools[providerToolName("book_visit", ROW_ID)] = held;
+    existingTools[providerToolName("text_consent", ROW_ID)] = held;
     const repair = world({ row: ACTIVE, existingTools });
     const repaired = await connectAgent(repair.deps, TENANT, null, { repair: true });
     const draft = world({ row: { ...ACTIVE, status: "draft" }, existingTools });

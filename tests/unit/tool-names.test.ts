@@ -40,7 +40,7 @@ describe("provider tool names", () => {
     expect(p.agent.system_prompt.match(new RegExp(`transfer_to_team_${SUFFIX}`, "g"))).toHaveLength(2);
   });
 
-  it("a compiled config (booking approved, so all eight tools) names no plain tool anywhere: not in the agent's list, the tools, or the prompt", () => {
+  it("a compiled config (booking approved, so all nine tools) names no plain tool anywhere: not in the agent's list, the tools, or the prompt", () => {
     const saved = { ...BOOKING_REVIEW };
     BOOKING_REVIEW.approvedBy = "owner";
     BOOKING_REVIEW.sha256 = sha256Hex(bookingCanonical());
@@ -57,10 +57,11 @@ describe("provider tool names", () => {
     expect(JSON.stringify(p.tools)).not.toContain("endpoint_headers");
     for (const t of p.tools as unknown as { endpoint_url: string }[]) expect(t.endpoint_url).toMatch(/\/api\/tools\/[a-z_]+$/); // routes keep the plain name
     expect(p.agent.system_prompt).not.toMatch(/\b(knowledge|pricing|lead|callback|emergency) tool\b/);
-    expect(p.agent.system_prompt).not.toMatch(/\b(check_availability|book_visit)\b(?!_[0-9a-f]{12})/);
+    expect(p.agent.system_prompt).not.toMatch(/\b(check_availability|book_visit|text_consent)\b(?!_[0-9a-f]{12})/);
     expect(p.agent.system_prompt).toContain(`book_visit_${SUFFIX}`);
+    expect(p.agent.tools).toContain(`text_consent_${SUFFIX}`);
     // Descriptions and parameters too (the URL keeps the plain route name).
-    expect(JSON.stringify(p.tools.map((t) => ({ ...t, endpoint_url: undefined })))).not.toMatch(/\b(check_availability|book_visit)\b(?!_[0-9a-f]{12})/);
+    expect(JSON.stringify(p.tools.map((t) => ({ ...t, endpoint_url: undefined })))).not.toMatch(/\b(check_availability|book_visit|text_consent)\b(?!_[0-9a-f]{12})/);
     expect(allToolDefinitions("https://app.example.test").length).toBe(TOOL_NAMES.length);
     expect(c.tools).toHaveLength(TOOL_NAMES.length);
     Object.assign(BOOKING_REVIEW, saved);

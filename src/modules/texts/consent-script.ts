@@ -11,6 +11,9 @@ import type { TextLanguage } from "./types";
  */
 export const CONSENT_SCRIPT_VERSION = "consent-v1";
 
+/** Q54: said after the answer is saved. Kept out of FIXED_LINES, whose hash guards stored releases. */
+export const CONSENT_REPLIES = { granted: "Great, thanks.", refused: "No problem, we won't text you." } as const;
+
 export function consentQuestion(language: TextLanguage, business: string, last4: string): string {
   if (language === "es") {
     return `¿Puede ${business} enviarle mensajes de texto sobre esta visita al número que termina en ${last4}? Son de 1 a 3 mensajes. Pueden aplicar tarifas de mensajes y datos, y puede responder STOP en cualquier momento. ¿Está bien?`;

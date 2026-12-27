@@ -67,6 +67,7 @@ describe("Phonic POST tool request (official shape)", () => {
   });
 
   it("no booking tool parameter uses a name Phonic reserves", () => {
+    expect(bookingToolDefinitions("https://app.example.test").map((t) => t.name)).toEqual(["check_availability", "book_visit", "text_consent"]);
     for (const t of bookingToolDefinitions("https://app.example.test")) {
       for (const p of t.parameters) expect((RESERVED_PARAMETER_NAMES as readonly string[]).includes(p.name), `${t.name}.${p.name}`).toBe(false);
     }
