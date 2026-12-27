@@ -24,6 +24,9 @@ const CONSENT_READ_MS = 1_500;
 /** Q54: how long the booked line still waits for the question once the booking has answered. */
 const CONSENT_WAIT_MS = 200;
 
+/** Q172: Phonic stops waiting at 5 s on its own clock, so after a slower booking the question might never be heard. */
+const CONSENT_MAX_ELAPSED_MS = 3_000;
+
 /** The text message question to add to a booked line, or null. It never throws. */
 async function consentAsk(ctx: ToolCtx): Promise<string | null> {
   if (ctx.lang !== "en" || !ctx.callerE164) return null;
@@ -65,7 +68,7 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
       let timer: ReturnType<typeof setTimeout> | undefined;
       const question = await Promise.race([asking, new Promise<null>((done) => (timer = setTimeout(done, CONSENT_WAIT_MS, null)))]);
       clearTimeout(timer);
-      if (!question) return { status: "ok", say: booked };
+      if (!question || Date.now() - ctx.now.getTime() > CONSENT_MAX_ELAPSED_MS) return { status: "ok", say: booked };
       // text_consent records an answer only when this mark is on the stored booking.
       return { status: "ok", say: `${booked} ${question}`, data: { text_consent: CONSENT_SCRIPT_VERSION } };
     }

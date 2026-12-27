@@ -18,45 +18,47 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
   const unavailable: ToolOutcome = { status: "unavailable", say: line("fallback", ctx.lang) };
   const failed: ToolOutcome = { status: "error", say: line("error", ctx.lang) };
   if (!ctx.callerE164) return unavailable;
-  const signal = AbortSignal.timeout(SAVE_TIMEOUT_MS);
-
-  // Nothing is recorded unless the question was asked on this call, by this business.
-  const booked = await ctx.db
-    .from("tool_calls")
-    .select("result")
-    .eq("tenant_id", ctx.tenantId)
-    .eq("provider_conversation_id", ctx.conversationId)
-    .eq("tool", "book_visit")
-    .eq("status", "ok")
-    .lt("duration_ms", TOOL_BUDGET_MS) // a later answer was stored but never said: the caller got "pending"
-    .order("completed_at", { ascending: false })
-    .limit(10)
-    .abortSignal(signal);
-  if (booked.error) return failed;
-  const rows = (booked.data ?? []) as { result: { data?: { text_consent?: unknown } | null } | null }[];
-  const version = rows.map((r) => r.result?.data?.text_consent).find((v) => typeof v === "string");
-  if (!version) return unavailable;
-
+  const phone = ctx.callerE164;
   const granted = p.agreed === true;
-  const args = {
-    p_tenant_id: ctx.tenantId,
-    p_provider_conversation_id: ctx.conversationId,
-    p_phone_e164: ctx.callerE164,
-    p_granted: granted,
-    p_language: "en", // the question is only asked in English
-    p_script_version: version,
-  };
-  const save = async (within: AbortSignal): Promise<boolean> => {
+
+  const attempt = async (signal: AbortSignal): Promise<ToolOutcome> => {
     try {
-      const { data, error } = await ctx.db.rpc(SERVICE_RPC.textConsentRecord, args).abortSignal(within);
-      return !error && !(data as { error?: string } | null)?.error;
+      // Nothing is recorded unless the question was asked on this call, by this business.
+      const booked = await ctx.db
+        .from("tool_calls")
+        .select("result")
+        .eq("tenant_id", ctx.tenantId)
+        .eq("provider_conversation_id", ctx.conversationId)
+        .eq("tool", "book_visit")
+        .eq("status", "ok")
+        .lt("duration_ms", TOOL_BUDGET_MS) // a later answer was stored but never said: the caller got "pending"
+        .order("completed_at", { ascending: false })
+        .limit(10)
+        .abortSignal(signal);
+      if (booked.error) return failed;
+      const rows = (booked.data ?? []) as { result: { data?: { text_consent?: unknown } | null } | null }[];
+      const version = rows.map((r) => r.result?.data?.text_consent).find((v) => typeof v === "string");
+      if (!version) return unavailable;
+
+      const { data, error } = await ctx.db
+        .rpc(SERVICE_RPC.textConsentRecord, {
+          p_tenant_id: ctx.tenantId,
+          p_provider_conversation_id: ctx.conversationId,
+          p_phone_e164: phone,
+          p_granted: granted,
+          p_language: "en", // the question is only asked in English
+          p_script_version: version,
+        })
+        .abortSignal(signal);
+      if (error || (data as { error?: string } | null)?.error) return failed;
+      return { status: "ok", say: CONSENT_REPLIES[granted ? "granted" : "refused"] };
     } catch {
-      return false;
+      return failed;
     }
   };
-  // A lost "no" could leave an earlier yes standing, so it is tried once more. A yes is not.
-  if (!(await save(signal)) && (granted || !(await save(AbortSignal.timeout(RETRY_TIMEOUT_MS))))) return failed;
-  return { status: "ok", say: CONSENT_REPLIES[granted ? "granted" : "refused"] };
+  // A lost "no" could leave an earlier yes standing, so it is tried once more, the lookup too (Q172). A yes is not.
+  const first = await attempt(AbortSignal.timeout(SAVE_TIMEOUT_MS));
+  return first.status === "error" && !granted ? attempt(AbortSignal.timeout(RETRY_TIMEOUT_MS)) : first;
 }
 
 /**

@@ -33,6 +33,7 @@ let begun: Args = {};
 let sticky: "es" | null = null;
 let booking: Booking;
 let readsBeforeBooking: string[] = [];
+let bookingTakesMs = 0;
 
 /** A supabase-like request: sent when awaited, and it answers an error when its signal aborts. */
 function request(name: string, args: Args, data: () => unknown) {
@@ -84,6 +85,7 @@ vi.mock("@/modules/scheduling/voice-deps", () => ({ voiceDepsFor: async () => ({
 vi.mock("@/modules/scheduling/voice", () => ({
   bookOffered: async () => {
     readsBeforeBooking = calls.map((c) => c.name);
+    if (bookingTakesMs) vi.setSystemTime(Date.now() + bookingTakesMs);
     return booking;
   },
 }));
@@ -130,6 +132,7 @@ beforeEach(() => {
   sticky = null;
   booking = { kind: "booked", start: START, timeZone: ZONE };
   readsBeforeBooking = [];
+  bookingTakesMs = 0;
   Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", approvedAt: "2026-12-24T00:00:00Z", sha256: sha256Hex(bookingCanonical()) });
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
 });
@@ -160,6 +163,19 @@ describe("book_visit: the text question (Q54)", () => {
   ] as const)("%s: no question", async (_label, outcome, expected) => {
     booking = outcome as Booking;
     expect(await post(book, BOOK)).toEqual(expected);
+  });
+
+  it.each([[2_900, true], [3_100, false]])("a booking that took %s ms: question asked is %s (Q172)", async (ms, asked) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      bookingTakesMs = ms;
+      const r = await post(book, BOOK);
+      expect(r.say.startsWith(bookedSay("en"))).toBe(true);
+      expect(r.data).toEqual(asked ? { text_consent: "consent-v1" } : null);
+      expect(r.say === bookedSay("en")).toBe(!asked);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Spanish, asked for now or earlier on the call: no question and nothing read for it", async () => {
@@ -260,6 +276,17 @@ describe("text_consent", () => {
     expect(logged.join("\n")).toContain("conv-1");
     expect(logged.join("\n")).not.toContain("5550100001");
     expect(logged.join("\n")).not.toContain(BUSINESS);
+  });
+
+  it.each(["error", "throw", "hang"] as const)("a no whose lookup fails once (%s) is saved on the second try; a yes is not tried again (Q172)", async (how) => {
+    brokenOnce = true;
+    broken = { tool_calls: how };
+    expect(await post(consent, { agreed: false })).toEqual({ status: "ok", say: "No problem, we won't text you.", data: null });
+    expect(writes().map((c) => c.args.p_granted)).toEqual([false]);
+    if (how === "hang") return;
+    broken = { tool_calls: how };
+    expect((await post(consent, { agreed: true })).status).toBe("error");
+    expect(writes()).toHaveLength(1);
   });
 
   it("caller id withheld: nothing is recorded", async () => {
