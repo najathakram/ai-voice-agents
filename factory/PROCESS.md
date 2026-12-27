@@ -12,6 +12,8 @@ Every row says what the task will do (`does`), how long it should take (`estimat
 `owner` when it waits on the owner). `pnpm tasks` checks the list and writes the readable board,
 `factory/TASKS.md`; a commit is refused when the board is older than the list or a row lacks these fields. The
 session-start scan calls out every task whose date has passed: do it, or move the date and say why in the row.
+A row whose next step needs the owner (a yes, a key, money, a live call) becomes `BLOCKED_OWNER` with eta `owner` in the same
+change that finds it out, and says what is needed: from 2026-12-24 to 12-26 nine unattended runs picked such a row and did nothing but mark it.
 `factory/TASKS.csv` is the only task list. Every job, review finding, half-done branch and idea is a row before
 work starts. `factory/CURRENT.md` says where things stand; handoff cards are optional summaries. Briefs live in
 `factory/briefs/` (in git). Nothing that matters lives only in a chat or outside git.
