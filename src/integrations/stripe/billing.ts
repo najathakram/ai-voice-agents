@@ -148,6 +148,8 @@ export interface StripeInvoiceItem {
   currency: string;
   invoiceId: string | null;
   metadata: Record<string, string>;
+  /** Only on a create: Stripe answered a repeated key with its first response (24 hours), so the item may be deleted since. */
+  replayed?: boolean;
 }
 
 export interface RefundParams {

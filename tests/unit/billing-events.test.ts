@@ -1173,6 +1173,143 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
   });
 });
 
+describe("Q142 a trial set to end is never charged the pending setup fee", () => {
+  const trialEnd = Math.floor(NOW / 1000) + 7 * 86_400;
+  type Item = Awaited<ReturnType<EventDeps["stripe"]["invoiceItems"]["list"]>>[number];
+  const item = (id: string, over: Partial<Item> = {}): Item => ({ id, customerId: "cus_A", amountCents: 45_600, currency: "usd", invoiceId: null, metadata: { setup_for_subscription: "sub_1" }, ...over });
+
+  /** Stripe's items with its key memory: a repeated key answers with the first response, even when that item is gone. */
+  function world(over: Partial<StripeSubscription> = {}, start: Item[] = [], opts: Parameters<typeof harness>[0] = {}) {
+    let state = sub({ status: "trialing", trialEnd, currentPeriodEnd: trialEnd, metadata: { checkout_setup_price: "price_setup1" }, ...over });
+    const items = [...start];
+    const byKey = new Map<string, Item>();
+    const h = harness({
+      ...opts,
+      stripe: {
+        subscriptions: { retrieve: async () => state, list: async () => [state] },
+        invoices: { list: async () => [] },
+        prices: { retrieve: async () => ({ id: "price_setup1", active: true, currency: "usd", unitAmountCents: 45_600, type: "one_time" as const, recurringInterval: null, recurringIntervalCount: null }) },
+        invoiceItems: {
+          list: async () => [...items],
+          delete: async (id: string) => {
+            const at = items.findIndex((i) => i.id === id);
+            if (at < 0) throw new StripeApiError("resource_missing", 404);
+            items.splice(at, 1);
+          },
+          createForPrice: async (_p: unknown, key: { idempotencyKey: string }) => {
+            const first = byKey.get(key.idempotencyKey);
+            if (first) return { ...first, replayed: true };
+            const made = item(`ii_${byKey.size + 1}`);
+            byKey.set(key.idempotencyKey, made);
+            items.push(made);
+            return made;
+          },
+        },
+      },
+    });
+    const store: ReconcileStore = {
+      listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }],
+      putState: async () => undefined,
+      listSubscriptionSummaries: async () => [{ id: PERIOD, stripe_subscription_id: "sub_1", status: state.status, created_at: new Date(NOW).toISOString(), current_period_start: new Date(NOW).toISOString(), payment: null }],
+      deadStripeRows: async () => [],
+      heartbeatOf: async () => new Date(NOW).toISOString(),
+    };
+    return {
+      h,
+      ids: () => items.map((i) => i.id),
+      set: (next: Partial<StripeSubscription>) => void (state = { ...state, ...next }),
+      updated: () => handleStripeInboxRow({ payload: payload({}) }, h.deps),
+      sweep: () => runBillingReconcile({ store, event: h.deps, alert: h.deps.alert, now: () => NOW }),
+    };
+  }
+
+  it("the cancel webhook deletes this subscription's pending setup item, and nothing else, with no alert", async () => {
+    const others = [
+      item("ii_other", { metadata: { setup_for_subscription: "sub_other" } }),
+      item("ii_overage", { metadata: { usage_period_id: PERIOD } }),
+      item("ii_billed", { invoiceId: "in_9" }),
+    ];
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup"), ...others]);
+    expect(await w.updated()).toBe(TENANT_A);
+    expect(w.ids()).toEqual(["ii_other", "ii_overage", "ii_billed"]);
+    expect(w.h.alerts).toEqual([]);
+    await w.updated();
+    expect(w.ids()).toEqual(["ii_other", "ii_overage", "ii_billed"]);
+  });
+
+  it("the webhook was lost: the sweep deletes the item and makes no new one", async () => {
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup")]);
+    expect((await w.sweep()).failed).toBe(0);
+    await w.sweep();
+    expect(w.ids()).toEqual([]);
+    expect(w.h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(0);
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it("a late Checkout event for a trial already set to end makes no item and no alert", async () => {
+    const w = world({ cancelAtPeriodEnd: true });
+    await handleStripeInboxRow({ payload: payload({ event_type: "checkout.session.completed", object_id: "cs_test_1", subscription_id: "sub_1", client_reference_id: TENANT_A, payment_status: "no_payment_required" }) }, w.h.deps);
+    expect(w.ids()).toEqual([]);
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it.each([
+    ["a running trial", {}],
+    ["a paying plan that ends with its period", { status: "active", cancelAtPeriodEnd: true }],
+  ])("%s: no item is listed or deleted", async (_name, over) => {
+    const w = world(over, [item("ii_setup")]);
+    await w.updated();
+    expect(w.ids()).toEqual(["ii_setup"]);
+    expect(w.h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+  });
+
+  it("an older state than the ledger holds deletes nothing", async () => {
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup")], { applyResult: { applied: false, reason: "stale" } });
+    await w.updated();
+    expect(w.ids()).toEqual(["ii_setup"]);
+  });
+
+  it("a failed delete throws, so the inbox row is retried", async () => {
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup")]);
+    w.h.deps.stripe = createStrictStripeFake({
+      subscriptions: { retrieve: async () => sub({ status: "trialing", trialEnd, cancelAtPeriodEnd: true }) },
+      invoiceItems: { list: async () => [item("ii_setup")], delete: async () => { throw new StripeApiError("api_connection_error", 500); } },
+    }).stripe;
+    await expect(w.updated()).rejects.toThrow(StripeApiError);
+  });
+
+  it("a customer who cancels and keeps the plan, twice in one day, owes one setup item again", async () => {
+    const w = world();
+    await w.sweep();
+    expect(w.ids()).toEqual(["ii_1"]);
+    for (const next of ["ii_2", "ii_3"]) {
+      w.set({ cancelAtPeriodEnd: true });
+      await w.updated();
+      expect(w.ids()).toEqual([]);
+      w.set({ cancelAtPeriodEnd: false });
+      await w.sweep();
+      await w.sweep();
+      expect(w.ids()).toEqual([next]);
+    }
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it("a replayed answer whose item still exists makes no second item", async () => {
+    const w = world();
+    await w.sweep();
+    // Two runs at once: the second one listed before the first had made the item.
+    const { subscriptions, invoices, prices, invoiceItems } = w.h.deps.stripe;
+    let calls = 0;
+    w.h.deps.stripe = createStrictStripeFake({
+      subscriptions, invoices, prices,
+      invoiceItems: { createForPrice: invoiceItems.createForPrice, list: async (p) => (calls++ === 0 ? [] : invoiceItems.list(p)) },
+    }).stripe;
+    await w.sweep();
+    expect(calls).toBe(2);
+    expect(w.ids()).toEqual(["ii_1"]);
+  });
+});
+
 describe("Q129 the setup line is the one this customer agreed to, not the plan row of today", () => {
   const paid = payload({ event_type: "invoice.paid", object_id: "in_1" });
   const repriced = { ...plan, setupPriceId: "price_setup2", setupCents: 60_000 };
