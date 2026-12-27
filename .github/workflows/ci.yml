@@ -24,13 +24,6 @@ jobs:
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
-      # First step on purpose: the reservation does not take a port back from a connection that already holds it, so
-      # it comes before any download. The second line prints such a holder, if the runner itself opened one earlier.
-      - &ports
-        name: Keep the Supabase ports out of the range used for outgoing connections
-        run: |
-          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54329
-          sudo ss -tanp 'sport >= :54320 and sport <= :54329'
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,7 +45,12 @@ jobs:
           pnpm check:docs
       - &supabase
         name: Start local Supabase (synthetic data only)
-        run: pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
+        # 543xx is inside Linux's range for outgoing connections (32768 to 60999), where the runner's own connection
+        # sometimes holds a port before our first step. CI uses 243xx in its own copy of the config; local stays 543xx.
+        run: |
+          sed -i 's/port": 543/port": 243/' supabase/config.jsonc
+          echo "MAILPIT_URL=http://127.0.0.1:24324" >> "$GITHUB_ENV"
+          pnpm exec supabase start -x vector,logflare,studio,imgproxy,edge-runtime
       - &localenv
         name: Write .env.local for the local stack
         run: node scripts/write-local-env.mjs
@@ -69,7 +67,6 @@ jobs:
     timeout-minutes: 30
     env: *env
     steps:
-      - *ports
       - *checkout
       - *pnpm
       - *node
@@ -118,7 +115,6 @@ jobs:
       # Supabase CLI image registry (SUPABASE_INTERNAL_IMAGE_REGISTRY): pin GHCR (ECR rate-limits parallel pulls too) so no pull falls back to Docker Hub.
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
-      - *ports
       - *checkout
       - *pnpm
       - *node

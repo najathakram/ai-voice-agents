@@ -1,5 +1,6 @@
 # Code map changelog (newest first; at most 30 entries, 40 KB)
 
+- **2026-12-27** Q188 (task/q188): the CI step that starts Supabase moves it to ports 243xx in its own copy of the config; the port reservation of Q187 is gone. core.md.
 - **2026-12-26** Q138 (task/q138): minutes of calls that began after a business lapsed are never booked as usage; lapses are recorded in `billing_subscriptions.lapsed_during`. One migration, `20261226000000_q138_lapsed_minutes.sql`. billing.md.
 - **2026-12-26** Q187 (fix/q187-ci-ports): the CI jobs that start Supabase reserve its ports as their first step, before any download, and print who already holds one. core.md.
 - **2026-12-26** Q185 (fix/q185-false-booked): a call where the receptionist said a visit is booked and none is confirmed asks for a call back (`booking-claim.ts`, `process.ts`, `queries.ts`). No migration. ops.md.
@@ -29,6 +30,5 @@
 - **2026-12-22** Q157 (fix/q157-alerts-reach-a-person): a visit given up on and a calendar that stopped answering alert the owner; a dead email or push worker is resent; staff are told of unsaved calls or texts per business. Two migrations. texts.md, ops.md, billing.md.
 - **2026-12-22** Q158 (fix/q158-email-links-continue): email links open a page with a Continue button and only the press uses the link; new reset password template (`supabase/templates/recovery.html`); own words for a dead reset link and a link that could not be opened. No migration. team.md, core.md.
 - **2026-12-22** Q156 + Q160 (fix/q160-failed-saves-say-so): staff get same-day times and a visit booked on a call starts its notes `Caller: <name>`; a save that does not reach the server says so; alert switches save one at a time; typed text is guarded until saved, also on links and history notes; the New visit list takes the most recently active customers, A to Z. No migration. appointments-ui.md, scheduling.md, texts.md, settings.md, measurement.md.
-- **2026-12-22** Q159 (fix/q159-visit-type-rule): who can do a visit type is the person's own ticks in the database too, as the settings screen and free times say. One migration, `20261222030000`. scheduling.md.
 
 Older entries: `git log -- .claude/code-map`
