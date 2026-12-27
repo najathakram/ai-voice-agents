@@ -34,6 +34,8 @@ let sticky: "es" | null = null;
 let booking: Booking;
 let readsBeforeBooking: string[] = [];
 let bookingTakesMs = 0;
+/** Time that passes before the tool's own work starts. */
+let leadInMs = 0;
 
 /** A supabase-like request: sent when awaited, and it answers an error when its signal aborts. */
 function request(name: string, args: Args, data: () => unknown) {
@@ -58,7 +60,10 @@ vi.mock("@/server/supabase-admin", () => ({
   createServiceClient: () => ({
     rpc: (name: string, args: Args) =>
       request(name, args, () => {
-        if (name === SERVICE_RPC.toolCallBegin) return [begun];
+        if (name === SERVICE_RPC.toolCallBegin) {
+          if (leadInMs) vi.setSystemTime(Date.now() + leadInMs);
+          return [begun];
+        }
         if (name === SERVICE_RPC.conversationLang) return sticky;
         if (name === ALLOWED) return allowed;
         if (name === RECORD) return refusals-- > 0 ? { error: "invalid" } : recorded;
@@ -133,6 +138,7 @@ beforeEach(() => {
   booking = { kind: "booked", start: START, timeZone: ZONE };
   readsBeforeBooking = [];
   bookingTakesMs = 0;
+  leadInMs = 0;
   Object.assign(BOOKING_REVIEW, { approvedBy: "Owner Example", approvedAt: "2026-12-24T00:00:00Z", sha256: sha256Hex(bookingCanonical()) });
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(" ")));
 });
@@ -165,9 +171,10 @@ describe("book_visit: the text question (Q54)", () => {
     expect(await post(book, BOOK)).toEqual(expected);
   });
 
-  it.each([[2_900, true], [3_100, false]])("a booking that took %s ms: question asked is %s (Q172)", async (ms, asked) => {
+  it.each([[0, 2_900, true], [0, 3_100, false], [1_400, 2_900, false]])("%s ms before a booking of %s ms: question asked is %s (Q172)", async (before, ms, asked) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      leadInMs = before;
       bookingTakesMs = ms;
       const r = await post(book, BOOK);
       expect(r.say.startsWith(bookedSay("en"))).toBe(true);
@@ -287,6 +294,32 @@ describe("text_consent", () => {
     broken = { tool_calls: how };
     expect((await post(consent, { agreed: true })).status).toBe("error");
     expect(writes()).toHaveLength(1);
+  });
+
+  it("an answer that starts after the budget: the caller heard something else, so a yes is not saved, a no still is (Q172)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      leadInMs = TOOL_BUDGET_MS;
+      expect((await post(consent, { agreed: true })).status).toBe("error");
+      expect(writes()).toEqual([]);
+      expect((await post(consent, { agreed: false })).status).toBe("ok");
+      expect(writes().map((c) => c.args.p_granted)).toEqual([false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a yes gets only the time that is left of the budget (Q172)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      leadInMs = TOOL_BUDGET_MS - 200;
+      broken = { [RECORD]: "hang" };
+      const from = performance.now();
+      expect((await post(consent, { agreed: true })).status).toBe("error");
+      expect(performance.now() - from).toBeLessThan(1_500);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("caller id withheld: nothing is recorded", async () => {

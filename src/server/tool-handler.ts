@@ -51,6 +51,7 @@ export interface ToolCtx {
   langMissing: boolean;
   /** Spanish because an earlier call in this conversation asked for it. */
   langSticky: boolean;
+  /** When the request came in: the budget (TOOL_BUDGET_MS) runs from here. */
   now: Date;
 }
 
@@ -278,7 +279,7 @@ export function toolRoute<S extends z.ZodType>(def: ToolDef<S>): (request: Reque
         lang,
         langMissing: langMissing || (badLang && Boolean(safe)),
         langSticky: sticky,
-        now: new Date(),
+        now: new Date(started),
       };
 
       const ran = (async (): Promise<ToolOutcome> => {

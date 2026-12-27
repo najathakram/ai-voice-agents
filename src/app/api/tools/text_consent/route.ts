@@ -57,7 +57,10 @@ async function run(ctx: ToolCtx, p: z.output<typeof Params>): Promise<ToolOutcom
     }
   };
   // A lost "no" could leave an earlier yes standing, so it is tried once more, the lookup too (Q172). A yes is not.
-  const first = await attempt(AbortSignal.timeout(SAVE_TIMEOUT_MS));
+  // And past the budget the caller has heard the fallback line, so a yes gets only the time left: it must not land after a later no.
+  const left = TOOL_BUDGET_MS - (Date.now() - ctx.now.getTime());
+  if (granted && left <= 0) return failed;
+  const first = await attempt(AbortSignal.timeout(granted ? Math.min(SAVE_TIMEOUT_MS, left) : SAVE_TIMEOUT_MS));
   return first.status === "error" && !granted ? attempt(AbortSignal.timeout(RETRY_TIMEOUT_MS)) : first;
 }
 
