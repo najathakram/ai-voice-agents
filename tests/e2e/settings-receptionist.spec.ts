@@ -95,6 +95,7 @@ test("manager: can write drafts but sees why Approve and the transfer form are o
   await expect(page.getByText("Only an owner can approve.")).toBeVisible();
   await expect(page.getByTestId("transfer-readonly")).toContainText("Only an owner can change it.");
   await expect(page.getByRole("button", { name: "Save number" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Turn off" })).toHaveCount(0);
   await page.getByRole("button", { name: "Add a price" }).click();
   await page.getByLabel("Service", { exact: true }).fill(`Water heater ${world.suffix}`);
   await page.getByLabel("From ($)", { exact: true }).fill("50");
@@ -421,6 +422,15 @@ test("Q96 F17: the transfer section says whether a number is set, and the field 
   await page.getByRole("button", { name: "Save number" }).click();
   await expect(page.getByText("Transfer number saved.")).toBeVisible();
   await expect(state).toHaveText("Calls transfer to Office, +15550100123.");
+  // Q179: Turn off, then the same number can be saved again.
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByText("Transfer number turned off. If your receptionist transfers calls now, it keeps doing so until you publish.")).toBeFocused();
+  await expect(state).toHaveText("No transfer number set.");
+  await expect(page.getByRole("button", { name: "Turn off" })).toHaveCount(0);
+  await page.getByLabel("Name", { exact: true }).filter(vis).fill("Office");
+  await phone.fill("+15550100123");
+  await page.getByRole("button", { name: "Save number" }).click();
+  await expect(state).toHaveText("Calls transfer to Office, +15550100123.");
 });
 
 // Q96 F14: keyboard focus never falls to the top of the page. A form that opens takes it, a saved draft passes it to its Approve,
@@ -449,7 +459,7 @@ test("Q96 POL24: the draft-then-approve sentence is said once under Prices, not 
   await expect(section.getByText("A change is saved as a new draft", { exact: false })).toHaveCount(1);
 });
 
-test("Q131: a refused greeting and notice are shown with their messages, fixed on screen, saved as a draft and approved", async ({ page }) => {
+test("Q131 Q150: a refused greeting and notice are fixed on screen and approved, and the greeting can be changed again", async ({ page }) => {
   // Its own business (L-026): the others' facts must stay as they are.
   const client = db();
   const suffix = randomUUID().slice(0, 8);
@@ -473,7 +483,7 @@ test("Q131: a refused greeting and notice are shown with their messages, fixed o
   await signInWithForm(page, await createMemberSessionCreds(client, tenantId, "owner", `owner ${suffix}`));
   await page.goto("/settings/receptionist");
   await page.waitForFunction(() =>
-    [...document.querySelectorAll('[data-testid="wording-section"] button')].some((b) => Object.keys(b).some((k) => k.startsWith("__reactProps$"))),
+    [...document.querySelectorAll('[data-testid="wording-section"] input')].some((b) => Object.keys(b).some((k) => k.startsWith("__reactProps$"))),
   );
 
   // The rest of the screen loads, and the card shows both texts with their messages.
@@ -490,20 +500,31 @@ test("Q131: a refused greeting and notice are shown with their messages, fixed o
 
   const stillBad = "Calls here are recorded sometimes.";
   await greetingField.fill(stillBad);
-  await card.getByRole("button", { name: "Save draft" }).click();
+  await card.getByRole("button", { name: "Save as draft" }).click();
   await expect(card.getByRole("status")).toContainText("Leave recording out of your greeting.");
   await expect(greetingField).toHaveValue(stillBad);
 
   await greetingField.fill("Thanks for calling.");
   await noticeField.fill("");
-  await card.getByRole("button", { name: "Save draft" }).click();
+  await card.getByRole("button", { name: "Save as draft" }).click();
   await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
   await expect(card.getByRole("status")).toHaveText("Saved as a draft. Approve it below, then publish.");
-  await expect(card.getByRole("textbox")).toHaveCount(0);
+  // Q150: the greeting stays; the accepted notice has no field, and there is no Save button.
+  await expect(card.getByRole("textbox")).toHaveCount(1);
+  await expect(greetingField).toHaveValue("Thanks for calling.");
   await expect(card.getByRole("button")).toHaveCount(0);
+  await expect(card.getByRole("status")).toBeFocused();
 
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByTestId("faq-state")).toHaveText("Approved");
   const { data } = await client.from("knowledge_versions").select("content").eq("tenant_id", tenantId).eq("status", "published").single();
   expect(data?.content).toMatchObject({ greeting: "Thanks for calling.", recordingNotice: null });
+
+  // Q150: a later change of the greeting is a draft again.
+  await greetingField.fill("Hello, thanks for calling.");
+  await card.getByRole("button", { name: "Save as draft" }).click();
+  await expect(page.getByTestId("faq-state")).toHaveText("Draft: not approved");
+  await expect(page.getByTestId("opening")).toContainText("Opening (draft, not approved yet):");
+  await expect(page.getByTestId("opening")).toContainText("Hello, thanks for calling.");
+  await expectNoSeriousA11yViolations(page);
 });

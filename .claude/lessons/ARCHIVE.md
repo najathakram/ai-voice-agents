@@ -207,8 +207,8 @@ Archived 2026-12-12 (launch blockers): L-058 (1 citation, guarded, see its Guard
 ## L-071 tooling: CI service ports must sit outside the outgoing-connection range
 - Symptom: PR 36's first desktop run failed in "Start local Supabase": port 54324 was already in use, before any test ran.
 - Root cause: Linux gives outgoing connections ports 32768 to 60999 by default, and the Supabase stack listens on 54320 to 54329, inside that range.
-- Lesson: reserve fixed listening ports before starting services on a CI runner (net.ipv4.ip_local_reserved_ports), or choose ports below 32768.
-- Guard: the sysctl step before each "Start local Supabase" in .github/workflows/ci.yml.
+- Lesson: give services on a CI runner listening ports below 32768. Reserving the ports (net.ipv4.ip_local_reserved_ports) is not enough: it does not release a port already held, and the runner's own agent connects before the first step (Q187, Q188).
+- Guard: the "Start local Supabase" step in .github/workflows/ci.yml moves the stack to 243xx.
 
 ## L-070 domain: a key built from a period's start needs that start kept for the whole period
 - Symptom: an owner could get "Your plan is not active" several times in one unpaid spell: the job, the unpaid webhook, each new cycle and the cancel each built a different dedupe key.
@@ -442,3 +442,19 @@ Archived 2026-12-23 (records through PR 206): L-111 (0 citations outside the reg
 - Root cause: opening the link signed in.
 - Lesson: a one-time link is used by a press, never by opening it.
 - Guard: tests/e2e/team.spec.ts and tests/e2e/update-password-mfa.spec.ts.
+
+Archived 2026-12-25 (records through PR 235): L-113 (0 citations outside the register, guarded by the "Q160" e2e tests), for L-117.
+
+## L-113 domain: a screen that changes before asking treats a throw like a no
+- Symptom: a change that never reached the server stayed on screen as saved (PR 195).
+- Root cause: only a refusal was handled, not a thrown request.
+- Lesson: a screen that changes before asking must treat a thrown request like a "no", and a test makes it throw.
+- Guard: the "Q160" e2e tests (calls, measurement, settings-scheduling).
+
+Archived 2026-12-26 (records through PR 244): L-112 (0 citations outside the register), for L-118.
+
+## L-112 domain: a rule kept in app and database is compared by one test
+- Symptom: the screen offered free times the database would refuse (PR 194).
+- Root cause: the same rule was written twice with different answers.
+- Lesson: a rule kept in both app and database needs one test through the real write path comparing both answers.
+- Guard: the integration test comparing free times with what the database accepts, and pgTAP 005.

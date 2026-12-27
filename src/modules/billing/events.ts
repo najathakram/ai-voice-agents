@@ -5,6 +5,7 @@ import {
   type StripeBilling,
   type StripeCharge,
   type StripeInvoice,
+  type StripeInvoiceItem,
   type StripeInvoiceLine,
   type StripeSubscription,
 } from "@/integrations/stripe/billing";
@@ -434,6 +435,10 @@ export async function syncSubscription(ctx: EventContext, subscriptionId: string
     return { tenantId, outcome: "duplicate_payment" };
   }
 
+  // Stripe bills pending items on the final invoice of a subscription that ends with its period, so the setup fee is taken
+  // off as soon as the trial is set to end (Q142). Kept after all: ensureSetupItem makes it again on the next sweep.
+  if (result.applied && endsWithTrial(sub)) await deletePendingSetupItems(ctx, sub.customerId, sub.id);
+
   // Lapse: unpaid or canceled. (The grace clock running out is time-driven: jobs/billing runLapseAlerts raises that one.)
   const state = deriveBillingState(
     {
@@ -500,6 +505,18 @@ const SETUP_ITEM_KEY = "setup_for_subscription";
 /** Under this long left in the trial, the trial-end invoice may already be drafted and a new item would land on month 2. */
 const SETUP_ITEM_MIN_LEAD_MS = 3 * 60 * 60_000;
 
+/** Canceled during the trial: it ends with the trial and nothing may be charged. */
+function endsWithTrial(sub: StripeSubscription): boolean {
+  return sub.status === "trialing" && sub.cancelAtPeriodEnd;
+}
+
+/** Deletes this subscription's setup items that are on no invoice yet; returns all of its setup items, as listed before. */
+async function deletePendingSetupItems(ctx: EventContext, customerId: string, subscriptionId: string): Promise<StripeInvoiceItem[]> {
+  const mine = (await ctx.stripe.invoiceItems.list({ customerId })).filter((i) => i.metadata[SETUP_ITEM_KEY] === subscriptionId);
+  for (const item of mine) if (item.invoiceId === null) await ctx.stripe.invoiceItems.delete(item.id);
+  return mine;
+}
+
 /**
  * A trial Checkout sends the monthly line only (Stripe would put a one-time Price on the $0 first invoice). The setup fee
  * therefore rides on the trial-end invoice as a subscription item, made once here (Q99). Items are read back by our own
@@ -521,6 +538,8 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
   if (sub.trialEnd == null) return "no_trial";
   // The recorded cents are the business's, not this subscription's: only our Checkout's own subscription owes them.
   if (!sub.metadata?.[SETUP_PRICE_METADATA]) return "not_from_checkout";
+  // Set to end with the trial: nothing will be charged (Q142).
+  if (endsWithTrial(sub)) return "ends_with_trial";
 
   // Every item, pending or already invoiced: one that was billed already means this is a late redelivery, not a gap.
   const items = await ctx.stripe.invoiceItems.list({ customerId });
@@ -538,10 +557,13 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
     await ctx.alert("setup_item_late", { tenant_id: tenantId, subscription_id: sub.id, reason: "price_mismatch" });
     return "setup_price_mismatch";
   }
-  await ctx.stripe.invoiceItems.createForPrice(
-    { customerId, subscriptionId: sub.id, priceId: price.id, metadata: { [SETUP_ITEM_KEY]: sub.id } },
-    { idempotencyKey: `setupitem:${sub.id}` },
-  );
+  const params = { customerId, subscriptionId: sub.id, priceId: price.id, metadata: { [SETUP_ITEM_KEY]: sub.id } };
+  let item = await ctx.stripe.invoiceItems.createForPrice(params, { idempotencyKey: `setupitem:${sub.id}` });
+  // A replayed answer can name an item a cancel deleted since (Q142): ask again under a key made from that item's id, which
+  // every run at the same time shares. Each turn follows one deleted item, so it ends at a live or a new one.
+  while (item.replayed && !(await ctx.stripe.invoiceItems.list({ customerId })).some((i) => i.id === item.id)) {
+    item = await ctx.stripe.invoiceItems.createForPrice(params, { idempotencyKey: `setupitem:${sub.id}:${item.id}` });
+  }
   return "setup_item_created";
 }
 
@@ -552,8 +574,7 @@ export async function ensureSetupItem(ctx: EventContext, tenantId: string, custo
  * subscription is left alone.
  */
 async function cleanUpSetupItemAfterCancel(ctx: EventContext, tenantId: string, customerId: string, subscriptionId: string): Promise<void> {
-  const mine = (await ctx.stripe.invoiceItems.list({ customerId })).filter((i) => i.metadata[SETUP_ITEM_KEY] === subscriptionId);
-  for (const item of mine) if (item.invoiceId === null) await ctx.stripe.invoiceItems.delete(item.id);
+  const mine = await deletePendingSetupItems(ctx, customerId, subscriptionId);
   const billed = mine.filter((i) => i.invoiceId !== null);
   if (billed.length === 0) return;
   const row = (await ctx.store.listSubscriptions(tenantId)).find((r) => r.stripe_subscription_id === subscriptionId);
@@ -659,13 +680,14 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
   }
   const capturedCents = charge ? charge.amountCapturedCents : invoice.amountPaidCents;
   const refundedCents = charge ? Math.min(charge.amountRefundedCents, capturedCents) : 0;
+  const chargeId = charge?.id ?? payment?.chargeId ?? null;
 
   const result = await ctx.store.recordFirstPayment({
     customerId: invoice.customerId,
     subscriptionId: invoice.subscriptionId,
     invoiceId: invoice.id,
     paymentIntentId: payment?.paymentIntentId ?? charge?.paymentIntentId ?? null,
-    chargeId: charge?.id ?? payment?.chargeId ?? null,
+    chargeId,
     currency: invoice.currency,
     setupLineCents,
     setupSubtotalCents: setupLine?.subtotalCents ?? null,
@@ -684,13 +706,24 @@ export async function recordFirstPaymentForInvoice(ctx: EventContext, invoiceId:
       // the same, so a replay that did not need it adds no second message. Any doubt throws, so the row is retried.
       if (!result.paymentId) throw new Error("first_payment_duplicate_without_id");
       await raisePaymentAlerts(ctx, tenantId, invoice.id, await replayFacts(ctx, tenantId, invoice.currency, plan.currency, result.paymentId));
+      await markEarlyDispute(ctx, invoice.customerId, chargeId);
       return { tenantId, outcome: "duplicate" };
     }
     return { tenantId, outcome: result.reason ?? "not_recorded" };
   }
   const held = result.d4 === "created" && result.d4State === "held" ? { d4Id: result.d4Id, lineMissing: result.d4HoldReason === "setup_line_missing" } : null;
   await raisePaymentAlerts(ctx, tenantId, invoice.id, { currencyMismatch: result.d4 === "none" && result.reason === "currency_mismatch", held });
+  await markEarlyDispute(ctx, invoice.customerId, chargeId);
   return { tenantId, outcome: "first_payment_recorded" };
+}
+
+/**
+ * Q144: a dispute handled before the payment row existed found nothing to mark. Asked AFTER the save, so a dispute is either
+ * in Stripe's list by now or its event finds the row. After the alerts too, so a failure here loses none of them. The webhook row is
+ * retried, the hourly sweep is not: stepSubmit (refund.ts) asks Stripe again before money leaves.
+ */
+async function markEarlyDispute(ctx: EventContext, customerId: string, chargeId: string | null): Promise<void> {
+  if (chargeId && (await ctx.stripe.charges.hasDispute(chargeId))) await ctx.store.holdForDispute(customerId, chargeId);
 }
 
 /** What a recorded first payment tells staff: a currency problem, a held setup fee (and why), else just that it was paid. */
@@ -795,9 +828,7 @@ export async function syncRefunds(
 /**
  * Marks and holds what the disputed charge paid for, then tells a person whatever the database found (Q141): a renewal
  * charge has no payment row, a dispute can arrive before the first payment is saved, and a charge we cannot place still
- * has Stripe's answer deadline. An early dispute leaves `billing_payments.disputed` false; stepSubmit (refund.ts) re-reads
- * the charge and holds when Stripe reports it disputed. For an inquiry (`warning_needs_response`) Stripe's docs do not say
- * that it does, and an inquiry can still be refunded, so a person looks at the payment before approving (docs/09).
+ * has Stripe's answer deadline. An early dispute is marked when the first payment is saved (markEarlyDispute, Q144).
  */
 async function holdForDispute(ctx: EventContext, chargeId: string, disputeId: string): Promise<HandlerResult> {
   const charge = await fetched(() => ctx.stripe.charges.retrieve(chargeId));

@@ -148,6 +148,8 @@ export interface StripeInvoiceItem {
   currency: string;
   invoiceId: string | null;
   metadata: Record<string, string>;
+  /** Only on a create: Stripe answered a repeated key with its first response (24 hours), so the item may be deleted since. */
+  replayed?: boolean;
 }
 
 export interface RefundParams {
@@ -222,6 +224,8 @@ export interface StripeBilling {
     retrieve(id: string): Promise<StripeCharge>;
     /** Charges on a PaymentIntent (an invoice payment may name only the PaymentIntent). */
     listForPaymentIntent(paymentIntentId: string): Promise<StripeCharge[]>;
+    /** Whether Stripe has any dispute on the charge, whatever its status: an inquiry (`warning_*`) and a closed one count. */
+    hasDispute(chargeId: string): Promise<boolean>;
   };
 }
 

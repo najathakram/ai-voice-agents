@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { CopyEmail } from "@/components/site/copy-email";
 import { CONTACT_EMAIL, CTA, SIGN_IN_URL } from "@/lib/site";
 
 const btn = "inline-flex min-h-11 items-center justify-center rounded-xl px-5 text-base font-bold no-underline";
@@ -33,13 +34,14 @@ export function SiteHeader() {
 
 export function ContactBlock() {
   return (
-    <section id="contact" aria-labelledby="contact-h" className="mx-auto max-w-6xl px-5 py-16">
-      <div className="rounded-3xl bg-card p-8 ring-1 ring-border">
+    <section id="contact" aria-labelledby="contact-h" className="group mx-auto max-w-6xl px-5 py-16">
+      {/* The box is outlined after a link to it: at the end of the page the jump alone can move nothing. */}
+      <div className="rounded-3xl bg-card p-8 ring-1 ring-border group-target:ring-2 group-target:ring-primary group-target:outline-2 group-target:outline-primary">
         <h2 id="contact-h" className="text-3xl font-bold tracking-tight">Talk to us</h2>
-        <p className="mt-3 max-w-prose text-muted-foreground">Questions about oiee, your price, a refund or cancelling? Write to us and a person answers.</p>
-        <p className="mt-4 text-lg font-semibold">
-          {CONTACT_EMAIL ? <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> : <span className="rounded bg-[#FBF0D9] px-2 py-1 text-[#8A5300]">[CONTACT EMAIL: owner to confirm before this page goes live]</span>}
-        </p>
+        <p className="mt-3 max-w-prose text-muted-foreground">Questions about oiee, your price, a refund or cancelling? Write to us. A person replies within one business day, Monday to Friday, except public holidays.</p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-lg font-semibold">
+          {CONTACT_EMAIL ? <><a href={`mailto:${CONTACT_EMAIL}`} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">{CONTACT_EMAIL}</a><CopyEmail email={CONTACT_EMAIL} /></> : <span className="rounded bg-[#FBF0D9] px-2 py-1 text-[#8A5300]">[CONTACT EMAIL: owner to confirm before this page goes live]</span>}
+        </div>
       </div>
     </section>
   );
@@ -55,7 +57,9 @@ export function SiteFooter() {
           <a href={SIGN_IN_URL} className="inline-flex min-h-11 items-center">Sign in</a>
           <Link href="/privacy" className="inline-flex min-h-11 items-center">Privacy Policy</Link>
           <Link href="/terms" className="inline-flex min-h-11 items-center">Terms</Link>
-          <Link href="/#contact" className="inline-flex min-h-11 items-center">Contact</Link>
+          {/* A plain link: Link moves without the browser, which then does not outline the box. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/#contact" className="inline-flex min-h-11 items-center">Contact</a>
         </span>
       </div>
     </footer>

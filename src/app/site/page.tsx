@@ -1,4 +1,8 @@
+import { AppPicture } from "@/components/site/app-picture";
+import { HeroPhone, PickupMark, RULE_MARKS, SCENES, SETUP_ART } from "@/components/site/pictures";
 import { ContactBlock, btnNavy, btnPrimary } from "@/components/site/site-chrome";
+import { SiteMotion } from "@/components/site/site-motion";
+import styles from "@/components/site/site-motion.module.css";
 import { CTA } from "@/lib/site";
 
 const steps = [
@@ -37,7 +41,7 @@ const card = "rounded-3xl bg-card p-6 ring-1 ring-border";
 
 export default function SiteHome() {
   return (
-    <>
+    <SiteMotion>
       <section aria-labelledby="h1" className="mx-auto grid max-w-6xl gap-10 px-5 pb-20 pt-8 md:grid-cols-[1.1fr_.9fr] md:items-center">
         <div className="flex flex-col gap-6">
           <span className="self-start rounded-full bg-card px-3 py-1 text-sm font-semibold text-[#1646B4] ring-1 ring-border">Virtual receptionist</span>
@@ -47,33 +51,46 @@ export default function SiteHome() {
           <div className="flex flex-col gap-3 sm:flex-row"><a href={href} className={btnPrimary}>{CTA.label}</a></div>
           <p className="text-sm text-[#26305A]">No payment until you go live. Then $599 one-time setup and $299 a month with 1,000 minutes.</p>
         </div>
-        <div className={`${card} flex flex-col gap-3`} role="group" aria-label="A sample call: oiee answers and takes a message">
-          <p className="text-sm font-semibold text-muted-foreground">Sample call, Demo Roofing Co. (a made-up business)</p>
-          <p className="max-w-[88%] self-start rounded-2xl rounded-bl bg-accent px-3 py-2">Thanks for calling Demo Roofing Co. How can I help you today?</p>
-          <p className="max-w-[88%] self-end rounded-2xl rounded-br bg-white px-3 py-2 ring-1 ring-border">My roof is leaking. Can someone call me back?</p>
-          <p className="max-w-[88%] self-start rounded-2xl rounded-bl bg-accent px-3 py-2">Sorry to hear that. What’s the address?</p>
-          <div className="mt-2 flex items-center justify-between rounded-2xl bg-secondary p-3"><span><b className="block">Roof leak</b><span className="text-sm text-muted-foreground">123 Main Street, on your Today screen</span></span><span className="rounded-full bg-accent px-3 py-1 text-sm font-bold text-[#1646B4]">Callback</span></div>
+        <div data-hero role="group" aria-label="A sample call: oiee answers and takes a message" className={`${styles.hero} flex min-w-0 flex-col`}>
+          <div className={`${card} flex flex-col gap-3 pb-8 md:mr-6`}>
+            <div className="flex items-center gap-3"><PickupMark className="size-10 flex-none" /><p className="text-sm font-semibold text-muted-foreground">Sample call, Demo Roofing Co. (a made-up business)</p></div>
+            <p data-line className="max-w-[88%] self-start rounded-2xl rounded-bl bg-accent px-3 py-2">Thanks for calling Demo Roofing Co. How can I help you today?</p>
+            <p data-line className="max-w-[88%] self-end rounded-2xl rounded-br bg-white px-3 py-2 ring-1 ring-border">My roof is leaking. Can someone call me back?</p>
+            <p data-line className="max-w-[88%] self-start rounded-2xl rounded-bl bg-accent px-3 py-2">Sorry to hear that. What’s the address?</p>
+          </div>
+          <div className="relative -mt-4"><HeroPhone /></div>
         </div>
       </section>
 
       <section id="how" aria-labelledby="how-h" className="bg-secondary py-20">
         <div className="mx-auto max-w-6xl px-5">
-          <h2 id="how-h" className={h2}>What oiee does on a call</h2>
-          <ol className="mt-8 grid gap-3 md:grid-cols-2">
-            {steps.map((s, i) => (
-              <li key={s} className="flex items-start gap-4 rounded-2xl bg-card p-4 ring-1 ring-border"><span aria-hidden className="grid size-8 flex-none place-items-center rounded-full bg-accent text-sm font-bold text-[#1646B4]">{i + 1}</span><span className="text-lg">{s}</span></li>
-            ))}
-          </ol>
+          <div data-track className={styles.track}>
+            <div data-pin>
+              <h2 id="how-h" className={h2}>What oiee does on a call</h2>
+              <ol className={`${styles.steps} mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3`}>
+                {steps.map((s, i) => (
+                  <li key={s} data-step data-reveal data-active={i === 0 ? "" : undefined} className={`${styles.step} flex flex-col gap-4 rounded-2xl bg-card p-4 ring-1 ring-border`}>
+                    <span className="flex items-start gap-4"><span aria-hidden className="grid size-8 flex-none place-items-center rounded-full bg-accent text-sm font-bold text-[#1646B4]">{i + 1}</span><span className="text-lg">{s}</span></span>
+                    <div data-scene aria-hidden className={`${styles.scene} mt-auto grid h-44 place-items-center rounded-xl bg-secondary px-4`}><div className="flex w-full max-w-[17rem] justify-center">{SCENES[i]}</div></div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
           <p className="mt-6 max-w-prose text-muted-foreground">Every call is in the oiee app, on web and phone. The Today screen shows the callers who need you. Each call has its summary and transcript, and a recording where recording is on. If a caller asks us not to keep the recording, we don’t keep the summary or transcript either. oiee alerts you about urgent calls.</p>
+          <AppPicture />
         </div>
       </section>
 
       <section id="setup" aria-labelledby="setup-h" className="mx-auto max-w-6xl px-5 py-20">
         <h2 id="setup-h" className={h2}>Set up oiee in five steps</h2>
         <p className="mt-3 text-lg text-muted-foreground">You pay nothing until you go live.</p>
-        <ol className={`${card} mt-8 divide-y divide-border`}>
+        <ol data-reveal className={`${card} mt-8 divide-y divide-border`}>
           {setup.map(([t, d], i) => (
-            <li key={t} className="flex items-start gap-4 py-4 first:pt-0 last:pb-0"><span aria-hidden className="grid size-8 flex-none place-items-center rounded-full bg-accent text-sm font-bold text-[#1646B4]">{i + 1}</span><span><b className="block text-lg">{t}</b><span className="text-muted-foreground">{d}</span></span></li>
+            <li key={t} className="flex items-start gap-4 py-5 first:pt-0 last:pb-0 sm:items-center sm:gap-6">
+              <span aria-hidden className="relative grid h-14 w-16 flex-none place-items-center rounded-2xl bg-secondary p-2 sm:h-20 sm:w-28 sm:p-3"><span className="w-full max-w-20">{SETUP_ART[i]}</span><span className="absolute -left-2 -top-2 grid size-7 place-items-center rounded-full bg-accent text-sm font-bold text-[#1646B4] ring-2 ring-card">{i + 1}</span></span>
+              <span><b className="block text-lg">{t}</b><span className="text-muted-foreground">{d}</span></span>
+            </li>
           ))}
         </ol>
       </section>
@@ -81,14 +98,14 @@ export default function SiteHome() {
       <section aria-labelledby="rules-h" className="bg-secondary py-20">
         <div className="mx-auto max-w-6xl px-5">
           <h2 id="rules-h" className={h2}>The rules oiee follows</h2>
-          <ul className="mt-8 grid gap-3 md:grid-cols-2">{rules.map((r) => <li key={r} className="rounded-2xl bg-card p-4 text-lg ring-1 ring-border">{r}</li>)}</ul>
+          <ul data-reveal className="mt-8 grid gap-3 md:grid-cols-2">{rules.map((r, i) => <li key={r} className="flex items-center gap-4 rounded-2xl bg-card p-4 text-lg ring-1 ring-border">{RULE_MARKS[i]}<span>{r}</span></li>)}</ul>
           <p className="mt-6 max-w-prose text-muted-foreground">Nothing goes live until you approve it. A changed price stays a draft until you approve it.</p>
         </div>
       </section>
 
       <section id="price" aria-labelledby="price-h" className="mx-auto max-w-3xl px-5 py-20">
         <h2 id="price-h" className={`${h2} text-center`}>What oiee costs</h2>
-        <div className={`${card} mt-8 flex flex-col gap-5 p-8`}>
+        <div data-reveal className={`${card} mt-8 flex flex-col gap-5 p-8`}>
           <p className="flex flex-wrap items-baseline gap-x-6 gap-y-2"><span><span className="text-6xl font-extrabold tracking-tight">$299</span> <span className="text-xl text-muted-foreground">a month</span></span><span><span className="text-3xl font-bold">plus $599</span> <span className="text-xl text-muted-foreground">one-time setup</span></span></p>
           <ul className="grid gap-3 text-lg [&>li]:border-t [&>li]:border-border [&>li]:pt-3">
             <li>No payment until you go live. Each month includes 1,000 minutes.</li>
@@ -103,14 +120,15 @@ export default function SiteHome() {
 
       <section id="questions" aria-labelledby="q-h" className="mx-auto max-w-3xl px-5 pb-20">
         <h2 id="q-h" className={h2}>Questions owners ask</h2>
-        <div className={`${card} mt-8 divide-y divide-border py-2`}>
+        <div data-reveal className={`${card} mt-8 divide-y divide-border py-2`}>
           {faq.map(([q, a]) => (
             <details key={q} className="py-3"><summary className="flex min-h-11 cursor-pointer items-center text-lg font-bold">{q}</summary><p className="mt-2 text-muted-foreground">{a}</p></details>
           ))}
         </div>
-        <div className="mt-6 flex flex-wrap gap-3"><a href={href} className={btnNavy}>{CTA.label}</a></div>
+        {/* The contact box is right below, so only a sign-up button has somewhere to go. */}
+        {CTA.href.startsWith("#") ? null : <div className="mt-6 flex flex-wrap gap-3"><a href={href} className={btnNavy}>{CTA.label}</a></div>}
       </section>
-      <ContactBlock />
-    </>
+      <div data-reveal><ContactBlock /></div>
+    </SiteMotion>
   );
 }

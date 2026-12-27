@@ -2,6 +2,7 @@ import { createElement, Fragment, type ReactNode } from "react";
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem } from "@/components/today/queue-card";
+import { UNCONFIRMED_BOOKING } from "@/modules/calls/booking-claim";
 
 // Q148: a caller who asks to be rung on another number is rung on that number. The real queries and screens run over a
 // fake database that applies the tenant and id filters. Synthetic 555-01xx numbers only.
@@ -73,7 +74,7 @@ vi.mock("@/components/notifications/call-text-status", () => ({ CallTextStatus: 
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: ReactNode }) => createElement("a", { href }, children) }));
 
 const { default: TodayPage } = await import("@/app/(app)/page");
-const { getCall } = await import("@/modules/calls/queries");
+const { getCall, queryCallsPage } = await import("@/modules/calls/queries");
 const { CallDetailView } = await import("@/components/calls/call-detail-view");
 const { QueueCard } = await import("@/components/today/queue-card");
 
@@ -207,6 +208,43 @@ describe("nothing changes", () => {
   it("when the read fails", async () => {
     broken = true;
     await unchanged();
+  });
+});
+
+describe("Q174: a call with no summary shows the call-back reason", () => {
+  const REASON = "Water heater <leaking>";
+  const ESCAPED = "Water heater &lt;leaking&gt;";
+  const listed = async () => (await queryCallsPage(fakeClient() as never, TENANT, {})).items[0]!.summary;
+
+  it("on the call page, in the calls list and on Today", async () => {
+    tables.conversation_intents = [intent(1, { reason: REASON })];
+    expect(await listed()).toBe(REASON);
+    const { item, pane } = await today();
+    for (const html of [card(item), pane, await callView(1)]) expect(html).toContain(ESCAPED);
+  });
+
+  it("never in place of a summary", async () => {
+    tables.calls = [call(1, { summary: "A summary." })];
+    tables.conversation_intents = [intent(1, { reason: REASON })];
+    expect(await listed()).toBe("A summary.");
+    expect(await callView(1)).not.toContain(ESCAPED);
+  });
+
+  it("in front of a summary when no visit is confirmed (Q185)", async () => {
+    tables.calls = [call(1, { summary: "A summary." })];
+    tables.conversation_intents = [intent(1, { reason: UNCONFIRMED_BOOKING })];
+    expect(await listed()).toBe(`${UNCONFIRMED_BOOKING} · A summary.`);
+    expect(await callView(1)).toContain(UNCONFIRMED_BOOKING);
+  });
+
+  it("never for a caller who declined recording", async () => {
+    tables.calls = [call(1, { consent_state: "refused" })];
+    tables.conversation_intents = [intent(1, { reason: REASON })];
+    expect(await listed()).toBeNull();
+    const { item, pane } = await today();
+    const out = await callView(1);
+    for (const html of [card(item), pane, out]) expect(html).not.toContain(ESCAPED);
+    expect(out).toContain("No summary is kept because the caller declined recording.");
   });
 });
 

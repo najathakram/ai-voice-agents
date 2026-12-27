@@ -53,7 +53,7 @@ const MESSAGES: Record<AgentCode, string> = {
   number_unavailable: "That number cannot be used. Choose a different number.",
   failed: "That did not save. Try again.",
   not_connected: "Your receptionist is not connected to the phone service yet. The platform admin does that.",
-  no_knowledge: "Approve your questions and answers first. Only approved facts go to callers.",
+  no_knowledge: "Approve a draft first. Only what is approved goes to callers.",
   publish_busy: "Someone else is updating the receptionist right now. Try again in a minute.",
   not_in_service: "Your service is not active, so your receptionist was not updated. Check Billing, or write to hello@oiee.io.",
   publish_failed: "The update did not finish. Publish again to complete it. Until then calls may hear the old or the new version.",

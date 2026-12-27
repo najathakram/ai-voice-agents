@@ -36,6 +36,7 @@ export function buildReconciledPayload(conversation: PhonicConversation): Conver
         started_at: conversation.started_at ?? null,
         ended_at: conversation.ended_at ?? null,
         ended_by: conversation.ended_by ?? null,
+        welcome_message: conversation.welcome_message ?? null,
         items: conversation.items.map((item) => ({
           item_idx: item.item_idx,
           role: item.role,

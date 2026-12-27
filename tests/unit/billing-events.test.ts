@@ -196,7 +196,7 @@ function harness(opts: {
       return true;
     },
   };
-  const fake = createStrictStripeFake(opts.stripe);
+  const fake = createStrictStripeFake({ ...opts.stripe, charges: { hasDispute: async () => false, ...opts.stripe?.charges } });
   return {
     deps: {
       stripe: fake.stripe,
@@ -582,6 +582,72 @@ describe("invoice.paid (first payment)", () => {
     await handleStripeInboxRow({ payload: paid }, h.deps);
     expect(h.writes.recordFirstPayment).toHaveLength(2);
     expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid", "new_business_paid"]);
+  });
+});
+
+describe("Q144 a dispute handled before the first payment is saved", () => {
+  const paid = { payload: payload({ event_type: "invoice.paid", object_id: "in_1" }) };
+  const disputed = { payload: payload({ event_type: "charge.dispute.created", object_id: "dp_1", charge_id: "ch_1", customer_id: null }) };
+
+  /** The two database functions as they behave: only a saved payment can be marked, and a second save is a duplicate. */
+  function world(hasDispute: () => Promise<boolean>) {
+    const h = harness({
+      setupFee: { id: "d4-1", state: "eligible", holdReason: null, paymentId: "pay-1" },
+      stripe: {
+        invoices: { retrieve: async () => invoice() },
+        subscriptions: { retrieve: async () => sub() },
+        // An inquiry, or a dispute since closed: the charge itself does not say disputed, Stripe's dispute list does.
+        charges: { retrieve: async () => charge({ disputed: false }), hasDispute },
+      },
+    });
+    const payment: { row: { chargeId: string | null; disputed: boolean } | null } = { row: null };
+    h.deps.store.recordFirstPayment = async (a) => {
+      if (payment.row) return { recorded: false, reason: "duplicate", paymentId: "pay-1" };
+      payment.row = { chargeId: a.chargeId, disputed: false };
+      return { recorded: true, paymentId: "pay-1", d4: "created", d4Id: "d4-1", d4State: "eligible" };
+    };
+    h.deps.store.holdForDispute = async (customerId, chargeId) => {
+      if (customerId !== "cus_A" || payment.row?.chargeId !== chargeId) return { applied: false, held: false, reason: "unknown_payment" };
+      payment.row.disputed = true;
+      return { applied: true, held: true };
+    };
+    return { h, payment };
+  }
+
+  it("is marked when the payment is saved, and stays marked when both events come again", async () => {
+    const { h, payment } = world(async () => true);
+    await handleStripeInboxRow(disputed, h.deps);
+    expect(payment.row).toBeNull();
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row).toEqual({ chargeId: "ch_1", disputed: true });
+    await handleStripeInboxRow(paid, h.deps);
+    await handleStripeInboxRow(disputed, h.deps);
+    expect(payment.row).toEqual({ chargeId: "ch_1", disputed: true });
+  });
+
+  it("a dispute that lands while the payment is being saved is marked too: Stripe is asked after the save", async () => {
+    const { h, payment } = world(async () => payment.row !== null);
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row?.disputed).toBe(true);
+  });
+
+  it("a failed dispute lookup loses no alert and is retried: the replay marks the payment", async () => {
+    let calls = 0;
+    const { h, payment } = world(async () => {
+      if (++calls === 1) throw new Error("stripe down");
+      return true;
+    });
+    await expect(handleStripeInboxRow(paid, h.deps)).rejects.toThrow("stripe down");
+    expect(h.alerts.map((a) => a.kind)).toEqual(["new_business_paid"]);
+    expect(payment.row?.disputed).toBe(false);
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row?.disputed).toBe(true);
+  });
+
+  it("a payment with no dispute is not marked", async () => {
+    const { h, payment } = world(async () => false);
+    await handleStripeInboxRow(paid, h.deps);
+    expect(payment.row).toEqual({ chargeId: "ch_1", disputed: false });
   });
 });
 
@@ -1104,6 +1170,143 @@ describe("Q99 trial: the setup item and the trial's ends", () => {
     const at = new Date(NOW - 2 * 3_600_000).toISOString();
     await runBillingReconcile({ store: reconcileStore("active", at, at), event: h.deps, alert: h.deps.alert, now: () => NOW });
     expect(h.alerts.map((a) => a.kind)).toEqual(["first_payment_missing"]);
+  });
+});
+
+describe("Q142 a trial set to end is never charged the pending setup fee", () => {
+  const trialEnd = Math.floor(NOW / 1000) + 7 * 86_400;
+  type Item = Awaited<ReturnType<EventDeps["stripe"]["invoiceItems"]["list"]>>[number];
+  const item = (id: string, over: Partial<Item> = {}): Item => ({ id, customerId: "cus_A", amountCents: 45_600, currency: "usd", invoiceId: null, metadata: { setup_for_subscription: "sub_1" }, ...over });
+
+  /** Stripe's items with its key memory: a repeated key answers with the first response, even when that item is gone. */
+  function world(over: Partial<StripeSubscription> = {}, start: Item[] = [], opts: Parameters<typeof harness>[0] = {}) {
+    let state = sub({ status: "trialing", trialEnd, currentPeriodEnd: trialEnd, metadata: { checkout_setup_price: "price_setup1" }, ...over });
+    const items = [...start];
+    const byKey = new Map<string, Item>();
+    const h = harness({
+      ...opts,
+      stripe: {
+        subscriptions: { retrieve: async () => state, list: async () => [state] },
+        invoices: { list: async () => [] },
+        prices: { retrieve: async () => ({ id: "price_setup1", active: true, currency: "usd", unitAmountCents: 45_600, type: "one_time" as const, recurringInterval: null, recurringIntervalCount: null }) },
+        invoiceItems: {
+          list: async () => [...items],
+          delete: async (id: string) => {
+            const at = items.findIndex((i) => i.id === id);
+            if (at < 0) throw new StripeApiError("resource_missing", 404);
+            items.splice(at, 1);
+          },
+          createForPrice: async (_p: unknown, key: { idempotencyKey: string }) => {
+            const first = byKey.get(key.idempotencyKey);
+            if (first) return { ...first, replayed: true };
+            const made = item(`ii_${byKey.size + 1}`);
+            byKey.set(key.idempotencyKey, made);
+            items.push(made);
+            return made;
+          },
+        },
+      },
+    });
+    const store: ReconcileStore = {
+      listCustomers: async () => [{ tenant_id: TENANT_A, stripe_customer_id: "cus_A" }],
+      putState: async () => undefined,
+      listSubscriptionSummaries: async () => [{ id: PERIOD, stripe_subscription_id: "sub_1", status: state.status, created_at: new Date(NOW).toISOString(), current_period_start: new Date(NOW).toISOString(), payment: null }],
+      deadStripeRows: async () => [],
+      heartbeatOf: async () => new Date(NOW).toISOString(),
+    };
+    return {
+      h,
+      ids: () => items.map((i) => i.id),
+      set: (next: Partial<StripeSubscription>) => void (state = { ...state, ...next }),
+      updated: () => handleStripeInboxRow({ payload: payload({}) }, h.deps),
+      sweep: () => runBillingReconcile({ store, event: h.deps, alert: h.deps.alert, now: () => NOW }),
+    };
+  }
+
+  it("the cancel webhook deletes this subscription's pending setup item, and nothing else, with no alert", async () => {
+    const others = [
+      item("ii_other", { metadata: { setup_for_subscription: "sub_other" } }),
+      item("ii_overage", { metadata: { usage_period_id: PERIOD } }),
+      item("ii_billed", { invoiceId: "in_9" }),
+    ];
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup"), ...others]);
+    expect(await w.updated()).toBe(TENANT_A);
+    expect(w.ids()).toEqual(["ii_other", "ii_overage", "ii_billed"]);
+    expect(w.h.alerts).toEqual([]);
+    await w.updated();
+    expect(w.ids()).toEqual(["ii_other", "ii_overage", "ii_billed"]);
+  });
+
+  it("the webhook was lost: the sweep deletes the item and makes no new one", async () => {
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup")]);
+    expect((await w.sweep()).failed).toBe(0);
+    await w.sweep();
+    expect(w.ids()).toEqual([]);
+    expect(w.h.fake.callsOf("invoiceItems.createForPrice")).toHaveLength(0);
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it("a late Checkout event for a trial already set to end makes no item and no alert", async () => {
+    const w = world({ cancelAtPeriodEnd: true });
+    await handleStripeInboxRow({ payload: payload({ event_type: "checkout.session.completed", object_id: "cs_test_1", subscription_id: "sub_1", client_reference_id: TENANT_A, payment_status: "no_payment_required" }) }, w.h.deps);
+    expect(w.ids()).toEqual([]);
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it.each([
+    ["a running trial", {}],
+    ["a paying plan that ends with its period", { status: "active", cancelAtPeriodEnd: true }],
+  ])("%s: no item is listed or deleted", async (_name, over) => {
+    const w = world(over, [item("ii_setup")]);
+    await w.updated();
+    expect(w.ids()).toEqual(["ii_setup"]);
+    expect(w.h.fake.callsOf("invoiceItems.list")).toHaveLength(0);
+  });
+
+  it("an older state than the ledger holds deletes nothing", async () => {
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup")], { applyResult: { applied: false, reason: "stale" } });
+    await w.updated();
+    expect(w.ids()).toEqual(["ii_setup"]);
+  });
+
+  it("a failed delete throws, so the inbox row is retried", async () => {
+    const w = world({ cancelAtPeriodEnd: true }, [item("ii_setup")]);
+    w.h.deps.stripe = createStrictStripeFake({
+      subscriptions: { retrieve: async () => sub({ status: "trialing", trialEnd, cancelAtPeriodEnd: true }) },
+      invoiceItems: { list: async () => [item("ii_setup")], delete: async () => { throw new StripeApiError("api_connection_error", 500); } },
+    }).stripe;
+    await expect(w.updated()).rejects.toThrow(StripeApiError);
+  });
+
+  it("a customer who cancels and keeps the plan, twice in one day, owes one setup item again", async () => {
+    const w = world();
+    await w.sweep();
+    expect(w.ids()).toEqual(["ii_1"]);
+    for (const next of ["ii_2", "ii_3"]) {
+      w.set({ cancelAtPeriodEnd: true });
+      await w.updated();
+      expect(w.ids()).toEqual([]);
+      w.set({ cancelAtPeriodEnd: false });
+      await w.sweep();
+      await w.sweep();
+      expect(w.ids()).toEqual([next]);
+    }
+    expect(w.h.alerts).toEqual([]);
+  });
+
+  it("a replayed answer whose item still exists makes no second item", async () => {
+    const w = world();
+    await w.sweep();
+    // Two runs at once: the second one listed before the first had made the item.
+    const { subscriptions, invoices, prices, invoiceItems } = w.h.deps.stripe;
+    let calls = 0;
+    w.h.deps.stripe = createStrictStripeFake({
+      subscriptions, invoices, prices,
+      invoiceItems: { createForPrice: invoiceItems.createForPrice, list: async (p) => (calls++ === 0 ? [] : invoiceItems.list(p)) },
+    }).stripe;
+    await w.sweep();
+    expect(calls).toBe(2);
+    expect(w.ids()).toEqual(["ii_1"]);
   });
 });
 

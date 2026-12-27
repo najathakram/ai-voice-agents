@@ -7,13 +7,15 @@ import {
   isFullReconciledSnapshot,
 } from "@/integrations/phonic/reconciled";
 import { PhonicWebhookPayload } from "@/integrations/phonic/webhook-schema";
+import { HOLDING_GREETING } from "@/modules/receptionist/holding-lines";
 import { SERVICE_RPC } from "@/modules/receptionist/types";
 import { ensureBillingAlertWired } from "@/modules/billing/wire";
 import { BillingPermanentError, handleStripeInboxRow } from "@/modules/billing/events";
 import { createServiceClient } from "@/server/supabase-admin";
 import { createBillingNotifier } from "@/modules/billing/notifier";
 import { applyTwilioInboxRow, InboundPermanentError } from "@/modules/texts/inbound";
-import { queuePhonicDelete } from "./held";
+import { raiseUnconfirmedBooking } from "./booking-claim";
+import { queuePhonicDelete, tellRefusal } from "./held";
 import { COPY_JOB_EVENT_TYPE, COPY_JOB_PREFIX } from "./recording-copy";
 import { REPAIR_KEY_PREFIX } from "./reconcile";
 import { refusalSource } from "./refusal-words";
@@ -138,25 +140,19 @@ function parseEvent(row: InboxRow): NormalizedCallEvent {
   return normalizePhonicEvent(parsed.data);
 }
 
-/**
- * Q135: the staff mail for a dead row with a business names no conversation, so a refusal reaches them here: the alert of a refusal
- * that may not be saved, one per conversation. Never throws. Ids only.
- */
-async function tellRefusal(db: SupabaseClient, tenantId: string, conversationId: string): Promise<void> {
-  const result = await createBillingNotifier(db).notify({
-    kind: "recording_refusal_not_saved",
-    tenantId,
-    subjectId: null,
-    dedupeKey: `recording_refusal_not_saved:${tenantId}:${conversationId}`.slice(0, 200),
-  });
-  if (result === "not_stored") console.error("recording_refusal_alert_failed", tenantId, conversationId);
-}
-
 async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowContext): Promise<string> {
   const ev = parseEvent(row);
+  const greeted = (row.payload as { data: { conversation: { welcome_message?: unknown } } }).data.conversation.welcome_message === HOLDING_GREETING;
   const { agentId, tenantId, deleted } = await resolveAgent(db, ev);
   ctx.tenantId = tenantId; // from here a failure belongs to this tenant
   if (deleted) return tenantId;
+  // Q137: the holding line plays no recording notice, so its call keeps the row and none of the content. It has no tools: a call
+  // in which one ran was answered by the receptionist and stays an ordinary call.
+  const { data: tools, error: toolsError } = greeted
+    ? await db.from("tool_calls").select("id").eq("tenant_id", tenantId).eq("provider_conversation_id", ev.providerConversationId).limit(1)
+    : { data: [], error: null };
+  if (toolsError) throw new Error("tool_lookup_failed");
+  const holdingLine = greeted && !tools?.length;
   if (ev.unread.length > 0) await createBillingNotifier(db).notify({ kind: "billing_attention", tenantId: null, subjectId: null, dedupeKey: `phonic_lines_unread:${new Date().toISOString().slice(0, 10)}` });
 
   // Q88, after-call check: a refusal the tool did not save (it failed, or was never called) is saved before anything is
@@ -187,12 +183,12 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
       ended_at: ev.endedAt,
       duration_seconds: ev.durationSeconds,
       ended_by: ev.endedBy,
-      summary: ev.summary,
+      summary: holdingLine ? null : ev.summary,
       status: ev.status,
       transferred_to_e164: ev.transferredToE164,
-      recording_state: ev.recordingAvailableAtProvider ? "pending" : "none",
+      recording_state: ev.recordingAvailableAtProvider && !holdingLine ? "pending" : "none",
     },
-    p_turns: ev.turns.map((t) => ({
+    p_turns: (holdingLine ? [] : ev.turns).map((t) => ({
       seq: t.seq,
       speaker: t.speaker,
       started_at: t.startedAt,
@@ -221,10 +217,19 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const linkedCallId = callId as string;
   // X6: a safety word the caller said on a call the receptionist did not flag becomes an urgent intent, so the link below marks it urgent.
   await raiseSafetyWordUrgent(db, tenantId, ev);
+  // Q185: "booked" said with no confirmed visit asks for a call back. Retried, but on the last try the call matters more than the flag.
+  if ((ev.full || ev.endedAt) && !holdingLine && !refused)
+    await raiseUnconfirmedBooking(db, tenantId, linkedCallId, ev).catch((e: unknown) => {
+      if (row.attempts < row.max_attempts) throw e;
+      console.error("booking_claim_flag_failed", row.id);
+    });
   // Language, urgency, callback and disposition from our own tool calls and intents (never the model summary).
   // First, so link_call_contact below reads the call's real disposition when it decides whether to open a job.
   const { error: artifactError } = await db.rpc(SERVICE_RPC.linkConversationArtifacts, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (artifactError) throw new Error("artifacts_link_failed");
+  // Q178: after the safety alert above, as the delete cannot be undone. On the first reading of an ended call, before the steps
+  // below can fail: a full reading may never come (no spoken line, or the owner deletes the customer first).
+  if (holdingLine && (ev.full || ev.endedAt)) await queuePhonicDelete(db, tenantId, ev.providerConversationId, undefined, { id: linkedCallId, full: ev.full });
   // Visits the receptionist booked on this call point at the call row now, so it reads booked (Q45). Idempotent; a failure retries the row.
   const { error: visitLinkError } = await db.rpc(SERVICE_RPC.appointmentLinkConversation, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (visitLinkError) throw new Error("visit_link_failed");
@@ -234,7 +239,7 @@ async function applyPhonicEvent(db: SupabaseClient, row: InboxRow, ctx: RowConte
   const { error: transferError } = await db.rpc(SERVICE_RPC.callTransferChecks, { p_tenant_id: tenantId, p_call_id: linkedCallId });
   if (transferError) throw new Error("transfer_checks_failed");
 
-  if (ev.full) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
+  if (ev.full && !holdingLine) await enqueueRecordingCopy(db, tenantId, linkedCallId, ev.providerConversationId);
   return tenantId;
 }
 

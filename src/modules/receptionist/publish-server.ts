@@ -6,6 +6,7 @@ import { isInService } from "@/modules/billing/service-state";
 import { getConfig } from "@/server/config";
 import { createServiceClient } from "@/server/supabase-admin";
 import { agentMessage } from "./agent-screen";
+import { localDate } from "@/modules/pricing/evaluate";
 import { wordingProblems, type WordingProblem } from "./notice";
 import { currentFixedLinesSha256, openingOf, type CompileInput } from "./compile";
 import { compileForAgent, type PublishDeps, type StoredRelease } from "./releases";
@@ -70,11 +71,13 @@ async function loadDestination(tenantId: string): Promise<{ label: string; phone
 /** The compile input for this business from its PUBLISHED facts and its active transfer destination (used only when emergencies are set to transfer). */
 export async function compileForTenant(tenantId: string, tenant: { name: string; timezone: string }): Promise<Ctx> {
   const supabase = await createClient();
-  const [agentQ, knowledge] = await Promise.all([
+  const today = localDate(new Date(), tenant.timezone);
+  const [agentQ, knowledge, prices] = await Promise.all([
     supabase.from("agents").select("id, published_version, publishing_release_id, service_hold_since").eq("tenant_id", tenantId).eq("provider", "phonic").order("created_at").limit(1).maybeSingle(),
     supabase.from("knowledge_versions").select("id, content, published_at").eq("tenant_id", tenantId).eq("status", "published").maybeSingle(),
+    supabase.from("pricing_rules").select("label").eq("tenant_id", tenantId).eq("status", "approved").lte("valid_from", today).or(`valid_to.is.null,valid_to.gte.${today}`).order("label").limit(500),
   ]);
-  if (agentQ.error || knowledge.error) return { error: "failed" };
+  if (agentQ.error || knowledge.error || prices.error) return { error: "failed" };
   if (!agentQ.data) return { error: "not_connected" };
   const agent: AgentRow = {
     id: agentQ.data.id as string,
@@ -104,6 +107,7 @@ export async function compileForTenant(tenantId: string, tenant: { name: string;
       knowledge: content.data,
       publishedAt: knowledge.data.published_at as string,
       translations: [],
+      priceLabels: prices.data.map((r) => r.label as string),
       tools: { baseUrl },
       spanishEvalPassed: false,
       transfer: { destination: dest?.phone ?? null, ourNumbers: dest?.ours ?? [], tenantPublicNumbers: [] },
