@@ -233,12 +233,6 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Lesson: a check that decides about money belongs in the statement that writes the row.
 - Guard: none until PR 174 merges, then tests/unit/billing-events.test.ts.
 
-## L-115 domain: an undo also moves back what was written after the act it undoes
-- Symptom: undoing a customer merge could move the visits back and leave history lines written after the merge on the kept customer (Q165, fixed before merge).
-- Root cause: the undo followed only what the merge itself had recorded as moved.
-- Lesson: undoing a merge must also move back the history written after it for the records it returns, not only the rows the merge moved.
-- Guard: supabase/tests/database/058_q165_merge_moves_visits.test.sql.
-
 ## L-116 tooling: ask the host for a new domain by its real name before switching DNS
 - Symptom: at the host, the new domain answered with another website (Q166).
 - Root cause: the proxy rewrote to an absolute URL, which the host fetched as an outside site; local runs and the app address did not show it.
@@ -256,3 +250,9 @@ Generalizable rules this project paid for. Cap 40 active entries / 40 KB. Format
 - Root cause: the text it wrote could pass the 300 character limit of the function it called, and any error in it failed the whole row.
 - Lesson: an extra check in a retried job is tested with input at the called function's limit, and on the last try it is logged and skipped so the steps after it still run.
 - Guard: tests/unit/process-dispatch.test.ts and tests/unit/booking-claim.test.ts.
+
+## L-119 integrations: a repeated idempotency key can answer with an object deleted since
+- Symptom: found while building Q142: a cancel deletes the pending setup fee; when the cancel is taken back the same day, making it again under the same key would have returned the deleted item, and the fee was lost.
+- Root cause: Stripe stores the first answer of a key for at least 24 hours and repeats it, whatever happened to the object since.
+- Lesson: before a key is reused after a delete, check the replay header (`Idempotent-Replayed`) and that the object still exists; if it is gone, ask again under a key made from the deleted object's id.
+- Guard: tests/unit/billing-events.test.ts and tests/unit/contract-stripe.test.ts.
