@@ -3,7 +3,7 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-305 tasks: 5 in progress; 35 waiting on the owner; 12 queued; 0 waiting for the merge; 253 done.
+305 tasks: 5 in progress; 36 waiting on the owner; 11 queued; 0 waiting for the merge; 253 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
@@ -17,7 +17,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 4 | P70 | Site truthful to live behaviour, a recorded real call, then the DNS flip | Site claims true 18/40 to 40/40 | IN_PROGRESS | P65 P66 | 1d | 2026-12-30 | Launch plan 2026-12-18 (local); 2026-12-22: the site text change (booking marked as in testing) is built locally; putting the website live waits for the owner's yes; 2026-12-23: PR 204 merged 31bae0e6 (site wording); the site goes live 2026-12-24 on the Ver... |
 | 5 | Q150 | No screen edits where emergencies go; for customer 1 it is set by hand (the greeting has a screen since PR 234) | A screen edits the greeting and where emergencies go | IN_PROGRESS | P60 P66 | 1d | 2027-01-05 | Source: the lead's reading of the 60-call plan (P66), 2026-12-22, on main 19b8e4c; part 1, the greeting, built 2026-12-25; part 2, where emergencies go, waits until live transfer passes its calls (P60): no screen may switch on unproven live transfer; unatte... |
 
-## Waiting on the owner (35)
+## Waiting on the owner (36)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -56,8 +56,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 33 | Q154 | Make the receptionist's phone conversation natural | New wording is reviewed, live on staging before the first call, and the owner has approved the booking words again | BLOCKED_OWNER | Q149 | 1d | owner | Source: the owner, 2026-12-22 ("I want the conversation to be more natural"); started 2026-12-22; PR 192 merged dcbc8463 (2026-12-22/23); reviewed, not tried on a real call. Left: the owner approves the booking words; date moved 2026-12-23: that approval is... |
 | 34 | Q158 | Invitation and reset links work after a mail system has opened them | As ruled by the panel record 2026-12-22-one-click-links | BLOCKED_OWNER | nothing | 1d | 2026-12-30 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; PR 196 merged 4e9bb8c6 (2026-12-22/23); Continue page tried on staging with a made-up link. Left, each needs the owner's yes: the email template and link settings in docs/09; no real mail link tried |
 | 35 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | BLOCKED_OWNER | nothing | 1h | owner | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers; unattended run 2026-12-24: my.oiee.io does not exist in DNS yet (asked at 1.1.1.1 and 8.8.8.8), so the change stays local on branch chore/q167-live-app-address: if it we... |
+| 36 | Q189 | Minutes of calls made while a business is suspended still count as usage | Leave the minutes of calls that began during a suspension out, before overage is ever switched on | BLOCKED_OWNER | Q138 | 1h | owner | Found while building Q138, 2026-12-26: usage_book_calls does not look at suspensions. Their start and end are only in the audit log (platform.tenant_status_changed). Calls on the holding line are only counted, not stored, so few minutes are affected. Overag... |
 
-## Queue, in the order it will be done (12)
+## Queue, in the order it will be done (11)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -71,8 +72,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 8 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | P72 | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C; 2026-12-26: now depends on P72 so that it is not taken before the first customer |
 | 9 | Q183 | Check on test calls that reworded questions get the approved answer | Two or three reworded questions on a test call get the approved answer | NOT_STARTED | P65 | 0.5h | 2027-01-05 | Panel ruling 2026-12-26 (local): the approved answers are already in the published prompt, so nothing is built until a call shows a miss; then two sentences in compile.ts and skills.ts, with the owner's approval and a publish. The back-up lookup alone found... |
 | 10 | Q184 | Spanish questions are matched against the English facts | A Spanish question finds its reviewed Spanish answer before Spanish is switched on for a business | NOT_STARTED | Q183 | 1d | 2027-01-15 | Found by reading in the panel ruling of 2026-12-26; in Spanish the lookup is the only source of facts. Not tested. Added 2026-12-26 |
-| 11 | Q189 | Minutes of calls made while a business is suspended still count as usage | Leave the minutes of calls that began during a suspension out, before overage is ever switched on | NOT_STARTED | Q138 | 1h | 2027-01-31 | Found while building Q138, 2026-12-26: usage_book_calls does not look at suspensions. Their start and end are only in the audit log (platform.tenant_status_changed). Calls on the holding line are only counted, not stored, so few minutes are affected. Overag... |
-| 12 | Q190 | Empty a closed business: the function behind the deletion steps in docs/09 | Spec reviewed first, then one service-only function with a count-only mode, database tests (every table in a group, a neighbour business unchanged, run twice) and the step that makes people anonymous | NOT_STARTED | Q173 | 1d | 2027-01-15 | Found in Q173, 2026-12-26: until it is built, the 30 day deletion promise of the privacy page can only be kept in part. A migration, so the owner merges it; four questions for the lawyer are in the decision file, with Q136. Added 2026-12-26; the decision fi... |
+| 11 | Q190 | Empty a closed business: the function behind the deletion steps in docs/09 | Spec reviewed first, then one service-only function with a count-only mode, database tests (every table in a group, a neighbour business unchanged, run twice) and the step that makes people anonymous | NOT_STARTED | Q173 | 1d | 2027-01-15 | Found in Q173, 2026-12-26: until it is built, the 30 day deletion promise of the privacy page can only be kept in part. A migration, so the owner merges it; four questions for the lawyer are in the decision file, with Q136. Added 2026-12-26; the decision fi... |
 
 ## Done (253)
 
