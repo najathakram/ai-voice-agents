@@ -6,7 +6,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(26);
+select plan(27);
 
 insert into public.tenants (id, slug, name, status)
 select ('a1890000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid, 'q189-' || i, 'q189 ' || i || ' (synthetic)',
@@ -155,6 +155,10 @@ select is(pg_temp.susp(7), '{}'::tstzmultirange, 'case 10: nothing was recorded 
 -- ---------------------------------------------------------------- case 11: onboarding to active
 select is(pg_temp.admin_set(8, 'active', 'onboarding'), 'true', 'case 11: onboarding to active');
 select is(pg_temp.susp(8), '{}'::tstzmultirange, 'case 11: nothing recorded');
+
+-- A business written as suspended from the start: the insert half of the trigger.
+insert into public.tenants (id, slug, name, status) values (pg_temp.t(9), 'q189-9', 'q189 9 (synthetic)', 'suspended');
+select is(pg_temp.susp(9), tstzmultirange(tstzrange(now(), null)), 'case 6: inserted as suspended, it is recorded at once');
 
 -- ---------------------------------------------------------------- case 12: history (last: it rewrites every business)
 -- The state before the migration: 20 and 23 active, 21 and 22 suspended, nothing recorded.
