@@ -5,7 +5,7 @@ import { proxy } from "@/proxy";
 import nextConfig from "../../next.config";
 
 describe("decideSiteRoute", () => {
-  it.each(["app.oiee.io", "oiee-staging.vercel.app", "localhost:3100", null, "oiee.io.evil.com"])("%s keeps the dashboard", (h) =>
+  it.each(["my.oiee.io", "app.oiee.io", "oiee-staging.vercel.app", "localhost:3100", null, "oiee.io.evil.com"])("%s keeps the dashboard", (h) =>
     expect(decideSiteRoute(h, "/").kind).toBe("app"),
   );
   it.each([["oiee.io", "/", "/site"], ["www.oiee.io", "/", "/site"], ["OIEE.io:443", "/terms", "/site/terms"], ["oiee.io", "/privacy/", "/site/privacy"]])(
@@ -17,7 +17,7 @@ describe("decideSiteRoute", () => {
     (p) => expect(decideSiteRoute("oiee.io", p).kind).toBe("pass"),
   );
   it("sends dashboard paths on the site host to the app, keeping the query", () => {
-    expect(decideSiteRoute("oiee.io", "/auth/login", "?next=%2Fcalls")).toEqual({ kind: "redirect", url: "https://app.oiee.io/auth/login?next=%2Fcalls" });
+    expect(decideSiteRoute("oiee.io", "/auth/login", "?next=%2Fcalls")).toEqual({ kind: "redirect", url: "https://my.oiee.io/auth/login?next=%2Fcalls" });
     expect(decideSiteRoute("www.oiee.io", "/calls").kind).toBe("redirect");
   });
 });
