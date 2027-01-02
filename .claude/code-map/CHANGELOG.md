@@ -30,3 +30,5 @@
 - **2026-12-22** Q161 (chore/q161-one-job-key): the job routes take POST with `JOB_RUNNER_SECRET` only; their GET run and `CRON_SECRET` are removed (`GET /api/jobs/ops?metrics=1` stays). pause.md, measurement.md, ops.md, google.md.
 - **2026-12-22** Q157 (fix/q157-alerts-reach-a-person): a visit given up on and a calendar that stopped answering alert the owner; a dead email or push worker is resent; staff are told of unsaved calls or texts per business. Two migrations. texts.md, ops.md, billing.md.
 - **2026-12-22** Q158 (fix/q158-email-links-continue): email links open a page with a Continue button and only the press uses the link; new reset password template (`supabase/templates/recovery.html`); own words for a dead reset link and a link that could not be opened. No migration. team.md, core.md.
+
+Older entries: `git log -- .claude/code-map`

@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(61);
+select plan(62);
 
 -- ------------------------------------------------------------ helpers
 create temp table saved (k text primary key, v jsonb);
@@ -504,6 +504,20 @@ end $f$;
 select is(pg_temp.by_state(), '{"eligible": ["refund_open"], "proposed": ["refund_open"], "approved": ["refund_open"],
   "submitted": ["refund_open"], "held": ["refund_open"], "failed": ["refund_open"],
   "ended_live": [], "succeeded": [], "canceled": [], "not_offered": []}'::jsonb, 'case 20: six states refuse, four pass');
+
+-- case 4 again: every subscription status (the refund of this business is settled now)
+create function pg_temp.by_status() returns jsonb language plpgsql as $f$
+declare s text; o jsonb := '{}';
+begin
+  foreach s in array array['trialing', 'active', 'incomplete', 'past_due', 'unpaid', 'paused', 'canceled', 'incomplete_expired'] loop
+    update public.billing_subscriptions set status = s where tenant_id = pg_temp.u('states', 'tenant');
+    o := o || jsonb_build_object(s, public.tenant_empty_service(pg_temp.u('states', 'tenant')) -> 'refused');
+  end loop;
+  return o;
+end $f$;
+select is(pg_temp.by_status(), '{"trialing": ["subscription_live"], "active": ["subscription_live"],
+  "incomplete": ["subscription_live"], "past_due": ["subscription_live"], "unpaid": ["subscription_live"],
+  "paused": ["subscription_live"], "canceled": [], "incomplete_expired": []}'::jsonb, 'case 4: six subscription statuses refuse, two pass');
 
 -- case 21: a text still in the queue may be a stop
 select pg_temp.small('queued', '+15550195012');

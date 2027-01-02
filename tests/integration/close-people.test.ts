@@ -155,8 +155,8 @@ describe("closePerson", () => {
   });
 
   /** A client whose read of one table fails. Otherwise the person has one audit row and nothing else. */
-  function fake(failing: string | null) {
-    const deleteUser = vi.fn(async () => ({ error: null }));
+  function fake(failing: string | null, deleteError: { message: string } | null = null) {
+    const deleteUser = vi.fn(async () => ({ error: deleteError }));
     const getUserById = vi.fn(async () => ({ data: { user: {} }, error: null }));
     const from = (table: string) => {
       const answer = table === failing ? { data: null, error: { message: "down" } } : { data: table === "audit_log" ? [{ id: 1 }] : [], error: null };
@@ -170,6 +170,10 @@ describe("closePerson", () => {
     const { client, deleteUser } = fake(table);
     expect(await closePerson(client, randomUUID(), randomUUID(), true)).toBe("read_failed");
     expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("a delete that Auth refused is never reported as closed", async () => {
+    expect(await closePerson(fake(null, { message: "down" }).client, randomUUID(), randomUUID(), true)).toBe("auth_failed");
   });
 
   it("when every read answers it asks Auth for the soft delete, never the hard one", async () => {

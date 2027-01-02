@@ -77,6 +77,7 @@ factors are removed, identities are cleared. The `auth.users` row stays, so audi
 | 22 | `usage_book_calls` after the run | a finished call not booked yet is booked once with its own seconds; booked calls get no new entry |
 | 23 | One person is a member of both businesses, and both use the same Phonic project | their rows in the neighbour are unchanged |
 | 24 | `p_run => null` | only counts |
+| 25 | A snapshot that waited for the run; an event of an unknown conversation that arrives while the run waits | nothing comes back; `40001` and nothing changed |
 
 ## Not in this change
 No screen and no job runs it: staff run it by hand. Deleting at Phonic (step 5) and the recordings folder (step 6) stay manual. The
