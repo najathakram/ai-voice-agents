@@ -3,11 +3,11 @@
 Generated from `factory/TASKS.csv` by `pnpm tasks`. Edit the CSV, never this file.
 Every job, review finding, half-done branch and idea is a row there before work starts (factory/PROCESS.md, section 1).
 
-306 tasks: 0 in progress; 44 waiting on the owner; 9 queued; 0 waiting for the merge; 253 done.
+306 tasks: 0 in progress; 45 waiting on the owner; 8 queued; 0 waiting for the merge; 253 done.
 
 ETA is a date, or `owner` when the task waits on the owner. Estimate is working time, not calendar time.
 
-## Waiting on the owner (44)
+## Waiting on the owner (45)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -55,8 +55,9 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 42 | Q167 | The live app answers at my.oiee.io | Sign-in and links on the live app use my.oiee.io | BLOCKED_OWNER | nothing | 1h | owner | Added 2026-12-23; one change (ec40ce56), local; goes up only once that address answers; unattended run 2026-12-24: my.oiee.io does not exist in DNS yet (asked at 1.1.1.1 and 8.8.8.8), so the change stays local on branch chore/q167-live-app-address: if it we... |
 | 43 | Q183 | Check on test calls that reworded questions get the approved answer | Two or three reworded questions on a test call get the approved answer | BLOCKED_OWNER | P65 | 0.5h | owner | Panel ruling 2026-12-26 (local): the approved answers are already in the published prompt, so nothing is built until a call shows a miss; then two sentences in compile.ts and skills.ts, with the owner's approval and a publish. The back-up lookup alone found... |
 | 44 | Q189 | Minutes of calls made while a business is suspended still count as usage | Leave the minutes of calls that began during a suspension out, before overage is ever switched on | BLOCKED_OWNER | Q138 | 1h | owner | Found while building Q138, 2026-12-26: usage_book_calls does not look at suspensions. Their start and end are only in the audit log (platform.tenant_status_changed). Calls on the holding line are only counted, not stored, so few minutes are affected. Overag... |
+| 45 | Q190 | Empty a closed business: the function behind the deletion steps in docs/09 | Spec reviewed first, then one service-only function with a count-only mode, database tests (every table in a group, a neighbour business unchanged, run twice) and the step that makes people anonymous | BLOCKED_OWNER | Q173 | 1d | owner | Found in Q173, 2026-12-26: until it is built, the 30 day deletion promise of the privacy page can only be kept in part. A migration, so the owner merges it; four questions for the lawyer are in the decision file, with Q136. Added 2026-12-26; the decision fi... |
 
-## Queue, in the order it will be done (9)
+## Queue, in the order it will be done (8)
 
 | # | ID | Task | What it does | Status | Needs first | Estimate | ETA | Where it stands |
 |---|---|---|---|---|---|---|---|---|
@@ -67,8 +68,7 @@ ETA is a date, or `owner` when the task waits on the owner. Estimate is working 
 | 5 | Q136 | Calls an owner deletes together with a customer stay at the voice provider; the delete window says so | The lawyer decides whether that is acceptable for a real customer or whether we must ask the provider to delete those calls too | NOT_STARTED | nothing | 1h | owner | For the owner and the lawyer; on the same lawyer list as the recording words; needed before E01. Added 2026-12-22; unattended run 2027-01-02 (UTC): date taken off, it waits for the owner and the lawyer |
 | 6 | Q164 | Audit follow-ups after the first customer | Billing 4 to 10 and 12, calls 5, access 5, 6, 7 and 10, booking 6 and 8, lean 4 and 9, screens 7 and 9 each done or closed with a reason | NOT_STARTED | P72 | 2d | 2027-01-22 | Source: ponytail audit 2026-12-22 (local). Added 2026-12-22; queued; starts after 2027-01-08; also takes the small leftovers from the reviews of Q157 parts B and C; 2026-12-26: now depends on P72 so that it is not taken before the first customer |
 | 7 | Q184 | Spanish questions are matched against the English facts | A Spanish question finds its reviewed Spanish answer before Spanish is switched on for a business | NOT_STARTED | Q183 | 1d | 2027-01-15 | Found by reading in the panel ruling of 2026-12-26; in Spanish the lookup is the only source of facts. Not tested. Added 2026-12-26 |
-| 8 | Q190 | Empty a closed business: the function behind the deletion steps in docs/09 | Spec reviewed first, then one service-only function with a count-only mode, database tests (every table in a group, a neighbour business unchanged, run twice) and the step that makes people anonymous | NOT_STARTED | Q173 | 1d | 2027-01-15 | Found in Q173, 2026-12-26: until it is built, the 30 day deletion promise of the privacy page can only be kept in part. A migration, so the owner merges it; four questions for the lawyer are in the decision file, with Q136. Added 2026-12-26; the decision fi... |
-| 9 | Q191 | The demo walk names every button that is live | docs/demo-walk.md names No show and Move to another time, checked against the screens | NOT_STARTED | nothing | 0.5h | 2027-01-08 | Split from P59 on 2027-01-02: the walk does not name No show and Move to another time. Docs only, needs no owner. Added 2027-01-02 |
+| 8 | Q191 | The demo walk names every button that is live | docs/demo-walk.md names No show and Move to another time, checked against the screens | NOT_STARTED | nothing | 0.5h | 2027-01-08 | Split from P59 on 2027-01-02: the walk does not name No show and Move to another time. Docs only, needs no owner. Added 2027-01-02 |
 
 ## Done (253)
 
